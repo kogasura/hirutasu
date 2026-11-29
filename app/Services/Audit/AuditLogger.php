@@ -39,20 +39,29 @@ final class AuditLogger
     ];
 
     /**
-     * この語で終わるキーも置けない（phoneNumber・clientIp・userEmail・remote_addr など）。
+     * この語で終わるキーも置けない（clientIp・remote_addr・owner_name など）。
      * name・ip・tel で終わる語は業務のキー（kitchenName・zip・hotel）とぶつかるので、ここには入れない。
      */
     private const array FORBIDDEN_SUFFIXES = [
-        'email',
-        'phone',
-        'phonenumber',
         'ipaddress',
+        'ipaddr',
         'clientip',
         'remoteip',
         'remoteaddr',
+        'forwardedfor',
         'useragent',
-        'nickname',
         'ownername',
+        'fullname',
+        'username',
+    ];
+
+    /**
+     * この語を含むキーも置けない（emailAddress・phone_no・mailTo など）。業務のキーとぶつかりにくい語だけ。
+     */
+    private const array FORBIDDEN_PARTS = [
+        'email',
+        'phone',
+        'nickname',
     ];
 
     /**
@@ -158,6 +167,12 @@ final class AuditLogger
 
         foreach (self::FORBIDDEN_SUFFIXES as $suffix) {
             if (str_ends_with($normalized, $suffix)) {
+                return true;
+            }
+        }
+
+        foreach (self::FORBIDDEN_PARTS as $part) {
+            if (str_contains($normalized, $part)) {
                 return true;
             }
         }

@@ -178,7 +178,7 @@ it('よくある組み合わせの PII と IP のキー（:dataset）も断る',
         expect(fn () => app(AuditLogger::class)->write(ActorType::Cron, null, 'test', metadata: ['detail' => [$key => 'x']]))
             ->toThrow(InvalidArgumentException::class);
     });
-})->with(['phoneNumber', 'clientIp', 'userEmail', 'remote_addr', 'owner_name', 'guestNickname']);
+})->with(['phoneNumber', 'clientIp', 'userEmail', 'remote_addr', 'owner_name', 'guestNickname', 'emailAddress', 'mail_to_email', 'phone_no', 'ip_addr', 'x-forwarded-for', 'userName', 'fullName']);
 
 it('業務のキー（:dataset）は通す', function (string $key): void {
     DB::transaction(function () use ($key): void {
@@ -192,8 +192,17 @@ it('クエリビルダーの一括の書き換えと消しも止める', functio
         app(AuditLogger::class)->write(ActorType::Cron, null, 'test');
     });
 
-    expect(fn () => AuditLog::query()->update(['action' => 'x']))->toThrow(LogicException::class)
-        ->and(fn () => AuditLog::query()->delete())->toThrow(LogicException::class)
-        ->and(fn () => AuditLog::query()->increment('actor_id'))->toThrow(LogicException::class);
+    $q = fn () => AuditLog::query()->where('action', 'test');
+    expect(fn () => $q()->update(['action' => 'x']))->toThrow(LogicException::class)
+        ->and(fn () => $q()->upsert([['id' => 1, 'action' => 'x']], ['id']))->toThrow(LogicException::class)
+        ->and(fn () => $q()->delete())->toThrow(LogicException::class)
+        ->and(fn () => $q()->forceDelete())->toThrow(LogicException::class)
+        ->and(fn () => $q()->increment('actor_id'))->toThrow(LogicException::class)
+        ->and(fn () => $q()->decrement('actor_id'))->toThrow(LogicException::class)
+        ->and(fn () => $q()->incrementEach(['actor_id' => 1]))->toThrow(LogicException::class)
+        ->and(fn () => $q()->decrementEach(['actor_id' => 1]))->toThrow(LogicException::class)
+        ->and(fn () => $q()->touch('created_at'))->toThrow(LogicException::class)
+        ->and(fn () => $q()->updateOrInsert(['action' => 'test'], ['action' => 'z']))->toThrow(LogicException::class)
+        ->and(fn () => $q()->truncate())->toThrow(LogicException::class);
     expect(AuditLog::query()->where('action', 'test')->count())->toBe(1);
 });

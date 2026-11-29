@@ -32,7 +32,8 @@ Schedule::command('queue:work --stop-when-empty --max-time=50')
 // 失敗したジョブを 30 日で片付ける（設計書 §10-5）
 Schedule::command('queue:prune-failed --hours=720')
     ->dailyAt('04:30')
-    ->timezone('Asia/Tokyo');
+    ->timezone('Asia/Tokyo')
+    ->withoutOverlapping(10);
 
 // 期限の切れた cache の行を消す。database の cache は、同じキーを読んだときにしか期限切れの行を消さない
 // （レート制限のバケットが IP やトークンごとに残り続ける）。1,000 行ずつ・50 秒で打ち切る。
@@ -41,8 +42,10 @@ Artisan::command('hirutasu:cache-prune', function (): void {
     $now = time();
     $deleted = 0;
 
-    foreach (['cache.stores.database.table', 'cache.stores.database.lock_table'] as $key) {
-        $table = config($key);
+    // lock_table の既定は null で、Laravel は cache_locks で補う（CacheManager）。同じ補いをする
+    $tables = [config('cache.stores.database.table') ?? 'cache', config('cache.stores.database.lock_table') ?? 'cache_locks'];
+
+    foreach ($tables as $table) {
         if (! is_string($table) || $table === '') {
             continue;
         }
@@ -56,6 +59,8 @@ Artisan::command('hirutasu:cache-prune', function (): void {
     $this->info("期限の切れた cache の行を {$deleted} 行消しました。");
 })->purpose('期限の切れた database の cache の行を消す');
 
+// 外に出して、毎時 0 分のほかのタスク（後で足す締め）を待たせない
 Schedule::command('hirutasu:cache-prune')
     ->hourly()
+    ->runInBackground()
     ->withoutOverlapping(10);

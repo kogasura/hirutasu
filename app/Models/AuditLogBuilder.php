@@ -65,4 +65,46 @@ final class AuditLogBuilder extends Builder
     {
         throw new LogicException('監査の行は書き換えられません。');
     }
+
+    /**
+     * @param  string|null  $column
+     */
+    public function touch($column = null): never
+    {
+        throw new LogicException('監査の行は書き換えられません。');
+    }
+
+    /**
+     * @param  array<mixed>  $columns
+     * @param  array<mixed>  $extra
+     */
+    public function incrementEach(array $columns, array $extra = []): never
+    {
+        throw new LogicException('監査の行は書き換えられません。');
+    }
+
+    /**
+     * @param  array<mixed>  $columns
+     * @param  array<mixed>  $extra
+     */
+    public function decrementEach(array $columns, array $extra = []): never
+    {
+        throw new LogicException('監査の行は書き換えられません。');
+    }
+
+    /**
+     * 素のクエリビルダーへ流れる書き換え・消し（updateOrInsert・truncate など）も止める。
+     *
+     * @param  string  $method
+     * @param  array<mixed>  $parameters
+     */
+    public function __call($method, $parameters): mixed
+    {
+        $blocked = ['updateorinsert', 'updatefrom', 'truncate', 'insertorignore', 'insertusing', 'insertorignoreusing'];
+        if (in_array(strtolower($method), $blocked, true)) {
+            throw new LogicException('監査の行は、AuditLogger の write でだけ書けます。');
+        }
+
+        return parent::__call($method, $parameters);
+    }
 }

@@ -629,6 +629,7 @@ flowchart LR
 | `hirutasu:order-sweep` | 1 分ごと（`runInBackground()`・D-40） | 期限切れの片付け・返金の拾い直し（S-2） | `/api/cron/bento-guest-sweep` |
 | `hirutasu:retention` | 毎日 03:45（JST） | 記録の整理（呼び名 90 日・完了画面のトークン 200 日・S-3・§10-5） | `/api/cron/bento-guest-nickname-purge`（`hirutasu:nickname-purge` を替えた） |
 | `queue:prune-failed --hours=720` | 毎日 | 失敗したジョブを 30 日で片付ける（§10-5） | — |
+| `hirutasu:cache-prune` | 毎時（`runInBackground()`） | 期限の切れた database の cache の行を消す（§10-5・レート制限の行が残り続けるため） | — |
 | `queue:work --stop-when-empty --max-time=50` | 1 分ごと（`runInBackground()`） | メールの送り出し・一括返金の依頼（§9-7・§12-1） | — |
 | お弁当の日の用意 | 決め方次第（Q-02） | S-4 | — |
 
@@ -830,7 +831,8 @@ erDiagram
 | IP | 持たない（注文にも監査にも） | — |
 | ログ | 14 日（`LOG_CHANNEL=daily`） | Laravel |
 | 失敗したジョブ（`failed_jobs`） | 30 日 | `queue:prune-failed --hours=720`（毎日） |
-| セッション・cache | Laravel の既定 | Laravel の既定の掃除に任せる |
+| セッション | Laravel の既定 | Laravel の既定の掃除に任せる |
+| cache（database） | 期限まで | `hirutasu:cache-prune`（毎時）。Laravel は同じキーを読んだときにしか消さない |
 | 振込で返金するとき（O-20）に聞いた口座 | 返し終えるまで | 返し終えたら消す |
 | バックアップ | 持たない（D-36・§9-14） | — |
 

@@ -64,13 +64,19 @@ it('hirutasu:cache-prune は期限の切れた cache の行だけを消し、毎
         ['key' => 'old', 'value' => 'x', 'expiration' => time() - 10],
         ['key' => 'new', 'value' => 'x', 'expiration' => time() + 3600],
     ]);
+    DB::table('cache_locks')->insert([
+        ['key' => 'old-lock', 'owner' => 'a', 'expiration' => time() - 10],
+        ['key' => 'new-lock', 'owner' => 'a', 'expiration' => time() + 3600],
+    ]);
 
     $this->artisan('hirutasu:cache-prune')->assertSuccessful();
 
-    expect(DB::table('cache')->pluck('key')->all())->toBe(['new']);
+    expect(DB::table('cache')->pluck('key')->all())->toBe(['new'])
+        ->and(DB::table('cache_locks')->pluck('key')->all())->toBe(['new-lock']);
 
     $event = collect(app(Schedule::class)->events())
         ->first(fn ($e): bool => str_contains((string) $e->command, 'hirutasu:cache-prune'));
     expect($event)->not->toBeNull()
-        ->and($event->expression)->toBe('0 * * * *');
+        ->and($event->expression)->toBe('0 * * * *')
+        ->and($event->runInBackground)->toBeTrue();
 });
