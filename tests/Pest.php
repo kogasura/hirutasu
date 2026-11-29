@@ -7,10 +7,11 @@ use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /*
-| Feature のテストは Laravel のアプリを起こす TestCase の上で走らせる。
+| Feature と Guard のテストは Laravel のアプリを起こす TestCase の上で走らせる。
+| Guard は route の一覧（Route::getRoutes()）を見るのでアプリが要る。DB を使うファイルは RefreshDatabase を足す。
 | Unit のテストは素の PHPUnit の TestCase のまま（アプリを起こさない）。
 */
-pest()->extend(TestCase::class)->in('Feature');
+pest()->extend(TestCase::class)->in('Feature', 'Guard');
 
 /**
  * 決まった状態のエラー画面を出す（419・429・500 は仮の route で起こす。503 はメンテ中にする）。

@@ -35,7 +35,8 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // ファイルを配る route（storage/{path}）を置かない。どの組にも入らない route になる（設計書 §11-1）
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],
