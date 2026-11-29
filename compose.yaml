@@ -1,0 +1,39 @@
+# 手元の環境。入れ物は 2 つだけ（PHP 8.5 と MySQL 8.4）。
+# ここに書いたパスワードは手元だけの物。本番の値ではない。
+services:
+  app:
+    build:
+      context: docker/php
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    volumes:
+      - .:/app
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.4.13  # 本番（ロリポップ）と同じ版。本番が上がったら合わせる
+    # performance_schema: 手元でメモリを食いすぎないように、使わない計測を切る
+    # default-time-zone: 本番（ロリポップ）の DB は JST。接続を UTC にし忘れたら手元でも気づけるように合わせる
+    command: ["--performance-schema=OFF", "--default-time-zone=+09:00"]
+    environment:
+      MYSQL_DATABASE: hirutasu
+      MYSQL_USER: hirutasu
+      MYSQL_PASSWORD: hirutasu
+      MYSQL_ROOT_PASSWORD: root
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uhirutasu", "-phirutasu"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:
