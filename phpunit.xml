@@ -11,6 +11,10 @@
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
         </testsuite>
+        <!-- Larastan の独自ルール（phpstan/rules）の試験。DB に触らない -->
+        <testsuite name="PHPStan">
+            <directory>tests/PHPStan</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>
@@ -18,6 +22,8 @@
         </include>
     </source>
     <php>
+        <!-- 独自ルールの試験は PHPStan を中で動かすので、既定の 128MB では足りない -->
+        <ini name="memory_limit" value="1G"/>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>

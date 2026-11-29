@@ -31,8 +31,12 @@
     },
     "autoload-dev": {
         "psr-4": {
-            "Tests\\": "tests/"
-        }
+            "Tests\\": "tests/",
+            "Hirutasu\\PHPStan\\": "phpstan/rules/"
+        },
+        "classmap": [
+            "tests/PHPStan/data/"
+        ]
     },
     "scripts": {
         "setup": [

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Support\Database\UnscopedAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -13,6 +14,7 @@ use LogicException;
  * 定期実行が成功したら beat で時刻を書き、/health が staleNames で古さを見る。
  * 時刻は PHP で決めた UTC。SQL の NOW() は使わない。
  */
+#[UnscopedAccess(reason: '心拍の表（cron_heartbeats）を読み書きする。店の持ち物ではない。')]
 final class Heartbeat
 {
     /** DATETIME(6) に書く形 */
