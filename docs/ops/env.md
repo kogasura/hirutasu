@@ -38,7 +38,7 @@ $PHP artisan migrate:status
 
 | キー | 意味 | 本番の値の形 | 無い・違うと | 確かめ方 |
 |---|---|---|---|---|
-| `PII_ENCRYPTION_KEY` ★（秘密） | 呼び名・オーナーの氏名と電話の暗号 | 32 byte の base64（`base64:` を付けない） | 空・base64 でない・32 byte でない・下と同じ、のどれでも止まる。失うと暗号にした PII が戻せない | 起動の確かめ（`migrate:status`） |
+| `PII_ENCRYPTION_KEY` ★（秘密） | オーナーの氏名と電話の暗号 | 32 byte の base64（`base64:` を付けない） | 空・base64 でない・32 byte でない・下と同じ、のどれでも止まる。失うと暗号にした PII が戻せない | 起動の確かめ（`migrate:status`） |
 | `PII_INDEX_KEY` ★（秘密） | トークンのハッシュ（QR・完了画面・写真・登録のリンク） | 32 byte の base64（上と別の値） | 上と同じ。失うと発行した QR が全部効かなくなる | 同上 |
 
 ## DB
