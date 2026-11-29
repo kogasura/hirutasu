@@ -1,9 +1,9 @@
 # 本番へ出す（設計書 §9-4）。main へのマージ（push）で出す。手でも起こせる（ユーザーの決定 2026-11-30）。
 # 出せるのは main だけ。ほかのブランチやタグから手で起こしたら、理由を出して止まる（戻すときは docs/ops/deploy.md）。
 # 1. 出すかを決める（docs だけの変更は飛ばす）→ 2. CI と同じ検査（ci.yml を呼ぶ）
-# → 3. 出さない窓（締切の前後 30 分・D-40）を待つ → 成果物を作って送る（scripts/deploy/）→ /health の版を確かめる。
+# → 3. 出さない窓（締切の前後 30 分・D-43）を待つ → 成果物を作って送る（scripts/deploy/）→ /health の版を確かめる。
 # 落ちたら、GitHub が起こした人にメールで知らせる（既定の通知・docs/ops/deploy.md）。
-# 国外の IP から SSH で入れないとき（C-3）は、手元の PC から同じスクリプトを流す（docs/ops/deploy.md）。
+# Actions から SSH で入れないときは、手元の PC から同じスクリプトを流す（docs/ops/deploy.md）。
 name: Deploy
 
 # 出すコミットは main の先頭（github.sha）だけで決める。入力は持たない
@@ -56,8 +56,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # 飛ばすのは docs/**・*.md・.claude/** だけの変更。迷ったら出す側に倒す。
-      # --no-renames: 名前を変えたとき、前の名前も並べる（app/ から docs/ へ動かした物を見落とさない）
+      # 決め方は scripts/deploy/should-deploy.sh（試験は tests/deploy/test-should-deploy.sh）。
+      # スクリプトが落ちたら、この job が落ちて、出さない（メールが来る）
       - name: 出すかを決める
         id: diff
         env:
@@ -65,23 +65,12 @@ jobs:
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
         run: |
-          deploy=true
           if [ "$EVENT_NAME" != push ]; then
             echo "手で起こしたので出します。"
-          elif ! [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] || [[ "$BEFORE" =~ ^0+$ ]] \
-            || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            echo "前のコミットが取れないので出します。"
-          elif ! files="$(git diff --no-renames --name-only "$BEFORE" "$SHA" --)"; then
-            echo "変わったファイルが取れないので出します。"
-          elif [ -z "$files" ]; then
-            echo "変わったファイルが無いので、念のため出します。"
-          elif grep -qEv '^(docs/|\.claude/)|\.md$' <<<"$files"; then
-            echo "docs のほかの変更があるので出します。"
+            echo "deploy=true" >>"$GITHUB_OUTPUT"
           else
-            echo "変わったのは docs だけなので出しません。"
-            deploy=false
+            scripts/deploy/should-deploy.sh "$BEFORE" "$SHA" >>"$GITHUB_OUTPUT"
           fi
-          echo "deploy=$deploy" >>"$GITHUB_OUTPUT"
 
   # 検査を 2 か所に書かない。ci.yml をそのまま呼ぶ
   check:

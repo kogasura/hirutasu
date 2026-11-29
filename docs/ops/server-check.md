@@ -21,7 +21,7 @@
 |---|---|---|
 | C-1 | 一部済み | CLI の `/usr/local/php/8.5/bin/php` は 8.5.13。Web 側も 8.5.13（`PHP_SAPI=litespeed`）。cron 側の版は未確認 |
 | C-2 | 満たす | 要る拡張は CLI と Web の両方に全部ある（`pdo_mysql`・`mbstring`・`openssl`・`curl`・`gd`（JPEG・PNG）・`intl`・`fileinfo`・`ctype`・`tokenizer`・`xml`・`dom`・`sodium`）。`proc_open` は使える。`disable_functions` は空 |
-| C-3 | 一部済み | SSH は通る。`composer` は 8.2 の物がある（使わない予定）。`git`・`rsync`・`tar`・`unzip` がある。国外の IP（GitHub Actions）から入れるかは未確認 |
+| C-3 | 満たす | SSH は通る。`composer` は 8.2 の物がある（使わない）。`git`・`rsync`・`tar`・`unzip` がある。2026-11-30 に GitHub Actions（米国・Microsoft のネットワーク）から `ssh.lolipop.jp:2222` にデプロイ専用の鍵で入れた（`whoami` は `main.jp-yuuki-okubo`・PHP 8.5.13）。サーバーの `~/.ssh/authorized_keys` にデプロイの鍵を 1 行足した（写しは `~/.ssh/authorized_keys.bak-20261130`） |
 | C-4 | 要注意 | 公開フォルダは `~/web/` の下にしか置けない。アプリは `~/web/hirutasu/` に置くことになる（設計書の `~/hirutasu/` とは違う）。`~/web/` そのものを公開しているドメインがあると、`.env` が外から読める。`https://web7.tokyo/hirutasu/` は 404 だった。ユーザーの話では、公開フォルダが空欄（`~/web/` 全体）のドメインは無い（2026-11-29）。M0 の終わりに `/.env`・`/storage/`・`/vendor/` が 404 になることを確かめる |
 | C-5 | 未確認 | `crontab` コマンドは無い（cron は管理画面で登録）。既存の `~/web/cli-chat/schedule-run.sh` の形から、シェルのスクリプトを登録する形は使えていた見込み（未確認） |
 | C-6 | 満たす | 昼タスの本番 DB を新しく作った（2026-11-29・名前に `-` が入る形）。MySQL 8.4.13。`log_bin=0`（binlog を取っていない）・`binlog_format=ROW` なので `READ COMMITTED` で書ける。`@@time_zone=SYSTEM`・`system_time_zone=JST` → **接続のタイムゾーンを `+00:00` にするのは必須**。既定の分離は `REPEATABLE-READ` → アプリで `READ COMMITTED` にする。`max_connections=512`・`max_user_connections=200`。DB のユーザーはその DB に ALL の権限を持つ（アプリ用と migration 用を分けられるかは未確認・U-40）。ユーザーが SSH で叩いた結果 |

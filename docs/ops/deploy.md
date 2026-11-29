@@ -1,14 +1,14 @@
 # デプロイ（本番に出す）
 
-- 設計書 §9-4。スクリプトは `scripts/deploy/build.sh`（成果物を作る）・`scripts/deploy/deploy-window.sh`（出さない窓を待つ）・`scripts/deploy/deploy.sh`（送って当てる）。Actions は `.github/workflows/deploy.yml`。
+- 設計書 §9-4。スクリプトは `scripts/deploy/should-deploy.sh`（出すかを決める）・`scripts/deploy/build.sh`（成果物を作る）・`scripts/deploy/deploy-window.sh`（出さない窓を待つ）・`scripts/deploy/deploy.sh`（送って当てる）。Actions は `.github/workflows/deploy.yml`。
 - 本番は 1 台だけ。ステージングは無い（D-24）。
-- **main へのマージで出る（CD）。** 出すのに承認は使わない（ユーザーの決定 2026-11-30）。手でも起こせる（最初の 1 回と出し直し）。
+- **main へのマージで出る（CD）。** 出すのに承認は使わない（ユーザーの決定 2026-11-30・D-43）。手でも起こせる（最初の 1 回と出し直し）。
 - 成果物の一時フォルダは、サーバーのホームの `.hirutasu-release-<版>`（公開の根 `~/web` の外）。通っても落ちても、最後に消す。
 - env の中身は `docs/ops/env.md`。
 
 ## いつ出すか
 
-- 締切の前後 30 分は出さない（D-40）。この「出さない窓」の中なら、`deploy-window.sh` が窓の終わりまで待ってから出す。
+- 締切の前後 30 分は出さない（D-43）。この「出さない窓」の中なら、`deploy-window.sh` が窓の終わりまで待ってから出す。
   - 締切はお弁当の日ごとの値（既定は前日 12:00 JST・§6-5）。今はお弁当の日の表が無いので、窓は既定の締切の前後の JST 11:30〜12:30 の 1 つだけ。
   - 窓の一覧は `deploy-window.sh` の `WINDOWS` の 1 か所にある。足すときはそこに足す。
   - 待ちの上限は 90 分。続く窓で 90 分を越えるときは、待たずに落ちる（窓の後に手で出し直す）。
@@ -17,7 +17,7 @@
 ## CD の流れ（main へのマージ）
 
 1. PR を main にマージする（push が起こる）。
-2. 1 つ目の job（`changes`）で、出すかを決める。前のコミット（`github.event.before`）から今のコミットまでに変わったファイルを見る。
+2. 1 つ目の job（`changes`）で、出すかを決める（`should-deploy.sh`）。前のコミット（`github.event.before`）から今のコミットまでに変わったファイルを見る。判定が落ちたら、その job が落ちて出さない。
 3. 2 つ目の job（`check`）で CI と同じ検査を回す（`ci.yml` を呼ぶ）。
 4. 3 つ目の job（`deploy`）で成果物を作る → 出さない窓を待つ → 送って当てる。
 5. 最後に `deploy.sh` が `/health` の `revision` が出したコミットと同じかを見る。緑なら終わり。

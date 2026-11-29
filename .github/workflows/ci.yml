@@ -61,6 +61,10 @@ jobs:
       - name: デプロイの窓の試験
         run: bash tests/deploy/test-deploy-window.sh
 
+      # docs だけの変更を飛ばす判定。一時フォルダの git のリポジトリで試す
+      - name: デプロイの判定の試験
+        run: bash tests/deploy/test-should-deploy.sh
+
       # runner に shellcheck が無ければ、版を固定した入れ物で回す
       - name: デプロイのスクリプトの静的検査（shellcheck）
         run: |
