@@ -96,3 +96,23 @@ it('形の崩れた暗号文（:dataset）は PiiDecryptFailed で、メッセ�
     '項目が足りない JSON' => [base64_encode('{"iv":"x"}')],
     'IV の長さが違う' => [base64_encode('{"iv":"AAAA","value":"AAAA","mac":"","tag":"AAAAAAAAAAAAAAAAAAAAAA=="}')],
 ]);
+
+it('このクラスの暗号文は、暗号文の形と見る', function (): void {
+    expect(PiiCrypto::appearsEncrypted(newPiiCrypto()->encrypt('山田 太郎')))->toBeTrue();
+    expect(PiiCrypto::appearsEncrypted(newPiiCrypto()->encrypt('')))->toBeTrue();
+});
+
+it('暗号文でない値（:dataset）は、暗号文の形と見ない', function (mixed $value): void {
+    expect(PiiCrypto::appearsEncrypted($value))->toBeFalse();
+})->with([
+    'null' => [null],
+    '数' => [9012345678],
+    '空' => [''],
+    '平文' => ['山田 太郎'],
+    'base64 でない' => ['これは暗号文ではない!!'],
+    'JSON でない' => [base64_encode('not json')],
+    '項目が足りない JSON' => [base64_encode('{"iv":"x"}')],
+    'tag が無い（GCM でない）' => [base64_encode('{"iv":"a","value":"b","mac":"c"}')],
+    'tag が空' => [base64_encode('{"iv":"a","value":"b","mac":"c","tag":""}')],
+    '項目が文字列でない' => [base64_encode('{"iv":1,"value":"b","mac":"c","tag":"d"}')],
+]);

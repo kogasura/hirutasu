@@ -2,103 +2,76 @@
 
 declare(strict_types=1);
 
-use App\Models\User;
+use App\Models\KitchenAccount;
+use App\Models\Operator;
 
+/*
+| ログイン（設計書 §4-2・§11-4・§11-5）。
+| 店のオーナーと運営者は、別の guard（kitchen・operator）と別の表で見分ける。
+| セッションの鍵も guard ごとに別なので、片方でログインしても、もう片方には入れない。
+*/
 return [
 
-    /*
-    |--------------------------------------------------------------------------
-    | Authentication Defaults
-    |--------------------------------------------------------------------------
-    |
-    | This option defines the default authentication "guard" and password
-    | reset "broker" for your application. You may change these values
-    | as required, but they're a perfect start for most applications.
-    |
-    */
-
+    // 既定は店のオーナー。運営者の画面は guard を名指しする
     'defaults' => [
-        'guard' => env('AUTH_GUARD', 'web'),
-        'passwords' => env('AUTH_PASSWORD_BROKER', 'users'),
+        'guard' => 'kitchen',
+        'passwords' => 'kitchen_accounts',
     ],
 
-    /*
-    |--------------------------------------------------------------------------
-    | Authentication Guards
-    |--------------------------------------------------------------------------
-    |
-    | Next, you may define every authentication guard for your application.
-    | Of course, a great default configuration has been defined for you
-    | which utilizes session storage plus the Eloquent user provider.
-    |
-    | All authentication guards have a user provider, which defines how the
-    | users are actually retrieved out of your database or other storage
-    | system used by the application. Typically, Eloquent is utilized.
-    |
-    | Supported: "session"
-    |
-    */
-
+    // web の guard と users の provider・broker は Laravel が既定として足すが、使わない（null で上書きして消す）
     'guards' => [
-        'web' => [
+        'web' => null,
+
+        'kitchen' => [
             'driver' => 'session',
-            'provider' => 'users',
+            'provider' => 'kitchen_accounts',
+        ],
+
+        'operator' => [
+            'driver' => 'session',
+            'provider' => 'operators',
         ],
     ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | User Providers
-    |--------------------------------------------------------------------------
-    |
-    | All authentication guards have a user provider, which defines how the
-    | users are actually retrieved out of your database or other storage
-    | system used by the application. Typically, Eloquent is utilized.
-    |
-    | If you have multiple user tables or models you may configure multiple
-    | providers to represent the model / table. These providers may then
-    | be assigned to any extra authentication guards you have defined.
-    |
-    | Supported: "database", "eloquent"
-    |
-    */
 
     'providers' => [
-        'users' => [
+        'users' => null,
+
+        'kitchen_accounts' => [
             'driver' => 'eloquent',
-            'model' => env('AUTH_MODEL', User::class),
+            'model' => KitchenAccount::class,
         ],
 
-        // 'users' => [
-        //     'driver' => 'database',
-        //     'table' => 'users',
-        // ],
+        'operators' => [
+            'driver' => 'eloquent',
+            'model' => Operator::class,
+        ],
     ],
 
     /*
-    |--------------------------------------------------------------------------
-    | Resetting Passwords
-    |--------------------------------------------------------------------------
-    |
-    | These configuration options specify the behavior of Laravel's password
-    | reset functionality, including the table utilized for token storage
-    | and the user provider that is invoked to actually retrieve users.
-    |
-    | The expiry time is the number of minutes that each reset token will be
-    | considered valid. This security feature keeps tokens short-lived so
-    | they have less time to be guessed. You may change this as needed.
-    |
-    | The throttle setting is the number of seconds a user must wait before
-    | generating more password reset tokens. This prevents the user from
-    | quickly generating a very large amount of password reset tokens.
-    |
+    | パスワードの broker。expire は分、throttle は秒。
+    | 運営者の招待は、再設定と別の broker にする（期限 72 時間・設計書 §10-3）。
     */
-
     'passwords' => [
-        'users' => [
-            'provider' => 'users',
-            'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
+        'users' => null,
+
+        'kitchen_accounts' => [
+            'provider' => 'kitchen_accounts',
+            'table' => 'password_reset_tokens',
             'expire' => 60,
+            'throttle' => 60,
+        ],
+
+        'operators' => [
+            'provider' => 'operators',
+            'table' => 'operator_password_reset_tokens',
+            'expire' => 60,
+            'throttle' => 60,
+        ],
+
+        'operator_invites' => [
+            'provider' => 'operators',
+            'table' => 'operator_invites',
+            'expire' => 4320,
             'throttle' => 60,
         ],
     ],
