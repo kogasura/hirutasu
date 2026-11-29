@@ -148,6 +148,12 @@ EOF
 check "heredoc の本文の行の git add . は通す"  "cat <<'EOF' > note.txt
 git add .
 EOF" allow
+# shellcheck disable=SC2016  # 書かれた文字のまま hook に渡す
+check '二重引用符の中の $(git stash list) は止める' 'echo "$(git stash list)"' block
+# shellcheck disable=SC2016  # 書かれた文字のまま hook に渡す
+check '-m "$(git stash list)"（説明の中の置換）は止める' 'git commit -m "$(git stash list)"' block
+# shellcheck disable=SC2016  # 書かれた文字のまま hook に渡す
+check '二重引用符の中の \$(git stash)（実行されない）は通す' 'echo "\$(git stash)"' allow
 check "改行のあとの git stash は止める"         "git status
 git stash" block
 check "heredoc が閉じたあとの git stash は止める" "cat <<'EOF' > note.txt
@@ -262,7 +268,7 @@ _expect_abort "第三のリポジトリに着いたとき: config と commit の
 fi
 
 # 件数を固める。飛ばされた検査があれば落とす。ケースを増やしたり減らしたりしたら、この数も直す。
-EXPECTED_CASES=70
+EXPECTED_CASES=73
 if [ "$_NESTED" != "1" ] && [ "$((pass + fail))" != "$EXPECTED_CASES" ]; then
     echo ""
     echo "!!! ケースの数が $EXPECTED_CASES ではなく $((pass + fail)) 件だった（飛ばされた検査がある）"

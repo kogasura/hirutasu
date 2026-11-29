@@ -28,6 +28,7 @@
 #   - `git restore --staged <path>`（index を戻すだけ。`--worktree` も付いていたら止める）。
 #   - `git add <ファイル名>`（ファイルを名指しで足す）。
 #   - 文字列の中に書いただけのもの（`echo "git stash"`・`grep "git restore"`・`git commit -m "a; git stash"`）。
+#     ただし二重引用符の中の `$(...)` は実行されるので見る（`echo "$(git stash list)"` は止める）。
 #   - heredoc の本文に書いただけのもの（commit の説明や PR の本文）。
 #   - 2 の操作で、消すものが無いとき・リポジトリの外のとき・git が無いとき。
 #   - python が無いとき（stdin の JSON を読めない）。

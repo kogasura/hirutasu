@@ -31,6 +31,7 @@
 #     秘密は戻せないので、調べられないときは通さない。
 #   - 対象のリポジトリを決められないとき（`cd` や `git -C` の先がフォルダとして見つからない）も止める（exit 2）。
 #     前の `cd` から見た相対のパス（`cd /a && cd b`）や、`~`・`$HOME` 以外の変数は決められない。
+#     cd が 2 つ以上あって最後が相対なら、hook の場所に同じ名前のフォルダがあっても止める。
 #
 # ## 止めないもの
 #
@@ -99,8 +100,11 @@ printf '%s' "$lc" | grep -qE "(^|[^a-z-])git${OPTS}[[:space:]]+push([^a-z-]|$)" 
 
 # 対象のリポジトリを決める: 最後の `cd` / `pushd` → `git -C` → `git --git-dir=` → cwd
 # （main-branch-block.sh と同じ）
-target=$(printf '%s' "$cmd" \
-    | grep -oE "(^|;|&&|\|\||\(|\{)[[:space:]]*(cd|pushd)[[:space:]]+(\"[^\"]+\"|'[^']+'|[^;&|()[:space:]]+)" \
+cds=$(printf '%s' "$cmd" \
+    | grep -oE "(^|;|&&|\|\||\(|\{)[[:space:]]*(cd|pushd)[[:space:]]+(\"[^\"]+\"|'[^']+'|[^;&|()[:space:]]+)")
+# cd / pushd の数（2 つ以上で最後が相対なら、前の cd から見たパスなので決められない）
+cd_count=$(printf '%s' "$cds" | grep -c .)
+target=$(printf '%s' "$cds" \
     | tail -1 \
     | sed -E "s/^([;&|({]+|[[:space:]])*(cd|pushd)[[:space:]]+//; s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/")
 if [ -z "$target" ]; then
@@ -140,7 +144,12 @@ case "$target" in
 esac
 
 if [ -n "$target" ]; then
-    # 決められないまま hook の場所のリポジトリを調べると、黙って通してしまう
+    # 決められないまま hook の場所のリポジトリを調べると、黙って通してしまう。
+    # 前の cd から見た相対のパス（`cd /a && cd app`）は、hook の場所に同じ名前のフォルダがあっても使わない
+    case "$target" in
+        /*) ;;
+        *) [ "$cd_count" -ge 2 ] && block "秘密を調べられないので止めています" "  対象のリポジトリ（$target）を決められませんでした。絶対のパスで cd するか、git -C <絶対のパス> を使ってください。" ;;
+    esac
     [ -d "$target" ] || block "秘密を調べられないので止めています" "  対象のリポジトリ（$target）を決められませんでした。絶対のパスで cd するか、git -C <絶対のパス> を使ってください。"
     G=(git -C "$target")
 elif [ -n "$gitdir" ]; then

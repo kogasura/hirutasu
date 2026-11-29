@@ -23,6 +23,8 @@ sh の中に `python -c '...'` で埋め込むと、正規表現のバックス�
    先に heredoc の本文（`<<EOF` から `EOF` だけの行まで）を除き、引用符の中身は 1 つの語として扱う。
    こうしないと、commit の説明や PR の本文（ふつう heredoc で書く）に `git stash` と書いただけで止まる。
    間違って止めると hook ごと外される。
+   ただし二重引用符の中の `$(...)` は sh が実際に実行するので、中身を 1 つのコマンドとして別に見る
+   （`echo "$(git stash list)"` を通さない）。
 2. `git` とサブコマンドの間の `-C <path>`・`-c <k=v>`・`--no-pager`・`--git-dir=<p>`・`-P` を許す
    （`git -c a=b stash` で抜けないように）。
 3. `git checkout` は `--` を要らないとする。`git checkout .`・`git checkout HEAD <path>` も捨てる書き方。
@@ -64,10 +66,42 @@ def _strip_heredocs(cmd: str) -> str:
     return "\n".join(out)
 
 
-def _words(cmd: str) -> list:
+def _subst_end(cmd: str, i: int) -> int:
+    """`$(` の直後の i から、対応する `)` の位置を返す（入れ子を数える）。閉じていなければ len(cmd)。
+
+    中の引用符の中にある `(` `)` は数えない。
+    """
+    depth, n = 1, len(cmd)
+    while i < n:
+        c = cmd[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "'":
+            j = cmd.find("'", i + 1)
+            i = n if j < 0 else j + 1
+            continue
+        if c == '"':
+            i += 1
+            while i < n and cmd[i] != '"':
+                i += 2 if cmd[i] == "\\" else 1
+            i += 1
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return n
+
+
+def _words(cmd: str, subs: list[str]) -> list:
     """sh の語に分ける。区切り（`;` `&` `|` `(` `)` 改行）は _SEP で返す。
 
     引用符の中身は、中に `;` や改行があっても 1 つの語にする。`#` で始まる語から行の終わりまでは除く。
+    二重引用符の中の `$(...)` の中身は、実行されるコマンドなので subs に足す（語の文字としても残す）。
     """
     words: list = []
     buf: list[str] = []
@@ -97,6 +131,12 @@ def _words(cmd: str) -> list:
         elif c == '"':
             i += 1
             while i < n and cmd[i] != '"':
+                if cmd.startswith("$(", i):
+                    end = _subst_end(cmd, i + 2)
+                    subs.append(cmd[i + 2 : end])
+                    buf.append(cmd[i : end + 1])
+                    i = end + 1
+                    continue
                 if cmd[i] == "\\" and i + 1 < n:
                     i += 1
                 buf.append(cmd[i])
@@ -122,8 +162,19 @@ def _words(cmd: str) -> list:
 
 
 def _git_calls(cmd: str):
-    """コマンドの位置にある `git <サブコマンド> <引数…>` を (サブコマンド, 引数) で返す。"""
-    words = _words(_strip_heredocs(cmd))
+    """コマンドの位置にある `git <サブコマンド> <引数…>` を (サブコマンド, 引数) で返す。
+
+    二重引用符の中の `$(...)` の中身も、同じように見る（最後に再帰で）。
+    """
+    subs: list[str] = []
+    words = _words(_strip_heredocs(cmd), subs)
+    yield from _git_calls_in(words)
+    for sub_cmd in subs:
+        yield from _git_calls(sub_cmd)
+
+
+def _git_calls_in(words: list):
+    """語の並びから、コマンドの位置にある `git <サブコマンド> <引数…>` を返す。"""
     i, n = 0, len(words)
     at_cmd = True
     while i < n:

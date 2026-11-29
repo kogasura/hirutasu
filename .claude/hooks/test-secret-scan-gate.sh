@@ -90,6 +90,13 @@ newrepo "$CLEAN"
 printf 'hello world\n' >"$CLEAN/README.md"
 printf '<?php\n\ndeclare(strict_types=1);\n' >"$CLEAN/app.php"
 g -C "$CLEAN" add README.md app.php
+mkdir -p "$CLEAN/app"           # 下の OTHER と同じ名前のフォルダ（Laravel の app/ のように）
+
+OTHER="$TMP/other"              # app/ の下に偽の鍵をステージした（cd "$OTHER" && cd app の先）
+newrepo "$OTHER"
+mkdir -p "$OTHER/app"
+printf 'STRIPE_SECRET=%s\n' "$FAKE_KEY" >"$OTHER/app/config.php"
+g -C "$OTHER" add app/config.php
 
 UNTRACKED="$TMP/untracked"      # 偽の鍵が未追跡のファイルにある（git add x && git commit で入る）
 newrepo "$UNTRACKED"
@@ -149,6 +156,8 @@ check 2 "cd で鍵のあるリポジトリへ移って commit" "$CLEAN" "cd \"$S
 check 2 "git -C で鍵のあるリポジトリを指して commit" "$CLEAN" "git -C \"$STAGED\" commit -m x"
 check 2 "--git-dir= でリポジトリの外から commit" "$OUTSIDE" "git --git-dir=\"$STAGED/.git\" commit -m x" 'config.php:1'
 check 2 "相対のパスの cd が続くときは、決められないので止める" "$CLEAN" "cd \"$TMP\" && cd staged && git commit -m x" '対象のリポジトリ（staged）を決められませんでした'
+check 2 "相対の cd が続くときは、hook の場所に同じ名前のフォルダがあっても止める" "$CLEAN" "cd \"$OTHER\" && cd app && git commit -m x" '対象のリポジトリ（app）を決められませんでした'
+check 0 "cd が 1 つなら、相対のパスを hook の場所から決める" "$CLEAN" 'cd app && git commit -m x'
 check 2 "cd ~/… の ~ を展開する" "$CLEAN" 'cd ~/staged && git commit -m x' 'config.php:1' "HOME=$TMP" "DOCKER_CONFIG=$HOME/.docker"
 check 2 "cd \$HOME/… の \$HOME を展開する" "$CLEAN" 'cd $HOME/staged && git commit -m x' 'config.php:1' "HOME=$TMP" "DOCKER_CONFIG=$HOME/.docker"
 check 2 "-c を並べて commit" "$STAGED" 'git -c user.name=a -c user.email=b commit -m x'
