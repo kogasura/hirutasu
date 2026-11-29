@@ -100,10 +100,10 @@ describe('一覧', function (): void {
             ->assertSee('酒類は出せません');
 
         // 休みの品目は切り替えが外れ、出す品目は入っている
-        $restAction = fn (MenuItem $item): string => route('kitchen.menu.rest', ['item' => $item->id]);
+        $restAction = fn (MenuItem $item): string => route('kitchen.menu.rest', ['menuItem' => $item->id]);
         expect($dom->querySelector('form[action="'.$restAction($first).'"] input[type="checkbox"][name="serve"]')?->hasAttribute('checked'))->toBeFalse()
             ->and($dom->querySelector('form[action="'.$restAction($later).'"] input[type="checkbox"][name="serve"]')?->hasAttribute('checked'))->toBeTrue()
-            ->and($dom->querySelector('a[href="'.route('kitchen.menu.edit', ['item' => $first->id]).'"]'))->not->toBeNull()
+            ->and($dom->querySelector('a[href="'.route('kitchen.menu.edit', ['menuItem' => $first->id]).'"]'))->not->toBeNull()
             ->and($dom->querySelector('a[href="'.route('kitchen.menu.create').'"]'))->not->toBeNull();
     });
 
@@ -192,7 +192,10 @@ describe('足す', function (): void {
         '品名 50 字' => [['name' => str_repeat('弁', 50)]],
         '値段 0' => [['unit_price' => '0']],
         '値段 100,000' => [['unit_price' => '100000']],
+        '値段 100,000（区切りつき）' => [['unit_price' => '100,000']],
         '並び順 9999' => [['sort_order' => '9999']],
+        '並び順 9,999' => [['sort_order' => '9,999']],
+        '品名に絵文字の ZWJ' => [['name' => "家族\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}弁当"]],
     ]);
 
     it('送られた店の id は使わず、文脈の店に作る', function (): void {
@@ -220,6 +223,10 @@ describe('入力の断り', function (): void {
         '品名が 51 字' => [['name' => str_repeat('弁', 51)], 'name', '品名は 50 字までにしてください'],
         '品名に改行' => [['name' => "唐揚げ\n弁当"], 'name', '品名は 1 行で入れてください'],
         '品名にタブ' => [['name' => "唐揚げ\t弁当"], 'name', '品名は 1 行で入れてください'],
+        '品名に行の区切り（U+2028）' => [['name' => "唐揚げ\u{2028}弁当"], 'name', '品名は 1 行で入れてください'],
+        '品名に段落の区切り（U+2029）' => [['name' => "唐揚げ\u{2029}弁当"], 'name', '品名は 1 行で入れてください'],
+        '品名に向きの上書き（U+202E）' => [['name' => "唐揚げ\u{202E}弁当"], 'name', '品名は 1 行で入れてください'],
+        '品名に向きの分離（U+2066）' => [['name' => "唐揚げ\u{2066}弁当"], 'name', '品名は 1 行で入れてください'],
         '品名が配列' => [['name' => ['唐揚げ']], 'name', '品名を入れてください'],
         '値段が空' => [['unit_price' => ''], 'unit_price', '値段を入れてください'],
         '値段が漢数字' => [['unit_price' => '六百五十'], 'unit_price', '値段を数字で入れてください'],
@@ -228,18 +235,23 @@ describe('入力の断り', function (): void {
         '値段が 100,001' => [['unit_price' => '100001'], 'unit_price', '値段は 0〜100,000 円にしてください'],
         '値段が 1,000,000' => [['unit_price' => '1,000,000'], 'unit_price', '値段は 0〜100,000 円にしてください'],
         '値段が配列' => [['unit_price' => ['650']], 'unit_price', '値段を数字で入れてください'],
+        '値段の区切りが 3 桁ごとでない（1,2,3）' => [['unit_price' => '1,2,3'], 'unit_price', '値段を数字で入れてください'],
+        '値段の区切りが 3 桁ごとでない（12,00）' => [['unit_price' => '12,00'], 'unit_price', '値段を数字で入れてください'],
+        '値段の頭が区切り' => [['unit_price' => ',650'], 'unit_price', '値段を数字で入れてください'],
+        '値段の頭が 0 の区切り（0,650）' => [['unit_price' => '0,650'], 'unit_price', '値段を数字で入れてください'],
         '税の区分が無い値' => [['tax_category' => 'ALCOHOL'], 'tax_category', '税の区分を選んでください'],
         '税の区分が小文字' => [['tax_category' => 'reduced'], 'tax_category', '税の区分を選んでください'],
         '並び順が 10000' => [['sort_order' => '10000'], 'sort_order', '並び順は 0〜9999 の数字で入れてください'],
         '並び順が負' => [['sort_order' => '-1'], 'sort_order', '並び順は 0〜9999 の数字で入れてください'],
+        '並び順の区切りが 3 桁ごとでない（1,0）' => [['sort_order' => '1,0'], 'sort_order', '並び順は 0〜9999 の数字で入れてください'],
     ]);
 
     it('直すときも同じく断り、品目を変えない', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '唐揚げ弁当', 'unit_price' => 650]);
-        $edit = route('kitchen.menu.edit', ['item' => $item->id]);
+        $edit = route('kitchen.menu.edit', ['menuItem' => $item->id]);
 
         $this->from($edit)
-            ->put(route('kitchen.menu.update', ['item' => $item->id]), menuTestInput(['unit_price' => '六百五十']))
+            ->put(route('kitchen.menu.update', ['menuItem' => $item->id]), menuTestInput(['unit_price' => '六百五十']))
             ->assertRedirect($edit)
             ->assertSessionHasErrors(['unit_price' => '値段を数字で入れてください']);
 
@@ -260,8 +272,8 @@ describe('直す', function (): void {
     it('直す画面はいまの値を出し、PUT で送る', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'unit_price' => 700, 'tax_category' => TaxCategory::Standard, 'sort_order' => 3]);
 
-        $dom = menuTestDom((string) $this->get(route('kitchen.menu.edit', ['item' => $item->id]))->assertStatus(200)->getContent());
-        $form = route('kitchen.menu.update', ['item' => $item->id]);
+        $dom = menuTestDom((string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
+        $form = route('kitchen.menu.update', ['menuItem' => $item->id]);
 
         expect($dom->querySelector('form[action="'.$form.'"] input[name="_method"]')?->getAttribute('value'))->toBe('PUT')
             ->and($dom->querySelector('#f-name')?->getAttribute('value'))->toBe('焼き鮭弁当')
@@ -269,13 +281,13 @@ describe('直す', function (): void {
             ->and($dom->querySelector('#f-sort_order')?->getAttribute('value'))->toBe('3')
             ->and($dom->querySelector('option[value="STANDARD"]')?->hasAttribute('selected'))->toBeTrue()
             // 消すの form は直すと同じ URL に DELETE で送る
-            ->and($dom->querySelector('input[name="_method"][value="DELETE"]')?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.menu.destroy', ['item' => $item->id]));
+            ->and($dom->querySelector('input[name="_method"][value="DELETE"]')?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.menu.destroy', ['menuItem' => $item->id]));
     });
 
     it('品目を書き換え、変えた列を監査に書いて一覧へ戻す', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '唐揚げ弁当', 'unit_price' => 650, 'sort_order' => 1]);
 
-        $this->put(route('kitchen.menu.update', ['item' => $item->id]), menuTestInput(['unit_price' => '680']))
+        $this->put(route('kitchen.menu.update', ['menuItem' => $item->id]), menuTestInput(['unit_price' => '680']))
             ->assertRedirect(route('kitchen.menu'));
 
         expect($item->refresh()->unit_price)->toBe(680)
@@ -284,10 +296,25 @@ describe('直す', function (): void {
         expect(menuTestAudit('menu_item.updated', $this->owner, $item)->metadata)->toBe(['detail' => ['changed' => ['unit_price']]]);
     });
 
+    it('税の区分を送らなければ断り、標準税率の品目を軽減税率に変えない', function (): void {
+        $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'unit_price' => 700, 'tax_category' => TaxCategory::Standard]);
+        $edit = route('kitchen.menu.edit', ['menuItem' => $item->id]);
+        $input = menuTestInput(['name' => '焼き鮭弁当', 'unit_price' => '700']);
+        unset($input['tax_category']);
+
+        $this->from($edit)
+            ->put(route('kitchen.menu.update', ['menuItem' => $item->id]), $input)
+            ->assertRedirect($edit)
+            ->assertSessionHasErrors(['tax_category' => '税の区分を選んでください']);
+
+        expect($item->refresh()->tax_category)->toBe(TaxCategory::Standard)
+            ->and(AuditLog::query()->count())->toBe(0);
+    });
+
     it('何も変えずに送り直しても、監査を書かない', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '唐揚げ弁当', 'unit_price' => 650, 'sort_order' => 1]);
 
-        $this->put(route('kitchen.menu.update', ['item' => $item->id]), menuTestInput())
+        $this->put(route('kitchen.menu.update', ['menuItem' => $item->id]), menuTestInput())
             ->assertRedirect(route('kitchen.menu'));
 
         expect(AuditLog::query()->count())->toBe(0);
@@ -298,7 +325,7 @@ describe('消す', function (): void {
     it('soft delete にし、監査を書き、一覧から外す', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '朴葉みそ弁当']);
 
-        $this->delete(route('kitchen.menu.destroy', ['item' => $item->id]))
+        $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))
             ->assertRedirect(route('kitchen.menu'));
 
         // 行は残る（soft delete）
@@ -307,8 +334,8 @@ describe('消す', function (): void {
         expect(menuTestAudit('menu_item.deleted', $this->owner, $item)->metadata)->toBeNull();
 
         $this->get('/kitchen/menu')->assertStatus(200)->assertDontSee('朴葉みそ弁当');
-        $this->get(route('kitchen.menu.edit', ['item' => $item->id]))->assertStatus(404);
-        $this->delete(route('kitchen.menu.destroy', ['item' => $item->id]))->assertStatus(404);
+        $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(404);
+        $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))->assertStatus(404);
         expect(AuditLog::query()->count())->toBe(1);
     });
 });
@@ -317,12 +344,12 @@ describe('出す／休み', function (): void {
     it('休みにし、監査を書き、知らせと前に戻す「取り消す」を出す', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '朴葉みそ弁当']);
 
-        $this->post(route('kitchen.menu.rest', ['item' => $item->id]), ['serve' => '0'])
+        $this->post(route('kitchen.menu.rest', ['menuItem' => $item->id]), ['serve' => '0'])
             ->assertRedirect(route('kitchen.menu'))
             ->assertSessionHas('notice', [
                 'for' => 'menu-item-'.$item->id,
                 'text' => '朴葉みそ弁当を休みにしました',
-                'undo' => route('kitchen.menu.rest', ['item' => $item->id, 'serve' => 1]),
+                'undo' => route('kitchen.menu.rest', ['menuItem' => $item->id, 'serve' => 1]),
                 'tone' => 'quiet',
             ]);
 
@@ -333,13 +360,13 @@ describe('出す／休み', function (): void {
         // 一覧の、その品目の切り替えの下に知らせが出る
         $dom = menuTestDom((string) $this->get('/kitchen/menu')->assertStatus(200)->getContent());
         expect(trim((string) $dom->querySelector('.notice .grow')?->textContent))->toBe('朴葉みそ弁当を休みにしました')
-            ->and($dom->querySelector('.notice form')?->getAttribute('action'))->toBe(route('kitchen.menu.rest', ['item' => $item->id, 'serve' => 1]));
+            ->and($dom->querySelector('.notice form')?->getAttribute('action'))->toBe(route('kitchen.menu.rest', ['menuItem' => $item->id, 'serve' => 1]));
     });
 
     it('「取り消す」（URL の serve=1）で出す形に戻す', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '朴葉みそ弁当', 'is_resting' => true]);
 
-        $this->post(route('kitchen.menu.rest', ['item' => $item->id, 'serve' => 1]))
+        $this->post(route('kitchen.menu.rest', ['menuItem' => $item->id, 'serve' => 1]))
             ->assertRedirect(route('kitchen.menu'))
             ->assertSessionHas('notice.text', '朴葉みそ弁当を出しました')
             ->assertSessionHas('notice.tone', 'ok');
@@ -351,18 +378,39 @@ describe('出す／休み', function (): void {
     it('もう休みの品目を休みにしても、監査を増やさない', function (): void {
         $item = menuTestItem($this->kitchen);
 
-        $this->post(route('kitchen.menu.rest', ['item' => $item->id]), ['serve' => '0'])->assertRedirect(route('kitchen.menu'));
-        $this->post(route('kitchen.menu.rest', ['item' => $item->id]), ['serve' => '0'])->assertRedirect(route('kitchen.menu'));
+        $this->post(route('kitchen.menu.rest', ['menuItem' => $item->id]), ['serve' => '0'])->assertRedirect(route('kitchen.menu'));
+        $this->post(route('kitchen.menu.rest', ['menuItem' => $item->id]), ['serve' => '0'])->assertRedirect(route('kitchen.menu'));
 
         expect($item->refresh()->is_resting)->toBeTrue()
             ->and(AuditLog::query()->count())->toBe(1);
+    });
+
+    it('もうその形だった（古いタブ）ときは、知らせだけ出して「取り消す」を出さない', function (): void {
+        $item = menuTestItem($this->kitchen, ['name' => '朴葉みそ弁当', 'is_resting' => true]);
+
+        $this->post(route('kitchen.menu.rest', ['menuItem' => $item->id]), ['serve' => '0'])
+            ->assertRedirect(route('kitchen.menu'))
+            ->assertSessionHas('notice', [
+                'for' => 'menu-item-'.$item->id,
+                'text' => '朴葉みそ弁当を休みにしました',
+                'undo' => null,
+                'tone' => 'quiet',
+            ]);
+
+        expect($item->refresh()->is_resting)->toBeTrue()
+            ->and(AuditLog::query()->count())->toBe(0);
+
+        // 一覧の知らせに「取り消す」の form が無い（押しても休みだった品目を出す形にしない）
+        $dom = menuTestDom((string) $this->get('/kitchen/menu')->assertStatus(200)->getContent());
+        expect(trim((string) $dom->querySelector('.notice .grow')?->textContent))->toBe('朴葉みそ弁当を休みにしました')
+            ->and($dom->querySelector('.notice form'))->toBeNull();
     });
 
     it('serve が 0 か 1 でなければ断る', function (mixed $serve): void {
         $item = menuTestItem($this->kitchen);
 
         $this->from('/kitchen/menu')
-            ->post(route('kitchen.menu.rest', ['item' => $item->id]), $serve === null ? [] : ['serve' => $serve])
+            ->post(route('kitchen.menu.rest', ['menuItem' => $item->id]), $serve === null ? [] : ['serve' => $serve])
             ->assertRedirect('/kitchen/menu')
             ->assertSessionHasErrors('serve');
 
@@ -380,10 +428,10 @@ describe('ほかの店の品目', function (): void {
     it('直す画面・直す・消す・休みは 404 で、品目も監査も変えない', function (): void {
         $other = menuTestItem($this->otherKitchen, ['name' => 'よその店の弁当', 'unit_price' => 900]);
 
-        $this->get(route('kitchen.menu.edit', ['item' => $other->id]))->assertStatus(404)->assertDontSee('よその店の弁当');
-        $this->put(route('kitchen.menu.update', ['item' => $other->id]), menuTestInput(['unit_price' => '1']))->assertStatus(404);
-        $this->post(route('kitchen.menu.rest', ['item' => $other->id]), ['serve' => '0'])->assertStatus(404);
-        $this->delete(route('kitchen.menu.destroy', ['item' => $other->id]))->assertStatus(404);
+        $this->get(route('kitchen.menu.edit', ['menuItem' => $other->id]))->assertStatus(404)->assertDontSee('よその店の弁当');
+        $this->put(route('kitchen.menu.update', ['menuItem' => $other->id]), menuTestInput(['unit_price' => '1']))->assertStatus(404);
+        $this->post(route('kitchen.menu.rest', ['menuItem' => $other->id]), ['serve' => '0'])->assertStatus(404);
+        $this->delete(route('kitchen.menu.destroy', ['menuItem' => $other->id]))->assertStatus(404);
 
         $other = menuTestItems()->findOrFail($other->id);
         expect($other->unit_price)->toBe(900)
@@ -400,9 +448,9 @@ describe('CSRF', function (): void {
         $this->app['env'] = 'local';
 
         $this->post('/kitchen/menu', menuTestInput(['name' => '新しい弁当']))->assertStatus(419);
-        $this->put(route('kitchen.menu.update', ['item' => $item->id]), menuTestInput(['unit_price' => '1']))->assertStatus(419);
-        $this->post(route('kitchen.menu.rest', ['item' => $item->id]), ['serve' => '0'])->assertStatus(419);
-        $this->delete(route('kitchen.menu.destroy', ['item' => $item->id]))->assertStatus(419);
+        $this->put(route('kitchen.menu.update', ['menuItem' => $item->id]), menuTestInput(['unit_price' => '1']))->assertStatus(419);
+        $this->post(route('kitchen.menu.rest', ['menuItem' => $item->id]), ['serve' => '0'])->assertStatus(419);
+        $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))->assertStatus(419);
 
         $item->refresh();
         expect(menuTestItems()->count())->toBe(1)

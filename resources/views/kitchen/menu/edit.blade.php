@@ -15,7 +15,7 @@
 @section('back_label', 'メニュー')
 
 @section('content')
-    <x-action-form :action="$item === null ? route('kitchen.menu.store') : route('kitchen.menu.update', ['item' => $item->id])" submit="保存する" class="content">
+    <x-action-form :action="$item === null ? route('kitchen.menu.store') : route('kitchen.menu.update', ['menuItem' => $item->id])" submit="保存する" class="content">
         @if ($item !== null)
             @method('PUT')
         @endif
@@ -36,7 +36,7 @@
     </x-action-form>
 
     @if ($item !== null)
-        <x-confirm-twice :action="route('kitchen.menu.destroy', ['item' => $item->id])" label="この弁当を消す" confirm="もう一度押すと消します" variant="outline">
+        <x-confirm-twice :action="route('kitchen.menu.destroy', ['menuItem' => $item->id])" label="この弁当を消す" confirm="もう一度押すと消します" variant="outline">
             @method('DELETE')
         </x-confirm-twice>
     @endif

@@ -23,9 +23,9 @@
                     <div class="grow">
                         <span class="name">{{ $item->name }}</span>
                         <span class="meta"><span class="num">{{ number_format($item->unit_price) }}</span>円</span>
-                        <x-toggle-form :action="route('kitchen.menu.rest', ['item' => $item->id])" name="serve" :label="$item->name.'を出す'" :checked="! $item->is_resting" :notice="'menu-item-'.$item->id" />
+                        <x-toggle-form :action="route('kitchen.menu.rest', ['menuItem' => $item->id])" name="serve" :label="$item->name.'を出す'" :checked="! $item->is_resting" :notice="'menu-item-'.$item->id" />
                     </div>
-                    <x-button variant="text" :href="route('kitchen.menu.edit', ['item' => $item->id])">直す<span class="sr">（{{ $item->name }}）</span></x-button>
+                    <x-button variant="text" :href="route('kitchen.menu.edit', ['menuItem' => $item->id])">直す<span class="sr">（{{ $item->name }}）</span></x-button>
                 </li>
             @endforeach
         </ul>

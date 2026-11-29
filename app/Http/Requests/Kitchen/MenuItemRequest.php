@@ -12,13 +12,16 @@ use Illuminate\Validation\Rule;
 /**
  * 品目の追加と直しの入力（設計書 §6-2 K-5）。
  * 品名は前後の空白を落として 1〜50 字・1 行。値段は円の整数（税込）で 0〜100,000。
- * 税の区分は送られなければ飲食料品（REDUCED）。並び順は空なら 0。
+ * 税の区分は、足すときだけ送られなければ飲食料品（REDUCED）。直すときは必須（黙って税率を変えない）。並び順は空なら 0。
  * 店の id は受けない（店は文脈で決まる・§11-1）。
  */
 final class MenuItemRequest extends FormRequest
 {
     /** 品名の長さ */
     private const int NAME_MAX = 50;
+
+    /** 1 行の名前で断る字（制御文字・行と段落の区切り・向きの上書き）。ZWJ は絵文字に要るので通す。 */
+    private const string NAME_FORBIDDEN = '/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
 
     public function authorize(): bool
     {
@@ -31,8 +34,8 @@ final class MenuItemRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // 改行・タブなどの制御文字は断る（1 行の品名にする）
-            'name' => ['required', 'string', 'max:'.self::NAME_MAX, 'not_regex:/\p{Cc}/u'],
+            // 改行・タブ・行の区切り・向きの上書きは断る（1 行の品名にする）
+            'name' => ['required', 'string', 'max:'.self::NAME_MAX, 'not_regex:'.self::NAME_FORBIDDEN],
             // 符号・小数・空白を通さないように、数字だけかを先に見る
             'unit_price' => ['required', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,100000'],
             'tax_category' => ['required', Rule::enum(TaxCategory::class)],
@@ -76,6 +79,7 @@ final class MenuItemRequest extends FormRequest
 
     /**
      * 品名の前後の空白を落とす。値段と並び順は全角の数字と桁の区切り（, ，）を直してから見る。
+     * 税の区分の既定は足すときだけ入れる（直すときに入れると、標準税率の品目が黙って軽減税率になる）。
      */
     protected function prepareForValidation(): void
     {
@@ -93,7 +97,7 @@ final class MenuItemRequest extends FormRequest
             }
         }
 
-        if (! $this->has('tax_category')) {
+        if ($this->route('menuItem') === null && ! $this->has('tax_category')) {
             $merge['tax_category'] = TaxCategory::Reduced->value;
         }
 
@@ -101,10 +105,13 @@ final class MenuItemRequest extends FormRequest
     }
 
     /**
-     * 全角の数字を半角にし、桁の区切りと前後の空白を落とす。
+     * 全角の数字を半角にし、前後の空白を落とす。桁の区切りは 3 桁ごとの形（1,200・1,000,000）のときだけ落とす。
+     * それ以外の位置の区切り（1,2,3 など）は残して、数字の検査で断る。
      */
     private static function digits(string $value): string
     {
-        return str_replace([',', '，'], '', mb_convert_kana(JpText::trim($value), 'n', 'UTF-8'));
+        $value = str_replace('，', ',', mb_convert_kana(JpText::trim($value), 'n', 'UTF-8'));
+
+        return preg_match('/\A[1-9][0-9]{0,2}(,[0-9]{3})+\z/', $value) === 1 ? str_replace(',', '', $value) : $value;
     }
 }

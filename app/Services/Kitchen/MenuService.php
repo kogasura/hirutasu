@@ -79,15 +79,15 @@ final class MenuService
     }
 
     /**
-     * 休みにする（true）か、出す（false）。
+     * 休みにする（true）か、出す（false）。変えたら true、もうその形なら何も書かずに false。
      */
-    public function setResting(KitchenAccount $actor, MenuItem $item, bool $resting): MenuItem
+    public function setResting(KitchenAccount $actor, MenuItem $item, bool $resting): bool
     {
-        return DB::transaction(function () use ($actor, $item, $resting): MenuItem {
+        return DB::transaction(function () use ($actor, $item, $resting): bool {
             $locked = self::lock($item);
 
             if ($locked->is_resting === $resting) {
-                return $locked;
+                return false;
             }
 
             $locked->forceFill(['is_resting' => $resting]);
@@ -95,7 +95,7 @@ final class MenuService
 
             $this->write($actor, $resting ? 'menu_item.rested' : 'menu_item.resumed', $locked);
 
-            return $locked;
+            return true;
         });
     }
 
