@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Domain\Text\JpText;
+use App\Mail\Ops\PasswordResetMail;
 use App\Models\Concerns\GuardsStateColumns;
 use App\Models\Concerns\StoresDatesInUtc;
 use App\Models\Contracts\HasStateColumns;
@@ -14,6 +15,8 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Mail;
+use SensitiveParameter;
 
 /**
  * 運営者（設計書 §10-3・§11-5）。guard は operator。
@@ -52,6 +55,19 @@ class Operator extends Authenticatable implements HasStateColumns
     public static function emailTaken(string $email): bool
     {
         return static::query()->where('email', JpText::trim($email))->exists();
+    }
+
+    /**
+     * 再設定のリンク（/ops/reset?token=…&email=…）のメールをキューに積む（設計書 §11-5 の 4）。
+     * broker（operators）が token を作ってから呼ぶ。token とリンクはログに出さない。
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification(#[SensitiveParameter] $token): void
+    {
+        $url = route('public.ops.reset', ['token' => $token, 'email' => $this->email]);
+
+        Mail::to($this->email)->queue(new PasswordResetMail($url));
     }
 
     public function stateColumns(): array
