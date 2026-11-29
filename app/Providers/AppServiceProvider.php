@@ -7,9 +7,11 @@ namespace App\Providers;
 use App\Support\Crypto\PiiCrypto;
 use App\Support\Crypto\PiiKeys;
 use App\Support\Crypto\Tokens;
+use App\Support\Kitchen\KitchenContextInJobs;
 use App\Support\Mail\ResendClientFactory;
 use App\Support\ProductionEnvCheck;
 use App\Support\RateLimits;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Mail\Transport\ResendTransport;
 use Illuminate\Support\Facades\DB;
@@ -70,6 +72,9 @@ class AppServiceProvider extends ServiceProvider
         DB::prohibitDestructiveCommands($this->app->isProduction());
 
         RateLimits::define();
+
+        // ジョブは店の文脈の無い状態から始める（sync の接続と dispatchSync でも）。
+        KitchenContextInJobs::register($this->app, $this->app->make(Dispatcher::class));
 
         // Resend の送り手を、打ち切りの時間を付けた client で作り直す（ResendClientFactory）。
         Mail::extend('resend', function (array $config): ResendTransport {
