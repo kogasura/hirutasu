@@ -18,6 +18,7 @@ uses(RefreshDatabase::class);
 | 店 A のオーナーでログインして、
 |   (a) 行の id を受ける route に店 B の行の id を入れると 404。
 |   (b) 店 A の GET の応答に、店 B の印（品名・受取番号・住所など）が出ない。
+|       開けたとみなすのは 200 だけ。3xx（ログインへ戻すなど）は落とす。戻すのが正しい GET は CROSS_KITCHEN_REDIRECTS に名前で書く。
 |
 | route の引数ごとに「行を作る関数」を tests/Guard/CrossKitchen/*.php に登録する（機能の PR ごとにファイルを 1 つ足す）。
 | ファイルは [引数の名前 => 関数] を返す。関数は店を受けて、その店の行を作り、次を返す:
@@ -25,8 +26,14 @@ uses(RefreshDatabase::class);
 |   marks: 応答に出たら漏れとみなす字（品名・受取番号・住所など）
 |   row:   行の id か（省くと true）。日付などの店の物でない値は false にして (a) から外す
 | 行は kitchen_id を渡して作る（作る間は店の文脈を張らない）。
+| 契約: 店 A の印と店 B の印は 1 つも重ならない（重なると (b) が漏れを見分けられない）。テストで確かめる。
 | 引数があるのに登録が無い route は落とす。
+| 入れ子の引数（scopeBindings の親子・例: {site}/{order} の order は site の物）は、今の登録の形では表せない。
+| 引数ごとに別の行を作るので、親子が合わない。入れ子の route が出る PR で、親を受けて子を作る形に広げる。
 */
+
+/** (b) で 200 でなくてよい GET の route の名前（戻すのが正しい物だけ）。今は無い。 */
+const CROSS_KITCHEN_REDIRECTS = [];
 
 /**
  * 登録した行を作る関数（引数の名前 → 関数）。
@@ -125,6 +132,12 @@ it('kitchen.* の route の引数は全部、行を作る関数が登録して�
     expect($missing)->toBe([]);
 });
 
+it('登録した関数が返す店 A の印と店 B の印は 1 つも重ならない', function (): void {
+    $marks = fn (array $rows): array => array_merge(...array_values(array_map(fn (array $row): array => $row['marks'], $rows)));
+
+    expect(array_values(array_intersect($marks($this->rowsA), $marks($this->rowsB))))->toBe([]);
+});
+
 it('(a) 行の id を受ける route に店 B の行の id を入れると 404', function (): void {
     $leaks = [];
 
@@ -165,9 +178,11 @@ it('(b) 店 A の GET の応答に店 B の印が出ない', function (): void {
 
         $response = $this->actingAs($this->ownerA, 'kitchen')->get(route((string) $route->getName(), $values));
 
-        // 店 A の行で開けないと、印が出ないことを確かめられない
-        if ($response->getStatusCode() >= 400) {
-            $leaks[] = RouteList::label($route).' が店 A の行で '.$response->getStatusCode();
+        // 店 A の行で開けないと、印が出ないことを確かめられない。開けたとみなすのは 200 だけ（ログインへ戻すのも落とす）
+        if ($response->getStatusCode() !== 200
+            && ! in_array($route->getName(), CROSS_KITCHEN_REDIRECTS, true)) {
+            $location = $response->headers->get('Location');
+            $leaks[] = RouteList::label($route).' が店 A の行で '.$response->getStatusCode().($location !== null ? ' → '.$location : '');
 
             continue;
         }

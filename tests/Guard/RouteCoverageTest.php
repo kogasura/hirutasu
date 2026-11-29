@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\FailClosedThrottleRequests;
 use App\Http\Middleware\SetKitchenContext;
 use App\Models\KitchenAccount;
 use App\Support\Kitchen\KitchenContext;
@@ -15,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Route as RouteFacade;
 use Tests\Support\RouteList;
 
 uses(RefreshDatabase::class);
@@ -27,6 +29,9 @@ uses(RefreshDatabase::class);
 | 4. kitchen.* の入力（route の引数と FormRequest の規則）に店の id が無い。
 |    規則は、本物の要求に近い形（route の引数・ログインのオーナー・店の文脈）で作る。DB はオーナーを作るのに使う。
 | 5. GET・HEAD 以外は全部 CSRF の検査（PreventRequestForgery）を通る。
+| 6. public.* の route に throttle（FailClosedThrottleRequests）が付く。外すのは決めた route だけ。
+| 7. どの route も、URI の引数に例の値を入れて引くと自分に当たる（先の route のワイルドカードに吸われない）。
+| 公開の入口が悪いトークンに一律で 404 を返す検査は、最初のトークンの入口（QR・注文）の PR で足す。
 */
 
 /** 組の名前の頭 */
@@ -34,6 +39,12 @@ const ROUTE_COVERAGE_GROUPS = ['public.', 'kitchen.', 'ops.'];
 
 /** CSRF の検査を外してよい route の名前。外すのは Stripe の Webhook だけ（M3 で public.stripe.webhook を足す）。 */
 const ROUTE_COVERAGE_CSRF_EXEMPT = [];
+
+/** throttle を外してよい公開の route の名前。/health は監視の口。public.dev.* は手元（APP_ENV=local）だけの見本の部品。 */
+const ROUTE_COVERAGE_THROTTLE_EXEMPT = ['public.health', 'public.dev.ui', 'public.dev.ui.send'];
+
+/** 吸い込みの検査で URI の引数に入れる例の値。形の決まり（where）に合う最初の物を使う。 */
+const ROUTE_COVERAGE_SAMPLE_VALUES = ['1', 'sample', 'Sample0123456789abcdef', '2026-11-30'];
 
 /**
  * route に効く middleware（別名と組を解き、外した物を除いた後）。
@@ -98,6 +109,29 @@ function routeCoverageRules(Route $route, string $class, KitchenAccount $account
     }
 
     return is_array($rules) ? $rules : [];
+}
+
+/** URI の引数に例の値を入れた道。where に合う例が無ければ null。 */
+function routeCoverageSampleUri(Route $route): ?string
+{
+    $uri = $route->uri();
+
+    foreach ($route->parameterNames() as $name) {
+        $pattern = $route->wheres[$name] ?? null;
+        $values = array_filter(
+            ROUTE_COVERAGE_SAMPLE_VALUES,
+            fn (string $value): bool => ! is_string($pattern) || preg_match('#^(?:'.$pattern.')$#u', $value) === 1,
+        );
+        $value = array_values($values)[0] ?? null;
+
+        if ($value === null) {
+            return null;
+        }
+
+        $uri = (string) preg_replace('#\{'.preg_quote($name, '#').'\??\}#', $value, $uri);
+    }
+
+    return '/'.ltrim($uri, '/');
 }
 
 beforeEach(function (): void {
@@ -256,4 +290,54 @@ it('GET・HEAD 以外の route は全部 CSRF の検査を通る。外すのは�
             expect(in_array(trim((string) $path, '/'), $exemptUris, true))->toBeTrue("{$class} が {$path} を外している");
         }
     }
+});
+
+it('public.* の route に throttle（FailClosedThrottleRequests）が付く。外すのは決めた route だけ', function (): void {
+    $missing = [];
+
+    foreach (RouteList::in('public.') as $route) {
+        if (in_array($route->getName(), ROUTE_COVERAGE_THROTTLE_EXEMPT, true)) {
+            continue;
+        }
+
+        $throttles = array_filter(
+            routeCoverageMiddleware($route),
+            fn (string $item): bool => str_contains($item, ':')
+                && is_a(routeCoverageMiddlewareClass($item), FailClosedThrottleRequests::class, true),
+        );
+
+        if ($throttles === []) {
+            $missing[] = RouteList::label($route);
+        }
+    }
+
+    expect($missing)->toBe([]);
+});
+
+it('どの route も、引数に例の値を入れて引くと自分に当たる（ほかの route に吸われない）', function (): void {
+    $swallowed = [];
+
+    foreach (RouteList::all() as $route) {
+        $uri = routeCoverageSampleUri($route);
+
+        if ($uri === null) {
+            $swallowed[] = RouteList::label($route).' の引数に合う例の値が無い（ROUTE_COVERAGE_SAMPLE_VALUES に足す）';
+
+            continue;
+        }
+
+        try {
+            $matched = RouteFacade::getRoutes()->match(Request::create($uri, RouteList::method($route)));
+        } catch (Throwable $e) {
+            $swallowed[] = RouteList::label($route).' を '.$uri.' で引けない: '.$e::class;
+
+            continue;
+        }
+
+        if ($matched !== $route) {
+            $swallowed[] = RouteList::label($route).' の '.$uri.' が '.RouteList::label($matched).' に当たる';
+        }
+    }
+
+    expect($swallowed)->toBe([]);
 });
