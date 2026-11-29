@@ -39,3 +39,26 @@ docker compose run --rm app composer check
 ```
 
 テストは DB の `hirutasu_test` を使う（SQLite は使わない）。
+
+## CI
+
+GitHub Actions（`.github/workflows/ci.yml`）が、PR ごとと main への push で回る。
+手元と同じ入れ物（`compose.yaml` の `app` と `db`）を使い、次の順に走る。
+
+1. 秘密の検出（gitleaks）。全部の履歴を調べる。設定は `.gitleaks.toml`
+2. 整形の検査・静的解析・テスト（`composer check`）
+
+手元で同じことを叩くには、次のとおり。
+
+```sh
+# 整形の検査・静的解析・テスト
+docker compose run --rm app composer check
+
+# 秘密の検出（全部の履歴。--redact でログに秘密の値を出さない）
+docker run --rm -v "$PWD:/repo" \
+  zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+  git --config /repo/.gitleaks.toml --redact --no-banner --no-color --verbose /repo
+```
+
+gitleaks は、リポジトリの元の作業ツリーで叩く（git の worktree の中では、入れ物から履歴が見えない）。
+出力が `0 commits scanned.` なら、何も調べられていない。

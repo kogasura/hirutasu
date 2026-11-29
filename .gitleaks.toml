@@ -1,0 +1,12 @@
+# gitleaks（秘密の検出）の設定。CI と手元で使う（README.md の「CI」）。
+# gitleaks の既定の決まりをそのまま使う。
+#
+# 除外（allowlist）は今は無い。
+# 手元だけのパスワード（compose.yaml・phpunit.xml・.env.example の hirutasu・root）は、
+# 既定の決まりでは当たらなかった（gitleaks v8.30.1・全部の履歴で確かめた）。
+# 当たる物が出て、それが本物の秘密でないと確かめたときだけ、その所だけを足し、理由を書く。
+
+title = "hirutasu"
+
+[extend]
+useDefault = true
