@@ -132,6 +132,14 @@ it('メンテ中の 503 にも守りのヘッダが付き、残させない', fu
     assertNoStore($response);
 });
 
+it('/health の返事にも守りのヘッダが付き、残させない', function (): void {
+    // 心拍が無いので 503 を返すが、ヘッダは状態によらず付く
+    $response = $this->get('/health')->assertStatus(503);
+
+    assertSecurityHeaders($response);
+    assertNoStore($response);
+});
+
 it('大きすぎる POST の 413 にも守りのヘッダが付く', function (): void {
     $response = $this->call('POST', '/', server: ['CONTENT_LENGTH' => (string) (PHP_INT_MAX)])
         ->assertStatus(413);
