@@ -8,6 +8,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Mail\SentMessage;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Jobs\SyncJob;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Symfony\Component\Mime\Email;
@@ -101,4 +102,19 @@ it('ジョブが失敗したら Log::critical に残し、例外の文を書か�
                 'connection' => 'database',
                 'exception' => RuntimeException::class,
             ]);
+});
+
+it('トランザクションの中で呼ばれたら、消えても残るように Log::critical にも書く', function (): void {
+    config(['hirutasu.alert_email' => 'ops@hirutasu.web7.tokyo']);
+    Mail::fake();
+    Log::spy();
+
+    DB::transaction(function (): void {
+        Alert::send('件名', '本文');
+    });
+
+    Log::shouldHaveReceived('critical')
+        ->withArgs(fn (string $message): bool => str_contains($message, 'トランザクションの中'))
+        ->once();
+    Mail::assertQueued(AlertMail::class);
 });

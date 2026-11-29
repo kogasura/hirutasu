@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Mail\AlertMail;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -16,6 +17,8 @@ use Throwable;
  * - 件名と本文に PII（呼び名・電話・メール）・IP・鍵・トークンを入れない。
  *   キューの表には暗号にして積むが、ログにはそのまま残る。
  * - アラートが本業を落とさない。送れないときは Log::critical に残し、例外を外へ出さない。
+ * - トランザクションの外で呼ぶ。中で呼ぶと、キューの行もその tx に入り、戻したときにアラートごと消える。
+ *   中で呼ばれたときは、消えても残るように先に Log::critical にも書く。
  */
 final class Alert
 {
@@ -30,6 +33,13 @@ final class Alert
             ]);
 
             return;
+        }
+
+        if (DB::transactionLevel() > 0) {
+            Log::critical('トランザクションの中でアラートを積みます（戻すと消えます）。', [
+                'subject' => $subject,
+                'body' => $body,
+            ]);
         }
 
         try {

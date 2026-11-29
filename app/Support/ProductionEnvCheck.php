@@ -41,7 +41,6 @@ final class ProductionEnvCheck
      */
     private const array REQUIRED = [
         'services.resend.key' => 'RESEND_API_KEY',
-        'mail.from.address' => 'MAIL_FROM_ADDRESS',
     ];
 
     /**
@@ -50,6 +49,7 @@ final class ProductionEnvCheck
      * @var array<string, string>
      */
     private const array EMAILS = [
+        'mail.from.address' => 'MAIL_FROM_ADDRESS',
         'hirutasu.alert_email' => 'ALERT_EMAIL',
         'hirutasu.operator_notify_email' => 'OPERATOR_NOTIFY_EMAIL',
     ];
@@ -103,6 +103,9 @@ final class ProductionEnvCheck
             $value = $config->get($configKey);
             if (! is_string($value) || filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
                 $problems[] = "{$env} をメールアドレスの形で書いてください。";
+            } elseif (self::isExampleDomain($value)) {
+                // .env.example の hello@example.com を写したままだと、Resend が断って全部のメールが落ちる。
+                $problems[] = "{$env} が例の住所（example.com など）のままです。";
             }
         }
 
@@ -143,5 +146,25 @@ final class ProductionEnvCheck
             '本番の設定が足りないので起動を止めました（'.count($problems).' 件）。'
             .PHP_EOL.'- '.implode(PHP_EOL.'- ', $problems)
         );
+    }
+
+    /**
+     * 例示や試験のためのドメイン（RFC 2606・RFC 6761）か。
+     */
+    private static function isExampleDomain(string $email): bool
+    {
+        $domain = strtolower(substr($email, (int) strrpos($email, '@') + 1));
+
+        if (in_array($domain, ['example.com', 'example.net', 'example.org', 'example.jp', 'localhost'], true)) {
+            return true;
+        }
+
+        foreach (['.example', '.test', '.invalid', '.localhost', '.example.com', '.example.jp'] as $suffix) {
+            if (str_ends_with($domain, $suffix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

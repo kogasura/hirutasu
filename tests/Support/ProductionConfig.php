@@ -35,9 +35,9 @@ final class ProductionConfig
             'hirutasu.launched' => false,
             'mail.default' => 'resend',
             'services.resend.key' => 'resend-test-key-not-secret',
-            'mail.from.address' => 'noreply@hirutasu.example.jp',
-            'hirutasu.alert_email' => 'alert@hirutasu.example.jp',
-            'hirutasu.operator_notify_email' => 'operator@hirutasu.example.jp',
+            'mail.from.address' => 'noreply@hirutasu.web7.tokyo',
+            'hirutasu.alert_email' => 'alert@hirutasu.web7.tokyo',
+            'hirutasu.operator_notify_email' => 'operator@hirutasu.web7.tokyo',
         ];
     }
 }
