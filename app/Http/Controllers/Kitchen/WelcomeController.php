@@ -40,12 +40,13 @@ final class WelcomeController extends Controller
     public function check(WelcomeRequest $request, KitchenOnboarding $onboarding): Response
     {
         $token = $request->signupToken();
+        $email = $onboarding->usableEmail($token);
 
-        if (! $onboarding->isUsable($token)) {
+        if ($email === null) {
             return self::refused();
         }
 
-        return response()->view('kitchen.welcome-password', ['token' => $token]);
+        return response()->view('kitchen.welcome-password', ['token' => $token, 'email' => $email]);
     }
 
     /**

@@ -31,13 +31,14 @@ final class KitchenOnboarding
     ) {}
 
     /**
-     * token がまだ使えるか（使っていない・期限の内）。確かめるだけで、使わない。
+     * token がまだ使える（使っていない・期限の内）なら、その登録のメールを返す。使えないなら null。
+     * 確かめるだけで、使わない。メールはパスワード管理の道具に覚えさせる隠し欄に出す。
      */
-    public function isUsable(#[\SensitiveParameter] string $token): bool
+    public function usableEmail(#[\SensitiveParameter] string $token): ?string
     {
         $signup = KitchenSignup::query()->where('token_hash', $this->tokens->hash($token))->first();
 
-        return $signup !== null && self::usable($signup, CarbonImmutable::now('UTC'));
+        return $signup !== null && self::usable($signup, CarbonImmutable::now('UTC')) ? $signup->email : null;
     }
 
     /**
