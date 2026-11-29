@@ -13,11 +13,13 @@ on:
 permissions:
   contents: read
 
-# 同じ ref の古い実行を止める。main は全部の実行を残す
+# 同じ ref の古い実行を止める。main は全部の実行を残す。
+# main は実行ごとに group を分ける（同じ group だと、待っている実行が新しい実行に取り消されるため）
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# pipefail を付けるため（gitleaks の | tee で終了コードを落とさない）
 defaults:
   run:
     shell: bash
@@ -36,7 +38,8 @@ jobs:
           persist-credentials: false
 
       # 当たれば job を落とす。--redact でログに秘密の値を出さない。
-      # gitleaks は git が履歴を読めなくても「0 commits scanned」で 0 を返すので、それも落とす
+      # gitleaks は git が履歴を読めなくても「0 commits scanned」で 0 を返すので、それも落とす。
+      # 版を上げるときは README.md の CI の節も直す
       - name: 秘密の検出（gitleaks）
         run: |
           docker run --rm -v "$PWD:/repo" \
@@ -56,6 +59,7 @@ jobs:
       # compose.yaml の既定（1000）は手元の物なので、ここで上書きする
       - name: 入れ物を組み立てる
         run: |
+          # runner の uid・gid を確かめるため
           id
           docker compose build --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" app
 

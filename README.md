@@ -61,3 +61,4 @@ docker run --rm -v "$PWD:/repo" \
 ```
 
 gitleaks は、リポジトリの元の作業ツリーで叩く（git の worktree の中では、入れ物から履歴が見えない）。
+出力が `0 commits scanned.` なら、何も調べられていない。
