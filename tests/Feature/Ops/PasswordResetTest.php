@@ -306,5 +306,18 @@ it('パスワードが短いと、token を残したままパスワードの欄�
     $this->get($link['url'])
         ->assertOk()
         ->assertSee('name="password"', false)
-        ->assertSee('短すぎます。8 文字以上にしてください。');
+        ->assertSee('短すぎます。12 文字以上にしてください。');
+});
+
+it('再設定でも、72 バイトを超えるパスワードは字の数が少なくても断る', function (): void {
+    $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
+    opsForgot('ops@hirutasu.example.jp');
+    $link = opsResetLinkTo('ops@hirutasu.example.jp');
+    $before = $operator->refresh()->password;
+
+    opsLinkPost('/ops/reset', $link, ['password' => str_repeat('あ', 25)])
+        ->assertSessionHasErrors(['password' => 'パスワードは 72 バイト以内にしてください']);
+
+    expect($operator->refresh()->password)->toBe($before)
+        ->and(DB::table('operator_password_reset_tokens')->count())->toBe(1);
 });

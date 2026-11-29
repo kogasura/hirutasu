@@ -8,7 +8,7 @@
     <x-action-form :action="$storeAction" submit="決める" class="content">
         <input type="hidden" name="token" value="{{ $token }}">
         <input type="hidden" name="email" value="{{ $email }}">
-        <x-field name="password" :label="$passwordLabel" type="password" autocomplete="new-password" minlength="8" maxlength="72" />
+        <x-field name="password" :label="$passwordLabel" type="password" autocomplete="new-password" minlength="12" maxlength="72" />
     </x-action-form>
 @else
     <x-action-form :action="$checkAction" :submit="$checkLabel" class="content">
