@@ -19,8 +19,10 @@ sh の中に `python -c '...'` で埋め込むと、正規表現のバックス�
 
 ## 分類の勘所
 
-1. コマンドの位置の git だけを見る。行の頭・`;`・`&&`・`||`・`|`・`(`・`{` の直後に限る。
-   こうしないと「文字列の中に `git checkout` と書いただけ」で止まる。間違って止めると hook ごと外される。
+1. コマンドの位置の git だけを見る。頭・`;`・`&&`・`||`・`|`・`(`・`{`・改行の直後に限る。
+   先に heredoc の本文（`<<EOF` から `EOF` だけの行まで）を除き、引用符の中身は 1 つの語として扱う。
+   こうしないと、commit の説明や PR の本文（ふつう heredoc で書く）に `git stash` と書いただけで止まる。
+   間違って止めると hook ごと外される。
 2. `git` とサブコマンドの間の `-C <path>`・`-c <k=v>`・`--no-pager`・`--git-dir=<p>`・`-P` を許す
    （`git -c a=b stash` で抜けないように）。
 3. `git checkout` は `--` を要らないとする。`git checkout .`・`git checkout HEAD <path>` も捨てる書き方。
@@ -33,25 +35,129 @@ sh の中に `python -c '...'` で埋め込むと、正規表現のバックス�
 5. `git clean` のフラグは分けて書ける（`git clean -d -f`）。clean のあとの全部の語から探す。
 """
 import re
-import shlex
 import sys
 
-# コマンドの位置（行の頭 / 区切りの直後）。`FOO=bar git …` の環境変数の前置きも許す。
-_VAL = r"""(?:"[^"]*"|'[^']*'|\S+)"""
-_GLOBAL_OPTS = r"(?:\s+(?:-C\s+" + _VAL + r"|-c\s+" + _VAL + r"|--[A-Za-z-]+(?:=" + _VAL + r")?|-P))*"
-CMD = re.compile(
-    r"(?:^|[\n;|&({])\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*git"
-    + _GLOBAL_OPTS
-    + r"\s+([a-z][a-z-]*)([^\n;|&)]*)"
-)
+# heredoc の始まり（`<<EOF`・`<<-EOF`・`<<'EOF'`・`<<"EOF"`）。`<<<`（here-string）は見ない。
+_HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2""")
+# コマンドの位置の前に置ける、環境変数の前置き（`FOO=bar git …`）
+_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+# `git` とサブコマンドの間の `--no-pager`・`--git-dir=<p>` など
+_LONG_OPT = re.compile(r"--[A-Za-z-]+(?:=.*)?")
+_SUB = re.compile(r"[a-z][a-z-]*")
+# 区切り（この語の直後がコマンドの位置になる）
+_SEP = object()
 
 
-def _tokens(rest: str) -> list[str]:
-    try:
-        return shlex.split(rest)
-    except ValueError:
-        # 引用符が閉じていないときなど。空白で分けるだけにする
-        return rest.split()
+def _strip_heredocs(cmd: str) -> str:
+    """heredoc の本文の行を除く（始まりの行は残す）。閉じていなければ、後ろを全部除く。"""
+    out: list[str] = []
+    pending: list[tuple[bool, str]] = []  # 本文を待っている heredoc（タブを除くか, 終わりの語）
+    for line in cmd.split("\n"):
+        if pending:
+            strip_tabs, word = pending[0]
+            body = line.lstrip("\t") if strip_tabs else line
+            if body.rstrip("\r") == word:
+                pending.pop(0)
+            continue
+        out.append(line)
+        pending = [(m.group(1) == "-", m.group(3)) for m in _HEREDOC.finditer(line)]
+    return "\n".join(out)
+
+
+def _words(cmd: str) -> list:
+    """sh の語に分ける。区切り（`;` `&` `|` `(` `)` 改行）は _SEP で返す。
+
+    引用符の中身は、中に `;` や改行があっても 1 つの語にする。`#` で始まる語から行の終わりまでは除く。
+    """
+    words: list = []
+    buf: list[str] = []
+    inword = False
+    i, n = 0, len(cmd)
+
+    def flush() -> None:
+        nonlocal inword
+        if inword:
+            words.append("".join(buf))
+        buf.clear()
+        inword = False
+
+    while i < n:
+        c = cmd[i]
+        if c == "\\":
+            if i + 1 < n and cmd[i + 1] != "\n":  # 行の続き（`\` と改行）は語を切らない
+                buf.append(cmd[i + 1])
+                inword = True
+            i += 2
+        elif c == "'":
+            j = cmd.find("'", i + 1)
+            j = n if j < 0 else j
+            buf.append(cmd[i + 1 : j])
+            inword = True
+            i = j + 1
+        elif c == '"':
+            i += 1
+            while i < n and cmd[i] != '"':
+                if cmd[i] == "\\" and i + 1 < n:
+                    i += 1
+                buf.append(cmd[i])
+                i += 1
+            inword = True
+            i += 1
+        elif c in " \t\r":
+            flush()
+            i += 1
+        elif c == "#" and not inword:
+            while i < n and cmd[i] != "\n":
+                i += 1
+        elif c in ";&|()\n":
+            flush()
+            words.append(_SEP)
+            i += 1
+        else:
+            buf.append(c)
+            inword = True
+            i += 1
+    flush()
+    return words
+
+
+def _git_calls(cmd: str):
+    """コマンドの位置にある `git <サブコマンド> <引数…>` を (サブコマンド, 引数) で返す。"""
+    words = _words(_strip_heredocs(cmd))
+    i, n = 0, len(words)
+    at_cmd = True
+    while i < n:
+        w = words[i]
+        if w is _SEP or w == "{":
+            at_cmd = True
+            i += 1
+            continue
+        if not at_cmd:
+            i += 1
+            continue
+        at_cmd = False
+        while i < n and isinstance(words[i], str) and _ASSIGN.match(words[i]):
+            i += 1
+        if i >= n or words[i] != "git":
+            continue
+        i += 1
+        while i < n and isinstance(words[i], str):
+            o = words[i]
+            if o in ("-C", "-c"):
+                i += 2
+            elif o == "-P" or _LONG_OPT.fullmatch(o):
+                i += 1
+            else:
+                break
+        if i >= n or not isinstance(words[i], str) or not _SUB.fullmatch(words[i]):
+            continue
+        sub = words[i]
+        i += 1
+        args = []
+        while i < n and words[i] is not _SEP:
+            args.append(words[i])
+            i += 1
+        yield sub, args
 
 
 def _short_has(tok: str, ch: str) -> bool:
@@ -90,8 +196,7 @@ def _is_clean_force(args: list[str]) -> bool:
 
 def classify(cmd: str) -> str:
     kinds = set()
-    for m in CMD.finditer(cmd):
-        sub, args = m.group(1), _tokens(m.group(2))
+    for sub, args in _git_calls(cmd):
         if sub == "stash" or (sub == "add" and _is_add_all(args)):
             kinds.add("forbidden")
         elif sub == "clean" and _is_clean_force(args):

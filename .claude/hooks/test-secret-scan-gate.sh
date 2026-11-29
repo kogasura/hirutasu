@@ -118,27 +118,51 @@ EOF
 printf 'KEY=%s\n' "$FAKE_KEY" >"$ALLOWED/fixture.txt"
 g -C "$ALLOWED" add .gitleaks.toml fixture.txt
 
+# allowlist を `^` で頭を決めたパスで書く（次の PR で置く .gitleaks.toml と同じ書き方）
+ANCHORED_TOML="[extend]
+useDefault = true
+
+[allowlist]
+paths = ['''^tests/fixtures/''']"
+ANCHORED="$TMP/anchored"        # 外すフォルダ（tests/fixtures/）の鍵だけがある
+newrepo "$ANCHORED"
+printf '%s\n' "$ANCHORED_TOML" >"$ANCHORED/.gitleaks.toml"
+mkdir -p "$ANCHORED/tests/fixtures"
+printf 'KEY=%s\n' "$FAKE_KEY" >"$ANCHORED/tests/fixtures/staged.txt"
+printf 'KEY=%s\n' "$FAKE_KEY" >"$ANCHORED/tests/fixtures/untracked.txt"
+g -C "$ANCHORED" add .gitleaks.toml tests/fixtures/staged.txt
+
+ANCHORED_MISS="$TMP/anchored-miss"  # 同じ allowlist で、根ではない所（src/tests/fixtures/）の鍵
+newrepo "$ANCHORED_MISS"
+printf '%s\n' "$ANCHORED_TOML" >"$ANCHORED_MISS/.gitleaks.toml"
+mkdir -p "$ANCHORED_MISS/src/tests/fixtures"
+printf 'KEY=%s\n' "$FAKE_KEY" >"$ANCHORED_MISS/src/tests/fixtures/f.txt"
+g -C "$ANCHORED_MISS" add .gitleaks.toml src/tests/fixtures/f.txt
+
 OUTSIDE="$TMP/not-a-repo"
 mkdir -p "$OUTSIDE"
 
-check 2 "偽の鍵をステージして commit" "$STAGED" 'git commit -m x' 'stripe-access-token'
-check 2 "止めた理由にファイルと行を出す" "$STAGED" 'git commit -m x' 'config.php:1'
+check 2 "偽の鍵をステージして commit（ルールとファイル:行を出す）" "$STAGED" 'git commit -m x' 'stripe-access-token  config.php:1'
 check 2 "add のあとに && で commit（未追跡のファイル）" "$UNTRACKED" 'git add new.txt && git commit -m x' 'new.txt:1'
 check 2 "commit -a（ステージしていない変更）" "$MODIFIED" 'git commit -am x' 'README.md:'
 check 2 "cd で鍵のあるリポジトリへ移って commit" "$CLEAN" "cd \"$STAGED\" && git commit -m x"
 check 2 "git -C で鍵のあるリポジトリを指して commit" "$CLEAN" "git -C \"$STAGED\" commit -m x"
+check 2 "--git-dir= でリポジトリの外から commit" "$OUTSIDE" "git --git-dir=\"$STAGED/.git\" commit -m x" 'config.php:1'
+check 2 "相対のパスの cd が続くときは、決められないので止める" "$CLEAN" "cd \"$TMP\" && cd staged && git commit -m x" '対象のリポジトリ（staged）を決められませんでした'
+check 2 "cd ~/… の ~ を展開する" "$CLEAN" 'cd ~/staged && git commit -m x' 'config.php:1' "HOME=$TMP" "DOCKER_CONFIG=$HOME/.docker"
+check 2 "cd \$HOME/… の \$HOME を展開する" "$CLEAN" 'cd $HOME/staged && git commit -m x' 'config.php:1' "HOME=$TMP" "DOCKER_CONFIG=$HOME/.docker"
 check 2 "-c を並べて commit" "$STAGED" 'git -c user.name=a -c user.email=b commit -m x'
 check 2 "絵文字が入っても効く" "$STAGED" 'git commit -m "✅ 完了"'
 check 0 "秘密の無い変更の commit は通す" "$CLEAN" 'git commit -m x'
 check 0 ".gitignore に当たるファイルの鍵は見ない" "$IGNORED" 'git commit --allow-empty -m x'
 check 0 ".gitleaks.toml の allowlist を使う" "$ALLOWED" 'git commit -m x'
-check 0 "変更の無い commit" "$CLEAN" 'git status && git log --oneline -3'
+check 0 "^ で頭を決めた allowlist が commit で効く" "$ANCHORED" 'git commit -m x'
+check 2 "^ で頭を決めた allowlist は、根でない同じ名前のフォルダを外さない" "$ANCHORED_MISS" 'git commit -m x' 'src/tests/fixtures/f.txt:1'
 check 0 "commit と push 以外の git" "$STAGED" 'git status && git diff --cached --stat'
 check 0 "リポジトリの外" "$OUTSIDE" 'git commit -m x'
 check 0 "git の無いコマンド" "$STAGED" 'ls -la'
 
 # ── Docker が使えないとき ───────────────────────────────────────
-check 2 "docker が PATH に無いときは止める" "$STAGED" 'git commit -m x' 'docker が見つかりません' "PATH=$NODOCKER"
 check 2 "docker が PATH に無いとき、秘密の無い変更でも止める" "$CLEAN" 'git commit -m x' 'docker が見つかりません' "PATH=$NODOCKER"
 check 2 "Docker が動いていないときは止める" "$CLEAN" 'git commit -m x' 'Cannot connect to the Docker daemon' "PATH=$BROKEN:$PATH"
 
@@ -196,6 +220,11 @@ check 2 "worktree からの push" "$PUSH_WT" 'git push -u origin feat/wt' 'leak.
 check 2 "worktree でステージした鍵の commit" "$PUSH_WT" 'git commit -m x' 'staged.txt:1'
 check 2 "commit と push を && でつなぐ" "$CLEAN" "cd \"$PUSH_LEAK\" && git commit --allow-empty -m x && git push"
 check 2 "push で docker が PATH に無いときは止める" "$PUSH_CLEAN" 'git push' 'docker が見つかりません' "PATH=$NODOCKER"
+
+# commit のときに外したものが、push のときにも外れること（同じ .gitleaks.toml で結果が食い違わない）
+g -C "$ANCHORED" add tests/fixtures/untracked.txt
+g -C "$ANCHORED" commit -q -m fixtures
+check 0 "^ で頭を決めた allowlist が push でも効く" "$ANCHORED" 'git push -u origin main'
 
 # ── 壊れた入力 ─────────────────────────────────────────────────
 printf 'not json' | bash "$HOOK" >/dev/null 2>&1

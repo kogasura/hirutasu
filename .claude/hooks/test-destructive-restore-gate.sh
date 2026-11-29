@@ -138,6 +138,22 @@ check "文字列の中の git checkout"              'echo "use git checkout -- 
 check "grep の式としての git restore"          'grep -n "git restore" hook.sh'  allow
 check "文字列の中の git stash"                 'echo "git stash は使わない"'     allow
 check "文字列の中の git add -A"                'grep -rn "git add -A" .claude'  allow
+check '-m "a; git stash"（引用符の中の ;）は通す' 'git commit -m "a; git stash"' allow
+check "heredoc の commit の説明の中の git stash は通す" "git commit -m \"\$(cat <<'EOF'
+chore: hook を足す
+
+git stash と git add -A を止める。
+EOF
+)\"" allow
+check "heredoc の本文の行の git add . は通す"  "cat <<'EOF' > note.txt
+git add .
+EOF" allow
+check "改行のあとの git stash は止める"         "git status
+git stash" block
+check "heredoc が閉じたあとの git stash は止める" "cat <<'EOF' > note.txt
+memo
+EOF
+git stash" block
 
 echo ""
 echo "--- 未追跡のファイルだけが汚れているとき（git clean がいちばん危ない）---"
@@ -246,7 +262,7 @@ _expect_abort "第三のリポジトリに着いたとき: config と commit の
 fi
 
 # 件数を固める。飛ばされた検査があれば落とす。ケースを増やしたり減らしたりしたら、この数も直す。
-EXPECTED_CASES=65
+EXPECTED_CASES=70
 if [ "$_NESTED" != "1" ] && [ "$((pass + fail))" != "$EXPECTED_CASES" ]; then
     echo ""
     echo "!!! ケースの数が $EXPECTED_CASES ではなく $((pass + fail)) 件だった（飛ばされた検査がある）"

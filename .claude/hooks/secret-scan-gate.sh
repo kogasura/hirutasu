@@ -29,6 +29,8 @@
 #   - 秘密が見つかったとき（exit 2）。
 #   - 調べられないとき（Docker が無い・動いていない・image を取れないなど）も止める（exit 2）。
 #     秘密は戻せないので、調べられないときは通さない。
+#   - 対象のリポジトリを決められないとき（`cd` や `git -C` の先がフォルダとして見つからない）も止める（exit 2）。
+#     前の `cd` から見た相対のパス（`cd /a && cd b`）や、`~`・`$HOME` 以外の変数は決められない。
 #
 # ## 止めないもの
 #
@@ -49,6 +51,9 @@
 #   - commit のときは、調べるファイルを tar にして標準入力で入れ物に渡す（bind mount が空に見えて、
 #     黙って通すのを防ぐ）。push のときは git のフォルダを読み取りだけで mount する
 #     （見えなければ gitleaks が失敗するので、止まる側に倒れる）。
+#   - commit のときは、ステージした物と作業ツリーの物を別々に `cd <そこ> && gitleaks dir .` で調べる。
+#     見つかったもののパスが、push のときと同じくリポジトリの根からの形（`tests/fixtures/x.txt`）になり、
+#     `.gitleaks.toml` の allowlist の `^tests/fixtures/` が commit と push の両方で効く。
 
 set -uo pipefail
 
@@ -113,16 +118,6 @@ if [ -z "$target" ]; then
         | sed -E "s/^--git-dir=//; s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/")
 fi
 
-if [ -n "$target" ] && [ -d "$target" ]; then
-    G=(git -C "$target")
-elif [ -n "$gitdir" ]; then
-    G=(git --git-dir="$gitdir")
-else
-    G=(git)
-fi
-command -v git >/dev/null 2>&1 || exit 0
-"${G[@]}" rev-parse --git-dir >/dev/null 2>&1 || exit 0
-
 block() {
     cat >&2 <<EOF
 [BLOCKED] $1（secret-scan-gate.sh）
@@ -136,32 +131,72 @@ EOF
     exit 2
 }
 
-# gitleaks の JSON の結果から、ルールの名前・ファイル・行・commit だけを出す（秘密の値は出さない）
+# `~` と `$HOME` だけは展開する（ほかの変数や、前の `cd` から見た相対のパスは決められない）
+# shellcheck disable=SC2088,SC2016  # 書かれた文字のまま比べる
+case "$target" in
+    "~" | "~/"*) target="$HOME${target#\~}" ;;
+    '$HOME' | '$HOME/'*) target="$HOME${target#\$HOME}" ;;
+    '${HOME}' | '${HOME}/'*) target="$HOME${target#\$\{HOME\}}" ;;
+esac
+
+if [ -n "$target" ]; then
+    # 決められないまま hook の場所のリポジトリを調べると、黙って通してしまう
+    [ -d "$target" ] || block "秘密を調べられないので止めています" "  対象のリポジトリ（$target）を決められませんでした。絶対のパスで cd するか、git -C <絶対のパス> を使ってください。"
+    G=(git -C "$target")
+elif [ -n "$gitdir" ]; then
+    G=(git --git-dir="$gitdir")
+else
+    G=(git)
+fi
+"${G[@]}" rev-parse --git-dir >/dev/null 2>&1 || exit 0
+
+# gitleaks の JSON の結果から、ルールの名前・ファイル・行・commit だけを出す（秘密の値は出さない）。
+# commit のときは JSON の配列が 2 つ続けて来る（ステージした物と作業ツリーの物）。
 summarize() {
     "$PY" -c '
 import json, sys
+sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
-prefix = sys.argv[1]
-try:
-    items = json.load(sys.stdin)
-except Exception:
-    items = []
+text = sys.stdin.read()
+dec = json.JSONDecoder()
+items, i = [], 0
+while True:
+    while i < len(text) and text[i].isspace():
+        i += 1
+    if i >= len(text):
+        break
+    try:
+        obj, i = dec.raw_decode(text, i)
+    except ValueError:
+        break
+    if isinstance(obj, list):
+        items += obj
 for f in items[:20]:
-    path = f.get("File") or ""
-    if prefix and path.startswith(prefix):
-        path = path[len(prefix):]
-        path = path.split("/", 1)[1] if "/" in path else path
-    where = "%s:%s" % (path, f.get("StartLine"))
+    where = "%s:%s" % (f.get("File") or "", f.get("StartLine"))
     commit = (f.get("Commit") or "")[:12]
     print("    - %s  %s%s" % (f.get("RuleID"), where, ("  (commit " + commit + ")") if commit else ""))
 if len(items) > 20:
     print("    - ほか %d 件" % (len(items) - 20))
-' "$1"
+'
 }
 
 # 調べられなかったときの理由（docker の stderr の最後の数行）
 reason_of() {
-    printf '%s\n' "$1" | grep -v '^[[:space:]]*$' | tail -3 | sed 's/^/    /'
+    grep -v '^[[:space:]]*$' "$TMP/err" | tail -3 | sed 's/^/    /'
+}
+
+# gitleaks の結果を見る。秘密が見つかれば止め、gitleaks が失敗すれば「調べられない」で止める。
+# $1=exit $2=gitleaks の JSON $3=見出し $4=見つかったものの中身 $5=あとに足す文（無くてよい）
+judge() {
+    [ "$1" = 0 ] && return 0
+    if [ "$1" = "$LEAK_EXIT" ]; then
+        block "$3" "  見つかったもの（$4。値は出しません）:
+$(printf '%s' "$2" | summarize)${5:+
+
+$5}"
+    fi
+    block "秘密を調べられないので止めています" "  gitleaks（Docker）が失敗しました（exit $1）。Docker が動いているか確かめてください。
+$(reason_of)"
 }
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -181,35 +216,43 @@ if [ "$want_commit" = 1 ] && [ -n "$top" ]; then
     # ステージした変更（index の中身を取り出す）
     while IFS= read -r -d '' f; do
         mkdir -p "$TMP/scan/staged/$(dirname "$f")"
-        git -C "$top" cat-file blob ":$f" >"$TMP/scan/staged/$f" 2>/dev/null || rm -f "$TMP/scan/staged/$f"
-    done < <(git -C "$top" diff --cached --name-only -z --no-renames --diff-filter=ACMT 2>/dev/null)
+        "${G[@]}" cat-file blob ":$f" >"$TMP/scan/staged/$f" 2>/dev/null || rm -f "$TMP/scan/staged/$f"
+    done < <("${G[@]}" diff --cached --name-only -z --no-renames --diff-filter=ACMT 2>/dev/null)
     # ステージしていない変更と、未追跡のファイル（作業ツリーの中身を写す。リンクは追わない）
     while IFS= read -r -d '' f; do
         [ -f "$top/$f" ] && [ ! -L "$top/$f" ] || continue
         mkdir -p "$TMP/scan/worktree/$(dirname "$f")"
         cp "$top/$f" "$TMP/scan/worktree/$f" 2>/dev/null || true
     done < <(
-        git -C "$top" diff --name-only -z --no-renames --diff-filter=ACMT 2>/dev/null
-        git -C "$top" ls-files --others --exclude-standard -z 2>/dev/null
+        "${G[@]}" diff --name-only -z --no-renames --diff-filter=ACMT 2>/dev/null
+        # `:/` と --full-name で、cd の先がリポジトリの下のフォルダでも、全部を根からのパスで出す
+        "${G[@]}" ls-files --others --exclude-standard --full-name -z -- ':/' 2>/dev/null
     )
 
     if [ -n "$(find "$TMP/scan" -type f -print -quit)" ]; then
-        cfg_opt=""
+        cfg_args=()
         if [ -n "$config" ]; then
             cp "$config" "$TMP/cfg/.gitleaks.toml"
-            cfg_opt="-c /work/cfg/.gitleaks.toml"
+            # source の下に .gitleaks.toml があると gitleaks が自分で読むので、明示して渡す
+            cfg_args=(-c /work/cfg/.gitleaks.toml)
         fi
-        out=$(tar -C "$TMP" -cf - scan cfg 2>/dev/null | docker run --rm -i --network none --entrypoint sh "$GITLEAKS_IMAGE" -c \
-            "mkdir -p /work && tar -xf - -C /work && exec gitleaks dir /work/scan $cfg_opt --redact --no-banner --no-color --exit-code $LEAK_EXIT --report-format json --report-path -" \
+        # 入れ物の中で、staged と worktree を 1 つずつ `cd <そこ> && gitleaks dir .` で調べる。
+        # どちらかで見つかれば $LEAK_EXIT、gitleaks が失敗すればその exit で抜ける。
+        # shellcheck disable=SC2016  # 入れ物の中の sh で展開する
+        out=$(tar -C "$TMP" -cf - scan cfg 2>/dev/null | docker run --rm -i --network none --entrypoint sh "$GITLEAKS_IMAGE" -c '
+            leak=$1; shift
+            mkdir -p /work && tar -xf - -C /work || exit 3
+            rc=0
+            for d in staged worktree; do
+                cd "/work/scan/$d" || exit 3
+                gitleaks dir . "$@" --redact --no-banner --no-color --exit-code "$leak" --report-format json --report-path "/work/out-$d.json"
+                r=$?
+                if [ "$r" = "$leak" ]; then rc=$r; elif [ "$r" != 0 ]; then exit "$r"; fi
+            done
+            cat /work/out-staged.json /work/out-worktree.json
+            exit "$rc"' sh "$LEAK_EXIT" "${cfg_args[@]}" \
             2>"$TMP/err")
-        rc=$?
-        if [ "$rc" = "$LEAK_EXIT" ]; then
-            block "commit に入る変更に秘密らしいものがあるので止めています" "  見つかったもの（ルール・ファイル:行。値は出しません）:
-$(printf '%s' "$out" | summarize /work/scan/)"
-        elif [ "$rc" != 0 ]; then
-            block "秘密を調べられないので止めています" "  gitleaks（Docker）が失敗しました（exit $rc）。Docker が動いているか確かめてください。
-$(reason_of "$(cat "$TMP/err")")"
-        fi
+        judge "$?" "$out" "commit に入る変更に秘密らしいものがあるので止めています" "ルール・ファイル:行"
     fi
 fi
 
@@ -232,16 +275,8 @@ if [ "$want_push" = 1 ]; then
             --log-opts="${head:+$head }--branches --not --remotes" \
             --redact --no-banner --no-color --exit-code "$LEAK_EXIT" --report-format json --report-path - \
             2>"$TMP/err")
-        rc=$?
-        if [ "$rc" = "$LEAK_EXIT" ]; then
-            block "push する commit に秘密らしいものがあるので止めています" "  見つかったもの（ルール・ファイル:行・commit。値は出しません）:
-$(printf '%s' "$out" | summarize '')
-
-  push の前に、その commit から秘密を抜いてください（履歴を書き換える操作は、ユーザーに聞いてから）。"
-        elif [ "$rc" != 0 ]; then
-            block "秘密を調べられないので止めています" "  gitleaks（Docker）が失敗しました（exit $rc）。Docker が動いているか確かめてください。
-$(reason_of "$(cat "$TMP/err")")"
-        fi
+        judge "$?" "$out" "push する commit に秘密らしいものがあるので止めています" "ルール・ファイル:行・commit" \
+            "  push の前に、その commit から秘密を抜いてください（履歴を書き換える操作は、ユーザーに聞いてから）。"
     fi
 fi
 
