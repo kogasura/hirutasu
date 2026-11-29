@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Concerns\GuardsStateColumns;
+use App\Models\Concerns\StoresDatesInUtc;
 use App\Models\Contracts\HasStateColumns;
 use Carbon\CarbonImmutable;
 use Database\Factories\KitchenFactory;
@@ -52,7 +53,7 @@ class Kitchen extends Model implements HasStateColumns
     use GuardsStateColumns;
 
     /** @use HasFactory<KitchenFactory> */
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, StoresDatesInUtc;
 
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';

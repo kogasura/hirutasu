@@ -222,7 +222,7 @@ describe('オーナー（KitchenAccount）の状態の列', function () use ($ra
         $owner = KitchenAccount::factory()->create();
         $before = $raw('kitchen_accounts', $owner->id);
 
-        expect(fn () => $owner->delete())->toThrow(LogicException::class, '状態の列を持つ KitchenAccount は、決まった所の外で update できません。');
+        expect(fn () => $owner->delete())->toThrow(LogicException::class, '状態の列を持つ KitchenAccount は、決まった所の外で delete できません。');
         expect(fn () => KitchenAccount::query()->whereKey($owner->id)->update(['disabled_at' => '2026-12-01 00:00:00']))->toThrow(LogicException::class);
         expect(fn () => KitchenAccount::query()->whereKey($owner->id)->update(['kitchen_id' => $owner->kitchen_id]))->toThrow(LogicException::class);
         expect($raw('kitchen_accounts', $owner->id))->toBe($before);

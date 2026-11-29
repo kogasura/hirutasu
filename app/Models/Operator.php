@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Domain\Text\JpText;
 use App\Models\Concerns\GuardsStateColumns;
+use App\Models\Concerns\StoresDatesInUtc;
 use App\Models\Contracts\HasStateColumns;
 use Carbon\CarbonImmutable;
 use Database\Factories\OperatorFactory;
@@ -38,7 +39,7 @@ class Operator extends Authenticatable implements HasStateColumns
     use GuardsStateColumns;
 
     /** @use HasFactory<OperatorFactory> */
-    use HasFactory;
+    use HasFactory, StoresDatesInUtc;
 
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';

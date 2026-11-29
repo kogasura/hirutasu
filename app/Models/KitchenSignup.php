@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\StoresDatesInUtc;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
@@ -25,6 +26,8 @@ use Illuminate\Database\Eloquent\Model;
 #[Hidden(['token_hash'])]
 class KitchenSignup extends Model
 {
+    use StoresDatesInUtc;
+
     public const UPDATED_AT = null;
 
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */

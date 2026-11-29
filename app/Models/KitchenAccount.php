@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Casts\PiiEncrypted;
 use App\Domain\Text\JpText;
 use App\Models\Concerns\GuardsStateColumns;
+use App\Models\Concerns\StoresDatesInUtc;
 use App\Models\Contracts\HasStateColumns;
 use App\Support\Crypto\PiiCrypto;
 use Carbon\CarbonImmutable;
@@ -55,7 +56,7 @@ class KitchenAccount extends Authenticatable implements HasStateColumns
     use GuardsStateColumns;
 
     /** @use HasFactory<KitchenAccountFactory> */
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, StoresDatesInUtc;
 
     /** DB が決める列。保存の前に外す */
     private const array GENERATED_COLUMNS = ['active_kitchen_key', 'active_email_key'];

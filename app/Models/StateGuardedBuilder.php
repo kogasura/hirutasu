@@ -14,9 +14,10 @@ use LogicException;
 /**
  * 状態の列を持つモデル（HasStateColumns）のクエリビルダー（設計書 §11-2 の 7）。
  * 一括の書き換えは saving を通らないので、ここで StateWrites::run の外なら止める。
- * update は渡した列に状態の列があるときだけ止める（モデルの save もここを通るため）。
- * upsert・increment・decrement・touch・updateOrInsert は、列によらず止める。
- * soft delete の delete・restore も update を通るので、deleted_at を守る。
+ * update と insert の仲間は、渡した列に状態の列があるときだけ止める（モデルの save もここを通るため）。
+ * saveQuietly・withoutEvents で saving を通らない保存も、ここで止まる。
+ * upsert・increment・decrement・touch・updateOrInsert・delete・forceDelete は、列によらず止める。
+ * restore も update を通るので、deleted_at を守る。
  * 書く所を静的に固めるのは Larastan のルール（StateColumnBulkWriteRule）。ここは走る時の守り。
  *
  * @template TModel of Model&HasStateColumns
@@ -25,19 +26,27 @@ use LogicException;
  */
 final class StateGuardedBuilder extends Builder
 {
+    /** 行（連想配列）を渡して足すもの（小文字） */
+    private const array ROW_INSERTS = ['insert', 'insertgetid', 'insertorignore', 'insertorignorereturning'];
+
+    /** 列の名前と select を渡して足すもの（小文字） */
+    private const array SELECT_INSERTS = ['insertusing', 'insertorignoreusing'];
+
+    /**
+     * 断るときの例外。モデルの側（GuardsStateColumns）も同じ文で断る。
+     */
+    public static function refusal(Model $model, string $method): LogicException
+    {
+        return new LogicException('状態の列を持つ '.class_basename($model)." は、決まった所の外で {$method} できません。");
+    }
+
     /**
      * @param  array<mixed>  $values
      */
     public function update(array $values): int
     {
-        if (! StateWrites::active()) {
-            $state = $this->model->stateColumns();
-
-            foreach (array_keys($values) as $key) {
-                if (in_array(self::columnName((string) $key), $state, true)) {
-                    throw $this->blocked('update');
-                }
-            }
+        if (! StateWrites::active() && $this->hasStateColumn(array_keys($values))) {
+            throw $this->blocked('update');
         }
 
         return parent::update($values);
@@ -112,18 +121,109 @@ final class StateGuardedBuilder extends Builder
     }
 
     /**
-     * 素のクエリビルダーへ流れる updateOrInsert も止める。
+     * soft delete（deleted_at を書く）も、物理削除も止める。
+     */
+    public function delete(): mixed
+    {
+        $this->assertActive('delete');
+
+        return parent::delete();
+    }
+
+    public function forceDelete(): mixed
+    {
+        $this->assertActive('forceDelete');
+
+        return parent::forceDelete();
+    }
+
+    /**
+     * 素のクエリビルダーへ流れる updateOrInsert と insert の仲間も止める。
      *
      * @param  string  $method
      * @param  array<mixed>  $parameters
      */
     public function __call($method, $parameters): mixed
     {
-        if (strtolower($method) === 'updateorinsert') {
-            $this->assertActive($method);
+        if (! StateWrites::active() && $this->blocksPassthru(strtolower($method), $parameters)) {
+            throw $this->blocked($method);
         }
 
         return parent::__call($method, $parameters);
+    }
+
+    /**
+     * @param  array<mixed>  $parameters
+     */
+    private function blocksPassthru(string $method, array $parameters): bool
+    {
+        if ($method === 'updateorinsert') {
+            return true;
+        }
+
+        if (in_array($method, self::ROW_INSERTS, true)) {
+            return $this->rowsHaveStateColumn($parameters[0] ?? $parameters['values'] ?? null);
+        }
+
+        if (in_array($method, self::SELECT_INSERTS, true)) {
+            return $this->columnsHaveStateColumn($parameters[0] ?? $parameters['columns'] ?? null);
+        }
+
+        return false;
+    }
+
+    /**
+     * 1 行（連想配列）でも、行の配列でも見る。形が分からなければ断る側に倒す。
+     */
+    private function rowsHaveStateColumn(mixed $values): bool
+    {
+        if (! is_array($values)) {
+            return true;
+        }
+
+        $rows = is_array(reset($values)) ? $values : [$values];
+
+        foreach ($rows as $row) {
+            if (! is_array($row) || $this->hasStateColumn(array_keys($row))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 列の名前の並び。空なら全部の列に書くので断る。名前が文字でなければ断る。
+     */
+    private function columnsHaveStateColumn(mixed $columns): bool
+    {
+        if (! is_array($columns) || $columns === []) {
+            return true;
+        }
+
+        foreach ($columns as $column) {
+            if (! is_string($column) || $this->hasStateColumn([$column])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<int|string>  $keys
+     */
+    private function hasStateColumn(array $keys): bool
+    {
+        $state = $this->model->stateColumns();
+
+        foreach ($keys as $key) {
+            if (in_array(self::columnName((string) $key), $state, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function assertActive(string $method): void
@@ -135,7 +235,7 @@ final class StateGuardedBuilder extends Builder
 
     private function blocked(string $method): LogicException
     {
-        return new LogicException('状態の列を持つ '.class_basename($this->model)." は、決まった所の外で {$method} できません。");
+        return self::refusal($this->model, $method);
     }
 
     /**

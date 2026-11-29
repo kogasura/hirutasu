@@ -7,7 +7,7 @@ namespace App\Support;
 /**
  * 状態の列を書いてよい間の印（設計書 §11-2 の 7）。
  * 状態の列（HasStateColumns::stateColumns）は、run で印を立てた間しか書き換えられない。
- * 守るのはモデルの saving（GuardsStateColumns）と、一括の書き換え（StateGuardedBuilder）。
+ * 守るのはモデルの saving・delete・increment など（GuardsStateColumns）と、一括の書き換え・insert・削除（StateGuardedBuilder）。
  *
  * app の中で run を呼べるのは App\Services だけ（tests/Guard/FillableTest.php で確かめる）。
  * テストと factory は app の外なので呼んでよい。
