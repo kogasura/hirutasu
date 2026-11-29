@@ -9,6 +9,7 @@ use Illuminate\Database\Console\Migrations\ResetCommand;
 use Illuminate\Database\Console\Migrations\RollbackCommand;
 use Illuminate\Database\Console\WipeCommand;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\ProductionConfig;
 
 /**
  * 止める仕組み（Prohibitable）が持つ静的な旗を読む。
@@ -76,6 +77,8 @@ it('本番でないときは DB を消すコマンドを止めない', function 
 
 it('本番では :command が止まる', function (string $command): void {
     // アプリを本番の扱いにして、AppServiceProvider の boot をもう一度流す
+    // （本番の起動の確かめを通るように、本番の設定をそろえておく）
+    config(ProductionConfig::ready());
     app()->instance('env', 'production');
     (new AppServiceProvider(app()))->boot();
 

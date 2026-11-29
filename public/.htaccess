@@ -5,6 +5,11 @@
 
     RewriteEngine On
 
+    # HTTP を HTTPS へ 301 で送る。
+    # LiteSpeed で効くか・ループしないかは未確認（最初のデプロイで curl で確かめる）。
+    RewriteCond %{HTTPS} !=on
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
@@ -22,4 +27,11 @@
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
+</IfModule>
+
+# PHP の版を外に出さない（ロリポップは expose_php=1 で php.ini を変えられない）。
+# LiteSpeed で消えるかは未確認（最初のデプロイで curl で確かめる）。
+<IfModule mod_headers.c>
+    Header always unset X-Powered-By
+    Header unset X-Powered-By
 </IfModule>

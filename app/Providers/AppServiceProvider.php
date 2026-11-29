@@ -4,17 +4,42 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Support\Crypto\PiiCrypto;
+use App\Support\Crypto\PiiKeys;
+use App\Support\Crypto\Tokens;
+use App\Support\ProductionEnvCheck;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
     /**
+     * 本番でも、設定の確かめを飛ばす artisan のコマンド。
+     * package:discover は .env の無い所（composer install の後）で流れる。
+     * 残りは、.env を直した後に立て直すためのコマンド（止めたままだとメンテから戻せない）。
+     * migrate などの業務のコマンドは入れない（設定が足りなければ止める）。
+     */
+    private const array UNCHECKED_COMMANDS = [
+        'package:discover',
+        'up',
+        'down',
+        'config:clear',
+        'config:cache',
+        'cache:clear',
+        'optimize:clear',
+        'about',
+    ];
+
+    /**
      * Register any application services.
      */
     public function register(): void
     {
-        //
+        // 使うときに初めて作る。鍵の無い手元でも、使うまでは落ちない。
+        $this->app->singleton(PiiKeys::class, fn (Application $app): PiiKeys => PiiKeys::fromConfig($app->make('config')));
+        $this->app->singleton(PiiCrypto::class);
+        $this->app->singleton(Tokens::class);
     }
 
     /**
@@ -22,6 +47,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // 本番だけ、設定がそろっていなければ起動を止める（手元とテストでは見ない）。
+        // 飛ばすコマンドは UNCHECKED_COMMANDS。
+        if ($this->app->isProduction() && ! $this->app->runningConsoleCommand(self::UNCHECKED_COMMANDS)) {
+            ProductionEnvCheck::assertReady($this->app->make('config'));
+        }
+
         // 本番では DB を消す・巻き戻すコマンドを止める
         // （db:wipe・migrate:fresh・migrate:refresh・migrate:reset・migrate:rollback）。
         DB::prohibitDestructiveCommands($this->app->isProduction());
