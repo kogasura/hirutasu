@@ -13,7 +13,7 @@ use App\Domain\Site\QrIssueGateInput;
  *
  * @param  array<string, mixed>  $overrides
  */
-function gateInput(array $overrides = []): QrIssueGateInput
+function qrIssueGateInput(array $overrides = []): QrIssueGateInput
 {
     $values = array_merge([
         'launched' => true,
@@ -28,39 +28,31 @@ function gateInput(array $overrides = []): QrIssueGateInput
     return new QrIssueGateInput(...$values);
 }
 
-it('launched が false なら、5 つが全部空でも通す', function (): void {
-    $result = (new QrIssueGate)->check(gateInput([
-        'launched' => false,
+it('launched が false なら :dataset でも通す', function (array $overrides): void {
+    $result = (new QrIssueGate)->check(qrIssueGateInput(['launched' => false, ...$overrides]));
+
+    expect($result->allowed)->toBeTrue();
+    expect($result->reasons)->toBe([]);
+})->with([
+    '5 つが全部空' => [[
         'agreementVersion' => null,
         'agreementSignedAt' => null,
         'permitNo' => null,
         'permitExpiresOn' => null,
         'insuranceConfirmedAt' => null,
-    ]));
-
-    expect($result->allowed)->toBeTrue();
-    expect($result->reasons)->toBe([]);
-});
-
-it('launched が false なら、許可が切れていても通す', function (): void {
-    $result = (new QrIssueGate)->check(gateInput([
-        'launched' => false,
-        'permitExpiresOn' => new DateTimeImmutable('2026-11-28'),
-    ]));
-
-    expect($result->allowed)->toBeTrue();
-    expect($result->reasons)->toBe([]);
-});
+    ]],
+    '許可の期限が昨日' => [['permitExpiresOn' => new DateTimeImmutable('2026-11-28')]],
+]);
 
 it('launched が true で 5 つがそろい、期限内なら通す', function (): void {
-    $result = (new QrIssueGate)->check(gateInput());
+    $result = (new QrIssueGate)->check(qrIssueGateInput());
 
     expect($result->allowed)->toBeTrue();
     expect($result->reasons)->toBe([]);
 });
 
 it(':dataset なら拒み、その理由だけを返す', function (array $overrides, GateReason $reason): void {
-    $result = (new QrIssueGate)->check(gateInput($overrides));
+    $result = (new QrIssueGate)->check(qrIssueGateInput($overrides));
 
     expect($result->allowed)->toBeFalse();
     expect($result->reasons)->toBe([$reason]);
@@ -78,28 +70,27 @@ it(':dataset なら拒み、その理由だけを返す', function (array $overr
     '保険を確かめた日が無い' => [['insuranceConfirmedAt' => null], GateReason::InsuranceConfirmedAt],
 ]);
 
-it('許可の期限が :dataset なら通す', function (DateTimeImmutable $expiresOn): void {
-    $result = (new QrIssueGate)->check(gateInput(['permitExpiresOn' => $expiresOn]));
+it('許可の期限と今日が :dataset なら通す', function (DateTimeImmutable $expiresOn, DateTimeImmutable $today): void {
+    $result = (new QrIssueGate)->check(qrIssueGateInput(['permitExpiresOn' => $expiresOn, 'today' => $today]));
 
     expect($result->allowed)->toBeTrue();
     expect($result->reasons)->toBe([]);
 })->with([
-    '今日' => [new DateTimeImmutable('2026-11-29')],
-    '今日（時刻つき）' => [new DateTimeImmutable('2026-11-29 23:59:59')],
-    '明日' => [new DateTimeImmutable('2026-11-30')],
+    '同じ日' => [new DateTimeImmutable('2026-11-29'), new DateTimeImmutable('2026-11-29')],
+    '同じ日で、期限の時刻が今日より早い（時刻を見ない）' => [
+        new DateTimeImmutable('2026-11-29 00:00:00'),
+        new DateTimeImmutable('2026-11-29 23:59:59'),
+    ],
+    // 今日を JST に直すと 2026-11-30 になるが、関門は渡された日の字だけを見る。
+    '同じ日の字で、タイムゾーンが違う（タイムゾーンを見ない）' => [
+        new DateTimeImmutable('2026-11-29 00:00:00', new DateTimeZone('Asia/Tokyo')),
+        new DateTimeImmutable('2026-11-29 22:00:00', new DateTimeZone('UTC')),
+    ],
+    '期限が明日' => [new DateTimeImmutable('2026-11-30'), new DateTimeImmutable('2026-11-29')],
 ]);
 
-it('期限と今日は日の単位で比べ、時刻を見ない', function (): void {
-    $result = (new QrIssueGate)->check(gateInput([
-        'permitExpiresOn' => new DateTimeImmutable('2026-11-29 00:00:00'),
-        'today' => new DateTimeImmutable('2026-11-29 23:59:59'),
-    ]));
-
-    expect($result->allowed)->toBeTrue();
-});
-
 it('字の前後に空白があっても、中身があれば空と見ない', function (): void {
-    $result = (new QrIssueGate)->check(gateInput([
+    $result = (new QrIssueGate)->check(qrIssueGateInput([
         'agreementVersion' => ' v1 ',
         'permitNo' => "\u{3000}第1号\u{3000}",
     ]));
@@ -107,12 +98,12 @@ it('字の前後に空白があっても、中身があれば空と見ない', f
     expect($result->allowed)->toBeTrue();
 });
 
-it('全部が足りないなら、理由を全部決まった順に返す', function (): void {
-    $result = (new QrIssueGate)->check(gateInput([
+it('ほかの 4 つが足りず、許可の期限が :dataset なら、理由を全部決まった順に返す', function (?DateTimeImmutable $expiresOn, GateReason $permitReason): void {
+    $result = (new QrIssueGate)->check(qrIssueGateInput([
         'agreementVersion' => null,
         'agreementSignedAt' => null,
         'permitNo' => ' ',
-        'permitExpiresOn' => null,
+        'permitExpiresOn' => $expiresOn,
         'insuranceConfirmedAt' => null,
     ]));
 
@@ -121,26 +112,10 @@ it('全部が足りないなら、理由を全部決まった順に返す', func
         GateReason::AgreementVersion,
         GateReason::AgreementSignedAt,
         GateReason::PermitNo,
-        GateReason::PermitExpiresOn,
+        $permitReason,
         GateReason::InsuranceConfirmedAt,
     ]);
-});
-
-it('期限が切れていて、ほかも足りないなら、切れた理由も一緒に返す', function (): void {
-    $result = (new QrIssueGate)->check(gateInput([
-        'agreementVersion' => null,
-        'agreementSignedAt' => null,
-        'permitNo' => null,
-        'permitExpiresOn' => new DateTimeImmutable('2026-11-28'),
-        'insuranceConfirmedAt' => null,
-    ]));
-
-    expect($result->allowed)->toBeFalse();
-    expect($result->reasons)->toBe([
-        GateReason::AgreementVersion,
-        GateReason::AgreementSignedAt,
-        GateReason::PermitNo,
-        GateReason::PermitExpired,
-        GateReason::InsuranceConfirmedAt,
-    ]);
-});
+})->with([
+    '無い' => [null, GateReason::PermitExpiresOn],
+    '昨日' => [new DateTimeImmutable('2026-11-28'), GateReason::PermitExpired],
+]);

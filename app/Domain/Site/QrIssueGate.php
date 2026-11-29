@@ -50,7 +50,7 @@ final class QrIssueGate
     /** 無い字と、空白（全角を含む）だけの字は空と見る。 */
     private static function isBlank(?string $value): bool
     {
-        return $value === null || preg_replace('/[\s\x{3000}]+/u', '', $value) === '';
+        return $value === null || preg_replace('/\s+/u', '', $value) === '';
     }
 
     /** 日の単位の比べ口。Y-m-d の字は辞書の順で比べてよい。 */
