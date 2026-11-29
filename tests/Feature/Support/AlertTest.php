@@ -79,13 +79,6 @@ it('キューを通して送ると、ALERT_EMAIL に件名と本文のメール�
     expect($email->getHtmlBody())->toBeNull();
 });
 
-it('AlertMail の中身に、渡した件名と本文が出る', function (): void {
-    $mail = new AlertMail('監査の書き込みに失敗', '表: audit_logs');
-
-    $mail->assertHasSubject('監査の書き込みに失敗');
-    $mail->assertSeeInText('表: audit_logs');
-});
-
 it('ジョブが失敗したら Log::critical に残し、例外の文を書かず、アラートを積まない', function (): void {
     Mail::fake();
     Log::spy();

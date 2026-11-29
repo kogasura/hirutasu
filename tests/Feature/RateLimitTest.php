@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-use App\Http\Middleware\FailClosedThrottleRequests;
-use App\Providers\AppServiceProvider;
 use App\Support\Crypto\Tokens;
+use App\Support\RateLimits;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\RateLimiter;
@@ -43,8 +43,18 @@ function rateLimitTestRoute(string $name, int &$calls = 0): void
 }
 
 /**
+ * RateLimiter を今の cache の設定で作り直し、名前を定義し直す。
+ * RateLimiter は最初に使うときに cache を握り、名前もその中に持つ。
+ */
+function rateLimitRebuild(): void
+{
+    app()->forgetInstance(Illuminate\Cache\RateLimiter::class);
+    RateLimiter::clearResolvedInstance(Illuminate\Cache\RateLimiter::class);
+    RateLimits::define();
+}
+
+/**
  * レート制限の cache を database にする（テストの既定は array）。
- * RateLimiter は起動のときに cache を握るので、作り直して名前を定義し直す。
  */
 function rateLimitUseDatabaseCache(string $table = 'cache'): void
 {
@@ -53,9 +63,7 @@ function rateLimitUseDatabaseCache(string $table = 'cache'): void
         'cache.stores.database.table' => $table,
     ]);
 
-    app()->forgetInstance(Illuminate\Cache\RateLimiter::class);
-    RateLimiter::clearResolvedInstance(Illuminate\Cache\RateLimiter::class);
-    (new AppServiceProvider(app()))->boot();
+    rateLimitRebuild();
 }
 
 it('回数は設計書 §6-5 の値', function (): void {
@@ -68,10 +76,6 @@ it('回数は設計書 §6-5 の値', function (): void {
         'menu_image_key' => 60,
         'menu_image_global' => 300,
     ]);
-});
-
-it('throttle の名前は fail-closed の middleware を指す', function (): void {
-    expect(app(Kernel::class)->getMiddlewareAliases()['throttle'] ?? null)->toBe(FailClosedThrottleRequests::class);
 });
 
 it(':dataset は上限までは通り、次の 1 回が 429', function (string $name, bool $login): void {
@@ -146,25 +150,21 @@ it('menu_image_global はトークンも IP も問わず、全体で 1 つに数
     $this->get('/__test/rl/menu_image_global/token-2')->assertStatus(429);
 });
 
-it('anon_ip はログインした要求を数えない', function (): void {
-    config(['hirutasu.rate_limits.anon_ip' => 1]);
-    rateLimitTestRoute('anon_ip');
+it(':dataset は数えない側の要求を数えない', function (string $name, bool $login): void {
+    config(["hirutasu.rate_limits.{$name}" => 1]);
+    rateLimitTestRoute($name);
 
-    $this->actingAs(new GenericUser(['id' => 1]));
+    if ($login) {
+        $this->actingAs(new GenericUser(['id' => 1]));
+    }
 
     foreach (range(1, 3) as $_) {
-        $this->get('/__test/rl/anon_ip/token-1')->assertOk();
+        $this->get("/__test/rl/{$name}/token-1")->assertOk();
     }
-});
-
-it('user はログインしていない要求を数えない', function (): void {
-    config(['hirutasu.rate_limits.user' => 1]);
-    rateLimitTestRoute('user');
-
-    foreach (range(1, 3) as $_) {
-        $this->get('/__test/rl/user/token-1')->assertOk();
-    }
-});
+})->with([
+    'anon_ip はログインした要求' => ['anon_ip', true],
+    'user はログインしていない要求' => ['user', false],
+]);
 
 it('同じ IP でも、ログインした人は未ログインの上限に巻き込まれない', function (): void {
     config(['hirutasu.rate_limits.anon_ip' => 1]);
@@ -213,11 +213,51 @@ it(':dataset は cache に書けないとき 503 で、中の処理を通さな�
     Exceptions::assertReported(QueryException::class);
 })->with('rate limit names');
 
-it('cache が動いていれば、中の処理の例外は 503 に変えない', function (): void {
+it('cache が動いていれば、中の処理（controller）の 500 を 503 に変えない', function (): void {
+    // controller の例外は、throttle に届く前に Routing\Pipeline が 500 の返事に変える
     rateLimitUseDatabaseCache();
     Route::get('/__test/rl/boom/{token}', function (): never {
         throw new RuntimeException('テストのための失敗です。');
     })->middleware('throttle:guest_qr');
 
     $this->get('/__test/rl/boom/token-1')->assertStatus(500);
+});
+
+it('中の処理が済んだ後で数えが落ちたら、済んだ返事を残りの回数のヘッダ無しで返す', function (): void {
+    Exceptions::fake();
+
+    // controller が通った後だけ、読むと落ちる cache
+    $store = new class extends ArrayStore
+    {
+        public bool $broken = false;
+
+        public function get($key): mixed
+        {
+            if ($this->broken) {
+                throw new RuntimeException('テストのための cache の失敗です。');
+            }
+
+            return parent::get($key);
+        }
+    };
+    Cache::extend('rl_flaky', fn () => Cache::repository($store));
+    config([
+        'cache.stores.rl_flaky' => ['driver' => 'rl_flaky'],
+        'cache.limiter' => 'rl_flaky',
+    ]);
+    rateLimitRebuild();
+
+    Route::get('/__test/rl/after/{token}', function () use ($store): string {
+        $store->broken = true;
+
+        return '注文が通りました';
+    })->middleware('throttle:guest_qr');
+
+    $this->get('/__test/rl/after/token-1')
+        ->assertOk()
+        ->assertSeeText('注文が通りました')
+        ->assertHeaderMissing('X-RateLimit-Limit')
+        ->assertHeaderMissing('X-RateLimit-Remaining');
+
+    Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'テストのための cache の失敗です。');
 });

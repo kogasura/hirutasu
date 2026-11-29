@@ -60,6 +60,7 @@ final class FailClosedThrottleRequests extends ThrottleRequests
 
             if (! $response instanceof Response) {
                 // 中の処理の例外。手を付けずに外へ出す
+                // （普段は controller の例外を Routing\Pipeline が先に返事に変えるので、ここには来ない）
                 throw $e;
             }
 
