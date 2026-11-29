@@ -1,0 +1,94 @@
+# 本番へ出す。手で起こしたときだけ動く（設計書 §9-4・D-25）。
+# main へのマージでは動かない。起こす前に、毎回ユーザーの承認を得る。
+# 出せるのは main だけ。ほかのブランチやタグから起こしたら、理由を出して止まる（戻すときは docs/ops/deploy.md）。
+# 1. CI と同じ検査（ci.yml を呼ぶ）→ 2. 成果物を作って送る（scripts/deploy/）。
+# 国外の IP から SSH で入れないとき（C-3）は、手元の PC から同じスクリプトを流す（docs/ops/deploy.md）。
+name: Deploy
+
+# 出すコミットは「Use workflow from」で選んだ main の先頭（github.sha）だけで決める。入力は持たない
+on:
+  workflow_dispatch:
+
+# 読むだけ。書き込みの権限は渡さない
+permissions:
+  contents: read
+
+# 本番は 1 つなので、デプロイは 1 本ずつ。途中の実行は止めない（上書きの途中で切らない）
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+# pipefail を付けるため
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # main のほかから起こしたら、理由を出して落とす（下の 2 つは if で飛ぶ）
+  main-only:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: main のほかからは出さない
+        run: |
+          echo "::error::出せるのは main だけです（今は ${GITHUB_REF}）。「Use workflow from」で main を選んでください。戻すときは main で revert するか、手元から前のコミットで deploy.sh を流します（docs/ops/deploy.md）。"
+          exit 1
+
+  # 検査を 2 か所に書かない。ci.yml をそのまま呼ぶ
+  check:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    # main からだけ出す。検査が通らなければ動かない
+    if: github.ref == 'refs/heads/main'
+    needs: check
+    # ubuntu-latest は版が勝手に替わるので使わない
+    runs-on: ubuntu-24.04
+    # 成果物を作る数分＋待ち（最大 3 分）＋上書きと migrate
+    timeout-minutes: 20
+    steps:
+      # 検査（ci.yml）と同じく、main の先頭（github.sha）を取る
+      - name: コードを取る
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # build.sh が入れ物（compose.yaml の app）を組み立てて composer install を流す
+      - name: 成果物を作る
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+        run: scripts/deploy/build.sh "$DEPLOY_SHA" "$RUNNER_TEMP/hirutasu.tar.gz"
+
+      # 鍵と known_hosts は Secrets から一時ファイルに書く（umask 077 で権限 600）。値はログに出さない
+      - name: SSH の鍵を置く
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "Secrets の DEPLOY_SSH_KEY か DEPLOY_KNOWN_HOSTS がありません。"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+
+      # 宛先は vars から渡す（秘密ではない）。既定は持たない（無ければ deploy.sh が止める）
+      - name: 送って当てる
+        env:
+          DEPLOY_SSH_HOST: ${{ vars.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ vars.DEPLOY_SSH_PORT }}
+          DEPLOY_SSH_USER: ${{ vars.DEPLOY_SSH_USER }}
+          DEPLOY_APP_DIR: ${{ vars.DEPLOY_APP_DIR }}
+          DEPLOY_PHP: ${{ vars.DEPLOY_PHP }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          DEPLOY_SSH_KEY_FILE="$RUNNER_TEMP/deploy_key" \
+          DEPLOY_KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts" \
+            scripts/deploy/deploy.sh "$RUNNER_TEMP/hirutasu.tar.gz"
+
+      - name: SSH の鍵を消す
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"

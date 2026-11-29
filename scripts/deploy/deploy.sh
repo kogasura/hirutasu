@@ -1,0 +1,466 @@
+#!/usr/bin/env bash
+# 成果物を本番に送って当てる（設計書 §9-4 の 3〜10）。
+#
+# 使い方: scripts/deploy/deploy.sh [--dry-run] <成果物の tar.gz>
+#   成果物は scripts/deploy/build.sh で作る。
+#   --dry-run: SSH を打たず、打つコマンドを順に出すだけ。
+#
+# 宛先は env から取る。既定は持たない（打ち間違いで別の所に当てないため）。
+#   DEPLOY_SSH_HOST  SSH の宛先のホスト
+#   DEPLOY_SSH_PORT  SSH の番号
+#   DEPLOY_SSH_USER  SSH のユーザー
+#   DEPLOY_APP_DIR   サーバーのアプリのフォルダ（絶対パス）
+#   DEPLOY_PHP       サーバーの PHP 8.5（絶対パス・SSH の素の php は 8.2 なので使わない）
+#   APP_URL          本番の URL（https://・/health を見る）
+# 任意（無ければ ssh の既定を使う）:
+#   DEPLOY_SSH_KEY_FILE      SSH の鍵のファイル
+#   DEPLOY_KNOWN_HOSTS_FILE  known_hosts のファイル
+#
+# 手順:
+#   上書き先が昼タスかを確かめる（artisan があるとき）
+#   → 成果物を一時フォルダ（サーバーの $HOME/.hirutasu-release-<版>・公開の根の外）に送る → down → config:cache（今の .env を読み直す）
+#   → queue:restart と待ち（最大 3 分・プロセスを確かめられなければ止める）
+#   → 印を書く → 上書き（.env と storage/ は除く）→ bootstrap/cache を消す → config:cache
+#   → migrate → route:cache・view:cache → up → 印を消す → /health の版を確かめる
+# 初めて置くとき（artisan が無いとき）は、上書き先が空か .env・storage・public だけかを確かめ、
+# 上書きの後に down する。
+# 上書きの前（送る・待ち・queue:restart）で落ちたら、down のままなら up して非 0 で抜ける。
+# 上書きを始めた後で落ちたとき・流す前からメンテナンスだったときは up しない
+# （前と新しいコードが混ざった形や、新しいコードと半端な DB の組で開けない）。
+# 上書きの直前に印（storage/framework/deploying）を書き、up まで済んだら消す。
+# 始めに印があれば、前の回が上書きの途中で止まったと見て、どこで落ちても up しない
+# （初めて置く途中で止まると down のファイルが無いので、down の有無だけでは分からない）。
+# 印がある回は、上書きより前の artisan（down・config:cache・queue:restart）が落ちても警告だけにして進む
+# （前の回の写しかけや当たりかけの DB では artisan が動かないことがあり、上書きしないと直らないため）。
+# 待ちは印があっても確かめる（確かめられなければ止める）。down が落ちたときは、上書きの後に down し直す。
+# 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
+# 初回の守りを通す（写しかけを知らない物と見ないため）。
+# どこで落ちても、一時フォルダは消す。
+
+set -euo pipefail
+
+readonly WAIT_SECONDS=180
+readonly WAIT_INTERVAL=5
+readonly HEALTH_TRIES=6
+
+usage() {
+    echo "使い方: $0 [--dry-run] <成果物の tar.gz>" >&2
+    exit 2
+}
+
+dry_run=0
+artifact=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --dry-run) dry_run=1 ;;
+        -*) usage ;;
+        *)
+            [ -z "$artifact" ] || usage
+            artifact="$1"
+            ;;
+    esac
+    shift
+done
+[ -n "$artifact" ] || usage
+
+# ── 宛先の env を確かめる（SSH を打つ前）。値は出さず、名前だけ出す ──
+missing=0
+for name in DEPLOY_SSH_HOST DEPLOY_SSH_PORT DEPLOY_SSH_USER DEPLOY_APP_DIR DEPLOY_PHP APP_URL; do
+    if [ -z "${!name:-}" ]; then
+        echo "$name がありません。" >&2
+        missing=1
+    fi
+done
+[ "$missing" -eq 0 ] || exit 1
+
+# check <env の名前> <正規表現> <説明>
+check() {
+    if ! [[ "${!1}" =~ $2 ]]; then
+        echo "$1 の形が違います（$3）。" >&2
+        exit 1
+    fi
+}
+# 頭の - は ssh のオプションとして読まれるので許さない
+check DEPLOY_SSH_HOST '^[A-Za-z0-9][A-Za-z0-9._-]*$' '英数字と . _ -'
+check DEPLOY_SSH_PORT '^[1-9][0-9]{0,4}$' '数字'
+check DEPLOY_SSH_USER '^[A-Za-z0-9][A-Za-z0-9._-]*$' '英数字と . _ -'
+check DEPLOY_APP_DIR '^/[A-Za-z0-9._/-]*[A-Za-z0-9_-]/?$' '/ で始まる絶対パス'
+check DEPLOY_PHP '^/[A-Za-z0-9._/-]+$' '/ で始まる絶対パス'
+check APP_URL '^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$' 'https:// で始まる URL'
+if [[ "$DEPLOY_APP_DIR" == *..* ]]; then
+    echo "DEPLOY_APP_DIR に .. を入れないでください。" >&2
+    exit 1
+fi
+for name in DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE; do
+    if [ -n "${!name:-}" ] && [ ! -f "${!name}" ]; then
+        echo "$name のファイルがありません。" >&2
+        exit 1
+    fi
+done
+
+# ── 成果物を確かめる ──
+if [ ! -f "$artifact" ]; then
+    echo "成果物がありません: $artifact" >&2
+    exit 1
+fi
+revision="$(tar -xzOf "$artifact" ./REVISION 2>/dev/null | tr -d '[:space:]')" || revision=""
+if ! [[ "$revision" =~ ^[0-9a-f]{7,40}$ ]]; then
+    echo "成果物に REVISION がありません（build.sh で作った物か確かめてください）。" >&2
+    exit 1
+fi
+
+app="${DEPLOY_APP_DIR%/}"
+# 一時フォルダは公開の根（~/web）の外、サーバーのホームに置く。
+# $HOME はサーバーで展開させる（' で囲まずに使う）。空なら ${HOME:?} で止まる
+release_name=".hirutasu-release-${revision}"
+release="\"\${HOME:?}\"/${release_name}"
+release_show="\$HOME/${release_name}"
+# 上書きの途中かの印。storage/ は上書きで消えない
+marker="$app/storage/framework/deploying"
+php="$DEPLOY_PHP"
+url="${APP_URL%/}"
+target="${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}"
+
+ssh_opts=(
+    -p "$DEPLOY_SSH_PORT"
+    -o BatchMode=yes
+    -o StrictHostKeyChecking=yes
+    -o ConnectTimeout=20
+    -o ServerAliveInterval=15
+    -o ServerAliveCountMax=4
+)
+if [ -n "${DEPLOY_SSH_KEY_FILE:-}" ]; then
+    ssh_opts+=(-i "$DEPLOY_SSH_KEY_FILE" -o IdentitiesOnly=yes)
+fi
+if [ -n "${DEPLOY_KNOWN_HOSTS_FILE:-}" ]; then
+    ssh_opts+=(-o "UserKnownHostsFile=$DEPLOY_KNOWN_HOSTS_FILE")
+fi
+
+say() {
+    printf '== %s\n' "$*"
+}
+
+# サーバーでコマンドを流す。--dry-run では出すだけ。
+# 上で形を確かめた値だけを埋めるので、' で囲めば崩れない。
+remote() {
+    if [ "$dry_run" -eq 1 ]; then
+        printf 'ssh> %s\n' "$1"
+        return 0
+    fi
+    ssh -n "${ssh_opts[@]}" "$target" "$1"
+}
+
+# stdin を送る版（成果物を送るときだけ）
+remote_in() {
+    if [ "$dry_run" -eq 1 ]; then
+        printf 'ssh> %s < %s\n' "$1" "$artifact"
+        return 0
+    fi
+    # 送るのは、ここで組み立てたコマンドの文字列そのもの（手元で展開してよい）
+    # shellcheck disable=SC2029
+    ssh "${ssh_opts[@]}" "$target" "$1"
+}
+
+# artisan は必ずアプリのフォルダで、PHP 8.5 の絶対パスで呼ぶ。
+# オプションはコマンド名の後ろに書く（起動の確かめを飛ばすかを argv[1] で決めるため）。
+artisan() {
+    remote "cd '$app' && '$php' artisan $*"
+}
+
+is_down=0
+was_down=0
+# 始めに印があったら 1。どこで落ちても up しない
+interrupted=0
+migrating=0
+# 上書き（rsync）を始めたら 1。ここから先で落ちたら up しない
+overwriting=0
+# 印がある回で、上書きの前の down が落ちたら 1。上書きの後に down し直す
+down_failed=0
+# 一時フォルダを作ったら 1。落ちたときも on_exit で消す
+release_made=0
+body_file=""
+
+on_exit() {
+    local rc=$?
+    trap - EXIT
+    if [ -n "$body_file" ]; then
+        rm -f "$body_file"
+    fi
+    if [ "$rc" -ne 0 ]; then
+        local head="" why=""
+        if [ "$migrating" -eq 1 ]; then
+            head="migrate が落ちました。"
+            why="新しいコードと途中の DB の組で開けないためです。"
+        elif [ "$overwriting" -eq 1 ]; then
+            head="上書きを始めた後で落ちました。"
+            why="前と新しいコードが混ざっているか、新しいコードと途中の DB の組の見込みがあり、自動では開けません。"
+        elif [ "$interrupted" -eq 1 ]; then
+            head="前の回が上書きの途中で止まっていました（印 $marker があります）。"
+            why="コードが前と新しいもので混ざっている見込みがあり、自動では開けません。"
+        elif [ "$is_down" -eq 1 ] && [ "$was_down" -eq 1 ]; then
+            head="流す前からメンテナンスでした（前の回が途中で落ちた見込み）。"
+            why="新しいコードと途中の DB の組で開けないためです。"
+        fi
+        if [ -n "$head" ]; then
+            if [ "$is_down" -eq 1 ]; then
+                echo "!! ${head}メンテナンスのまま（503）にしてあります。" >&2
+            else
+                echo "!! ${head}まだメンテナンスに入っていません。" >&2
+            fi
+            cat >&2 <<EOF
+   $why
+   1. 出力とサーバーの $app/storage/logs/ の新しいログで、落ちた所と理由を見る。
+      起動の確かめで止まったときは、出力に出た env のキーを $app/.env で直し、
+      cd '$app' && '$php' artisan config:cache を流す。
+   2. cd '$app' && '$php' artisan migrate:status で、どこまで当たったかを見る。
+   3. 直した版でこのスクリプトをもう一度流す。migrate:rollback は本番では止めてあり、使えない。
+      印 $marker は、上書きから up まで通ると消える（手で消さない）。
+   開けてよいと決めたときだけ、手で cd '$app' && '$php' artisan up を打つ。
+EOF
+        elif [ "$is_down" -eq 1 ]; then
+            echo "!! 上書きの前に落ちたので、メンテナンスを解きます（artisan up）。" >&2
+            if ! artisan up; then
+                echo "!! artisan up も落ちました。手で cd '$app' && '$php' artisan up を打ってください。" >&2
+            fi
+        fi
+        if [ "$release_made" -eq 1 ] && ! remote "rm -rf $release"; then
+            echo "!! 一時フォルダ $release_show を消せませんでした。手で消してください。" >&2
+        fi
+        echo "!! デプロイは失敗しました（終了コード $rc）。" >&2
+    fi
+    exit "$rc"
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# /health の版が、いま当てた REVISION と同じかを確かめる（OPcache が古いコードを持っていないか・C-14）。
+# /health の無い前の版（404）を出したときは警告だけにする。
+check_health() {
+    if [ "$dry_run" -eq 1 ]; then
+        printf 'curl> %s/health\n' "$url"
+        return 0
+    fi
+    body_file="$(mktemp)"
+    local code got="" try
+    for ((try = 1; try <= HEALTH_TRIES; try++)); do
+        code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 10 "$url/health")" || code="000"
+        if [ "$code" = "404" ]; then
+            echo "?? /health がありません（404・/health の無い前の版）。版は確かめていません。"
+            return 0
+        fi
+        got="$(sed -nE 's/.*"revision"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$body_file" | head -n 1)"
+        if [ "$got" = "$revision" ]; then
+            echo "/health の版は $revision です（HTTP $code）。"
+            if [ "$code" != "200" ]; then
+                echo "?? /health が $code を返しました（心拍が古いかもしれません）。"
+            fi
+            return 0
+        fi
+        sleep "$WAIT_INTERVAL"
+    done
+    echo "!! /health の版が違います（当てた版 $revision・返った版 ${got:-なし}・HTTP $code）。" >&2
+    echo "   OPcache が古いコードを持っているかもしれません（設計書 C-14）。" >&2
+    return 1
+}
+
+say "宛先 ${target}:${DEPLOY_SSH_PORT} の $app に、版 $revision を当てます。"
+if [ "$dry_run" -eq 1 ]; then
+    say "--dry-run です。SSH は打ちません。"
+    say "初めて置くときは、上書きの後に down します（下は artisan がもうあるときの手順です）。"
+fi
+
+# メンテナンスに入る。前の回からメンテナンスのまま（down のファイルがある）なら was_down を立てる。
+# そのときは途中で落ちても up しない（前の回の上書きか migrate が落ちて、コードか DB が半端な見込みがあるため）。
+enter_maintenance() {
+    local rc=0
+    remote "test -f '$app/storage/framework/down'" || rc=$?
+    # --dry-run では「down でない」として進める
+    [ "$dry_run" -eq 0 ] || rc=1
+    case "$rc" in
+        0)
+            was_down=1
+            echo "?? 流す前からメンテナンスです。途中で落ちても up しません。"
+            ;;
+        1) ;;
+        *)
+            echo "!! SSH で入れませんでした（終了コード $rc）。" >&2
+            exit 1
+            ;;
+    esac
+    is_down=1
+    soft_artisan down || {
+        is_down=0
+        down_failed=1
+    }
+}
+
+# 上書きより前の artisan。印がある回は、落ちても警告だけにして 1 を返す（呼ぶ側で続ける）。
+# 印が無い回と、上書きを始めた後は、落ちたらその終了コードで抜ける
+soft_artisan() {
+    local rc=0
+    artisan "$@" || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    if [ "$interrupted" -eq 1 ] && [ "$overwriting" -eq 0 ]; then
+        echo "?? artisan $1 が落ちました（終了コード $rc）。前の回が上書きの途中で止まっている（印がある）ので、警告だけにして上書きへ進みます。" >&2
+        return 1
+    fi
+    exit "$rc"
+}
+
+# 初めて置くときは、まだ artisan が無い（down も待ちもできない）。
+# test の 1 は「無い」、それ以外の非 0 は SSH が通らなかった。
+first=0
+rc=0
+remote "test -f '$app/artisan'" || rc=$?
+case "$rc" in
+    0) ;;
+    1) first=1 ;;
+    *)
+        echo "!! SSH で入れませんでした（終了コード $rc）。" >&2
+        exit 1
+        ;;
+esac
+
+# 前の回が上書きの途中で止まっていないか（印があるか）。--dry-run では「無い」として進める
+rc=0
+remote "test -f '$marker'" || rc=$?
+[ "$dry_run" -eq 0 ] || rc=1
+case "$rc" in
+    0)
+        interrupted=1
+        echo "?? 前の回が上書きの途中で止まっています（印 $marker）。上書きからやり直し、途中で落ちても up しません。"
+        ;;
+    1) ;;
+    *)
+        echo "!! SSH で入れませんでした（終了コード $rc）。" >&2
+        exit 1
+        ;;
+esac
+
+# 上書き先が昼タスの成果物かを見るコマンド（composer.json の name）。
+# 印がある回は、写しかけで composer.json がまだ無いことがあるので、REVISION があってもよい
+is_hirutasu="grep -Eq '^[[:space:]]*\"name\"[[:space:]]*:[[:space:]]*\"hirutasu/hirutasu\"' '$app/composer.json'"
+if [ "$interrupted" -eq 1 ]; then
+    is_hirutasu="test -f '$app/REVISION' || $is_hirutasu"
+fi
+
+# artisan があるのに昼タスでなければ（別の Laravel のサイトなら）、down も上書きもせずに止める
+if [ "$first" -eq 0 ]; then
+    say "上書き先が昼タスか（composer.json の name が hirutasu/hirutasu か）を確かめます。"
+    rc=0
+    remote "$is_hirutasu" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "!! 上書き先 $app の composer.json の name が hirutasu/hirutasu ではありません（または確かめられませんでした・終了コード $rc）。" >&2
+        echo "   DEPLOY_APP_DIR が合っているかを見てください。down も上書きもせずに止めます。" >&2
+        exit 1
+    fi
+fi
+
+say "3. 成果物を一時フォルダ $release_show に送ります。"
+release_made=1
+remote_in "rm -rf $release && mkdir -p $release && tar -xzf - -C $release && test -f $release/REVISION" <"$artifact"
+
+if [ "$first" -eq 0 ]; then
+    say "4. メンテナンスに入ります。"
+    enter_maintenance
+
+    # 前の回で壊れた .env から作った設定のキャッシュが残っていると、queue:restart が起動の確かめで落ちる。
+    # 消して、今の .env で作り直す
+    say "設定のキャッシュを今の .env で作り直します。"
+    remote "rm -f '$app'/bootstrap/cache/config.php"
+    soft_artisan config:cache || true
+
+    say "5. 動いている artisan（hirutasu:*・queue:work・schedule:run）が止まるのを待ちます（最大 ${WAIT_SECONDS} 秒）。"
+    soft_artisan queue:restart || true
+    # 自分の ps と grep の行に当たらない形の正規表現にしてある（.? の後ろが空白でないため）。
+    # ps が落ちたか何も返さないときは、確かめられないので 3 で抜ける（動いていないと見なさない）。
+    # 待ちきれなければ 1
+    ps_now="out=\$(ps -u \"\$(id -u)\" -o args=) && [ -n \"\$out\" ] || exit 3"
+    wait_rc=0
+    remote "${ps_now}; n=0; while printf '%s\\n' \"\$out\" | grep -Eq 'artisan.?[[:space:]]+(hirutasu:|queue:work|schedule:run)'; do n=\$((n + ${WAIT_INTERVAL})); if [ \"\$n\" -gt ${WAIT_SECONDS} ]; then exit 1; fi; sleep ${WAIT_INTERVAL}; ${ps_now}; done" || wait_rc=$?
+    case "$wait_rc" in
+        0) ;;
+        1)
+            echo "!! ${WAIT_SECONDS} 秒待っても止まりませんでした。上書きせずに中止します。" >&2
+            exit 1
+            ;;
+        3)
+            echo "!! プロセスを確かめられない（ps が動かない）ので、上書きせずに中止します。" >&2
+            exit 1
+            ;;
+        *)
+            echo "!! 待ちの確かめが落ちました（終了コード $wait_rc）。上書きせずに中止します。" >&2
+            exit 1
+            ;;
+    esac
+else
+    say "4・5. 初めて置くので、メンテナンスと待ちは上書きの後にします。"
+    # DEPLOY_APP_DIR の打ち間違いで、ホームや ~/web を --delete で消さないため。
+    # 上書き先は「無い」か「中身が .env・storage・public だけ」でなければ止める（public の中は問わない）。
+    # 知らない物があれば 1 で抜け、その名前を出す
+    # 印がある回は、前の回の写しかけ（成果物の印がある）なら守りを通す
+    rc=1
+    if [ "$interrupted" -eq 1 ]; then
+        say "印があるので、上書き先に成果物の印（REVISION か composer.json の name）があるかを確かめます。"
+        rc=0
+        remote "$is_hirutasu" || rc=$?
+    fi
+    if [ "$rc" -eq 0 ]; then
+        echo "?? 上書き先は前の回の写しかけです。初回の守りを通して上書きします。"
+    else
+        say "上書き先が空か（.env・storage・public だけか）を確かめます。"
+        guard_rc=0
+        remote "if [ ! -e '$app' ] && [ ! -L '$app' ]; then exit 0; fi; [ -d '$app' ] || exit 1; extra=\$(cd '$app' && find . -mindepth 1 -maxdepth 1 ! -name .env ! -name storage ! -name public) || exit 1; [ -z \"\$extra\" ] && exit 0; printf '%s\\n' \"\$extra\" | head -n 20 >&2; exit 1" || guard_rc=$?
+        if [ "$guard_rc" -ne 0 ]; then
+            echo "!! 上書き先 $app に .env・storage・public のほかの物があります（または確かめられませんでした・終了コード $guard_rc）。" >&2
+            echo "   DEPLOY_APP_DIR が合っているかを見てください。上書きせずに止めます。" >&2
+            exit 1
+        fi
+    fi
+fi
+
+say "6. 上書きします（.env と storage/ は除く・消さない）。"
+# 上書きの途中で落ちても、次の回が分かるように先に印を書く
+remote "mkdir -p '$app/storage/framework' && printf '%s\\n' '$revision' >'$marker'"
+overwriting=1
+remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
+
+# 初めて置くときと、上書きの前の down が落ちたとき（印がある回）は、ここで down する
+if [ "$first" -eq 1 ] || [ "$down_failed" -eq 1 ]; then
+    say "4. メンテナンスに入ります。"
+    enter_maintenance
+fi
+
+say "古い設定のキャッシュを消して、作り直します。"
+remote "rm -f '$app'/bootstrap/cache/*.php"
+artisan config:cache
+
+say "7. migrate を当てます。"
+migrating=1
+artisan migrate --force
+migrating=0
+
+say "8. ルートと画面のキャッシュを作ります。"
+artisan route:cache
+artisan view:cache
+
+say "9. メンテナンスを解きます。"
+artisan up
+is_down=0
+overwriting=0
+interrupted=0
+
+say "上書きの印を消します。"
+if ! remote "rm -f '$marker'"; then
+    echo "!! 印 $marker を消せませんでした。開けてはいますが、手で消してください（残すと次の回は落ちても up しません）。" >&2
+    exit 1
+fi
+
+remote "rm -rf $release"
+release_made=0
+
+say "10. /health の版を確かめます。"
+check_health
+
+say "デプロイが終わりました（版 $revision）。"
