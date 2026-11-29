@@ -16,6 +16,7 @@ final class KitchenTransitions
     /**
      * 「お店を始める」の行き先。
      * 確かめる仕組みを入れるときは、ここを PendingReview に変える（呼ぶ側は変えない）。
+     * そのときは approvedViaFor の Submit も null に変える。
      */
     private const KitchenStatus SUBMIT_TO = KitchenStatus::Approved;
 

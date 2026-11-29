@@ -22,40 +22,23 @@ it('approved_via の値は AUTO と OPERATOR', function (): void {
         ->toBe(['AUTO', 'OPERATOR']);
 });
 
-// 5 つの状態 × 3 つの操作の全部の組。null は例外になる組。
-$transitions = [
-    'DRAFT + Submit' => [KitchenStatus::Draft, KitchenAction::Submit, KitchenStatus::Approved],
-    'DRAFT + Suspend' => [KitchenStatus::Draft, KitchenAction::Suspend, null],
-    'DRAFT + Resume' => [KitchenStatus::Draft, KitchenAction::Resume, null],
-    'PENDING_REVIEW + Submit' => [KitchenStatus::PendingReview, KitchenAction::Submit, null],
-    'PENDING_REVIEW + Suspend' => [KitchenStatus::PendingReview, KitchenAction::Suspend, null],
-    'PENDING_REVIEW + Resume' => [KitchenStatus::PendingReview, KitchenAction::Resume, null],
-    'APPROVED + Submit' => [KitchenStatus::Approved, KitchenAction::Submit, null],
-    'APPROVED + Suspend' => [KitchenStatus::Approved, KitchenAction::Suspend, KitchenStatus::Suspended],
-    'APPROVED + Resume' => [KitchenStatus::Approved, KitchenAction::Resume, null],
-    'REJECTED + Submit' => [KitchenStatus::Rejected, KitchenAction::Submit, null],
-    'REJECTED + Suspend' => [KitchenStatus::Rejected, KitchenAction::Suspend, null],
-    'REJECTED + Resume' => [KitchenStatus::Rejected, KitchenAction::Resume, null],
-    'SUSPENDED + Submit' => [KitchenStatus::Suspended, KitchenAction::Submit, null],
-    'SUSPENDED + Suspend' => [KitchenStatus::Suspended, KitchenAction::Suspend, null],
-    'SUSPENDED + Resume' => [KitchenStatus::Suspended, KitchenAction::Resume, KitchenStatus::Approved],
+// 通る組は 3 つだけ。
+$allowed = [
+    'DRAFT + Submit' => KitchenStatus::Approved,
+    'APPROVED + Suspend' => KitchenStatus::Suspended,
+    'SUSPENDED + Resume' => KitchenStatus::Approved,
 ];
 
+// 5 つの状態 × 3 つの操作の全部の組。null は例外になる組。
+$transitions = [];
+foreach (KitchenStatus::cases() as $from) {
+    foreach (KitchenAction::cases() as $action) {
+        $key = $from->value.' + '.$action->name;
+        $transitions[$key] = [$from, $action, $allowed[$key] ?? null];
+    }
+}
+
 dataset('all transitions', $transitions);
-
-it('表は 5 × 3 の全部の組を、ちょうど 1 回ずつ持つ', function () use ($transitions): void {
-    $pairs = [];
-    foreach (KitchenStatus::cases() as $status) {
-        foreach (KitchenAction::cases() as $action) {
-            $pairs[] = $status->value.' + '.$action->name;
-        }
-    }
-
-    expect(array_keys($transitions))->toBe($pairs);
-    foreach ($transitions as $key => [$from, $action]) {
-        expect($key)->toBe($from->value.' + '.$action->name);
-    }
-});
 
 it('next は表のとおりに進むか、例外を投げる', function (KitchenStatus $from, KitchenAction $action, ?KitchenStatus $to): void {
     if ($to !== null) {
@@ -64,14 +47,12 @@ it('next は表のとおりに進むか、例外を投げる', function (Kitchen
         return;
     }
 
-    try {
-        KitchenTransitions::next($from, $action);
-        $this->fail('例外が出なかった');
-    } catch (InvalidKitchenTransition $e) {
-        expect($e)->toBeInstanceOf(DomainException::class);
-        expect($e->from)->toBe($from);
-        expect($e->action)->toBe($action);
-    }
+    expect(fn () => KitchenTransitions::next($from, $action))
+        ->toThrow(function (InvalidKitchenTransition $e) use ($from, $action): void {
+            expect($e)->toBeInstanceOf(DomainException::class)
+                ->and($e->from)->toBe($from)
+                ->and($e->action)->toBe($action);
+        });
 })->with('all transitions');
 
 it('approvedViaFor は Submit だけ AUTO・ほかは null', function (KitchenAction $action, ?ApprovedVia $via): void {
