@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\StoresDatesInUtc;
 use Carbon\CarbonImmutable;
 use Database\Factories\SiteFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -26,7 +27,7 @@ use Illuminate\Database\Eloquent\Model;
 class Site extends Model
 {
     /** @use HasFactory<SiteFactory> */
-    use HasFactory;
+    use HasFactory, StoresDatesInUtc;
 
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';

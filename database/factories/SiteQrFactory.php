@@ -25,7 +25,7 @@ class SiteQrFactory extends Factory
         return [
             'site_id' => Site::factory(),
             'kitchen_id' => Kitchen::factory(),
-            // テストの値。鍵付きのハッシュ（Tokens::hash）と同じ hex 64 文字の形
+            // テストの値。形（hex 64 文字）だけ Tokens::hash に合わせる。鍵を付けないので、トークンでは引けない
             'token_hash' => hash('sha256', Tokens::generate()),
             'issued_at' => now(),
         ];

@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Schema;
 
 /*
 | 売り手の版（設計書 §10-3・§6-1 O-12・D-27・D-32）。追記だけで、行を書き換えずに版を足す。だから updated_at を持たない。
-| 表記・承諾の通知・領収書はこの表から出す。使うのは valid_from が今より前の最新の版。
+| 表記・承諾の通知・領収書はこの表から出す。使うのは valid_from が今と同じか前の、いちばん新しい版。
 | トライアル（M5）の間は屋号とメールだけの版でよいので、legal_name・notice_address・notice_phone は NULL 可。
 | stripe_account_id は M2 の間は NULL 可。M3 で注文を作るときに必須にする。
 | address_mode は utf8mb4_0900_bin にする。大文字と小文字・後ろの空白を CHECK が見分ける。

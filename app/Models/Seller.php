@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Domain\Seller\AddressMode;
+use App\Models\Concerns\StoresDatesInUtc;
 use Carbon\CarbonImmutable;
 use Database\Factories\SellerFactory;
 use DateTimeInterface;
@@ -35,7 +36,7 @@ use LogicException;
 class Seller extends Model
 {
     /** @use HasFactory<SellerFactory> */
-    use HasFactory;
+    use HasFactory, StoresDatesInUtc;
 
     public const UPDATED_AT = null;
 
