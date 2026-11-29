@@ -3,10 +3,10 @@
 #
 # 本番にも SSH にも触らない。ssh・curl・sleep・docker・ps は、一時フォルダに置いた偽物を PATH の頭に置いて差し替える。
 # 偽物の ssh は、受けたコマンドを記録して 0 を返す（FAKE_SSH_FAIL に当たるコマンドだけ FAKE_SSH_RC で落ちる。
-# FAKE_SSH_FAIL_NTH を渡すと、当たる N 回目から落ちる）。
+# FAKE_SSH_FAIL_NTH を渡すと、当たる N 回目から落ちる。FAKE_SSH_FAIL_ONCE=1 なら N 回目だけ落ちる）。
 # storage/framework/down があるかの問いには、FAKE_SSH_DOWN=1 のときだけ 0（もう down）を返す。
 # storage/framework/deploying（上書きの途中の印）があるかの問いには、FAKE_SSH_DEPLOYING=1 のときだけ 0 を返す。
-# FAKE_SSH_EXEC に当たるコマンドは、手元の bash で本当に流す（待ちと初回の守りの中身を確かめるため）。
+# FAKE_SSH_EXEC に当たるコマンドは、手元の bash で本当に流す（待ちと初回の守りの中身を確かめるため・| で区切って複数）。
 # 偽物の ps は FAKE_PS_OUT を出す。FAKE_PS_FAIL_FROM を渡すと、その回から非 0 で落ちる。
 #
 # 実行: bash tests/deploy/test-deploy.sh
@@ -34,13 +34,20 @@ case "$cmd" in *"tar -xzf -"*) cat >/dev/null ;; esac
 if [ -n "${FAKE_SSH_FAIL:-}" ] && [[ "$cmd" == *"$FAKE_SSH_FAIL"* ]]; then
     n=$(($(cat "$FAIL_COUNT" 2>/dev/null || echo 0) + 1))
     echo "$n" >"$FAIL_COUNT"
-    if [ "$n" -ge "${FAKE_SSH_FAIL_NTH:-1}" ]; then
+    if [ "${FAKE_SSH_FAIL_ONCE:-0}" = 1 ]; then
+        [ "$n" -ne "${FAKE_SSH_FAIL_NTH:-1}" ] || exit "${FAKE_SSH_RC:-1}"
+    elif [ "$n" -ge "${FAKE_SSH_FAIL_NTH:-1}" ]; then
         exit "${FAKE_SSH_RC:-1}"
     fi
 fi
-if [ -n "${FAKE_SSH_EXEC:-}" ] && [[ "$cmd" == *"$FAKE_SSH_EXEC"* ]]; then
-    bash -c "$cmd"
-    exit
+if [ -n "${FAKE_SSH_EXEC:-}" ]; then
+    IFS='|' read -ra pats <<<"$FAKE_SSH_EXEC"
+    for p in "${pats[@]}"; do
+        if [[ "$cmd" == *"$p"* ]]; then
+            bash -c "$cmd"
+            exit
+        fi
+    done
 fi
 if [[ "$cmd" == "test -f "*"/storage/framework/down'" ]] && [ "${FAKE_SSH_DOWN:-0}" != 1 ]; then
     exit 1
@@ -99,6 +106,8 @@ ng() {
 }
 
 REV="0123456789ab"
+# 一時フォルダ（サーバーのホームの下・$HOME はサーバーで展開する）
+REL="\"\${HOME:?}\"/.hirutasu-release-$REV"
 ART="$TMP/art.tar.gz"
 mkdir -p "$TMP/art"
 printf '%s\n' "$REV" >"$TMP/art/REVISION"
@@ -111,7 +120,7 @@ set_env() {
     export DEPLOY_APP_DIR=/home/u/web/hirutasu
     export DEPLOY_PHP=/usr/local/php/8.5/bin/php
     export APP_URL=https://hirutasu.example.test
-    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_PS_OUT FAKE_PS_FAIL_FROM FAKE_CURL_BODY FAKE_CURL_CODE
+    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_FAIL_ONCE FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_PS_OUT FAKE_PS_FAIL_FROM FAKE_CURL_BODY FAKE_CURL_CODE
 }
 
 # run_deploy <引数…>: 出力を $OUT、終了コードを $RC に入れる。ssh の記録は毎回空にする
@@ -187,7 +196,8 @@ if [ ! -s "$SSH_LOG" ]; then ok; else ng "--dry-run なのに ssh を呼んだ";
 if grep -qF "初めて置くときは、上書きの後に down します" <<<"$OUT"; then ok; else ng "--dry-run に初めて置くときの注記が無い" "$OUT"; fi
 
 steps=(
-    "tar -xzf - -C '/home/u/web/hirutasu-release-$REV'"
+    "\"hirutasu/hirutasu\"' '/home/u/web/hirutasu/composer.json'"
+    "tar -xzf - -C $REL"
     "artisan down"
     "rm -f '/home/u/web/hirutasu'/bootstrap/cache/config.php"
     "artisan config:cache"
@@ -224,7 +234,7 @@ if grep -qE "artisan down$" <<<"$OUT"; then ok; else ng "down の行の形が違
 
 # 上書きの rsync は .env と storage/ を除き、--delete でも消さない
 rsync_line="$(printf '%s\n' "$OUT" | grep -F 'rsync ')"
-for want in "--delete" "--exclude=/.env" "--filter='protect /.env'" "--exclude=/storage/" "--filter='protect /storage/'" "'/home/u/web/hirutasu-release-$REV/' '/home/u/web/hirutasu/'"; do
+for want in "--delete" "--exclude=/.env" "--filter='protect /.env'" "--exclude=/storage/" "--filter='protect /storage/'" "$REL/ '/home/u/web/hirutasu/'"; do
     if grep -qF -- "$want" <<<"$rsync_line"; then ok; else ng "rsync に $want が無い" "$rsync_line"; fi
 done
 
@@ -233,7 +243,7 @@ if grep -F 'ps -u' <<<"$OUT" | grep -qF -- '-gt 180'; then ok; else ng "待ち�
 # 待ちの正規表現は、ps の中の自分の行（コマンドの文字列そのもの）に当たらない
 pattern="$(printf '%s\n' "$OUT" | grep -F 'ps -u' | sed -nE "s/.*grep -Eq '([^']*)'.*/\1/p")"
 if [ -n "$pattern" ] && ! grep -qE -- "$pattern" <<<"$OUT"; then ok; else ng "待ちの正規表現が自分の行に当たる（$pattern）"; fi
-for proc in "/usr/local/php/8.5/bin/php artisan hirutasu:close-orders" "/usr/local/php/8.5/bin/php artisan queue:work --stop-when-empty" "sh -c '/usr/local/php/8.5/bin/php' 'artisan' hirutasu:x"; do
+for proc in "/usr/local/php/8.5/bin/php artisan hirutasu:close-orders" "/usr/local/php/8.5/bin/php artisan queue:work --stop-when-empty" "sh -c '/usr/local/php/8.5/bin/php' 'artisan' hirutasu:x" "/usr/local/php/8.5/bin/php artisan schedule:run"; do
     if grep -qE -- "$pattern" <<<"$proc"; then ok; else ng "待ちの正規表現が「$proc」に当たらない"; fi
 done
 if ! grep -qE -- "$pattern" <<<"/usr/local/php/8.5/bin/php artisan schedule:list"; then ok; else ng "待ちの正規表現が別のコマンドに当たる"; fi
@@ -243,11 +253,16 @@ set_env
 export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":false}"
 run_deploy "$ART"
 if [ "$RC" -eq 0 ]; then ok; else ng "うまくいくはずが落ちた（rc=$RC）" "$OUT"; fi
-if [ "$(tail -n 1 "$SSH_LOG")" = "rm -rf '/home/u/web/hirutasu-release-$REV'" ]; then ok; else ng "最後に一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
+if [ "$(tail -n 1 "$SSH_LOG")" = "rm -rf $REL" ]; then ok; else ng "最後に一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
 args="$(head -n 1 "$SSH_ARGS_LOG")"
 for want in "-p 2222" "BatchMode=yes" "StrictHostKeyChecking=yes" "deploy-user@ssh.example.test"; do
     if grep -qF -- "$want" <<<"$args"; then ok; else ng "ssh の引数に $want が無い" "$args"; fi
 done
+
+# 一時フォルダはサーバーのホームの下（公開の根 ~/web の下でもアプリの横でもない）
+rel_lines="$(grep -F "hirutasu-release" "$SSH_LOG")"
+if [ -n "$rel_lines" ] && ! grep -F "hirutasu-release" "$SSH_LOG" | grep -vqF "$REL" && ! grep -qF "web/hirutasu-release" "$SSH_LOG"; then ok; else ng "一時フォルダがホームの下でない" "$rel_lines"; fi
+if [ "$(HOME=/home/u bash -c "printf '%s' $REL")" = "/home/u/.hirutasu-release-$REV" ] && ! HOME="" bash -c "printf '%s' $REL" >/dev/null 2>&1; then ok; else ng "一時フォルダの形がホームの下に開かない・HOME が空でも止まらない"; fi
 
 # 印を上書きの直前に書き、up の後に消す
 log="$(cat "$SSH_LOG")"
@@ -274,7 +289,7 @@ set_env
 export FAKE_CURL_BODY='{"status":"ok","revision":"ffffffffffff","launched":true}'
 run_deploy "$ART"
 if [ "$RC" -ne 0 ] && grep -qF "ffffffffffff" <<<"$OUT"; then ok; else ng "/health の版が違うのに 0 で抜けた（rc=$RC）" "$OUT"; fi
-if [ "$(tail -n 1 "$SSH_LOG")" = "rm -rf '/home/u/web/hirutasu-release-$REV'" ]; then ok; else ng "/health が違うとき、up の後に余計な ssh を打った" "$(cat "$SSH_LOG")"; fi
+if [ "$(tail -n 1 "$SSH_LOG")" = "rm -rf $REL" ]; then ok; else ng "/health が違うとき、up の後に余計な ssh を打った" "$(cat "$SSH_LOG")"; fi
 
 set_env
 export FAKE_CURL_CODE=503 FAKE_CURL_BODY="{\"status\":\"stale\",\"revision\":\"$REV\",\"launched\":true}"
@@ -295,7 +310,7 @@ fail_at() {
     run_deploy "$ART"
 }
 did_up() { grep -qE "artisan up$" "$SSH_LOG"; }
-release_rm="rm -rf '/home/u/web/hirutasu-release-$REV'"
+release_rm="rm -rf $REL"
 # 落ちたときも、一時フォルダを最後に消す
 release_removed() { [ "$(tail -n 1 "$SSH_LOG")" = "$release_rm" ]; }
 
@@ -349,6 +364,7 @@ set_env
 export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
 wait_with "ps に artisan が無い" ok
 FAKE_PS_OUT="/usr/local/php/8.5/bin/php artisan queue:work --stop-when-empty" wait_with "queue:work が動き続ける" busy
+FAKE_PS_OUT="/usr/local/php/8.5/bin/php artisan schedule:run" wait_with "schedule:run が動き続ける" busy
 FAKE_PS_FAIL_FROM=1 wait_with "待つ前に ps が落ちる" noproc
 FAKE_PS_OUT="" wait_with "ps が何も返さない" noproc
 # 1 回目は動いているのが見え、ループの中の 2 回目で ps が落ちる
@@ -375,15 +391,54 @@ mark_write=">'/home/u/web/hirutasu/storage/framework/deploying'"
 # 印が無い回で上書きの前に落ちたら、印を書かずに up する
 fail_at "artisan queue:restart"
 if [ "$RC" -ne 0 ] && did_up && ! grep -qF "$mark_write" "$SSH_LOG"; then ok; else ng "印が無い回で上書きの前に落ちたのに、印を書いた・up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
-# 印がある回は、上書きの前（送る・down・設定・待ち・印を書く）で落ちても up しない。手順を出す。
+# 印がある回は、上書きの前（送る・待ち・印を書く）で落ちても up しない。手順を出す。
 # 印があって down のファイルが無い形（初めて置く途中で止まった次の回）もこれで見る
-for step in "tar -xzf -" "artisan down" "artisan config:cache" "artisan queue:restart" "ps -u" "$mark_write"; do
+for step in "tar -xzf -" "ps -u" "$mark_write"; do
     set_env
     export FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="$step"
     run_deploy "$ART"
     if [ "$RC" -ne 0 ] && ! did_up && ! grep -qF "rsync" "$SSH_LOG" && ! grep -qF "$mark_rm" "$SSH_LOG" \
         && grep -qF "上書きの途中で止まっていました" <<<"$OUT" && grep -qF "migrate:status" <<<"$OUT" && release_removed; then ok; else ng "印があるのに「$step」で落ちて up した・印を消した・手順を出していない（rc=$RC）" "$OUT"; fi
 done
+# 印がある回は、上書きより前の artisan（down・config:cache・queue:restart）が落ちても警告だけにして、
+# 待ちを確かめてから上書きへ進み、最後まで通す（初回の migrate が落ちた次の回は queue:restart が
+# cache の表が無くて落ちる・写しかけで vendor が無いと down も落ちる）。上書きの後の同じコマンドは落とさない
+for step in "artisan down" "artisan config:cache" "artisan queue:restart"; do
+    set_env
+    export FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="$step" FAKE_SSH_FAIL_ONCE=1
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    run_deploy "$ART"
+    log="$(cat "$SSH_LOG")"
+    n_fail="$(grep -nF "$step" <<<"$log" | head -n 1 | cut -d: -f1)"
+    n_wait="$(grep -nF "ps -u" <<<"$log" | head -n 1 | cut -d: -f1)"
+    n_rsync="$(grep -nF "rsync -a" <<<"$log" | head -n 1 | cut -d: -f1)"
+    if [ "$RC" -eq 0 ] && [ -n "$n_fail" ] && [ -n "$n_wait" ] && [ -n "$n_rsync" ] && [ "$n_fail" -lt "$n_wait" ] && [ "$n_wait" -lt "$n_rsync" ] \
+        && did_up && grep -qF "$mark_rm" <<<"$log" && grep -qF "警告だけにして上書きへ進みます" <<<"$OUT"; then ok; else ng "印があるのに「$step」で落ちて上書きまで届かない・最後まで通らない（rc=$RC）" "$OUT"; fi
+done
+# 上書きの前の down が落ちたら、上書きの後に down し直してから migrate する
+set_env
+export FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="artisan down" FAKE_SSH_FAIL_ONCE=1
+export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+run_deploy "$ART"
+log="$(cat "$SSH_LOG")"
+n_rsync="$(grep -nF "rsync -a" <<<"$log" | head -n 1 | cut -d: -f1)"
+n_down2="$(grep -nE "artisan down$" <<<"$log" | sed -n 2p | cut -d: -f1)"
+n_migrate="$(grep -nF "artisan migrate --force" <<<"$log" | head -n 1 | cut -d: -f1)"
+if [ "$RC" -eq 0 ] && [ -n "$n_down2" ] && [ "$n_down2" -gt "$n_rsync" ] && [ "$n_migrate" -gt "$n_down2" ]; then ok; else ng "印がある回で down が落ちたとき、上書きの後に down し直していない（rc=$RC）" "$log"; fi
+# 上書きの後の down し直しが落ちたら、up しない
+set_env
+export FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="artisan down"
+run_deploy "$ART"
+if [ "$RC" -ne 0 ] && grep -qF "rsync -a" "$SSH_LOG" && ! did_up && ! grep -qF "artisan migrate" "$SSH_LOG"; then ok; else ng "上書きの後の down が落ちたのに先へ進んだ・up した（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+# 印があって queue:restart が落ちても、待ちは確かめる（確かめられなければ上書きしない）
+set_env
+export FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="artisan queue:restart" FAKE_SSH_EXEC="ps -u" FAKE_PS_FAIL_FROM=1
+run_deploy "$ART"
+if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! did_up && grep -qF "プロセスを確かめられない" <<<"$OUT"; then ok; else ng "印があって queue:restart が落ちたとき、ps を確かめずに上書きした（rc=$RC）" "$OUT"; fi
+# 印が無い回は、down が落ちたら今まで通り上書きせずに止める
+fail_at "artisan down"
+if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! grep -qF "queue:restart" "$SSH_LOG"; then ok; else ng "印が無いのに down が落ちて先へ進んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+
 # 印がある回で上書きの後に落ちても、up せず印を残す
 set_env
 export FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="artisan migrate --force"
@@ -412,6 +467,53 @@ if [ "$RC" -ne 0 ] && ! grep -qF "' artisan " "$SSH_LOG"; then ok; else ng "送�
 fail_at "test -f '/home/u/web/hirutasu/artisan'" 255
 if [ "$RC" -ne 0 ] && [ "$(wc -l <"$SSH_LOG")" -eq 1 ]; then ok; else ng "SSH が通らないのに先へ進んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 
+# ── 2 回目以降も、上書き先が昼タスか（composer.json の name）を確かめる ─────
+# same_app <説明> <composer.json の中身（空ならファイルを置かない）> <0 なら進む・1 なら止める> [1 なら印あり]
+same_app() {
+    local what="$1" json="$2" want="$3"
+    set_env
+    rm -rf "$TMP/same" && mkdir -p "$TMP/same/app"
+    [ -z "$json" ] || printf '%s\n' "$json" >"$TMP/same/app/composer.json"
+    export DEPLOY_APP_DIR="$TMP/same/app" FAKE_SSH_EXEC="hirutasu/hirutasu" FAKE_SSH_DEPLOYING="${4:-0}"
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    run_deploy "$ART"
+    if [ "$want" -eq 0 ]; then
+        if [ "$RC" -eq 0 ] && grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "$what: 昼タスなのに止まった（rc=$RC）" "$OUT"; fi
+    else
+        if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG" && ! grep -qF "tar -xzf -" "$SSH_LOG" && ! grep -qF "rsync" "$SSH_LOG" \
+            && grep -qF "hirutasu/hirutasu ではありません" <<<"$OUT"; then ok; else ng "$what: 昼タスでないのに down の前に止まらない（rc=$RC）" "$OUT"; fi
+    fi
+}
+same_app "name が hirutasu/hirutasu" '{
+    "name": "hirutasu/hirutasu",
+    "type": "project"
+}' 0
+same_app "name が別の Laravel" '{
+    "name": "laravel/laravel",
+    "type": "project"
+}' 1
+same_app "name が似た別の物" '{
+    "name": "hirutasu/hirutasu-old"
+}' 1
+same_app "composer.json が無い" "" 1
+# 印がある回は、写しかけで composer.json がまだ無くても REVISION があれば進む
+same_app "印あり・composer.json が無い・REVISION が無い" "" 1 1
+set_env
+export DEPLOY_APP_DIR="$TMP/same/app" FAKE_SSH_EXEC="hirutasu/hirutasu" FAKE_SSH_DEPLOYING=1
+export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+touch "$TMP/same/app/REVISION"
+run_deploy "$ART"
+if [ "$RC" -eq 0 ] && grep -qF "rsync -a" "$SSH_LOG"; then ok; else ng "印あり・REVISION ありで止まった（rc=$RC）" "$OUT"; fi
+# 印が無い回は、REVISION だけでは進まない
+set_env
+export DEPLOY_APP_DIR="$TMP/same/app" FAKE_SSH_EXEC="hirutasu/hirutasu"
+run_deploy "$ART"
+if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "印が無いのに REVISION だけで進んだ（rc=$RC）" "$OUT"; fi
+rm -rf "$TMP/same"
+# 確かめる SSH が通らなくても止める
+fail_at "hirutasu/hirutasu" 255
+if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "昼タスかを確かめられないのに down した（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+
 # 初めて置く（artisan が無い）: down と待ちをせず上書きし、その後に down する
 fail_at "test -f '/home/u/web/hirutasu/artisan'" 1
 unset FAKE_SSH_FAIL
@@ -430,18 +532,18 @@ run_deploy "$ART"
 if [ "$RC" -ne 0 ] && ! did_up && grep -qF "上書きを始めた後で落ちました" <<<"$OUT" && release_removed; then ok; else ng "初めて置くとき、rsync で落ちて up した・一時フォルダを消していない（rc=$RC）" "$OUT"; fi
 
 # 初めて置くときの守りを、手元のフォルダで本当に流す
-# first_guard <説明> <0 なら rsync する・1 なら止める> : $TMP/first/app を上書き先にする
+# first_guard <説明> <0 なら rsync する・1 なら止める> [1 なら印あり] : $TMP/first/app を上書き先にする
 first_guard() {
     local what="$1" want="$2"
     set_env
-    export DEPLOY_APP_DIR="$TMP/first/app" FAKE_SSH_FAIL="/app/artisan'" FAKE_SSH_EXEC="mindepth"
+    export DEPLOY_APP_DIR="$TMP/first/app" FAKE_SSH_FAIL="/app/artisan'" FAKE_SSH_EXEC="mindepth|hirutasu/hirutasu" FAKE_SSH_DEPLOYING="${3:-0}"
     export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
     run_deploy "$ART"
     if [ "$want" -eq 0 ]; then
         if [ "$RC" -eq 0 ] && grep -qF "rsync -a" "$SSH_LOG"; then ok; else ng "$what: 上書きしてよいのに止まった（rc=$RC）" "$OUT"; fi
     else
         if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! grep -qF "' artisan " "$SSH_LOG" && grep -qF "DEPLOY_APP_DIR" <<<"$OUT" \
-            && [ "$(tail -n 1 "$SSH_LOG")" = "rm -rf '$TMP/first/app-release-$REV'" ]; then ok; else ng "$what: 知らない物があるのに上書きした・一時フォルダを消していない（rc=$RC）" "$OUT"; fi
+            && release_removed; then ok; else ng "$what: 知らない物があるのに上書きした・一時フォルダを消していない（rc=$RC）" "$OUT"; fi
     fi
 }
 rm -rf "$TMP/first" && mkdir -p "$TMP/first"
@@ -460,6 +562,22 @@ first_guard "上書き先がファイル" 1
 rm -f "$TMP/first/app" && ln -s "$TMP/first/nowhere" "$TMP/first/app"
 first_guard "上書き先が壊れたリンク" 1
 rm -f "$TMP/first/app"
+# 前の回の写しかけ（artisan はまだ無い）: 印があり、成果物の印があれば守りを通す
+mkdir -p "$TMP/first/app/app" "$TMP/first/app/bootstrap" "$TMP/first/app/storage/framework"
+touch "$TMP/first/app/.env" "$TMP/first/app/storage/framework/deploying"
+first_guard "写しかけ・印あり・成果物の印なし" 1 1
+first_guard "写しかけ・印なし" 1 0
+touch "$TMP/first/app/REVISION"
+first_guard "写しかけ・印なし・REVISION あり" 1 0
+first_guard "写しかけ・印あり・REVISION あり" 0 1
+if grep -qF "写しかけです" <<<"$OUT" && ! grep -qF "mindepth" "$SSH_LOG"; then ok; else ng "写しかけのとき、守りを通したと出していない・守りを流した" "$OUT"; fi
+rm -f "$TMP/first/app/REVISION"
+printf '{\n    "name": "hirutasu/hirutasu"\n}\n' >"$TMP/first/app/composer.json"
+first_guard "写しかけ・印あり・composer.json の name が hirutasu/hirutasu" 0 1
+first_guard "写しかけ・印なし・composer.json の name が hirutasu/hirutasu" 1 0
+printf '{\n    "name": "laravel/laravel"\n}\n' >"$TMP/first/app/composer.json"
+first_guard "写しかけ・印あり・composer.json の name が別" 1 1
+rm -rf "$TMP/first/app"
 
 # ── build.sh ────────────────────────────────────────────────────────
 # 使い捨てのリポジトリに build.sh を置いて流す（このリポジトリの履歴は使わない）
@@ -475,6 +593,15 @@ echo x >"$REPO/docs/a.md"
 echo x >"$REPO/.claude/settings.json"
 echo x >"$REPO/storage/app/photo.jpg"
 echo 'APP_KEY=committed-by-mistake' >"$REPO/.env"
+# 本番で読まない物（入れない）と、本番で読む物（残す）
+mkdir -p "$REPO/docker/app" "$REPO/cron"
+for f in CLAUDE.md README.md compose.yaml docker/app/Dockerfile phpunit.xml phpstan.neon pint.json .env.example .editorconfig .gitleaks.toml; do
+    echo x >"$REPO/$f"
+done
+echo '* text=auto' >"$REPO/.gitattributes"
+echo '/vendor' >"$REPO/.gitignore"
+echo '{}' >"$REPO/composer.lock"
+echo '#!/bin/sh' >"$REPO/cron/schedule.sh"
 git -C "$REPO" init -q
 git -C "$REPO" add -f .
 git -C "$REPO" -c user.email=t@example.com -c user.name=t commit -q -m init
@@ -492,11 +619,14 @@ top="$(tar -tvzf "$TMP/out.tar.gz" 2>/dev/null | head -n 1)"
 if [[ "$top" == drwxr-xr-x*" ./" ]]; then ok; else ng "成果物の ./ が 755 でない" "$top"; fi
 got_rev="$(tar -xzOf "$TMP/out.tar.gz" ./REVISION 2>/dev/null)"
 if [ "$got_rev" = "$want_rev" ]; then ok; else ng "REVISION が違う（期待 $want_rev・実際 $got_rev）"; fi
-for want in ./artisan ./composer.json ./app/A.php ./vendor/autoload.php ./scripts/deploy/build.sh; do
+for want in ./artisan ./composer.json ./composer.lock ./cron/schedule.sh ./app/A.php ./vendor/autoload.php; do
     if grep -qxF "$want" <<<"$list"; then ok; else ng "成果物に $want が無い" "$list"; fi
 done
 for unwanted in './tests/' './.github/' './docs/' './.claude/' './storage/' './.env' './untracked.txt'; do
     if ! grep -qF -- "$unwanted" <<<"$list"; then ok; else ng "成果物に $unwanted が入っている" "$list"; fi
+done
+for unwanted in ./CLAUDE.md ./README.md ./compose.yaml ./docker/ ./scripts/ ./phpunit.xml ./phpstan.neon ./pint.json ./.env.example ./.editorconfig ./.gitattributes ./.gitignore ./.gitleaks.toml; do
+    if ! grep -qxF -- "$unwanted" <<<"$list"; then ok; else ng "成果物に本番で読まない $unwanted が入っている" "$list"; fi
 done
 if [ "$(tar -xzOf "$TMP/out.tar.gz" ./app/A.php)" = '<?php' ]; then ok; else ng "作業ツリーの変更が成果物に入った"; fi
 if grep -F 'compose run' "$DOCKER_LOG" | grep -qF 'composer install --no-dev --optimize-autoloader --no-interaction'; then ok; else ng "composer install の引数が違う" "$(cat "$DOCKER_LOG")"; fi

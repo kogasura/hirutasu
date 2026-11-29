@@ -17,7 +17,8 @@
 #   DEPLOY_KNOWN_HOSTS_FILE  known_hosts のファイル
 #
 # 手順:
-#   成果物を一時フォルダに送る → down → config:cache（今の .env を読み直す）
+#   上書き先が昼タスかを確かめる（artisan があるとき）
+#   → 成果物を一時フォルダ（サーバーの $HOME/.hirutasu-release-<版>・公開の根の外）に送る → down → config:cache（今の .env を読み直す）
 #   → queue:restart と待ち（最大 3 分・プロセスを確かめられなければ止める）
 #   → 印を書く → 上書き（.env と storage/ は除く）→ bootstrap/cache を消す → config:cache
 #   → migrate → route:cache・view:cache → up → 印を消す → /health の版を確かめる
@@ -29,6 +30,11 @@
 # 上書きの直前に印（storage/framework/deploying）を書き、up まで済んだら消す。
 # 始めに印があれば、前の回が上書きの途中で止まったと見て、どこで落ちても up しない
 # （初めて置く途中で止まると down のファイルが無いので、down の有無だけでは分からない）。
+# 印がある回は、上書きより前の artisan（down・config:cache・queue:restart）が落ちても警告だけにして進む
+# （前の回の写しかけや当たりかけの DB では artisan が動かないことがあり、上書きしないと直らないため）。
+# 待ちは印があっても確かめる（確かめられなければ止める）。down が落ちたときは、上書きの後に down し直す。
+# 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
+# 初回の守りを通す（写しかけを知らない物と見ないため）。
 # どこで落ちても、一時フォルダは消す。
 
 set -euo pipefail
@@ -104,7 +110,11 @@ if ! [[ "$revision" =~ ^[0-9a-f]{7,40}$ ]]; then
 fi
 
 app="${DEPLOY_APP_DIR%/}"
-release="${app}-release-${revision}"
+# 一時フォルダは公開の根（~/web）の外、サーバーのホームに置く。
+# $HOME はサーバーで展開させる（' で囲まずに使う）。空なら ${HOME:?} で止まる
+release_name=".hirutasu-release-${revision}"
+release="\"\${HOME:?}\"/${release_name}"
+release_show="\$HOME/${release_name}"
 # 上書きの途中かの印。storage/ は上書きで消えない
 marker="$app/storage/framework/deploying"
 php="$DEPLOY_PHP"
@@ -164,6 +174,8 @@ interrupted=0
 migrating=0
 # 上書き（rsync）を始めたら 1。ここから先で落ちたら up しない
 overwriting=0
+# 印がある回で、上書きの前の down が落ちたら 1。上書きの後に down し直す
+down_failed=0
 # 一時フォルダを作ったら 1。落ちたときも on_exit で消す
 release_made=0
 body_file=""
@@ -211,8 +223,8 @@ EOF
                 echo "!! artisan up も落ちました。手で cd '$app' && '$php' artisan up を打ってください。" >&2
             fi
         fi
-        if [ "$release_made" -eq 1 ] && ! remote "rm -rf '$release'"; then
-            echo "!! 一時フォルダ $release を消せませんでした。手で消してください。" >&2
+        if [ "$release_made" -eq 1 ] && ! remote "rm -rf $release"; then
+            echo "!! 一時フォルダ $release_show を消せませんでした。手で消してください。" >&2
         fi
         echo "!! デプロイは失敗しました（終了コード $rc）。" >&2
     fi
@@ -277,7 +289,23 @@ enter_maintenance() {
             ;;
     esac
     is_down=1
-    artisan down
+    soft_artisan down || {
+        is_down=0
+        down_failed=1
+    }
+}
+
+# 上書きより前の artisan。印がある回は、落ちても警告だけにして 1 を返す（呼ぶ側で続ける）。
+# 印が無い回と、上書きを始めた後は、落ちたらその終了コードで抜ける
+soft_artisan() {
+    local rc=0
+    artisan "$@" || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    if [ "$interrupted" -eq 1 ] && [ "$overwriting" -eq 0 ]; then
+        echo "?? artisan $1 が落ちました（終了コード $rc）。前の回が上書きの途中で止まっている（印がある）ので、警告だけにして上書きへ進みます。" >&2
+        return 1
+    fi
+    exit "$rc"
 }
 
 # 初めて置くときは、まだ artisan が無い（down も待ちもできない）。
@@ -310,9 +338,28 @@ case "$rc" in
         ;;
 esac
 
-say "3. 成果物を一時フォルダ $release に送ります。"
+# 上書き先が昼タスの成果物かを見るコマンド（composer.json の name）。
+# 印がある回は、写しかけで composer.json がまだ無いことがあるので、REVISION があってもよい
+is_hirutasu="grep -Eq '^[[:space:]]*\"name\"[[:space:]]*:[[:space:]]*\"hirutasu/hirutasu\"' '$app/composer.json'"
+if [ "$interrupted" -eq 1 ]; then
+    is_hirutasu="test -f '$app/REVISION' || $is_hirutasu"
+fi
+
+# artisan があるのに昼タスでなければ（別の Laravel のサイトなら）、down も上書きもせずに止める
+if [ "$first" -eq 0 ]; then
+    say "上書き先が昼タスか（composer.json の name が hirutasu/hirutasu か）を確かめます。"
+    rc=0
+    remote "$is_hirutasu" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "!! 上書き先 $app の composer.json の name が hirutasu/hirutasu ではありません（または確かめられませんでした・終了コード $rc）。" >&2
+        echo "   DEPLOY_APP_DIR が合っているかを見てください。down も上書きもせずに止めます。" >&2
+        exit 1
+    fi
+fi
+
+say "3. 成果物を一時フォルダ $release_show に送ります。"
 release_made=1
-remote_in "rm -rf '$release' && mkdir -p '$release' && tar -xzf - -C '$release' && test -f '$release/REVISION'" <"$artifact"
+remote_in "rm -rf $release && mkdir -p $release && tar -xzf - -C $release && test -f $release/REVISION" <"$artifact"
 
 if [ "$first" -eq 0 ]; then
     say "4. メンテナンスに入ります。"
@@ -322,16 +369,16 @@ if [ "$first" -eq 0 ]; then
     # 消して、今の .env で作り直す
     say "設定のキャッシュを今の .env で作り直します。"
     remote "rm -f '$app'/bootstrap/cache/config.php"
-    artisan config:cache
+    soft_artisan config:cache || true
 
-    say "5. 動いている artisan（hirutasu:*・queue:work）が止まるのを待ちます（最大 ${WAIT_SECONDS} 秒）。"
-    artisan queue:restart
+    say "5. 動いている artisan（hirutasu:*・queue:work・schedule:run）が止まるのを待ちます（最大 ${WAIT_SECONDS} 秒）。"
+    soft_artisan queue:restart || true
     # 自分の ps と grep の行に当たらない形の正規表現にしてある（.? の後ろが空白でないため）。
     # ps が落ちたか何も返さないときは、確かめられないので 3 で抜ける（動いていないと見なさない）。
     # 待ちきれなければ 1
     ps_now="out=\$(ps -u \"\$(id -u)\" -o args=) && [ -n \"\$out\" ] || exit 3"
     wait_rc=0
-    remote "${ps_now}; n=0; while printf '%s\\n' \"\$out\" | grep -Eq 'artisan.?[[:space:]]+(hirutasu:|queue:work)'; do n=\$((n + ${WAIT_INTERVAL})); if [ \"\$n\" -gt ${WAIT_SECONDS} ]; then exit 1; fi; sleep ${WAIT_INTERVAL}; ${ps_now}; done" || wait_rc=$?
+    remote "${ps_now}; n=0; while printf '%s\\n' \"\$out\" | grep -Eq 'artisan.?[[:space:]]+(hirutasu:|queue:work|schedule:run)'; do n=\$((n + ${WAIT_INTERVAL})); if [ \"\$n\" -gt ${WAIT_SECONDS} ]; then exit 1; fi; sleep ${WAIT_INTERVAL}; ${ps_now}; done" || wait_rc=$?
     case "$wait_rc" in
         0) ;;
         1)
@@ -352,13 +399,24 @@ else
     # DEPLOY_APP_DIR の打ち間違いで、ホームや ~/web を --delete で消さないため。
     # 上書き先は「無い」か「中身が .env・storage・public だけ」でなければ止める（public の中は問わない）。
     # 知らない物があれば 1 で抜け、その名前を出す
-    say "上書き先が空か（.env・storage・public だけか）を確かめます。"
-    guard_rc=0
-    remote "if [ ! -e '$app' ] && [ ! -L '$app' ]; then exit 0; fi; [ -d '$app' ] || exit 1; extra=\$(cd '$app' && find . -mindepth 1 -maxdepth 1 ! -name .env ! -name storage ! -name public) || exit 1; [ -z \"\$extra\" ] && exit 0; printf '%s\\n' \"\$extra\" | head -n 20 >&2; exit 1" || guard_rc=$?
-    if [ "$guard_rc" -ne 0 ]; then
-        echo "!! 上書き先 $app に .env・storage・public のほかの物があります（または確かめられませんでした・終了コード $guard_rc）。" >&2
-        echo "   DEPLOY_APP_DIR が合っているかを見てください。上書きせずに止めます。" >&2
-        exit 1
+    # 印がある回は、前の回の写しかけ（成果物の印がある）なら守りを通す
+    rc=1
+    if [ "$interrupted" -eq 1 ]; then
+        say "印があるので、上書き先に成果物の印（REVISION か composer.json の name）があるかを確かめます。"
+        rc=0
+        remote "$is_hirutasu" || rc=$?
+    fi
+    if [ "$rc" -eq 0 ]; then
+        echo "?? 上書き先は前の回の写しかけです。初回の守りを通して上書きします。"
+    else
+        say "上書き先が空か（.env・storage・public だけか）を確かめます。"
+        guard_rc=0
+        remote "if [ ! -e '$app' ] && [ ! -L '$app' ]; then exit 0; fi; [ -d '$app' ] || exit 1; extra=\$(cd '$app' && find . -mindepth 1 -maxdepth 1 ! -name .env ! -name storage ! -name public) || exit 1; [ -z \"\$extra\" ] && exit 0; printf '%s\\n' \"\$extra\" | head -n 20 >&2; exit 1" || guard_rc=$?
+        if [ "$guard_rc" -ne 0 ]; then
+            echo "!! 上書き先 $app に .env・storage・public のほかの物があります（または確かめられませんでした・終了コード $guard_rc）。" >&2
+            echo "   DEPLOY_APP_DIR が合っているかを見てください。上書きせずに止めます。" >&2
+            exit 1
+        fi
     fi
 fi
 
@@ -366,9 +424,10 @@ say "6. 上書きします（.env と storage/ は除く・消さない）。"
 # 上書きの途中で落ちても、次の回が分かるように先に印を書く
 remote "mkdir -p '$app/storage/framework' && printf '%s\\n' '$revision' >'$marker'"
 overwriting=1
-remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' '$release/' '$app/'"
+remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
 
-if [ "$first" -eq 1 ]; then
+# 初めて置くときと、上書きの前の down が落ちたとき（印がある回）は、ここで down する
+if [ "$first" -eq 1 ] || [ "$down_failed" -eq 1 ]; then
     say "4. メンテナンスに入ります。"
     enter_maintenance
 fi
@@ -398,7 +457,7 @@ if ! remote "rm -f '$marker'"; then
     exit 1
 fi
 
-remote "rm -rf '$release'"
+remote "rm -rf $release"
 release_made=0
 
 say "10. /health の版を確かめます。"

@@ -2,6 +2,7 @@
 
 - 設計書 §9-4。スクリプトは `scripts/deploy/build.sh`（成果物を作る）と `scripts/deploy/deploy.sh`（送って当てる）。Actions は `.github/workflows/deploy.yml`。
 - 本番は 1 台だけ。ステージングは無い（D-24）。**出す前に、毎回ユーザーの承認を得る。**
+- 成果物の一時フォルダは、サーバーのホームの `.hirutasu-release-<版>`（公開の根 `~/web` の外）。通っても落ちても、最後に消す。
 - main へのマージでは出ない。手で起こしたときだけ出る。
 - env の中身は `docs/ops/env.md`。
 
@@ -13,7 +14,7 @@
 ## Actions から出す
 
 1. GitHub の Actions → 「Deploy」→「Run workflow」。
-2. 「Use workflow from」で出すブランチかタグを選ぶ（既定は `main`）。そのコミットを検査して、同じコミットを出す。
+2. 「Use workflow from」は `main` のまま（既定）。`main` の先頭を検査して、同じコミットを出す。ほかのブランチやタグを選ぶと、理由を出して止まる（何も出さない）。
 3. 1 つ目の job で CI と同じ検査を回す。通れば 2 つ目の job で成果物を作って当てる。
 4. 最後に `/health` の `revision` が出したコミットと同じかを見る。緑なら終わり。
    `/health` は `{"status":"ok|stale|down","revision":"<コミットの短い id>","launched":true|false}` を返す。`revision` は成果物の `REVISION` のファイル（`build.sh` が書く）。`status` が `ok` でないと 503（心拍が古い・DB に繋げない）。版が合えば、503 でも警告だけで緑にする。
@@ -112,7 +113,9 @@ gh variable set DEPLOY_SSH_PORT --body 2222
 | プロセスを確かめられない（`ps` が動かない） | `deploy.sh` が上書きせずに `up` している。サーバーで `ps -u "$(id -u)" -o args=` が動くかを見る |
 | 上書きを始めた後（rsync・キャッシュ・migrate）で落ちた | `deploy.sh` は `up` しない（前と新しいコードが混ざった形や、半端な DB の組で開けない）。下を見る |
 | 前の回が上書きの途中で止まった（`storage/framework/deploying` の印がある） | `deploy.sh` は今回どこで落ちても `up` しない。下を見て直し、出し直す。上書きから `up` まで通れば印は消えて `up` する。印を手で消さない |
-| 初めて置くとき、上書き先に知らない物がある | `DEPLOY_APP_DIR` が合っているかを見る。上書きはしていない |
+| 前の回が上書きの途中で止まり、今回の上書きより前の `artisan`（`down`・`config:cache`・`queue:restart`）が落ちた（警告だけ） | 前の回の写しかけや当たりかけの DB で `artisan` が動かないため。`deploy.sh` は待ちを確かめてから上書きへ進む。`down` が落ちたときは上書きの後に `down` し直す |
+| 初めて置くとき、上書き先に知らない物がある | `DEPLOY_APP_DIR` が合っているかを見る。上書きはしていない。印があり、上書き先に `REVISION` か `composer.json`（name が `hirutasu/hirutasu`）があれば、前の回の写しかけと見て止まらない |
+| 上書き先の `composer.json` の name が `hirutasu/hirutasu` でない | `DEPLOY_APP_DIR` が合っているかを見る（別のサイトを消さないため）。`down` も上書きもしていない |
 | `/health` が 404（警告だけ） | `/health` の無い前のコミット（#8 より前）を出した。版は確かめていないので、変えた画面を見て確かめる |
 | `/health` が 503 で版は合う（警告だけ） | 心拍が古い（`stale`）か DB に繋げない（`down`）。cron の登録と `storage/logs/` のログを見る |
 | `/health` の `revision` が違う | OPcache が古いコードを持っている見込み（C-14）。数秒おいて `curl -sS <APP_URL>/health` を見直す。直らなければ止めて考え直す |
@@ -126,7 +129,7 @@ gh variable set DEPLOY_SSH_PORT --body 2222
 - `migrate:rollback`・`migrate:fresh`・`migrate:reset` は本番では止めてある（使えない）。DB の写しも取っていない（D-36）。
 - 直す migration を足して（やり直しても落ちない形）、もう一度出す。開けるのは、新しいコードがその DB で動くと分かってから。
 
-前の版に戻すときは、前のコミットで同じ手順を流す。migration は戻さない（Expand-Contract で、前の版のコードも新しい DB で動く形にしてある・§16-3）。
+前の版に戻すときは、前のコードで同じ手順を流す。migration は戻さない（Expand-Contract で、前の版のコードも新しい DB で動く形にしてある・§16-3）。
 
-- Actions から戻すときは、前のコミットにタグかブランチを付けて、それを「Use workflow from」に選ぶ。
-- `deploy.yml` と `scripts/deploy/` が入る前のコミットは、手元から `scripts/deploy/build.sh <前のコミット> <出力>` で作って `deploy.sh` で当てる（今の作業ツリーの `build.sh` はどのコミットでも作れる）。
+- Actions から戻すときは、`main` で戻したいコミットを `git revert` して（PR を通す）、`main` から出す。Actions は `main` のほかからは出さない。
+- revert を待てないときは、手元から `scripts/deploy/build.sh <前のコミット> <出力>` で作って `deploy.sh` で当てる（上の「手元から出す」・今の作業ツリーの `build.sh` はどのコミットでも作れる）。`deploy.yml` と `scripts/deploy/` が入る前のコミットも、この形で出す。
