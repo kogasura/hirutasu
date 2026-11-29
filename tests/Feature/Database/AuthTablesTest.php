@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\Passwords\DatabaseTokenRepository;
+use Illuminate\Contracts\Auth\CanResetPassword;
+use Illuminate\Contracts\Hashing\Hasher;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +62,16 @@ it('kitchens の列・索引・CHECK は決めた形', function (): void {
         'deleted_at' => 'datetime(6) null',
         'created_at' => 'datetime(6) not null',
         'updated_at' => 'datetime(6) not null',
+    ]);
+
+    // 大文字と小文字・後ろの空白を CHECK が見分ける照合
+    $collations = collect(Schema::getColumns('kitchens'))
+        ->whereIn('name', ['status', 'approved_via'])
+        ->mapWithKeys(fn (array $column): array => [$column['name'] => $column['collation']])
+        ->all();
+    expect($collations)->toBe([
+        'status' => 'utf8mb4_0900_bin',
+        'approved_via' => 'utf8mb4_0900_bin',
     ]);
 
     // 名前と状態は既定の値で作れる（店名は空・DRAFT）
@@ -177,16 +190,41 @@ it('operators の列・索引は決めた形で、email が一意', function ():
     ]);
 });
 
-it('運営者の broker の表は Laravel の password_reset_tokens と同じ形で、email が主キー', function (string $table): void {
+it('運営者の broker の表は Laravel の password_reset_tokens と同じ列で、email が主キー', function (string $table): void {
     expect(SchemaAssertions::columnTypes($table))->toBe([
         'email' => 'varchar(254) not null',
         'token' => 'varchar(255) not null',
-        'created_at' => 'datetime null',
+        'created_at' => 'datetime(6) null',
     ]);
 
     $primary = collect(Schema::getIndexes($table))->firstWhere('primary', true);
     expect($primary['columns'] ?? null)->toBe(['email'])
         ->and(Schema::getIndexes($table))->toHaveCount(1);
+})->with(['operator_invites', 'operator_password_reset_tokens']);
+
+it('Laravel の DatabaseTokenRepository は broker の表に token を書いて、exists で引ける', function (string $table): void {
+    $repository = new DatabaseTokenRepository(DB::connection(), app(Hasher::class), $table, 'test-hash-key', 3600, 60);
+    $operator = new class implements CanResetPassword
+    {
+        public function getEmailForPasswordReset(): string
+        {
+            return 'operator@example.jp';
+        }
+
+        public function sendPasswordResetNotification(mixed $token): void {}
+    };
+
+    $token = $repository->create($operator);
+
+    expect(DB::table($table)->where('email', 'operator@example.jp')->count())->toBe(1)
+        ->and($repository->exists($operator, $token))->toBeTrue()
+        ->and($repository->exists($operator, 'wrong-token'))->toBeFalse()
+        ->and($repository->recentlyCreatedToken($operator))->toBeTrue();
+
+    // created_at を読み直して期限を計れる（1 時間を過ぎたら引けない）
+    $this->travel(3601)->seconds();
+
+    expect($repository->exists($operator, $token))->toBeFalse();
 })->with(['operator_invites', 'operator_password_reset_tokens']);
 
 it('kitchens の CHECK は食い違いの無い状態を通す', function (array $row): void {
@@ -213,7 +251,10 @@ it('kitchens の CHECK は状態と時刻の食い違いを断る', function (ar
 })->with([
     'status の外の値' => [['status' => 'OPEN'], 'kitchens_status_check'],
     'status が空' => [['status' => ''], 'kitchens_status_check'],
+    'status が小文字' => [['status' => 'approved'], 'kitchens_status_check'],
+    'status の後ろに空白' => [['status' => 'DRAFT '], 'kitchens_status_check'],
     'approved_via の外の値' => [['status' => 'APPROVED', 'approved_via' => 'SELF'], 'kitchens_approved_via_check'],
+    'approved_via が小文字' => [['status' => 'APPROVED', 'approved_via' => 'auto'], 'kitchens_approved_via_check'],
     'DRAFT のまま published_at' => [['published_at' => '2026-12-01 01:00:00.000000'], 'kitchens_published_status_check'],
     'REJECTED なのに published_at' => [
         ['status' => 'REJECTED', 'published_at' => '2026-12-01 01:00:00.000000'],

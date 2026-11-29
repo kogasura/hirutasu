@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Schema;
 
 /*
 | 運営者の招待の broker の表（設計書 §10-3・§11-5）。Laravel の password_reset_tokens と同じ形。
+| ただし created_at は、ほかの日時の列にそろえて DATETIME(6) にする。
 | やり直しても落ちないように、表があれば作らない。
 */
 return new class extends Migration
@@ -21,7 +22,7 @@ return new class extends Migration
         Schema::create('operator_invites', function (Blueprint $table): void {
             $table->string('email', 254)->primary();
             $table->string('token', 255);
-            $table->dateTime('created_at')->nullable();
+            $table->dateTime('created_at', 6)->nullable();
         });
     }
 

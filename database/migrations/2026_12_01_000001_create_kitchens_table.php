@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Schema;
 | 店（設計書 §10-3・§5-3）。いまは認証に要る列だけ。残りの列は後の PR で足す。
 | 行はオーナーがパスワードを決めたときに DRAFT で作る（§11-4）。
 | MySQL の DDL はトランザクションに入らないので、途中で落ちても、やり直せば残りを足す形にする。
+| status と approved_via は utf8mb4_0900_bin にする。大文字と小文字・後ろの空白を CHECK が見分ける。
+| （ascii_bin や utf8mb4_unicode_ci は後ろの空白を無視して比べるので、'DRAFT ' が通ってしまう）
 */
 return new class extends Migration
 {
@@ -36,8 +38,8 @@ return new class extends Migration
             Schema::create('kitchens', function (Blueprint $table): void {
                 $table->id();
                 $table->string('name', 100)->default('');
-                $table->string('status', 20)->default('DRAFT');
-                $table->string('approved_via', 10)->nullable();
+                $table->string('status', 20)->collation('utf8mb4_0900_bin')->default('DRAFT');
+                $table->string('approved_via', 10)->collation('utf8mb4_0900_bin')->nullable();
                 $table->dateTime('published_at', 6)->nullable();
                 $table->dateTime('suspended_at', 6)->nullable();
                 // 最初はログインのメール

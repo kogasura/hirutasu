@@ -10,6 +10,8 @@ use Tests\Support\SchemaAssertions;
 
 uses(RefreshDatabase::class);
 
+const ACTOR_TYPE_COLLATION_MIGRATION = '2026_12_01_000007_change_audit_logs_actor_type_collation.php';
+
 it('audit_logs の列は決めた形で、updated_at を持たない', function (): void {
     expect(SchemaAssertions::columnTypes('audit_logs'))->toBe([
         'id' => 'bigint unsigned not null',
@@ -34,6 +36,10 @@ it('audit_logs の列は決めた形で、updated_at を持たない', function 
 
     // 実行者を 1 つの表に縛らない
     expect(Schema::getForeignKeys('audit_logs'))->toBe([]);
+
+    // 大文字と小文字・後ろの空白を CHECK が見分ける照合
+    $actorType = collect(Schema::getColumns('audit_logs'))->firstWhere('name', 'actor_type');
+    expect($actorType['collation'] ?? null)->toBe('utf8mb4_0900_bin');
 });
 
 it('cron_heartbeats の列は決めた形で、name が主キー', function (): void {
@@ -62,7 +68,7 @@ it('audit_logs の CHECK は actor_type の外の値を断る', function (string
         'action' => 'test.check',
         'created_at' => '2026-11-29 00:00:00.000000',
     ]))->toThrow(QueryException::class, 'audit_logs_actor_type_check');
-})->with(['USER', 'OPERATORS', 'KITCHEN', '']);
+})->with(['USER', 'OPERATORS', 'KITCHEN', '', 'operator', 'OPERATOR ']);
 
 /*
 | ここから下は DDL を流す。MySQL の DDL は RefreshDatabase のトランザクションを確定させるので、
@@ -71,6 +77,7 @@ it('audit_logs の CHECK は actor_type の外の値を断る', function (string
 
 it('migration は 2 回流しても落ちない', function (string $file, string $table): void {
     $migration = SchemaAssertions::loadMigration($file);
+    $collation = SchemaAssertions::loadMigration(ACTOR_TYPE_COLLATION_MIGRATION);
 
     try {
         $migration->down();
@@ -83,8 +90,10 @@ it('migration は 2 回流しても落ちない', function (string $file, string
 
         expect(SchemaAssertions::snapshot($table))->toBe($before);
     } finally {
-        // 途中で落ちても、後のテストのために表を元の形に戻す（up は何度流しても落ちない）
+        // 途中で落ちても、後のテストのために表を元の形に戻す（up は何度流しても落ちない）。
+        // 作り直した audit_logs は照合が既定に戻るので、照合の migration も流す
         $migration->up();
+        $collation->up();
     }
 })->with([
     'audit_logs' => ['2026_11_29_000001_create_audit_logs_table.php', 'audit_logs'],
@@ -107,6 +116,31 @@ it('audit_logs の migration は、途中で落ちて索引と CHECK が無い�
         expect(SchemaAssertions::checkConstraints('audit_logs'))->toBe(['audit_logs_actor_type_check'])
             ->and(Schema::hasIndex('audit_logs', 'audit_logs_target_type_target_id_index'))->toBeTrue()
             ->and(Schema::hasIndex('audit_logs', 'audit_logs_created_at_index'))->toBeTrue();
+    } finally {
+        // 途中で落ちても、後のテストのために表を元の形に戻す（up は何度流しても落ちない）
+        $migration->up();
+    }
+});
+
+it('actor_type の照合の migration は、既定の照合の列を変え、2 回流しても落ちない', function (): void {
+    $migration = SchemaAssertions::loadMigration(ACTOR_TYPE_COLLATION_MIGRATION);
+    $collation = fn (): mixed => collect(Schema::getColumns('audit_logs'))->firstWhere('name', 'actor_type')['collation'] ?? null;
+
+    try {
+        $migration->down();
+        expect($collation())->toBe('utf8mb4_unicode_ci');
+
+        $migration->up();
+        $before = SchemaAssertions::snapshot('audit_logs');
+        expect($collation())->toBe('utf8mb4_0900_bin');
+
+        $migration->up();
+
+        // 列の型・索引・CHECK は変わらない
+        expect(SchemaAssertions::snapshot('audit_logs'))->toBe($before)
+            ->and($collation())->toBe('utf8mb4_0900_bin')
+            ->and(SchemaAssertions::columnTypes('audit_logs')['actor_type'])->toBe('varchar(20) not null')
+            ->and(SchemaAssertions::checkConstraints('audit_logs'))->toBe(['audit_logs_actor_type_check']);
     } finally {
         // 途中で落ちても、後のテストのために表を元の形に戻す（up は何度流しても落ちない）
         $migration->up();
