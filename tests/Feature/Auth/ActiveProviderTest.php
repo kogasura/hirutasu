@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Auth\ActiveEloquentUserProvider;
 use App\Models\KitchenAccount;
 use App\Models\Operator;
+use App\Support\StateWrites;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -19,9 +20,9 @@ uses(RefreshDatabase::class);
 
 // [モデル, guard, 引けなくする操作]
 $activeProviderCases = [
-    'オーナーを止める' => [KitchenAccount::class, 'kitchen', fn (KitchenAccount|Operator $user) => $user->forceFill(['disabled_at' => now()])->save()],
-    'オーナーを消す' => [KitchenAccount::class, 'kitchen', fn (KitchenAccount|Operator $user) => $user->delete()],
-    '運営者を止める' => [Operator::class, 'operator', fn (KitchenAccount|Operator $user) => $user->forceFill(['disabled_at' => now()])->save()],
+    'オーナーを止める' => [KitchenAccount::class, 'kitchen', fn (KitchenAccount|Operator $user) => StateWrites::run(fn () => $user->forceFill(['disabled_at' => now()])->save())],
+    'オーナーを消す' => [KitchenAccount::class, 'kitchen', fn (KitchenAccount|Operator $user) => StateWrites::run(fn () => $user->delete())],
+    '運営者を止める' => [Operator::class, 'operator', fn (KitchenAccount|Operator $user) => StateWrites::run(fn () => $user->forceFill(['disabled_at' => now()])->save())],
 ];
 
 beforeEach(function (): void {
