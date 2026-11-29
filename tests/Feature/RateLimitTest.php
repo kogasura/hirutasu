@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Models\KitchenAccount;
+use App\Models\Operator;
 use App\Support\Crypto\Tokens;
 use App\Support\RateLimits;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
@@ -28,6 +31,12 @@ dataset('rate limit names', [
     'menu_image_ip' => ['menu_image_ip', false],
     'menu_image_key' => ['menu_image_key', false],
     'menu_image_global' => ['menu_image_global', false],
+    'login' => ['login', false],
+    'signup_ip' => ['signup_ip', false],
+    'signup_email' => ['signup_email', false],
+    'signup_global' => ['signup_global', false],
+    'password_email' => ['password_email', false],
+    'password_ip' => ['password_ip', false],
 ]);
 
 /**
@@ -40,6 +49,17 @@ function rateLimitTestRoute(string $name, int &$calls = 0): void
 
         return 'ok';
     })->middleware("throttle:{$name}");
+}
+
+/**
+ * throttle:<名前> を付けた仮の POST の route を足す（メールで数える名前のため）。
+ * route に web を付けないので CSRF は見ない。
+ */
+function rateLimitEmailRoute(string $name): string
+{
+    Route::post("/__test/rl-email/{$name}", fn (): string => 'ok')->middleware("throttle:{$name}");
+
+    return "/__test/rl-email/{$name}";
 }
 
 /**
@@ -75,6 +95,12 @@ it('回数は設計書 §6-5 の値', function (): void {
         'menu_image_ip' => 600,
         'menu_image_key' => 60,
         'menu_image_global' => 300,
+        'login' => 5,
+        'signup_ip' => 10,
+        'signup_email' => 3,
+        'signup_global' => 200,
+        'password_email' => 3,
+        'password_ip' => 10,
     ]);
 });
 
@@ -94,17 +120,31 @@ it(':dataset は上限までは通り、次の 1 回が 429', function (string $
     $this->get("/__test/rl/{$name}/token-1")->assertStatus(429);
 })->with('rate limit names');
 
-it('1 分たてば、また通る', function (): void {
-    config(['hirutasu.rate_limits.guest_qr' => 1]);
-    rateLimitTestRoute('guest_qr');
+it(':dataset は 1 分たてば、また通る', function (string $name): void {
+    config(["hirutasu.rate_limits.{$name}" => 1]);
+    rateLimitTestRoute($name);
 
-    $this->get('/__test/rl/guest_qr/token-1')->assertOk();
-    $this->get('/__test/rl/guest_qr/token-1')->assertStatus(429);
+    $this->get("/__test/rl/{$name}/token-1")->assertOk();
+    $this->get("/__test/rl/{$name}/token-1")->assertStatus(429);
 
     $this->travel(61)->seconds();
 
-    $this->get('/__test/rl/guest_qr/token-1')->assertOk();
-});
+    $this->get("/__test/rl/{$name}/token-1")->assertOk();
+})->with(['guest_qr', 'login']);
+
+it(':dataset は 1 時間で数え、1 分では戻らず、1 時間たてば、また通る', function (string $name): void {
+    config(["hirutasu.rate_limits.{$name}" => 1]);
+    rateLimitTestRoute($name);
+
+    $this->get("/__test/rl/{$name}/token-1")->assertOk();
+    $this->get("/__test/rl/{$name}/token-1")->assertStatus(429);
+
+    $this->travel(61)->seconds();
+    $this->get("/__test/rl/{$name}/token-1")->assertStatus(429);
+
+    $this->travel(1)->hours();
+    $this->get("/__test/rl/{$name}/token-1")->assertOk();
+})->with(['signup_ip', 'signup_email', 'signup_global', 'password_email', 'password_ip']);
 
 it(':dataset はトークンごとに数える', function (string $name): void {
     config(["hirutasu.rate_limits.{$name}" => 1]);
@@ -125,7 +165,7 @@ it(':dataset は IP ごとに数える', function (string $name): void {
 
     $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2']);
     $this->get("/__test/rl/{$name}/token-1")->assertOk();
-})->with(['anon_ip', 'menu_image_ip']);
+})->with(['anon_ip', 'menu_image_ip', 'signup_ip', 'password_ip']);
 
 it('user はユーザーごとに数える', function (): void {
     config(['hirutasu.rate_limits.user' => 1]);
@@ -139,16 +179,164 @@ it('user はユーザーごとに数える', function (): void {
     $this->get('/__test/rl/user/token-1')->assertOk();
 });
 
-it('menu_image_global はトークンも IP も問わず、全体で 1 つに数える', function (): void {
-    config(['hirutasu.rate_limits.menu_image_global' => 1]);
-    rateLimitTestRoute('menu_image_global');
+it('user は、オーナーと運営者で id が同じでも別に数える', function (): void {
+    config(['hirutasu.rate_limits.user' => 1]);
+    rateLimitTestRoute('user');
+    $owner = KitchenAccount::factory()->create();
+    $operator = Operator::factory()->create(['id' => $owner->id]);
+
+    $this->actingAs($owner, 'kitchen');
+    $this->get('/__test/rl/user/token-1')->assertOk();
+    $this->get('/__test/rl/user/token-1')->assertStatus(429);
+
+    // オーナーのログインを外し、同じ id の運営者で入る
+    Auth::forgetGuards();
+    $this->actingAs($operator, 'operator');
+    $this->get('/__test/rl/user/token-1')->assertOk();
+    $this->get('/__test/rl/user/token-1')->assertStatus(429);
+});
+
+it('user のキーは guard の名前と id', function (string $model, string $guard): void {
+    rateLimitUseDatabaseCache();
+    rateLimitTestRoute('user');
+    /** @var KitchenAccount|Operator $user */
+    $user = $model::factory()->create();
+
+    $this->actingAs($user, $guard)->get('/__test/rl/user/token-1')->assertOk();
+
+    $keys = DB::table('cache')->pluck('key')->all();
+    expect($keys)->toContain(config('cache.prefix').md5('user'.$guard.'|'.$user->id));
+})->with([
+    'オーナー' => [KitchenAccount::class, 'kitchen'],
+    '運営者' => [Operator::class, 'operator'],
+]);
+
+it('anon_ip は運営者でログインした要求も数えない', function (): void {
+    config(['hirutasu.rate_limits.anon_ip' => 1]);
+    rateLimitTestRoute('anon_ip');
+
+    $this->actingAs(Operator::factory()->create(), 'operator');
+
+    foreach (range(1, 3) as $_) {
+        $this->get('/__test/rl/anon_ip/token-1')->assertOk();
+    }
+});
+
+it(':dataset はメールごとに数える', function (string $name): void {
+    config(["hirutasu.rate_limits.{$name}" => 1]);
+    $url = rateLimitEmailRoute($name);
 
     $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1']);
-    $this->get('/__test/rl/menu_image_global/token-1')->assertOk();
+    $this->post($url, ['email' => 'a@example.jp'])->assertOk();
+    $this->post($url, ['email' => 'a@example.jp'])->assertStatus(429);
+
+    // 違うメールは別に数える。同じメールは IP を替えても同じに数える
+    $this->post($url, ['email' => 'b@example.jp'])->assertOk();
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2']);
+    $this->post($url, ['email' => 'a@example.jp'])->assertStatus(429);
+})->with(['signup_email', 'password_email']);
+
+it('login はメールと IP の組ごとに数える', function (): void {
+    config(['hirutasu.rate_limits.login' => 1]);
+    $url = rateLimitEmailRoute('login');
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1']);
+    $this->post($url, ['email' => 'a@example.jp'])->assertOk();
+    $this->post($url, ['email' => 'a@example.jp'])->assertStatus(429);
+
+    // 違うメールは別に数える
+    $this->post($url, ['email' => 'b@example.jp'])->assertOk();
+
+    // 同じメールでも、違う IP は別に数える
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2']);
+    $this->post($url, ['email' => 'a@example.jp'])->assertOk();
+});
+
+it(':dataset は大小・全角と半角・前後の空白の違うメールを同じに数える', function (string $name, string $variant): void {
+    config(["hirutasu.rate_limits.{$name}" => 1]);
+    $url = rateLimitEmailRoute($name);
+
+    $this->post($url, ['email' => 'owner@example.jp'])->assertOk();
+    $this->post($url, ['email' => $variant])->assertStatus(429);
+})->with(['login', 'signup_email', 'password_email'])->with([
+    '大文字' => 'OWNER@EXAMPLE.JP',
+    '大小の混ざり' => 'Owner@Example.Jp',
+    '前後の半角の空白' => "\t owner@example.jp ",
+    '前後の全角の空白' => "\u{3000}owner@example.jp\u{3000}",
+    'ゼロ幅の字と改行' => "\u{200B}OWNER@example.jp\n",
+    '全角の英字' => 'ｏｗｎｅｒ＠ｅｘａｍｐｌｅ．ｊｐ',
+    '全角の大文字と半角の混ざり' => 'ＯＷＮＥＲ@example.jp',
+]);
+
+it(':dataset はメールが無い・空・文字列でない要求を、IP ごとに 1 つに数える', function (string $name): void {
+    config(["hirutasu.rate_limits.{$name}" => 1]);
+    $url = rateLimitEmailRoute($name);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1']);
+    $this->post($url)->assertOk();
+    $this->post($url, ['email' => ['a@example.jp']])->assertStatus(429);
+    $this->post($url, ['email' => '   '])->assertStatus(429);
+    $this->post($url, ['email' => "\u{3000}"])->assertStatus(429);
+
+    // メールのある要求は巻き込まない
+    $this->post($url, ['email' => 'a@example.jp'])->assertOk();
+
+    // 別の IP の、メールの無い要求も巻き込まない（空で送るだけで、全員の数えを使い切られない）
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2']);
+    $this->post($url)->assertOk();
+    $this->post($url)->assertStatus(429);
+})->with(['login', 'signup_email', 'password_email']);
+
+it(':dataset のメールの無い要求のキーは none と IP', function (string $name): void {
+    rateLimitUseDatabaseCache();
+    $url = rateLimitEmailRoute($name);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1'])
+        ->post($url)
+        ->assertOk();
+
+    // Laravel は名前とキーを md5 にして数える
+    expect(DB::table('cache')->pluck('key')->all())->toContain(config('cache.prefix').md5($name.'none|10.0.0.1'));
+})->with(['login', 'signup_email', 'password_email']);
+
+it(':dataset のキーはメールの HMAC で、cache に生のメールが無い', function (string $name, Closure $expectedKey): void {
+    rateLimitUseDatabaseCache();
+    $url = rateLimitEmailRoute($name);
+    $email = 'Raw.Owner+tag@Example.jp';
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1'])
+        ->post($url, ['email' => " {$email} "])
+        ->assertOk();
+
+    $rows = DB::table('cache')->get(['key', 'value']);
+    expect($rows)->not->toBeEmpty();
+
+    foreach ($rows as $row) {
+        foreach ([$email, mb_strtolower($email)] as $raw) {
+            expect((string) $row->key)->not->toContain($raw)
+                ->and((string) $row->value)->not->toContain($raw);
+        }
+    }
+
+    // Laravel は名前とキーを md5 にして数える。キーがメールの HMAC なら、この名前の行がある
+    $hmac = app(Tokens::class)->hash(mb_strtolower($email));
+    expect($rows->pluck('key')->all())->toContain(config('cache.prefix').md5($name.$expectedKey($hmac)));
+})->with([
+    'login' => ['login', fn (string $hmac): string => $hmac.'|10.0.0.1'],
+    'signup_email' => ['signup_email', fn (string $hmac): string => $hmac],
+    'password_email' => ['password_email', fn (string $hmac): string => $hmac],
+]);
+
+it(':dataset はトークンも IP もメールも問わず、全体で 1 つに数える', function (string $name): void {
+    config(["hirutasu.rate_limits.{$name}" => 1]);
+    rateLimitTestRoute($name);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1']);
+    $this->get("/__test/rl/{$name}/token-1?email=a@example.jp")->assertOk();
 
     $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2']);
-    $this->get('/__test/rl/menu_image_global/token-2')->assertStatus(429);
-});
+    $this->get("/__test/rl/{$name}/token-2?email=b@example.jp")->assertStatus(429);
+})->with(['menu_image_global', 'signup_global']);
 
 it(':dataset は数えない側の要求を数えない', function (string $name, bool $login): void {
     config(["hirutasu.rate_limits.{$name}" => 1]);

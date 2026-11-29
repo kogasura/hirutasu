@@ -31,10 +31,10 @@ describe('guard', function () use ($whoIsLoggedIn): void {
     it('既定の guard は kitchen', function (): void {
         expect(config('auth.defaults.guard'))->toBe('kitchen');
         expect(Auth::guard())->toBe(Auth::guard('kitchen'));
-        expect(config('auth.guards.kitchen'))->toBe(['driver' => 'session', 'provider' => 'kitchen_accounts']);
-        expect(config('auth.guards.operator'))->toBe(['driver' => 'session', 'provider' => 'operators']);
-        expect(config('auth.providers.kitchen_accounts'))->toBe(['driver' => 'eloquent', 'model' => KitchenAccount::class]);
-        expect(config('auth.providers.operators'))->toBe(['driver' => 'eloquent', 'model' => Operator::class]);
+        expect(config('auth.guards.kitchen'))->toBe(['driver' => 'session', 'provider' => 'kitchen_accounts', 'remember' => 43200]);
+        expect(config('auth.guards.operator'))->toBe(['driver' => 'session', 'provider' => 'operators', 'remember' => 120]);
+        expect(config('auth.providers.kitchen_accounts'))->toBe(['driver' => 'active_eloquent', 'model' => KitchenAccount::class]);
+        expect(config('auth.providers.operators'))->toBe(['driver' => 'active_eloquent', 'model' => Operator::class]);
     });
 
     it('本体の既定の web の guard と users の provider・broker は使えない', function (): void {
@@ -45,6 +45,29 @@ describe('guard', function () use ($whoIsLoggedIn): void {
         expect(fn () => Auth::guard('web'))->toThrow(InvalidArgumentException::class, 'Auth guard [web] is not defined.');
         expect(fn () => Password::broker('users'))->toThrow(InvalidArgumentException::class);
     });
+
+    it(':dataset の remember の cookie は、guard ごとの期限で切れる', function (string $model, string $guard, int $minutes): void {
+        /** @var KitchenAccount|Operator $user */
+        $user = $model::factory()->create();
+        $this->freezeTime();
+
+        // remember を付けてログインさせる仮の route
+        Route::middleware('web')->get('/__test/remember', function () use ($guard, $user): string {
+            Auth::guard($guard)->login($user, true);
+
+            return 'ok';
+        });
+
+        $cookie = $this->get('/__test/remember')
+            ->assertOk()
+            ->getCookie(Auth::guard($guard)->getRecallerName(), false);
+
+        expect($cookie)->not->toBeNull()
+            ->and($cookie?->getExpiresTime())->toBe(now()->addMinutes($minutes)->getTimestamp());
+    })->with([
+        'オーナーは 30 日' => [KitchenAccount::class, 'kitchen', 43200],
+        '運営者は 120 分' => [Operator::class, 'operator', 120],
+    ]);
 
     it('片方の guard で入っても、もう片方はログインしていない', function (string $model, string $guard, Closure $expected): void {
         /** @var KitchenAccount|Operator $user */
