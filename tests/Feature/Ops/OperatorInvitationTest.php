@@ -264,7 +264,8 @@ it('resend はパスワードを決めていない人に token を作り直し�
     $operator = $service->invite('ops@hirutasu.example.jp', '運営 花子', null);
     $first = invitationLinkOf(queuedInvitesTo('ops@hirutasu.example.jp')[0])['token'];
 
-    $service->resend($operator);
+    $this->travel(61)->seconds();
+    $service->resend($operator, null);
 
     $mails = queuedInvitesTo('ops@hirutasu.example.jp');
     expect($mails)->toHaveCount(2);
@@ -277,17 +278,101 @@ it('resend はパスワードを決めていない人に token を作り直し�
         ->and($broker->tokenExists($operator, $first))->toBeFalse()
         ->and(DB::table('operator_invites')->count())->toBe(1);
 
-    // 行は作り直さず、監査も足さない
-    expect(Operator::query()->count())->toBe(1)
-        ->and(AuditLog::query()->count())->toBe(1);
+    // 行は作り直さない
+    expect(Operator::query()->count())->toBe(1);
 });
 
-it('resend はパスワードを決めた人には送らない', function (): void {
-    $operator = Operator::factory()->create();
+it('resend は監査に 1 行書く（実行者と via・メールは書かない）', function (?string $by): void {
+    $operator = Operator::factory()->create(['password_set_at' => null]);
+    $resentBy = $by === null ? null : Operator::factory()->create();
 
-    expect(fn () => app(OperatorInvitation::class)->resend($operator))
-        ->toThrow(InvitationRefused::class, 'この運営者はもうパスワードを決めています。');
+    app(OperatorInvitation::class)->resend($operator, $resentBy);
 
-    expect(DB::table('operator_invites')->count())->toBe(0);
-    Mail::assertNothingQueued();
+    $log = AuditLog::query()->sole();
+    expect($log->actor_type)->toBe(ActorType::Operator)
+        ->and($log->actor_id)->toBe($resentBy?->id)
+        ->and($log->action)->toBe('operator.invite_resent')
+        ->and($log->target_type)->toBe('operator')
+        ->and($log->target_id)->toBe((string) $operator->id)
+        ->and($log->metadata)->toBe(['detail' => ['via' => $by ?? 'artisan']]);
+
+    expect(queuedInvitesTo($operator->email))->toHaveCount(1);
+})->with([
+    'コマンドから' => [null],
+    '画面から' => ['screen'],
+]);
+
+it('resend は前に送ってから 60 秒の内なら断り、60 秒たてば送る', function (): void {
+    $this->freezeTime();
+    $service = app(OperatorInvitation::class);
+    $operator = $service->invite('ops@hirutasu.example.jp', '運営 花子', null);
+    $token = invitationLinkOf(queuedInvitesTo('ops@hirutasu.example.jp')[0])['token'];
+
+    $this->travel(59)->seconds();
+
+    try {
+        $service->resend($operator, null);
+        $this->fail('断られませんでした。');
+    } catch (InvitationRefused $e) {
+        expect($e->getMessage())->toBe('少し時間をおいてから送り直してください。');
+    }
+
+    // token も監査もメールも増えない
+    /** @var PasswordBroker $broker */
+    $broker = Password::broker('operator_invites');
+    expect($broker->tokenExists($operator, $token))->toBeTrue()
+        ->and(AuditLog::query()->pluck('action')->all())->toBe(['operator.invited']);
+    Mail::assertQueuedCount(1);
+
+    $this->travel(1)->seconds();
+    $service->resend($operator, null);
+
+    expect(AuditLog::query()->pluck('action')->all())->toBe(['operator.invited', 'operator.invite_resent'])
+        ->and($broker->tokenExists($operator, $token))->toBeFalse();
+    Mail::assertQueuedCount(2);
+});
+
+it('resend はパスワードを決めた人と止めた人には送らない', function (array $attributes, string $message): void {
+    $operator = Operator::factory()->create($attributes);
+
+    expect(fn () => app(OperatorInvitation::class)->resend($operator, null))
+        ->toThrow(InvitationRefused::class, $message);
+
+    expectNothingInvited(1);
+})->with([
+    'パスワードを決めた' => [[], 'この運営者はもうパスワードを決めています。'],
+    '招待しただけで止めた' => [['password_set_at' => null, 'disabled_at' => now()], 'この運営者は止めてあります。'],
+    'パスワードを決めて止めた' => [['disabled_at' => now()], 'この運営者は止めてあります。'],
+]);
+
+it('resend は手元の古い行でなく、DB の今の状態で確かめる', function (): void {
+    $operator = Operator::factory()->create(['password_set_at' => null]);
+    // 手元の行を引いた後に、別の操作が止めたことにする
+    DB::table('operators')->where('id', $operator->id)->update(['disabled_at' => now()]);
+
+    expect(fn () => app(OperatorInvitation::class)->resend($operator, null))
+        ->toThrow(InvitationRefused::class, 'この運営者は止めてあります。');
+
+    expectNothingInvited(1);
+});
+
+it('resend で監査を書けなければ、token を作り直さず、メールも積まない', function (): void {
+    $this->freezeTime();
+    $service = app(OperatorInvitation::class);
+    $operator = $service->invite('ops@hirutasu.example.jp', '運営 花子', null);
+    $token = invitationLinkOf(queuedInvitesTo('ops@hirutasu.example.jp')[0])['token'];
+    $this->travel(61)->seconds();
+
+    AuditLog::creating(static function (): never {
+        throw new RuntimeException('監査を書けませんでした。');
+    });
+
+    expect(fn () => $service->resend($operator, null))
+        ->toThrow(RuntimeException::class, '監査を書けませんでした。');
+
+    /** @var PasswordBroker $broker */
+    $broker = Password::broker('operator_invites');
+    expect($broker->tokenExists($operator, $token))->toBeTrue()
+        ->and(AuditLog::query()->count())->toBe(1);
+    Mail::assertQueuedCount(1);
 });

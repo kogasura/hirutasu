@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Mail\Ops\InviteMail;
 use App\Models\AuditLog;
+use App\Models\KitchenAccount;
 use App\Models\Operator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -111,6 +112,77 @@ it('--name が無ければ断る', function (): void {
     Mail::assertNothingQueued();
 });
 
+it('同じメールで招待しただけの人がいれば、行を作らずに招待を送り直す', function (): void {
+    $operator = Operator::factory()->create(['email' => 'taken@hirutasu.example.jp', 'password_set_at' => null]);
+
+    $code = Artisan::call('hirutasu:create-operator', ['email' => ' TAKEN@hirutasu.example.jp', '--name' => '運営 一郎']);
+    $output = Artisan::output();
+
+    expect($code)->toBe(0)
+        ->and(trim($output))->toBe('招待のメールを積みました。');
+
+    // 行は増やさず、表示名も変えない
+    expect(Operator::query()->sole()->display_name)->toBe($operator->display_name);
+
+    $log = AuditLog::query()->sole();
+    expect($log->action)->toBe('operator.invite_resent')
+        ->and($log->actor_id)->toBeNull()
+        ->and($log->target_id)->toBe((string) $operator->id)
+        ->and($log->metadata)->toBe(['detail' => ['via' => 'artisan']]);
+
+    expect(DB::table('operator_invites')->where('email', 'taken@hirutasu.example.jp')->count())->toBe(1);
+    Mail::assertQueuedCount(1);
+    Mail::assertQueued(InviteMail::class, fn (InviteMail $mail): bool => $mail->hasTo('taken@hirutasu.example.jp'));
+});
+
+it('送ってすぐにもう一度流したら断り、メールを積まない', function (): void {
+    $args = ['email' => 'first@hirutasu.example.jp', '--name' => '運営 一郎'];
+    expect(Artisan::call('hirutasu:create-operator', $args))->toBe(0);
+
+    $code = Artisan::call('hirutasu:create-operator', $args);
+    $output = Artisan::output();
+
+    expect($code)->toBe(1)
+        ->and(trim($output))->toBe('少し時間をおいてから送り直してください。');
+
+    expect(Operator::query()->count())->toBe(1)
+        ->and(AuditLog::query()->count())->toBe(1);
+    Mail::assertQueuedCount(1);
+});
+
+it('同じメールの人を止めてあれば、送り直さずに断る', function (): void {
+    Operator::factory()->create([
+        'email' => 'taken@hirutasu.example.jp',
+        'password_set_at' => null,
+        'disabled_at' => now(),
+    ]);
+
+    $code = Artisan::call('hirutasu:create-operator', ['email' => 'taken@hirutasu.example.jp', '--name' => '運営 一郎']);
+
+    expect($code)->toBe(1)
+        ->and(trim(Artisan::output()))->toBe('このメールは使えません。');
+
+    expect(Operator::query()->count())->toBe(1)
+        ->and(AuditLog::query()->count())->toBe(0)
+        ->and(DB::table('operator_invites')->count())->toBe(0);
+    Mail::assertNothingQueued();
+});
+
+it('オーナーと同じメールは断り、メールを出力に出さない', function (): void {
+    KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+
+    $code = Artisan::call('hirutasu:create-operator', ['email' => 'OWNER@hirutasu.example.jp', '--name' => '運営 一郎']);
+    $output = Artisan::output();
+
+    expect($code)->toBe(1)
+        ->and(trim($output))->toBe('このメールは使えません。')
+        ->and($output)->not->toContain('@');
+
+    expect(Operator::query()->count())->toBe(0)
+        ->and(AuditLog::query()->count())->toBe(0);
+    Mail::assertNothingQueued();
+});
+
 it('断られたときは理由だけを出し、メールを出力に出さない', function (array $args, string $message): void {
     Operator::factory()->create(['email' => 'taken@hirutasu.example.jp', 'password_set_at' => null]);
 
@@ -123,7 +195,6 @@ it('断られたときは理由だけを出し、メールを出力に出さな�
     expect(Operator::query()->count())->toBe(1);
     Mail::assertNothingQueued();
 })->with([
-    '使われているメール' => [['email' => 'TAKEN@hirutasu.example.jp', '--name' => '運営 一郎'], 'このメールは使えません。'],
     '形の違うメール' => [['email' => 'not-an-email', '--name' => '運営 一郎'], 'メールの形が違います。'],
     '長すぎる表示名' => [['email' => 'first@hirutasu.example.jp', '--name' => str_repeat('運', 51)], '表示名は 1〜50 字にしてください。'],
 ]);

@@ -84,37 +84,62 @@ final class OperatorInvitation
             throw new InvitationRefused;
         }
 
-        $this->sendInvite($operator);
+        $this->sendInvite($operator, self::broker());
 
         return $operator;
     }
 
     /**
      * まだパスワードを決めていない運営者に、招待を送り直す。前のリンクは使えなくなる。
+     * 監査は tx の中で書き、token とメールは tx の後に作る。
      *
-     * @throws InvitationRefused もうパスワードを決めているとき
+     * @param  Operator|null  $resentBy  送り直した運営者。コマンドからなら null
+     *
+     * @throws InvitationRefused 止めてあるとき・もうパスワードを決めているとき・前に送ってから間もないとき
      */
-    public function resend(Operator $operator): void
+    public function resend(Operator $operator, ?Operator $resentBy): void
     {
-        if ($operator->password_set_at !== null) {
-            throw new InvitationRefused('この運営者はもうパスワードを決めています。');
-        }
+        $broker = self::broker();
 
-        $this->sendInvite($operator);
+        $target = DB::transaction(function () use ($operator, $resentBy, $broker): Operator {
+            // 同じ人への送り直しが同時に走っても、行の鍵で順に確かめる
+            $target = Operator::query()->lockForUpdate()->findOrFail($operator->id);
+
+            if ($target->disabled_at !== null) {
+                throw new InvitationRefused('この運営者は止めてあります。');
+            }
+
+            if ($target->password_set_at !== null) {
+                throw new InvitationRefused('この運営者はもうパスワードを決めています。');
+            }
+
+            // operator_invites の created_at が throttle（60 秒）の内なら送らない
+            if ($broker->getRepository()->recentlyCreatedToken($target)) {
+                throw new InvitationRefused('少し時間をおいてから送り直してください。');
+            }
+
+            // メールは metadata に書かない
+            $this->audit->write(
+                ActorType::Operator,
+                $resentBy?->id,
+                'operator.invite_resent',
+                'operator',
+                $target->id,
+                ['detail' => ['via' => $resentBy === null ? 'artisan' : 'screen']],
+            );
+
+            return $target;
+        });
+
+        $this->sendInvite($target, $broker);
     }
 
     /**
      * token を作り（broker が前の token を消す）、リンクを組んでメールをキューに積む。
      * token とリンクはログにも戻り値にも出さない。
      */
-    private function sendInvite(Operator $operator): void
+    private function sendInvite(Operator $operator, PasswordBroker $broker): void
     {
-        $broker = Password::broker(self::BROKER);
-
-        if (! $broker instanceof PasswordBroker) {
-            throw new LogicException('招待の broker の形が違います。');
-        }
-
         $token = $broker->createToken($operator);
 
         $url = url(self::WELCOME_PATH).'?'.http_build_query(
@@ -125,6 +150,17 @@ final class OperatorInvitation
         );
 
         Mail::to($operator->email)->queue(new InviteMail($url));
+    }
+
+    private static function broker(): PasswordBroker
+    {
+        $broker = Password::broker(self::BROKER);
+
+        if (! $broker instanceof PasswordBroker) {
+            throw new LogicException('招待の broker の形が違います。');
+        }
+
+        return $broker;
     }
 
     /**
