@@ -370,7 +370,12 @@ it('token_hash は大文字と小文字を分けて比べ、同じ値は断る',
 */
 
 it('6 本の migration は 2 回流しても落ちない', function (array $files): void {
+    // site_qrs が kitchens を指すので、先に外して最後に戻す
+    $siteQrs = SchemaAssertions::loadMigration('2026_12_03_000002_create_site_qrs_table.php');
+
     try {
+        $siteQrs->down();
+
         foreach (array_reverse($files, true) as $file => $table) {
             SchemaAssertions::loadMigration($file)->down();
             expect(Schema::hasTable($table))->toBeFalse();
@@ -391,6 +396,7 @@ it('6 本の migration は 2 回流しても落ちない', function (array $file
         foreach (array_keys($files) as $file) {
             SchemaAssertions::loadMigration($file)->up();
         }
+        $siteQrs->up();
     }
 })->with('auth migrations');
 
