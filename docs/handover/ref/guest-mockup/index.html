@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>昼タス 注文者の画面</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&amp;display=swap">
+<link rel="stylesheet" href="../kitchen-mockup/shared.css">
+<link rel="stylesheet" href="../kitchen-mockup/photos.css">
+<link rel="stylesheet" href="board.css">
+<link rel="stylesheet" href="guest.css">
+</head>
+<body>
+<!--
+  昼タス 注文者の画面の見本（静的）。インラインの style 属性・<style>・<script> を使わない（本番の CSP と同じ）。
+  x-data に書いた名前は、M3 で public/js/app.js の Alpine.data() に置く物の名前（この見本では動かない）。
+  中身は試しのデータ。〔 〕は M6 で sellers の行から入る値（いまは出さない・D-32）。
+-->
+<svg class="icon-defs" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- 線のアイコン（Lucide に倣う・24 の枠）。kitchen の icons.html から使う分と、新しく足した minus・printer・scan -->
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M10 15V9M14 15V9"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></symbol>
+    <symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3h12v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+<header class="top">
+  <h1>昼タス 注文者の画面</h1>
+  <p>現場に貼った QR から作業員が開く画面の見本です。部品と色は弁当屋の画面の見本（../kitchen-mockup/）から取りました。中身は試しのデータで、写真は生成した見本です。日時は 12/2（水）の朝に、12/3（木）のお弁当を頼む場面です。</p>
+  <ul class="toc">
+    <li><a href="#g-sys">決まり</a></li>
+    <li><a href="#g-menu">メニュー・注文</a></li>
+    <li><a href="#g-order">完了・受取番号</a></li>
+    <li><a href="#g-cancel">取消</a></li>
+    <li><a href="#g-legal">表記・プライバシー</a></li>
+    <li><a href="#g-404">見つからない</a></li>
+  </ul>
+</header>
+
+<!-- ================= 決まり ================= -->
+<section id="g-sys">
+  <div class="grp-head"><h2>決まり</h2><p>kitchen の見本の決まりのまま。注文者の画面で足したのは、試験中の帯・数量の −／＋・申込みの内容の面・項目と値の行・領収書の表・長い文の組みです。</p></div>
+  <div class="sys">
+    <div class="card">
+      <h3>状態の点（§13-3）</h3>
+      <div class="hk demo">
+        <span class="state state--open">確認中</span>
+        <span class="state state--done">支払い済み</span>
+        <span class="state state--fixed">時間切れ・取消済み・返金済み</span>
+        <span class="state state--alert">返金できていません</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>組み方</h3>
+      <ol class="rules">
+        <li>上は「昼タス」・現場名（見出し）・「調理・お届け：店」。現場も店も選ばせない（H-03）</li>
+        <li>お弁当の日はリンクで選ぶ（GET）。日ごとにメニューが違うので、選ぶと読み直す</li>
+        <li>塗りのボタンは 1 画面に 1 つ（決済へ・メニューへ戻る）。取消は枠のボタンで 2 回押す</li>
+        <li>押したら字だけ「送っています」。押せない形（灰の地）とは分ける</li>
+        <li>法で出す文（申込みの内容・承諾の文・承諾の通知・表記）は ⓘ に入れず地の字で出す（D-41）</li>
+        <li>ⓘ は補足だけ（呼び名・時間切れ）。details と summary の 1 つの形</li>
+        <li>回る印は使わない。確認中は白抜きの点と字だけ</li>
+        <li>試験中は画面のいちばん上に黒い帯（D-32）</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ================= G-01 メニュー・注文 ================= -->
+<section class="hk group" id="g-menu">
+  <header class="grp-head"><h2>G-01 メニュー・注文（/g/&lt;QR&gt;）</h2><p>日を選び、数を入れ、申込みの内容を見てから決済へ。合計と申込みの内容は Alpine が端末の中で計算し、「決済へ」は普通の POST（JS が無くても注文できる）</p></header>
+  <div class="phones">
+
+    <!-- m1. 開いたところ（何も選んでいない） -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:28</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>福島 庁舎改修現場</h1><p class="g-maker">調理・お届け：おんたけ弁当</p></header>
+          <div class="content">
+            <nav aria-label="お弁当の日">
+              <ul class="g-days">
+                <li><a class="g-day num" href="#g-menu" aria-current="date">12/3（木）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/4（金）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/7（月）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/8（火）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/9（水）</a></li>
+              </ul>
+            </nav>
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">明日</span></div>
+            <dl class="g-terms">
+              <div><dt>受付終了</dt><dd class="num">12/2（水）11:45</dd></div>
+              <div><dt>取消の期限</dt><dd class="num">12/2（水）12:00</dd></div>
+            </dl>
+            <form class="g-submit" action="#g-order" method="post" x-data="orderForm">
+              <ul class="list g-items">
+                <li><span class="photo photo--md photo--karaage" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m1-n1">唐揚げ弁当</span><span class="g-price"><span class="num">650</span> 円</span><div class="g-qty" role="group" aria-labelledby="m1-n1"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[11]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+                <li><span class="photo photo--md photo--sake" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m1-n2">焼き鮭弁当</span><span class="g-price"><span class="num">700</span> 円</span><div class="g-qty" role="group" aria-labelledby="m1-n2"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[12]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+                <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m1-n3">生姜焼き弁当</span><span class="g-price"><span class="num">650</span> 円</span><div class="g-qty" role="group" aria-labelledby="m1-n3"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[13]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+                <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m1-n4">朴葉みそ弁当</span><span class="g-price"><span class="num">750</span> 円</span><div class="g-qty" role="group" aria-labelledby="m1-n4"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[14]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+              </ul>
+              <div class="field">
+                <div class="g-label-row"><label class="label" for="m1-nick">呼び名<span class="req">任意・20 文字まで</span></label>
+                  <details class="tip"><summary class="info"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="sr">呼び名のこと</span></summary><p class="tip-box tip-box--float">受取番号の画面に出します。お店には伝えません。</p></details>
+                </div>
+                <input class="input" id="m1-nick" name="nickname" maxlength="20" autocomplete="off">
+              </div>
+              <section class="g-summary" aria-labelledby="m1-sum">
+                <h2 class="section-label" id="m1-sum">申込みの内容</h2>
+                <ul class="g-lines"><li><span>まだ選んでいません</span></li></ul>
+                <p class="g-total"><span class="g-total-label">合計</span><b class="num">0</b><span>円（税込・送料込み）</span></p>
+                <dl class="g-kv">
+                  <div><dt>数量</dt><dd>1 品目 1〜99 食</dd></div>
+                  <div><dt>支払</dt><dd>カードで前払い</dd></div>
+                  <div><dt>お届け</dt><dd>12/3（木）の午前中・この現場</dd></div>
+                  <div><dt>受付終了</dt><dd>12/2（水）11:45</dd></div>
+                  <div><dt>取消</dt><dd>12/2（水）12:00 まで・全額を返金</dd></div>
+                </dl>
+                <p class="g-seller">販売：昼タス／調理・お届け：おんたけ弁当</p>
+              </section>
+              <p class="g-consent">ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）</p>
+              <div>
+                <button class="btn btn--fill" type="submit" aria-disabled="true" aria-describedby="m1-note">決済へ<svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+                <p class="btn-note" id="m1-note">お弁当の数を入れると押せます</p>
+              </div>
+            </form>
+            <section x-data="recentOrders" aria-labelledby="m1-recent">
+              <h2 class="section-label" id="m1-recent">直近の注文</h2>
+              <ul class="list g-links">
+                <li><a href="#g-order"><span class="grow">12/1（火）のお弁当</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-order"><span class="grow">11/27（金）のお弁当</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+              </ul>
+            </section>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>開いたところ（12/2 10:28・まだ選んでいない・直近の注文が 2 件）</figcaption>
+    </figure>
+
+    <!-- m2. 選んだ（唐揚げ 2・焼き鮭 1） -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:30</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>福島 庁舎改修現場</h1><p class="g-maker">調理・お届け：おんたけ弁当</p></header>
+          <div class="content">
+            <nav aria-label="お弁当の日">
+              <ul class="g-days">
+                <li><a class="g-day num" href="#g-menu" aria-current="date">12/3（木）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/4（金）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/7（月）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/8（火）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/9（水）</a></li>
+              </ul>
+            </nav>
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">明日</span></div>
+            <dl class="g-terms">
+              <div><dt>受付終了</dt><dd class="num">12/2（水）11:45</dd></div>
+              <div><dt>取消の期限</dt><dd class="num">12/2（水）12:00</dd></div>
+            </dl>
+            <form class="g-submit" action="#g-order" method="post" x-data="orderForm">
+              <ul class="list g-items">
+                <li class="g-item--on"><span class="photo photo--md photo--karaage" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m2-n1">唐揚げ弁当</span><span class="g-price"><span class="num">650</span> 円</span><div class="g-qty" role="group" aria-labelledby="m2-n1"><button class="g-qty-btn" type="button" aria-label="1 つ減らす"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[11]" inputmode="numeric" min="0" max="99" value="2" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+                <li class="g-item--on"><span class="photo photo--md photo--sake" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m2-n2">焼き鮭弁当</span><span class="g-price"><span class="num">700</span> 円</span><div class="g-qty" role="group" aria-labelledby="m2-n2"><button class="g-qty-btn" type="button" aria-label="1 つ減らす"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[12]" inputmode="numeric" min="0" max="99" value="1" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+                <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m2-n3">生姜焼き弁当</span><span class="g-price"><span class="num">650</span> 円</span><div class="g-qty" role="group" aria-labelledby="m2-n3"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[13]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+                <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m2-n4">朴葉みそ弁当</span><span class="g-price"><span class="num">750</span> 円</span><div class="g-qty" role="group" aria-labelledby="m2-n4"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[14]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+              </ul>
+              <div class="field">
+                <div class="g-label-row"><label class="label" for="m2-nick">呼び名<span class="req">任意・20 文字まで</span></label>
+                  <details class="tip" open><summary class="info"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="sr">呼び名のこと</span></summary><p class="tip-box tip-box--float">受取番号の画面に出します。お店には伝えません。</p></details>
+                </div>
+                <input class="input" id="m2-nick" name="nickname" maxlength="20" autocomplete="off" value="たなか">
+              </div>
+              <section class="g-summary" aria-labelledby="m2-sum">
+                <h2 class="section-label" id="m2-sum">申込みの内容</h2>
+                <ul class="g-lines">
+                  <li><span>唐揚げ弁当 × <span class="num">2</span></span><span class="num">1,300 円</span></li>
+                  <li><span>焼き鮭弁当 × <span class="num">1</span></span><span class="num">700 円</span></li>
+                </ul>
+                <p class="g-total"><span class="g-total-label">合計</span><b class="num">2,000</b><span>円（税込・送料込み）</span></p>
+                <dl class="g-kv">
+                  <div><dt>数量</dt><dd>1 品目 1〜99 食</dd></div>
+                  <div><dt>支払</dt><dd>カードで前払い</dd></div>
+                  <div><dt>お届け</dt><dd>12/3（木）の午前中・この現場</dd></div>
+                  <div><dt>受付終了</dt><dd>12/2（水）11:45</dd></div>
+                  <div><dt>取消</dt><dd>12/2（水）12:00 まで・全額を返金</dd></div>
+                </dl>
+                <p class="g-seller">販売：昼タス／調理・お届け：おんたけ弁当</p>
+              </section>
+              <p class="g-consent">ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）</p>
+              <button class="btn btn--fill" type="submit">決済へ<svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+            </form>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>選んだ（唐揚げ 2・焼き鮭 1・呼び名の ⓘ を開いた・直近の注文が無い端末）</figcaption>
+    </figure>
+
+    <!-- m3. 決済へを押した直後（一部） -->
+    <figure class="shot">
+      <div class="phone phone--part">
+        <div class="status" aria-hidden="true"><span>10:30</span><span>100%</span></div>
+        <div class="screen">
+          <div class="content">
+            <section class="g-summary" aria-labelledby="m3-sum">
+              <h2 class="section-label" id="m3-sum">申込みの内容</h2>
+              <ul class="g-lines">
+                <li><span>唐揚げ弁当 × <span class="num">2</span></span><span class="num">1,300 円</span></li>
+                <li><span>焼き鮭弁当 × <span class="num">1</span></span><span class="num">700 円</span></li>
+              </ul>
+              <p class="g-total"><span class="g-total-label">合計</span><b class="num">2,000</b><span>円（税込・送料込み）</span></p>
+              <p class="g-seller">販売：昼タス／調理・お届け：おんたけ弁当</p>
+            </section>
+            <p class="g-consent">ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）</p>
+            <div>
+              <button class="btn btn--fill btn--busy" type="submit" aria-busy="true"><span class="btn__label"><span>送っています</span><span class="btn__sizer" aria-hidden="true">決済へ</span></span></button>
+              <span class="sr" role="status">送っています</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption>「決済へ」を押した直後（画面の下の方・一部）。字だけ替え、塗りは変えない。この後 Stripe の決済の画面へ</figcaption>
+    </figure>
+
+    <!-- m4. 受付が終わった日を押した（戻ってきた・一部） -->
+    <figure class="shot">
+      <div class="phone phone--part">
+        <div class="status" aria-hidden="true"><span>11:46</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>福島 庁舎改修現場</h1><p class="g-maker">調理・お届け：おんたけ弁当</p></header>
+          <div class="content">
+            <div class="notice notice--alert" role="alert"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span class="grow">12/3（木）の受付は 11:45 で終わりました。お金は動いていません</span></div>
+            <nav aria-label="お弁当の日">
+              <ul class="g-days">
+                <li><a class="g-day num" href="#g-menu" aria-current="date">12/4（金）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/7（月）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/8（火）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/9（水）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/10（木）</a></li>
+              </ul>
+            </nav>
+            <div class="kakegami"><span class="day">12/4（金）</span><span class="when">あさって</span></div>
+            <dl class="g-terms">
+              <div><dt>受付終了</dt><dd class="num">12/3（木）11:45</dd></div>
+              <div><dt>取消の期限</dt><dd class="num">12/3（木）12:00</dd></div>
+            </dl>
+          </div>
+        </div>
+      </div>
+      <figcaption>受付終了の後に「決済へ」を押した（POST → 戻る。次の日を選んだ形で開く・一部）</figcaption>
+    </figure>
+
+    <!-- m5. 数の誤り（JS が無いとき・一部） -->
+    <figure class="shot">
+      <div class="phone phone--part">
+        <div class="status" aria-hidden="true"><span>10:31</span><span>100%</span></div>
+        <div class="screen">
+          <div class="content">
+            <ul class="list g-items">
+              <li class="g-item--on"><span class="photo photo--md photo--karaage" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m5-n1">唐揚げ弁当</span><span class="g-price"><span class="num">650</span> 円</span><div class="g-qty" role="group" aria-labelledby="m5-n1"><button class="g-qty-btn" type="button" aria-label="1 つ減らす"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[11]" inputmode="numeric" min="0" max="99" value="120" aria-label="数" aria-invalid="true" aria-describedby="m5-err"><button class="g-qty-btn" type="button" aria-label="1 つ増やす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div><p class="error" id="m5-err">＊ 1〜99 で入れてください</p></div></li>
+              <li><span class="photo photo--md photo--sake" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m5-n2">焼き鮭弁当</span><span class="g-price"><span class="num">700</span> 円</span><div class="g-qty" role="group" aria-labelledby="m5-n2"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[12]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <figcaption>数の誤り（JS が無い端末で 120 と打って送った・FormRequest が戻す・一部）。JS があれば ＋ は 99 で止まる</figcaption>
+    </figure>
+
+    <!-- m6. 受付中の日が無い -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>12:40</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>福島 庁舎改修現場</h1><p class="g-maker">調理・お届け：おんたけ弁当</p></header>
+          <div class="content">
+            <div class="g-empty">
+              <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+              <p class="g-big">いま受け付けているお弁当の日はありません</p>
+            </div>
+            <section x-data="recentOrders" aria-labelledby="m6-recent">
+              <h2 class="section-label" id="m6-recent">直近の注文</h2>
+              <ul class="list g-links">
+                <li><a href="#g-order"><span class="grow">12/3（木）のお弁当</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+              </ul>
+            </section>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>受付中の日が無い（年末・店の休みが続く・まだ日を開けていない）</figcaption>
+    </figure>
+
+    <!-- m7. 止めた現場 -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:30</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>福島 庁舎改修現場</h1><p class="g-maker">調理・お届け：おんたけ弁当</p></header>
+          <div class="content">
+            <div class="g-empty">
+              <svg class="ico" aria-hidden="true"><use href="#i-pause"/></svg>
+              <p class="g-big">この現場の注文は、いま止めています</p>
+            </div>
+            <section x-data="recentOrders" aria-labelledby="m7-recent">
+              <h2 class="section-label" id="m7-recent">直近の注文</h2>
+              <ul class="list g-links">
+                <li><a href="#g-order"><span class="grow">12/3（木）のお弁当</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-order"><span class="grow">12/1（火）のお弁当</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+              </ul>
+            </section>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>止めた現場（運営が現場を止めた・O-1b）。出すかは README の問い 1。止めた QR は一律 404</figcaption>
+    </figure>
+
+    <!-- m8. 試験中 -->
+    <figure class="shot">
+      <div class="phone phone--part">
+        <div class="status" aria-hidden="true"><span>10:30</span><span>100%</span></div>
+        <div class="screen">
+          <p class="g-trial"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-alert"/></svg>試験中（お金は動きません）</p>
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>福島 庁舎改修現場</h1><p class="g-maker">調理・お届け：おんたけ弁当</p></header>
+          <div class="content">
+            <nav aria-label="お弁当の日">
+              <ul class="g-days">
+                <li><a class="g-day num" href="#g-menu" aria-current="date">12/3（木）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/4（金）</a></li>
+                <li><a class="g-day num" href="#g-menu">12/7（月）</a></li>
+              </ul>
+            </nav>
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">明日</span></div>
+            <dl class="g-terms">
+              <div><dt>受付終了</dt><dd class="num">12/2（水）11:45</dd></div>
+              <div><dt>取消の期限</dt><dd class="num">12/2（水）12:00</dd></div>
+            </dl>
+            <ul class="list g-items">
+              <li class="g-item--on"><span class="photo photo--md photo--karaage" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m8-n1">唐揚げ弁当</span><span class="g-price"><span class="num">650</span> 円</span><div class="g-qty" role="group" aria-labelledby="m8-n1"><button class="g-qty-btn" type="button" aria-label="1 つ減らす"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[11]" inputmode="numeric" min="0" max="99" value="1" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+              <li><span class="photo photo--md photo--sake" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m8-n2">焼き鮭弁当</span><span class="g-price"><span class="num">700</span> 円</span><div class="g-qty" role="group" aria-labelledby="m8-n2"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[12]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <figcaption>試験中（HIRUTASU_LAUNCHED=false・テスト鍵・D-32）。帯は全部の注文者の画面のいちばん上（一部・下は m2 と同じ）</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ================= G-02 完了・受取番号 ================= -->
+<section class="hk group" id="g-order">
+  <header class="grp-head"><h2>G-02 完了・受取番号（/g/order/&lt;トークン&gt;）</h2><p>確認中は JSON の GET で読み直し（2→10 秒・10 回・計 60 秒）、支払い済みになったら画面を読み直す。承諾の通知は支払い済みにした時の値から作り、書き換えない。取消・返金は別の欄</p></header>
+  <div class="phones">
+
+    <!-- o1. 確認中 -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:31</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>ご注文</h1><p class="g-maker">福島 庁舎改修現場・おんたけ弁当</p></header>
+          <!-- head に <noscript><meta http-equiv="refresh" content="10"></noscript> -->
+          <div class="content" x-data="orderStatus">
+            <div class="staterow"><span class="state state--open">確認中</span></div>
+            <p class="g-big" role="status">お支払いを確かめています</p>
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">午前中にお届け</span></div>
+            <ul class="list">
+              <li><span class="photo photo--karaage" aria-hidden="true"></span><span class="grow"><span class="name">唐揚げ弁当</span><span class="meta num">1,300 円</span></span><span class="count">2<span class="unit">食</span></span></li>
+              <li><span class="photo photo--sake" aria-hidden="true"></span><span class="grow"><span class="name">焼き鮭弁当</span><span class="meta num">700 円</span></span><span class="count">1<span class="unit">食</span></span></li>
+            </ul>
+            <p class="g-total"><span class="g-total-label">合計</span><b class="num">2,000</b><span>円（税込・送料込み）</span></p>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>確認中（Stripe から戻った直後・Webhook を待つ）。回る印は使わない</figcaption>
+    </figure>
+
+    <!-- o2. 確認中・60 秒を過ぎた（一部） -->
+    <figure class="shot">
+      <div class="phone phone--part">
+        <div class="status" aria-hidden="true"><span>10:32</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>ご注文</h1><p class="g-maker">福島 庁舎改修現場・おんたけ弁当</p></header>
+          <div class="content">
+            <div class="staterow"><span class="state state--open">確認中</span></div>
+            <p class="g-big" role="status">お支払いをまだ確かめられていません</p>
+            <a class="btn btn--outline" href="#g-order"><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg>もう一度確かめる</a>
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">午前中にお届け</span></div>
+          </div>
+        </div>
+      </div>
+      <figcaption>確認中のまま 60 秒（10 回）を過ぎた。読み直しを止め、押して読み直す（GET・一部）</figcaption>
+    </figure>
+
+    <!-- o3. 支払い済み -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:31</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>ご注文</h1><p class="g-maker">福島 庁舎改修現場・おんたけ弁当</p></header>
+          <div class="content">
+            <div class="staterow"><span class="state state--done">支払い済み</span><span class="g-when num">12/2（水）10:31</span></div>
+            <div class="g-pickup">
+              <p class="hero-label">受取番号</p>
+              <div class="hero-num"><span>No.</span><b>12</b></div>
+            </div>
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">午前中にお届け</span></div>
+            <ul class="list">
+              <li><span class="photo photo--karaage" aria-hidden="true"></span><span class="grow"><span class="name">唐揚げ弁当</span><span class="meta num">1,300 円</span></span><span class="count">2<span class="unit">食</span></span></li>
+              <li><span class="photo photo--sake" aria-hidden="true"></span><span class="grow"><span class="name">焼き鮭弁当</span><span class="meta num">700 円</span></span><span class="count">1<span class="unit">食</span></span></li>
+            </ul>
+            <p class="g-total"><span class="g-total-label">合計</span><b class="num">2,000</b><span>円（税込・送料込み）</span></p>
+            <dl class="g-kv"><div><dt>呼び名</dt><dd>たなか</dd></div></dl>
+
+            <section class="g-sec g-noprint" aria-labelledby="o3-cancel">
+              <h2 class="section-label" id="o3-cancel">取消</h2>
+              <p class="g-cancel-until"><b class="num">12/2（水）12:00</b> まで。代金の全額をカードに返金します</p>
+              <form action="#g-cancel" method="post" x-data="confirmTwice">
+                <button class="btn btn--outline" type="submit"><span class="btn__label"><span>注文を取り消す</span><span class="btn__sizer" aria-hidden="true">もう一度押すと取り消します</span></span></button>
+              </form>
+            </section>
+
+            <section class="g-sec" aria-labelledby="o3-notice">
+              <h2 class="g-h2" id="o3-notice">ご注文の承諾のお知らせ</h2>
+              <p class="g-text">次のとおり、ご注文をお受けしました。</p>
+              <dl class="g-kv">
+                <div><dt>販売業者</dt><dd>〔販売業者の氏名〕（昼タス）</dd></div>
+                <div><dt>住所</dt><dd>〔通知用の住所〕</dd></div>
+                <div><dt>電話</dt><dd>〔通知用の電話〕</dd></div>
+                <div><dt>受けた代金</dt><dd class="num">2,000 円（税込・送料込み）</dd></div>
+                <div><dt>受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd></div>
+                <div><dt>品目と数</dt><dd>唐揚げ弁当 2 食・焼き鮭弁当 1 食</dd></div>
+                <div><dt>お届け</dt><dd>2026/12/3（木）の午前中・福島 庁舎改修現場</dd></div>
+                <div><dt>受取番号</dt><dd class="num">No.12</dd></div>
+                <div><dt>取消の方法</dt><dd>この画面の「注文を取り消す」で。2026/12/2（水）12:00 まで。代金の全額をカードに返金します</dd></div>
+              </dl>
+            </section>
+
+            <section class="g-sec" aria-labelledby="o3-receipt">
+              <h2 class="g-h2" id="o3-receipt">領収書</h2>
+              <table class="g-table">
+                <thead><tr><th scope="col">品目</th><th scope="col" class="r">数</th><th scope="col" class="r">売値</th><th scope="col" class="r">金額</th></tr></thead>
+                <tbody>
+                  <tr><td>唐揚げ弁当 ※</td><td class="r">2</td><td class="r">650</td><td class="r">1,300</td></tr>
+                  <tr><td>焼き鮭弁当 ※</td><td class="r">1</td><td class="r">700</td><td class="r">700</td></tr>
+                </tbody>
+                <tfoot>
+                  <tr><th scope="row" colspan="3">合計（税込）</th><td class="r">2,000 円</td></tr>
+                  <tr><th scope="row" colspan="3">8% 対象</th><td class="r">2,000 円</td></tr>
+                </tfoot>
+              </table>
+              <p class="g-note">※ は軽減税率（8%）の対象</p>
+              <dl class="g-kv">
+                <div><dt>お支払い</dt><dd class="num">2026/12/2（水）</dd></div>
+                <div><dt>お弁当の日</dt><dd class="num">2026/12/3（木）</dd></div>
+                <div><dt>調理・お届け</dt><dd>おんたけ弁当</dd></div>
+                <div><dt>発行</dt><dd>昼タス 〔連絡先のメール〕</dd></div>
+              </dl>
+            </section>
+
+            <button class="btn btn--outline g-noprint" type="button"><svg class="ico" aria-hidden="true"><use href="#i-printer"/></svg>印刷する</button>
+          </div>
+          <footer class="g-foot g-noprint"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>支払い済み（livemode=true・販売を始めた後）。受取番号・中身・取消・承諾の通知・領収書・印刷</figcaption>
+    </figure>
+
+    <!-- o4. 試験の注文 -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:31</span><span>100%</span></div>
+        <div class="screen">
+          <p class="g-trial"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-alert"/></svg>試験中（お金は動きません）</p>
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>ご注文</h1><p class="g-maker">福島 庁舎改修現場・おんたけ弁当</p></header>
+          <div class="content">
+            <div class="staterow"><span class="state state--done">支払い済み</span><span class="g-when num">12/2（水）10:31</span></div>
+            <div class="g-pickup">
+              <p class="hero-label">受取番号</p>
+              <div class="hero-num"><span>No.</span><b>3</b></div>
+            </div>
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">午前中にお届け</span></div>
+            <ul class="list">
+              <li><span class="photo photo--karaage" aria-hidden="true"></span><span class="grow"><span class="name">唐揚げ弁当</span><span class="meta num">650 円</span></span><span class="count">1<span class="unit">食</span></span></li>
+            </ul>
+            <p class="g-total"><span class="g-total-label">合計</span><b class="num">650</b><span>円（税込・送料込み）</span></p>
+            <div class="notice notice--quiet"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="grow">試験の注文です（お金は動いていません）</span></div>
+            <section class="g-sec" aria-labelledby="o4-cancel">
+              <h2 class="section-label" id="o4-cancel">取消</h2>
+              <p class="g-cancel-until"><b class="num">12/2（水）12:00</b> まで</p>
+              <form action="#g-cancel" method="post" x-data="confirmTwice">
+                <button class="btn btn--outline" type="submit"><span class="btn__label"><span>注文を取り消す</span><span class="btn__sizer" aria-hidden="true">もう一度押すと取り消します</span></span></button>
+              </form>
+            </section>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>試験の注文（livemode=false）。承諾の通知と領収書の代わりに 1 行（§9-10）</figcaption>
+    </figure>
+
+    <!-- o5. 時間切れ -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:45</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>ご注文</h1><p class="g-maker">福島 庁舎改修現場・おんたけ弁当</p></header>
+          <div class="content">
+            <div class="staterow"><span class="state state--fixed">時間切れ</span>
+              <details class="tip"><summary class="info"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="sr">時間切れのこと</span></summary><p class="tip-box tip-box--float">決済の画面は 10 分で閉じます。お金は動いていません。</p></details>
+            </div>
+            <div class="g-empty">
+              <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+              <p class="g-big">時間切れです</p>
+            </div>
+            <a class="btn btn--fill" href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>メニューへ戻る</a>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>時間切れ（EXPIRED・決済の画面を 10 分で閉じた）。ボタンは同じ QR のメニューへ</figcaption>
+    </figure>
+
+    <!-- o6. 受け付けられなかった支払い -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>12:04</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>ご注文</h1><p class="g-maker">福島 庁舎改修現場・おんたけ弁当</p></header>
+          <div class="content">
+            <div class="staterow"><span class="state state--fixed">お受けできませんでした</span></div>
+            <p class="g-big">お申込みはお受けできませんでした。代金は直ちにお支払いのカードに返金します</p>
+            <dl class="g-kv">
+              <div><dt>返金</dt><dd class="num">2,000 円</dd></div>
+              <div><dt>返金の状態</dt><dd><span class="state state--fixed">返金の手続き中</span></dd></div>
+            </dl>
+            <a class="btn btn--fill" href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>メニューへ戻る</a>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>受け付けられなかった支払い（締めの後に支払いが届いた・止めた店・自動の返金）</figcaption>
+    </figure>
+
+    <!-- o7. 印刷したとき -->
+    <figure class="shot">
+      <div class="paper">
+        <div class="content">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>ご注文</h1><p class="g-maker">福島 庁舎改修現場・おんたけ弁当</p></header>
+          <div class="staterow"><span class="state state--done">支払い済み</span><span class="g-when num">2026/12/2（水）10:31</span></div>
+          <div class="g-pickup"><p class="hero-label">受取番号</p><div class="hero-num"><span>No.</span><b>12</b></div></div>
+          <section class="g-sec" aria-labelledby="o7-notice">
+            <h2 class="g-h2" id="o7-notice">ご注文の承諾のお知らせ</h2>
+            <p class="g-text">次のとおり、ご注文をお受けしました。</p>
+            <dl class="g-kv">
+              <div><dt>販売業者</dt><dd>〔販売業者の氏名〕（昼タス）</dd></div>
+              <div><dt>住所</dt><dd>〔通知用の住所〕</dd></div>
+              <div><dt>電話</dt><dd>〔通知用の電話〕</dd></div>
+              <div><dt>受けた代金</dt><dd class="num">2,000 円（税込・送料込み）</dd></div>
+              <div><dt>品目と数</dt><dd>唐揚げ弁当 2 食・焼き鮭弁当 1 食</dd></div>
+              <div><dt>お届け</dt><dd>2026/12/3（木）の午前中</dd></div>
+            </dl>
+          </section>
+          <section class="g-sec" aria-labelledby="o7-receipt">
+            <h2 class="g-h2" id="o7-receipt">領収書</h2>
+            <table class="g-table">
+              <tbody>
+                <tr><td>唐揚げ弁当 ※</td><td class="r">2</td><td class="r">1,300</td></tr>
+                <tr><td>焼き鮭弁当 ※</td><td class="r">1</td><td class="r">700</td></tr>
+              </tbody>
+              <tfoot><tr><th scope="row" colspan="2">合計（税込）・8% 対象</th><td class="r">2,000 円</td></tr></tfoot>
+            </table>
+          </section>
+        </div>
+      </div>
+      <figcaption>印刷したとき（@media print・取消のボタン・印刷のボタン・下のリンクを消す。紙の見本は途中を略した）</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ================= G-03 取消 ================= -->
+<section class="hk group" id="g-cancel">
+  <header class="grp-head"><h2>G-03 取消（G-02 の中）</h2><p>&lt;x-confirm-twice&gt;: 1 回目で字を替えて枠を太くし、4 秒で戻る。2 回目で普通の POST（PRG）。返金はサーバーの 1 つのサービスで</p></header>
+  <div class="phones">
+
+    <!-- c1. 1 回目を押した後 -->
+    <figure class="shot">
+      <div class="phone phone--part">
+        <div class="status" aria-hidden="true"><span>10:40</span><span>100%</span></div>
+        <div class="screen">
+          <div class="content">
+            <section class="g-sec" aria-labelledby="c1-cancel">
+              <h2 class="section-label" id="c1-cancel">取消</h2>
+              <p class="g-cancel-until"><b class="num">12/2（水）12:00</b> まで。代金の全額をカードに返金します</p>
+              <form action="#g-cancel" method="post" x-data="confirmTwice">
+                <button class="btn btn--outline btn--armed" type="submit"><span class="btn__label"><span>もう一度押すと取り消します</span><span class="btn__sizer" aria-hidden="true">注文を取り消す</span></span></button>
+                <span class="sr" role="status">もう一度押すと取り消します</span>
+              </form>
+            </section>
+          </div>
+        </div>
+      </div>
+      <figcaption>1 回目を押した後（4 秒のうちにもう一度押すと送る・一部）</figcaption>
+    </figure>
+
+    <!-- c2. 送っています -->
+    <figure class="shot">
+      <div class="phone phone--part">
+        <div class="status" aria-hidden="true"><span>10:41</span><span>100%</span></div>
+        <div class="screen">
+          <div class="content">
+            <section class="g-sec" aria-labelledby="c2-cancel">
+              <h2 class="section-label" id="c2-cancel">取消</h2>
+              <p class="g-cancel-until"><b class="num">12/2（水）12:00</b> まで。代金の全額をカードに返金します</p>
+              <form action="#g-cancel" method="post" x-data="confirmTwice">
+                <button class="btn btn--outline btn--busy" type="submit" aria-busy="true"><span class="btn__label"><span>送っています</span><span class="btn__sizer" aria-hidden="true">もう一度押すと取り消します</span></span></button>
+              </form>
+            </section>
+          </div>
+        </div>
+      </div>
+      <figcaption>2 回目を押した直後（一部）</figcaption>
+    </figure>
+
+    <!-- c3. 期限を過ぎた -->
+    <figure class="shot">
+      <div class="phone phone--part">
+        <div class="status" aria-hidden="true"><span>12:01</span><span>100%</span></div>
+        <div class="screen">
+          <div class="content">
+            <section class="g-sec" aria-labelledby="c3-cancel">
+              <h2 class="section-label" id="c3-cancel">取消</h2>
+              <p class="g-cancel-until">取消の期限（<b class="num">12/2（水）12:00</b>）を過ぎました</p>
+            </section>
+          </div>
+        </div>
+      </div>
+      <figcaption>取消の期限を過ぎた（ボタンを出さない・一部）</figcaption>
+    </figure>
+
+    <!-- c4. 取消済み・返金済み -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:41</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>ご注文</h1><p class="g-maker">福島 庁舎改修現場・おんたけ弁当</p></header>
+          <div class="content">
+            <div class="notice" role="status"><svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg><span class="grow">取り消しました</span></div>
+            <div class="staterow"><span class="state state--fixed">取消済み</span><span class="g-when num">12/2（水）10:41</span></div>
+            <section class="g-sec" aria-labelledby="c4-refund">
+              <h2 class="g-h2" id="c4-refund">取消と返金</h2>
+              <dl class="g-kv">
+                <div><dt>取り消した</dt><dd class="num">2026/12/2（水）10:41</dd></div>
+                <div><dt>返金</dt><dd class="num">2,000 円（全額）</dd></div>
+                <div><dt>返金の状態</dt><dd><span class="state state--fixed">返金済み</span></dd></div>
+              </dl>
+            </section>
+            <section class="g-sec" aria-labelledby="c4-notice">
+              <h2 class="g-h2" id="c4-notice">ご注文の承諾のお知らせ</h2>
+              <p class="g-text">次のとおり、ご注文をお受けしました。</p>
+              <dl class="g-kv">
+                <div><dt>販売業者</dt><dd>〔販売業者の氏名〕（昼タス）</dd></div>
+                <div><dt>住所</dt><dd>〔通知用の住所〕</dd></div>
+                <div><dt>電話</dt><dd>〔通知用の電話〕</dd></div>
+                <div><dt>受けた代金</dt><dd class="num">2,000 円（税込・送料込み）</dd></div>
+                <div><dt>受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd></div>
+                <div><dt>品目と数</dt><dd>唐揚げ弁当 2 食・焼き鮭弁当 1 食</dd></div>
+                <div><dt>お届け</dt><dd>2026/12/3（木）の午前中・福島 庁舎改修現場</dd></div>
+                <div><dt>受取番号</dt><dd class="num">No.12</dd></div>
+                <div><dt>取消の方法</dt><dd>この画面の「注文を取り消す」で。2026/12/2（水）12:00 まで。代金の全額をカードに返金します</dd></div>
+              </dl>
+            </section>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>取消済み・返金済み（PRG の後）。受取番号の見せ場と領収書は消す。承諾の通知はそのまま</figcaption>
+    </figure>
+
+    <!-- c5. 取消済み・返金の失敗（一部） -->
+    <figure class="shot">
+      <div class="phone phone--part">
+        <div class="status" aria-hidden="true"><span>11:20</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>ご注文</h1><p class="g-maker">福島 庁舎改修現場・おんたけ弁当</p></header>
+          <div class="content">
+            <div class="staterow"><span class="state state--fixed">取消済み</span><span class="g-when num">12/2（水）10:41</span></div>
+            <section class="g-sec" aria-labelledby="c5-refund">
+              <h2 class="g-h2" id="c5-refund">取消と返金</h2>
+              <dl class="g-kv">
+                <div><dt>取り消した</dt><dd class="num">2026/12/2（水）10:41</dd></div>
+                <div><dt>返金</dt><dd class="num">2,000 円（全額）</dd></div>
+                <div><dt>返金の状態</dt><dd><span class="state state--alert">返金できていません</span></dd></div>
+              </dl>
+              <p class="g-text">お手数ですが、〔連絡先のメール〕へこの画面の受取番号（No.12）をお知らせください。運営から返金します。</p>
+            </section>
+          </div>
+        </div>
+      </div>
+      <figcaption>取消済み・返金の失敗（refundStatus=FAILED・運営が O-20 で片付ける・一部）</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ================= 表記・プライバシー ================= -->
+<section class="hk group" id="g-legal">
+  <header class="grp-head"><h2>表記・プライバシー（/g/legal・/g/privacy）</h2><p>ログイン不要・固定の URL。長い文は見出し（20px）・段落（16px・行間 1.8）・表で組む。項目の長い表はスマホでは項目を上・値を下に積む</p></header>
+  <div class="phones">
+
+    <!-- l1. 表記（販売を始めた後） -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:29</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>特定商取引法に基づく表記</h1></header>
+          <div class="content g-doc">
+            <table class="g-table g-table--stack">
+              <tbody>
+                <tr><th scope="row">販売業者</th><td>〔戸籍上の氏名〕（屋号 昼タス）</td></tr>
+                <tr><th scope="row">運営統括責任者</th><td>〔戸籍上の氏名〕</td></tr>
+                <tr><th scope="row">住所・電話</th><td>請求があったら遅滞なく開示します</td></tr>
+                <tr><th scope="row">メール</th><td>〔連絡先のメール〕</td></tr>
+                <tr><th scope="row">販売価格</th><td>メニューの画面に、品目ごとに税込で出します</td></tr>
+                <tr><th scope="row">送料</th><td>商品の価格に含みます（別にいただく費用はありません）</td></tr>
+                <tr><th scope="row">支払の方法と時期</th><td>カード（Apple Pay・Google Pay を含む）。ご注文のときに前払い</td></tr>
+                <tr><th scope="row">お届け</th><td>お弁当の日の午前中に、QR を貼った現場へ。調理とお届けはメニューの画面に出した店がします</td></tr>
+                <tr><th scope="row">申込みの期間</th><td>お弁当の日ごとの受付終了まで（メニューの画面に出します）</td></tr>
+                <tr><th scope="row">数量の範囲</th><td>1 品目 1〜99 食・1 回 20 種類まで</td></tr>
+              </tbody>
+            </table>
+            <h2>取消と返品</h2>
+            <p>お弁当は、お届けの後の返品をお受けしていません。</p>
+            <p>取消は、お弁当の日ごとの取消の期限まで、受取番号の画面からできます。代金の全額をカードに返金します。</p>
+            <p>届かなかったとき・品目が違ったとき・数が足りなかったとき・著しく傷んでいたときは、その注文の代金の全額を返金します。お手数ですが、受取番号を添えて上のメールへご連絡をお願いします。</p>
+            <p class="g-note">2026/12/1 の版</p>
+          </div>
+          <footer class="g-foot"><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>表記（販売を始めた後・M6〜・addressMode=請求で開示）。sellers と文の版から出す</figcaption>
+    </figure>
+
+    <!-- l2. 表記（トライアルの間） -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:29</span><span>100%</span></div>
+        <div class="screen">
+          <p class="g-trial"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-alert"/></svg>試験中（お金は動きません）</p>
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>特定商取引法に基づく表記</h1></header>
+          <div class="content g-doc">
+            <p>試験中のため、販売はしていません。</p>
+          </div>
+          <footer class="g-foot"><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>表記（トライアルの間・M5・§9-10）。氏名・住所・電話を出さない（D-32）</figcaption>
+    </figure>
+
+    <!-- l3. プライバシー -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:29</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p><h1>プライバシー</h1></header>
+          <div class="content g-doc" id="g-privacy">
+            <h2>事業者</h2>
+            <p>昼タス（〔戸籍上の氏名〕）。住所はお求めに応じて遅滞なく回答します。連絡先は〔連絡先のメール〕です。</p>
+            <h2>いただく情報と使い道</h2>
+            <table class="g-table g-table--stack">
+              <tbody>
+                <tr><th scope="row">注文の中身（品目・数・お弁当の日）</th><td>作る・届ける・返金する・記録を残すため</td></tr>
+                <tr><th scope="row">呼び名（任意）</th><td>受取番号の画面に出すため。お店には伝えません</td></tr>
+                <tr><th scope="row">この端末に残す注文の手がかり</th><td>受取番号の画面を開き直すため。この端末の中だけに残します</td></tr>
+              </tbody>
+            </table>
+            <h2>お支払い</h2>
+            <p>決済のとき Stripe の画面でメールとカードの情報を入れていただき、Stripe と運営の Stripe アカウントに残ります。昼タスのサーバーには保存しません。</p>
+            <h2>外国の会社</h2>
+            <table class="g-table">
+              <thead><tr><th scope="col">会社</th><th scope="col" class="nw">国</th><th scope="col">預けるもの</th></tr></thead>
+              <tbody>
+                <tr><td>Stripe</td><td class="nw">米国</td><td>お支払いの情報</td></tr>
+                <tr><td>Resend</td><td class="nw">米国</td><td>お店への注文の知らせ（呼び名は載せません）</td></tr>
+              </tbody>
+            </table>
+            <p>〔各社の措置と米国の制度の文（M6 の前に専門家の答えで入れる）〕</p>
+            <h2>残す期間</h2>
+            <table class="g-table">
+              <tbody>
+                <tr><td>呼び名</td><td class="r">お弁当の日から 90 日</td></tr>
+                <tr><td>受取番号の画面</td><td class="r">お弁当の日から 200 日</td></tr>
+                <tr><td>注文の記録</td><td class="r">8 年目の 4/1 まで</td></tr>
+              </tbody>
+            </table>
+            <h2>そのほか</h2>
+            <ul>
+              <li>外部の解析や広告のタグは置いていません。</li>
+              <li>振込で返金したときに伺った口座は、返し終えたら消します。</li>
+              <li>事業を引き継ぐときは、この方針の範囲で個人情報を引き継ぎます。</li>
+              <li>開示・訂正・利用の停止のお求めと苦情は、上のメールへ。</li>
+            </ul>
+            <p class="g-note">2026/12/1 の版</p>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>プライバシー（販売を始めた後）。トライアルの間は事業者の氏名を「お求めに応じて遅滞なく回答」にする（§9-10）</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<!-- ================= 一律 404 ================= -->
+<section class="hk group" id="g-404">
+  <header class="grp-head"><h2>一律 404</h2><p>QR が無い・止めた QR・トークンが違う・完了画面のトークンの期限切れ。理由を出し分けない（§11-1）。店名も現場名も出さない</p></header>
+  <div class="phones">
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:30</span><span>100%</span></div>
+        <div class="screen">
+          <header class="g-head"><p class="g-brand">昼タス</p></header>
+          <div class="content">
+            <div class="g-empty">
+              <svg class="ico" aria-hidden="true"><use href="#i-scan"/></svg>
+              <h1 class="g-big">このページは開けません</h1>
+              <p class="g-text">現場の QR をもう一度読んでください</p>
+            </div>
+          </div>
+          <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
+        </div>
+      </div>
+      <figcaption>一律 404（入口が無い・止めた QR）</figcaption>
+    </figure>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

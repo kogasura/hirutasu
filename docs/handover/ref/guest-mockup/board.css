@@ -1,0 +1,35 @@
+/* 台紙: 見本を並べる台（本番には持ち込まない）。kitchen の見本の head.html の台紙を、インラインの <style> から外に出した物。
+   見本の中（.hk）は ../kitchen-mockup/shared.css と guest.css の決まりで描く */
+:root {
+  --pg-bg: #efeeea; --pg-fg: #1a1a1a; --pg-line: rgba(0,0,0,.12); --pg-card: #ffffff;
+  --pg-font: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif;
+  color-scheme: light;
+}
+body { margin: 0; background: var(--pg-bg); color: var(--pg-fg); font-family: var(--pg-font); line-height: 1.7; letter-spacing: .02em; }
+.page { max-width: 1280px; margin: 0 auto; padding: 40px max(16px, env(safe-area-inset-right, 0px)) 80px max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 64px; }
+.top h1 { font-weight: 700; font-size: 2rem; line-height: 1.4; margin: 0 0 8px; }
+.top p { margin: 0; max-width: 64ch; }
+.toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; padding: 0; list-style: none; }
+.toc a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--pg-line); border-radius: 8px; color: var(--pg-fg); text-decoration: none; background: var(--pg-card); }
+.grp-head { max-width: 760px; margin: 0 0 20px; }
+.grp-head h2 { font-weight: 700; font-size: 1.5rem; margin: 0 0 4px; }
+.grp-head p { margin: 0; }
+.phones { display: flex; flex-wrap: wrap; gap: 32px 28px; align-items: flex-start; }
+.shot { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 100%; }
+.shot figcaption { font-size: 14px; text-align: center; max-width: 360px; }
+.sys { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px; }
+.sys .card { background: var(--pg-card); border: 1px solid var(--pg-line); border-radius: 16px; padding: 20px; min-width: 0; }
+.sys h3 { margin: 0 0 12px; font-size: 1.05rem; }
+.rules { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; font-size: .95rem; }
+.demo { background: #f7f6f3; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+
+/* アイコンの定義を置く svg（見えない） */
+.icon-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* 画面の一部だけを見せる枠（長い画面の下の方・押した後など） */
+.hk .phone.phone--part { min-height: 0; }
+
+/* 印刷したときの見本（紙の枠）。中身は guest.css の @media print と同じ形にそろえる */
+.paper { width: 360px; max-width: 100%; background: #ffffff; border: 1px solid var(--pg-line); border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.paper .content { padding: 24px 20px; }
+.paper .g-head { padding: 0; }
