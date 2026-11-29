@@ -3,23 +3,29 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\SetKitchenContext;
+use App\Models\KitchenAccount;
+use App\Support\Kitchen\KitchenContext;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Auth\Middleware\AuthenticateWithBasicAuth;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
-use Illuminate\Support\Facades\Route as RouteFacade;
+use Tests\Support\RouteList;
+
+uses(RefreshDatabase::class);
 
 /*
-| route の網羅の検査（設計書 §11-1）。Route::getRoutes() の一覧から作る。DB は使わない。
+| route の網羅の検査（設計書 §11-1）。Route::getRoutes() の一覧から作る。
 | 1. 全部の route に名前があり、組の頭（public.・kitchen.・ops.）のどれかで始まる。
 | 2. 組ごとのログインの middleware（kitchen.* は auth:kitchen と kitchen.context・ops.* は auth:operator・public.* はログインを見ない）。
 | 3. 公開の route の一覧は tests/Guard/PublicRoutes/*.php を合わせた物と同じ（数を固定する）。
 | 4. kitchen.* の入力（route の引数と FormRequest の規則）に店の id が無い。
+|    規則は、本物の要求に近い形（route の引数・ログインのオーナー・店の文脈）で作る。DB はオーナーを作るのに使う。
 | 5. GET・HEAD 以外は全部 CSRF の検査（PreventRequestForgery）を通る。
 */
 
@@ -30,43 +36,12 @@ const ROUTE_COVERAGE_GROUPS = ['public.', 'kitchen.', 'ops.'];
 const ROUTE_COVERAGE_CSRF_EXEMPT = [];
 
 /**
- * 全部の route。
- *
- * @return list<Route>
- */
-function routeCoverageRoutes(): array
-{
-    return array_values(RouteFacade::getRoutes()->getRoutes());
-}
-
-/**
- * 名前の頭が prefix の route。
- *
- * @return list<Route>
- */
-function routeCoverageRoutesIn(string $prefix): array
-{
-    return array_values(array_filter(
-        routeCoverageRoutes(),
-        fn (Route $route): bool => str_starts_with((string) $route->getName(), $prefix),
-    ));
-}
-
-/** 落ちたときに出す route の見出し（例: GET|HEAD health public.health） */
-function routeCoverageLabel(Route $route): string
-{
-    return implode('|', $route->methods()).' '.$route->uri().' '.($route->getName() ?? '(名前なし)');
-}
-
-/**
  * route に効く middleware（別名と組を解き、外した物を除いた後）。
  *
  * @return list<string>
  */
 function routeCoverageMiddleware(Route $route): array
 {
-    // 別名と組（web・auth など）は HTTP の Kernel を作るときに router へ渡る。要求を送る前でも解けるように先に作る
-    app(HttpKernel::class);
     $resolved = app(Router::class)->gatherRouteMiddleware($route);
 
     return array_values(array_filter($resolved, is_string(...)));
@@ -87,31 +62,53 @@ function routeCoverageIsKitchenKey(string $name, bool $allowBare = false): bool
 }
 
 /**
- * FormRequest の規則（rules()）。要求を作って route を結び、コンテナで呼ぶ。
+ * FormRequest の規則（rules()）。本物の要求に近い形を作って、コンテナで呼ぶ。
+ * route の写しを要求に結ぶ（URI の {item} がそのまま引数の値になる）。ログインのオーナーと店の文脈も張る。
  *
  * @param  class-string<FormRequest>  $class
  * @return array<array-key, mixed>
  */
-function routeCoverageRules(Route $route, string $class): array
+function routeCoverageRules(Route $route, string $class, KitchenAccount $account): array
 {
-    $method = array_values(array_diff($route->methods(), ['HEAD']))[0] ?? 'GET';
-    $request = $class::createFrom(Request::create('/'.ltrim($route->uri(), '/'), $method));
+    $request = $class::createFrom(Request::create('/'.ltrim($route->uri(), '/'), RouteList::method($route)));
+
+    // 共有の route を書き換えないように、写しを結ぶ。形の決まり（where）で結べなかった引数には仮の値を入れる
+    $bound = (clone $route)->bind($request);
+
+    foreach ($route->parameterNames() as $name) {
+        if (! $bound->hasParameter($name)) {
+            $bound->setParameter($name, '{'.$name.'}');
+        }
+    }
+
     $request->setContainer(app());
-    $request->setRouteResolver(fn (): Route => $route);
+    $request->setRouteResolver(fn (): Route => $bound);
+    $request->setUserResolver(fn (): KitchenAccount => $account);
 
     if (! method_exists($request, 'rules')) {
         return [];
     }
 
-    $rules = app()->call([$request, 'rules']);
+    app(KitchenContext::class)->set($account);
+
+    try {
+        $rules = app()->call([$request, 'rules']);
+    } finally {
+        app()->forgetInstance(KitchenContext::class);
+    }
 
     return is_array($rules) ? $rules : [];
 }
 
+beforeEach(function (): void {
+    // 別名と組（web・auth など）は HTTP の Kernel を作るときに router へ渡る。要求を送る前でも解けるように先に作る
+    app(HttpKernel::class);
+});
+
 it('全部の route に名前があり、組の頭（public.・kitchen.・ops.）のどれかで始まる', function (): void {
     $outside = [];
 
-    foreach (routeCoverageRoutes() as $route) {
+    foreach (RouteList::all() as $route) {
         $name = (string) $route->getName();
         // 組の頭だけ（例: public.）は、組のファイルで名前を付け忘れた route
         $groups = array_filter(
@@ -120,7 +117,7 @@ it('全部の route に名前があり、組の頭（public.・kitchen.・ops.�
         );
 
         if (count($groups) !== 1) {
-            $outside[] = routeCoverageLabel($route);
+            $outside[] = RouteList::label($route);
         }
     }
 
@@ -130,7 +127,7 @@ it('全部の route に名前があり、組の頭（public.・kitchen.・ops.�
 it('組ごとにログインの middleware が付く。公開の組はログインを見ない', function (): void {
     $missing = [];
 
-    foreach (routeCoverageRoutes() as $route) {
+    foreach (RouteList::all() as $route) {
         $middleware = routeCoverageMiddleware($route);
         $name = (string) $route->getName();
 
@@ -141,7 +138,7 @@ it('組ごとにログインの middleware が付く。公開の組はログイ�
         };
 
         foreach (array_diff($required, $middleware) as $absent) {
-            $missing[] = routeCoverageLabel($route).' に '.$absent.' が無い';
+            $missing[] = RouteList::label($route).' に '.$absent.' が無い';
         }
 
         if (! str_starts_with($name, 'public.')) {
@@ -154,7 +151,7 @@ it('組ごとにログインの middleware が付く。公開の組はログイ�
             if (is_a($class, AuthenticatesRequests::class, true)
                 || is_a($class, AuthenticateWithBasicAuth::class, true)
                 || is_a($class, SetKitchenContext::class, true)) {
-                $missing[] = routeCoverageLabel($route).' に '.$item.' がある';
+                $missing[] = RouteList::label($route).' に '.$item.' がある';
             }
         }
     }
@@ -174,7 +171,7 @@ it('公開の route の一覧（method・uri・name）は tests/Guard/PublicRout
     // 同じ名前が 2 つあっても見落とさないように、名前で束ねずに並べて比べる
     $actual = array_map(
         fn (Route $route): array => [implode('|', $route->methods()), $route->uri(), (string) $route->getName()],
-        routeCoverageRoutesIn('public.'),
+        RouteList::in('public.'),
     );
 
     sort($expected);
@@ -186,10 +183,12 @@ it('公開の route の一覧（method・uri・name）は tests/Guard/PublicRout
 it('kitchen.* の route の引数と FormRequest の規則に、店の id が無い', function (): void {
     $found = [];
 
-    foreach (routeCoverageRoutesIn('kitchen.') as $route) {
+    $account = KitchenAccount::factory()->create();
+
+    foreach (RouteList::in('kitchen.') as $route) {
         foreach ($route->parameterNames() as $parameter) {
             if (routeCoverageIsKitchenKey($parameter)) {
-                $found[] = routeCoverageLabel($route).' の引数 {'.$parameter.'}';
+                $found[] = RouteList::label($route).' の引数 {'.$parameter.'}';
             }
         }
 
@@ -200,10 +199,19 @@ it('kitchen.* の route の引数と FormRequest の規則に、店の id が無
                 continue;
             }
 
-            foreach (array_keys(routeCoverageRules($route, $type->getName())) as $field) {
+            try {
+                $rules = routeCoverageRules($route, $type->getName(), $account);
+            } catch (Throwable $e) {
+                // 今の仕組みで規則を作れない形。どの FormRequest かを出して落とす
+                $found[] = RouteList::label($route).' の '.$type->getName().' の rules() を作れない: '.$e::class.' '.$e->getMessage();
+
+                continue;
+            }
+
+            foreach (array_keys($rules) as $field) {
                 foreach (explode('.', (string) $field) as $segment) {
                     if (routeCoverageIsKitchenKey($segment, allowBare: true)) {
-                        $found[] = routeCoverageLabel($route).' の '.$type->getName().' の規則 '.$field;
+                        $found[] = RouteList::label($route).' の '.$type->getName().' の規則 '.$field;
                     }
                 }
             }
@@ -217,7 +225,7 @@ it('GET・HEAD 以外の route は全部 CSRF の検査を通る。外すのは�
     $unchecked = [];
     $csrfClasses = [PreventRequestForgery::class];
 
-    foreach (routeCoverageRoutes() as $route) {
+    foreach (RouteList::all() as $route) {
         $classes = array_map(routeCoverageMiddlewareClass(...), routeCoverageMiddleware($route));
         $csrf = array_filter($classes, fn (string $class): bool => is_a($class, PreventRequestForgery::class, true));
         $csrfClasses = [...$csrfClasses, ...$csrf];
@@ -228,7 +236,7 @@ it('GET・HEAD 以外の route は全部 CSRF の検査を通る。外すのは�
         }
 
         if ($csrf === []) {
-            $unchecked[] = routeCoverageLabel($route);
+            $unchecked[] = RouteList::label($route);
         }
     }
 
@@ -237,7 +245,7 @@ it('GET・HEAD 以外の route は全部 CSRF の検査を通る。外すのは�
     // 道（except）で外すのも、外してよい route の道だけ
     $exemptUris = array_map(
         fn (Route $route): string => $route->uri(),
-        array_filter(routeCoverageRoutes(), fn (Route $route): bool => in_array($route->getName(), ROUTE_COVERAGE_CSRF_EXEMPT, true)),
+        array_filter(RouteList::all(), fn (Route $route): bool => in_array($route->getName(), ROUTE_COVERAGE_CSRF_EXEMPT, true)),
     );
 
     foreach (array_unique($csrfClasses) as $class) {
