@@ -4,7 +4,8 @@
    決まり（設計書 §7・D-15・D-16）:
    - ライトだけ。ダークの指定を書かない。
    - 字は全部 --gray-900。灰色の字を作らない。差は大きさと太さで付ける。エラーの字は red-900。
-   - 字は地に対して 4.5:1 以上・線や印は 3:1 以上・フォーカスは黒 4px＋黄 2px（変えない）・ボタンの高さ 56px / 48px。
+   - 字は地に対して 4.5:1 以上・線や印は 3:1 以上・フォーカスは黒 4px＋黄 2px（--focus-ring の 1 つ・変えない）・ボタンの高さ 56px / 48px。
+   - 注意の色（黄・橙）は持たない。知らせは notice・notice--alert・notice--quiet の 3 つだけ。
    - 動きを減らす設定では動きを止める。
    - 色は下の token からだけ取る。 */
 :root {
@@ -34,13 +35,29 @@
 
   /* 字（DADS: Noto Sans JP・N=400 / B=700・字の間隔 0.02em） */
   --font: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
-  --fs-14: 14px; --fs-16: 16px; --fs-17: 17px; --fs-20: 20px; --fs-24: 24px; --fs-28: 28px; --fs-45: 45px; --fs-64: 64px;
+  --fs-14: 14px; --fs-16: 16px; --fs-17: 17px; --fs-20: 20px; --fs-24: 24px; --fs-28: 28px; --fs-64: 64px;
+
+  /* 字の役割の段（見本で使っている大きさだけ）。大きさ --t-… と行間 --lh-… を組で使う */
+  --t-display: var(--fs-64); --lh-display: 1.1;  /* 見せ場の大きな数 */
+  --t-title: var(--fs-28);   --lh-title: 1.2;    /* 一覧の数・入口の名前 */
+  --t-h1: var(--fs-24);      --lh-h1: 1.5;       /* 画面の見出し */
+  --t-h2: var(--fs-20);      --lh-h2: 1.5;       /* 帯の日付・まとまりの見出し */
+  --t-body: var(--fs-17);    --lh-body: 1.7;     /* 本文 */
+  --t-label: var(--fs-16);   --lh-label: 1.7;    /* ラベル・知らせ・状態 */
+  --t-small: var(--fs-14);   --lh-small: 1.5;    /* 添え字（14px より小さくしない） */
 
   /* 余白（8 の刻み）・角（DADS: 部品 8・面 12〜16） */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 40px; --s8: 48px;
-  --r-ctl: 8px; --r-card: 16px; --r-photo: 12px;
+  --r-sm: 4px; --r-ctl: 8px; --r-card: 16px; --r-photo: 12px;
   --tap: 48px; --tap-lg: 56px;  /* DADS ボタン md / lg */
   --ease: cubic-bezier(.2, .7, .2, 1); --dur: 150ms;
+
+  /* 重なりの段 */
+  --z-raise: 1;  /* 隣の物の上に出す（押せる所を重ねるとき） */
+  --z-tip: 2;    /* ⓘ の重ねて開く中身 */
+
+  /* DADS のフォーカス: 黒 4px ＋ 黄 2px（変えない）。内から黄 2px・その外に黒 4px */
+  --focus-ring: 0 0 0 2px var(--yellow-300), 0 0 0 6px var(--black);
 
   color-scheme: light;
 }
@@ -51,16 +68,16 @@ body {
   background: var(--bg);
   color: var(--text-1);
   font-family: var(--font);
-  font-size: var(--fs-17);
-  line-height: 1.7;
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
   letter-spacing: .02em;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
 button, input, select, textarea { font: inherit; letter-spacing: inherit; color: inherit; }
 .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; letter-spacing: 0; }
-/* DADS のフォーカス: 黒 4px ＋ 黄 2px（変えない） */
-:focus-visible { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+/* フォーカスの形は --focus-ring だけで描く。透明の outline は、強い色の設定（影が消える）で枠を残すため */
+:focus-visible, .toggle:has(input:focus-visible) .track { outline: 4px solid transparent; outline-offset: 2px; box-shadow: var(--focus-ring); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
@@ -75,30 +92,30 @@ button, input, select, textarea { font: inherit; letter-spacing: inherit; color:
 
 /* ---- 上の見出し（静か） ---- */
 .appbar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 56px; padding: var(--s2) var(--s4) 0; }
-.appbar h1 { margin: 0; font-size: var(--fs-24); font-weight: 700; line-height: 1.5; letter-spacing: .02em; }
-.shopname { font-size: var(--fs-14); color: var(--text-2); }
+.appbar h1 { margin: 0; font-size: var(--t-h1); font-weight: 700; line-height: var(--lh-h1); letter-spacing: .02em; }
+.shopname { font-size: var(--t-small); color: var(--text-2); }
 /* 戻るのある画面: 1 段目に戻る（右に添え字）、2 段目に見出し。全組この形 */
 .appbar--sub { flex-wrap: wrap; row-gap: 0; }
 .appbar--sub h1 { flex-basis: 100%; }
 .back { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); margin-left: -8px; padding: 0 var(--s2); color: var(--key-900); font-weight: 700; font-size: var(--fs-16); text-decoration: none; border-radius: var(--r-ctl); }
 
 /* ---- しるし: 掛け紙の帯（その日の見出しにだけ使う） ---- */
-.kakegami { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); background: var(--kakegami); color: var(--kakegami-ink); border-radius: 4px; padding: var(--s2) var(--s4); position: relative; }
+.kakegami { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); background: var(--kakegami); color: var(--kakegami-ink); border-radius: var(--r-sm); padding: var(--s2) var(--s4); position: relative; }
 .kakegami::before, .kakegami::after { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--key-900); opacity: .85; }
 .kakegami::before { left: 10px; }
 .kakegami::after { right: 10px; }
-.kakegami .day { font-size: var(--fs-20); font-weight: 700; padding-left: var(--s3); }
+.kakegami .day { font-size: var(--t-h2); font-weight: 700; padding-left: var(--s3); }
 .kakegami .when { font-size: var(--fs-14); padding-right: var(--s3); }
 
 /* ---- 見せ場: 大きな数 ---- */
 .hero-num { display: flex; align-items: baseline; gap: var(--s2); }
-.hero-num b { font-size: var(--fs-64); font-weight: 700; line-height: 1.1; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.hero-num b { font-size: var(--t-display); font-weight: 700; line-height: var(--lh-display); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .hero-num span { font-size: var(--fs-20); font-weight: 700; color: var(--text-2); }
 .hero-label { font-size: var(--fs-16); color: var(--text-2); margin: 0; }
 
 /* ---- 状態: 点と字（札にしない） ---- */
 .state { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-16); font-weight: 700; color: var(--text-2); }
-.state::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--gray-420); flex: none; }
+.state::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--gray-600); flex: none; }  /* 札の付かない点: 地の上で 3:1 を越える灰 */
 .state--open::before { background: transparent; border: 2px solid var(--gray-600); }        /* 受付中: 白抜き */
 .state--fixed { color: var(--text-1); }
 .state--fixed::before { background: var(--text-1); }                                         /* 確定: 黒丸 */
@@ -141,6 +158,19 @@ button, input, select, textarea { font: inherit; letter-spacing: inherit; color:
 .btn--outline:hover { background: var(--key-200); color: var(--key-1000); }
 .btn--text { border: 0; background: transparent; color: var(--key-900); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; min-height: var(--tap); width: auto; padding: 8px 12px; }
 .btn--fill[aria-disabled="true"], .btn--fill:disabled { border: 1px solid var(--gray-420); background: var(--gray-100); color: var(--gray-900); text-decoration: none; cursor: default; }
+/* 送っている間（押せないとは別の形）: 塗りも字の色も替えず、字だけ「送っています」にする */
+.btn--busy { cursor: progress; text-decoration: none; }
+.btn--busy:hover { text-decoration: none; }
+.btn--fill.btn--busy, .btn--fill.btn--busy:hover, .btn--fill.btn--busy:active { background: var(--key-900); }
+.btn--outline.btn--busy:hover { background: var(--white); color: var(--key-900); }
+/* 2 回押す操作の 1 回目のあと: 内側に太い枠を足す（大きさは変えない） */
+.btn--armed { box-shadow: inset 0 0 0 3px currentColor; text-decoration: none; }
+.btn--fill.btn--armed { background: var(--key-1200); }
+.btn--armed:focus-visible { box-shadow: var(--focus-ring), inset 0 0 0 3px currentColor; }
+/* 字を替えても幅を変えない: 替わる字を全部重ねて置き、いちばん長い字の幅を取る */
+.btn__label { display: inline-grid; }
+.btn__label > * { grid-area: 1 / 1; text-align: center; }
+.btn__sizer { visibility: hidden; }
 .btn--auto { width: auto; }
 .btn-note { margin: var(--s2) 0 0; font-size: var(--fs-14); color: var(--text-2); text-align: center; } /* DADS: 押せない理由をそばに書く */
 
@@ -151,6 +181,9 @@ button, input, select, textarea { font: inherit; letter-spacing: inherit; color:
 .input { height: var(--tap-lg); width: 100%; padding: 12px 16px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--white); color: var(--text-1); font: 400 var(--fs-16)/1 var(--font); letter-spacing: .02em; }
 .input:hover { border-color: var(--black); }
 .input[aria-invalid="true"] { border-color: var(--error); }
+/* 入れる例の字と押せない欄の字も灰にしない */
+.input::placeholder { color: var(--text-1); opacity: 1; }
+.input:disabled { border-color: var(--gray-420); background: var(--gray-50); color: var(--text-1); -webkit-text-fill-color: var(--text-1); opacity: 1; cursor: default; }
 .error { margin: 0; font-size: var(--fs-16); color: var(--error); }  /* DADS: 項目の下・「＊」で始める */
 
 /* ---- 出す／休み（DADS switch に倣う・checkbox） ---- */
@@ -164,7 +197,6 @@ button, input, select, textarea { font: inherit; letter-spacing: inherit; color:
 .toggle input:checked ~ .on { display: inline; color: var(--key-900); }
 .toggle .off { display: inline; }
 .toggle input:checked ~ .off { display: none; }
-.toggle:has(input:focus-visible) .track { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
 
 /* ---- 知らせ（DADS notification-banner の静かな形） ---- */
 .notice { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: var(--r-ctl); background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--success); font-size: var(--fs-16); }
@@ -174,8 +206,13 @@ button, input, select, textarea { font: inherit; letter-spacing: inherit; color:
 .notice .ok { color: var(--success); }
 .notice .btn--text { flex: none; white-space: nowrap; margin: calc(var(--s2) * -1) calc(var(--s3) * -1) calc(var(--s2) * -1) 0; }  /* 「取り消す」は全組この位置・この形 */
 
-/* ⓘ の中身: 開き方（その場／重ねる）は組ごと、見た目はこれ 1 つ */
-.tip-box { margin: 0; padding: var(--s3) var(--s4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--text-1); font-size: var(--fs-16); line-height: 1.7; }  /* 枠は細線（入力の濃い枠と見分ける） */
+/* ⓘ（<x-tip>）: details と summary の 1 つの開き方。中身は ⓘ の下に重ねて開く */
+.tip { position: relative; display: inline-block; flex: none; }
+.tip > summary { list-style: none; }
+.tip > summary::-webkit-details-marker { display: none; }
+.tip[open] > summary { color: var(--key-900); }
+.tip > .tip-box { position: absolute; right: 0; top: calc(100% + var(--s1)); z-index: var(--z-tip); width: min(264px, calc(100vw - var(--s6))); }
+.tip-box { margin: 0; padding: var(--s3) var(--s4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--text-1); font-size: var(--t-label); line-height: var(--lh-label); }  /* 枠は細線（入力の濃い枠と見分ける） */
 .tip-box--float { box-shadow: 0 2px 8px rgba(0, 0, 0, .16); }  /* 重ねて開くときだけ、DADS の elevation に倣って影で浮かせる */
 
 /* ---- 下のナビ ---- */
@@ -186,5 +223,5 @@ button, input, select, textarea { font: inherit; letter-spacing: inherit; color:
 
 /* ---- アイコン（lucide に倣う・24・線 1.75） ---- */
 .ico { width: 24px; height: 24px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-.ico--sm { width: 20px; height: 20px; }
+.ico--sm { width: 20px; height: 20px; stroke-width: 2.1; }  /* 24 の枠を 20 に縮めても、見える線を 1.75 にそろえる（1.75 × 24 / 20） */
 .info { display: inline-grid; place-items: center; width: var(--tap); height: var(--tap); margin: -12px; border: 0; background: none; color: var(--text-2); border-radius: 50%; cursor: pointer; }

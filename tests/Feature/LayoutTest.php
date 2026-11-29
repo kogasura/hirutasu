@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Dom\HTMLDocument;
+
 /*
 | 共通のレイアウトで出ることと noindex・?v= は UiFoundationTest で確かめる。ここはそれ以外を見る。
 | エラー画面は uiFoundationErrorPage（tests/Pest.php）で出す。
@@ -70,4 +72,21 @@ it('app.js を Alpine の本体より先に読む', function (): void {
     $html = (string) $this->get('/')->assertStatus(200)->getContent();
 
     expect(strpos($html, '/js/app.js'))->toBeLessThan(strpos($html, '/js/vendor/alpinejs-csp-'));
+});
+
+it('線のアイコンの束に、足りなかった物（減らす・閉じる・印刷・QR・外へのリンク・ログアウト）も入り、全部 24 の枠で線の太さを持たない', function (): void {
+    $html = (string) $this->get('/')->assertStatus(200)->getContent();
+    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+
+    $ids = [];
+
+    foreach ($dom->querySelectorAll('svg.sprite symbol') as $symbol) {
+        $ids[] = $symbol->getAttribute('id');
+        // 線の太さは CSS の .ico（1.75）でそろえる。symbol の中で決めない
+        expect($symbol->getAttribute('viewBox'))->toBe('0 0 24 24')
+            ->and($symbol->querySelector('[stroke-width]'))->toBeNull();
+    }
+
+    expect($ids)->toContain('i-minus', 'i-close', 'i-print', 'i-qr', 'i-external', 'i-logout', 'i-info', 'i-plus')
+        ->and($ids)->toBe(array_values(array_unique($ids)));
 });

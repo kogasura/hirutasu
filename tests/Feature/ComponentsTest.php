@@ -83,9 +83,31 @@ describe('x-action-form', function (): void {
         $button = componentElement($dom, 'form button');
         expect($button->getAttribute('type'))->toBe('submit')
             ->and($button->getAttribute('class'))->toBe('btn btn--fill')
-            ->and($button->getAttribute('x-bind:aria-disabled'))->toBe('busy')
-            ->and(trim($button->textContent))->toBe('この数で作ります')
-            ->and(componentElement($dom, 'form button span')->getAttribute('x-text'))->toBe('submitText');
+            ->and(trim(componentElement($dom, 'form button [x-text]')->textContent))->toBe('この数で作ります')
+            ->and(componentElement($dom, 'form button [x-text]')->getAttribute('x-text'))->toBe('submitText');
+    });
+
+    it('送っている間は押せない形と分け、aria-busy と btn--busy を付け、幅を変えない', function (): void {
+        $dom = renderComponent($this, '<x-action-form action="/x" submit="作る"></x-action-form>');
+
+        $form = componentElement($dom, 'form');
+        expect($form->getAttribute('data-busy-label'))->toBe('送っています');
+
+        // 押せない（aria-disabled）の灰の形にしない。塗りのまま aria-busy と btn--busy を付ける
+        $button = componentElement($dom, 'form button');
+        expect($button->hasAttribute('x-bind:aria-disabled'))->toBeFalse()
+            ->and($button->hasAttribute('aria-disabled'))->toBeFalse()
+            ->and($button->getAttribute('x-bind:aria-busy'))->toBe('busy')
+            ->and($button->getAttribute('x-bind:class'))->toBe('busyClass');
+
+        // 替わる字（今の字と「送っています」）を重ねて置き、長い方の幅を取る。幅を取る字は読み上げない
+        $label = componentElement($dom, 'form button > .btn__label');
+        expect($label->children->length)->toBe(2)
+            ->and($label->children->item(0)?->getAttribute('x-text'))->toBe('submitText');
+
+        $sizer = componentElement($dom, 'form button .btn__sizer');
+        expect($sizer->getAttribute('aria-hidden'))->toBe('true')
+            ->and(trim($sizer->textContent))->toBe($form->getAttribute('data-busy-label'));
     });
 
     it('submit を渡さなければ送るボタンを出さない', function (): void {
@@ -103,6 +125,9 @@ describe('x-action-form', function (): void {
         $notice = componentElement($dom, '.notice');
         expect($notice->getAttribute('class'))->toBe('notice')
             ->and($notice->getAttribute('role'))->toBe('status')
+            // PRG の後のページで読み上げさせる: フォーカスを受けられる形にし、読み込みで移す（app.js の flashNotice）
+            ->and($notice->getAttribute('tabindex'))->toBe('-1')
+            ->and($notice->getAttribute('x-data'))->toBe('flashNotice')
             ->and(trim(componentElement($dom, '.notice .grow')->textContent))->toBe('作り終えました');
 
         $undo = componentElement($dom, '.notice form');
@@ -187,12 +212,29 @@ describe('x-confirm-twice', function (): void {
         expect($button->getAttribute('type'))->toBe('submit')
             ->and($button->getAttribute('class'))->toBe('btn btn--text')
             ->and($button->getAttribute('x-on:click'))->toBe('press')
-            ->and(trim($button->textContent))->toBe('取り消す')
-            ->and(componentElement($dom, '[x-data="confirmTwice"] button span')->getAttribute('x-text'))->toBe('text');
+            ->and(trim(componentElement($dom, '[x-data="confirmTwice"] button [x-text]')->textContent))->toBe('取り消す')
+            ->and(componentElement($dom, '[x-data="confirmTwice"] button [x-text]')->getAttribute('x-text'))->toBe('text');
 
+        // 1 回目のあとの形（btn--armed）と送っている間の形（btn--busy）は stateClass で付ける。押せない形にしない
+        expect($button->getAttribute('x-bind:class'))->toBe('stateClass')
+            ->and($button->getAttribute('x-bind:aria-busy'))->toBe('busy')
+            ->and($button->hasAttribute('x-bind:aria-disabled'))->toBeFalse();
+
+        // 1 回目の字は role="status" で読み上げる
         $live = componentElement($dom, '[x-data="confirmTwice"] [aria-live="polite"]');
-        expect($live->getAttribute('x-text'))->toBe('announce')
+        expect($live->getAttribute('role'))->toBe('status')
+            ->and($live->getAttribute('x-text'))->toBe('announce')
             ->and(trim($live->textContent))->toBe('');
+
+        // 字が替わっても幅を変えない: もう一度押させる字と「送っています」を重ねて置く（読み上げない）
+        $sizers = $dom->querySelectorAll('[x-data="confirmTwice"] button .btn__sizer');
+        expect($sizers->length)->toBe(2);
+        $texts = [];
+        foreach ($sizers as $sizer) {
+            expect($sizer->getAttribute('aria-hidden'))->toBe('true');
+            $texts[] = trim($sizer->textContent);
+        }
+        expect($texts)->toBe(['もう一度押すと取り消します', componentElement($dom, 'form')->getAttribute('data-busy-label')]);
 
         // 送るボタンは 1 つだけ（<x-action-form> の送るボタンを重ねない）
         expect($dom->querySelectorAll('button')->length)->toBe(1);
@@ -216,11 +258,25 @@ describe('x-toggle-form', function (): void {
         expect(trim(componentElement($dom, '.toggle .on')->textContent))->toBe('出す')
             ->and(trim(componentElement($dom, '.toggle .off')->textContent))->toBe('休み');
 
+        // requestSubmit の無いブラウザでは、app.js がこの隠れたボタンを data-submit-fallback で探して押す
         $fallback = componentElement($dom, 'form button');
         expect($fallback->getAttribute('type'))->toBe('submit')
             ->and($fallback->getAttribute('x-show'))->toBe('fallback')
-            ->and(trim($fallback->textContent))->toBe('保存する');
+            ->and($fallback->hasAttribute('data-submit-fallback'))->toBeTrue()
+            ->and(trim($fallback->textContent))->toBe('保存する')
+            ->and($dom->querySelectorAll('[data-submit-fallback]')->length)->toBe(1);
     })->with(['入っている' => true, '外れている' => false]);
+
+    it('hidden の 0 を checkbox の 1 より前に置く（入っていれば後の 1 が勝つ）', function (): void {
+        $dom = renderComponent($this, '<x-toggle-form action="/x" name="open" label="出す" />');
+
+        $inputs = $dom->querySelectorAll('form [name="open"]');
+        expect($inputs->length)->toBe(2)
+            ->and($inputs->item(0)?->getAttribute('type'))->toBe('hidden')
+            ->and($inputs->item(0)?->getAttribute('value'))->toBe('0')
+            ->and($inputs->item(1)?->getAttribute('type'))->toBe('checkbox')
+            ->and($inputs->item(1)?->getAttribute('value'))->toBe('1');
+    });
 });
 
 describe('x-button', function (): void {
@@ -253,6 +309,43 @@ describe('x-button', function (): void {
         'variant' => ['<x-button variant="danger">消す</x-button>', 'variant'],
         'type' => ['<x-button type="reset">戻す</x-button>', 'type'],
     ]);
+});
+
+describe('x-tip', function (): void {
+    it('ⓘ を details と summary で出し、読み上げの名前と中身を付ける', function (): void {
+        $dom = renderComponent($this, '<x-tip label="確定のこと" class="extra">12:00 で締め切った数</x-tip>');
+
+        $details = componentElement($dom, 'details');
+        expect($details->getAttribute('class'))->toBe('tip extra')
+            ->and($details->hasAttribute('open'))->toBeFalse();
+
+        $summary = componentElement($dom, 'details > summary');
+        expect($summary->getAttribute('class'))->toBe('info')
+            ->and(trim(componentElement($dom, 'summary .sr')->textContent))->toBe('確定のこと')
+            ->and(componentElement($dom, 'summary svg.ico')->getAttribute('aria-hidden'))->toBe('true')
+            ->and(componentElement($dom, 'summary svg use')->getAttribute('href'))->toBe('#i-info');
+
+        $box = componentElement($dom, 'details > p');
+        expect($box->getAttribute('class'))->toBe('tip-box tip-box--float')
+            ->and(trim($box->textContent))->toBe('12:00 で締め切った数');
+
+        // label の中の checkbox の形は使わない
+        expect($dom->querySelector('input'))->toBeNull()
+            ->and($dom->querySelector('label'))->toBeNull();
+    });
+
+    it('名前と中身を escape する', function (): void {
+        Route::middleware('web')->get('/__test/tip-escape', fn (): string => Blade::render('<x-tip :label="$label">{{ $text }}</x-tip>', [
+            'label' => '<script>alert(1)</script>',
+            'text' => '<script>alert(2)</script>',
+        ]));
+
+        $content = (string) $this->get('/__test/tip-escape')->assertStatus(200)->getContent();
+
+        expect($content)->not->toContain('<script>')
+            ->and($content)->toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+            ->and($content)->toContain('&lt;script&gt;alert(2)&lt;/script&gt;');
+    });
 });
 
 describe('x-field', function (): void {
@@ -342,6 +435,12 @@ describe('/__ui（見本の部品の一覧）', function (): void {
 
         expect($dom->querySelectorAll('form[x-data="actionForm"]')->length)->toBeGreaterThanOrEqual(5)
             ->and($dom->querySelector('[x-data="confirmTwice"]'))->not->toBeNull()
+            // 送っている間・2 回押す操作の 1 回目・ⓘ・状態の点（札なしと 4 つ）を並べる
+            ->and($dom->querySelector('button.btn--fill.btn--busy[aria-busy="true"]'))->not->toBeNull()
+            ->and($dom->querySelector('button.btn--armed'))->not->toBeNull()
+            ->and($dom->querySelector('details.tip > summary.info'))->not->toBeNull()
+            ->and($dom->querySelector('span[class="state"]'))->not->toBeNull()
+            ->and($dom->querySelectorAll('.state--open, .state--fixed, .state--done, .state--alert')->length)->toBeGreaterThanOrEqual(4)
             ->and($dom->querySelector('.toggle input[type="checkbox"]'))->not->toBeNull()
             ->and($dom->querySelector('.field .input'))->not->toBeNull()
             ->and($dom->querySelector('.notice'))->toBeNull();

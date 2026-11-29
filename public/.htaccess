@@ -35,3 +35,13 @@
     Header always unset X-Powered-By
     Header unset X-Powered-By
 </IfModule>
+
+# /css・/js・/fonts の物（.css・.js・.woff2）はブラウザに 1 年持たせる。
+# URL に ?v=（ファイルの更新時刻か字の版）が付くので、中身を差し替えても切り替わる。
+# 置いてあるファイルにだけ効く（無いファイルは index.php に回るので付かない）。
+# LiteSpeed で効くかは未確認（最初のデプロイで curl で確かめる）。
+<IfModule mod_headers.c>
+    <FilesMatch "\.(css|js|woff2)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+</IfModule>

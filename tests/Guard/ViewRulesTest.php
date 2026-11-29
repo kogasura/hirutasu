@@ -116,11 +116,16 @@ function viewRulesFetch(string $source): array
     return viewRulesMatches(viewRulesStripCssComments(viewRulesStripBladeComments($source)), '/(?<![\w$])fetch\s*\(/');
 }
 
-/** (3) x-data の値が名前（英数字の識別子）でない物。値の無い x-data も名前が無いので当てる。 */
-function viewRulesXData(string $blade): array
+/**
+ * 属性の値が名前（英数字の識別子）でない物を返す。値の無い属性も名前が無いので当てる。
+ * name は属性の名前の正規表現（前に付く字の見張りも含める）。
+ *
+ * @return list<string>
+ */
+function viewRulesNotName(string $blade, string $name): array
 {
     $source = viewRulesStripBladeComments($blade);
-    preg_match_all('/(?<![\w:.-])x-data(?![\w-])(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]*)))?/', $source, $matches, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL);
+    preg_match_all('/'.$name.'(?![\w-])(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]*)))?/i', $source, $matches, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL);
 
     $found = [];
 
@@ -133,6 +138,12 @@ function viewRulesXData(string $blade): array
     }
 
     return $found;
+}
+
+/** (3) x-data の値が名前（英数字の識別子）でない物。値の無い x-data も名前が無いので当てる。 */
+function viewRulesXData(string $blade): array
+{
+    return viewRulesNotName($blade, '(?<![\w:.-])x-data');
 }
 
 /** (4) src の無い <script>（インラインの script） */
@@ -156,6 +167,39 @@ function viewRulesInlineScript(string $blade): array
 function viewRulesStyleAttribute(string $blade): array
 {
     return viewRulesMatches(viewRulesStripBladeComments($blade), '/(?<![\w:.@-])style\s*=|@style\s*\(/i');
+}
+
+/** (8) <style> の要素（インラインの style は CSP で止まる） */
+function viewRulesStyleElement(string $blade): array
+{
+    return viewRulesMatches(viewRulesStripBladeComments($blade), '/<style\b/i');
+}
+
+/**
+ * (9) x-bind:style・:style（Blade の部品の :style と ::style も）の値が名前でない物。
+ * 字の値（'color: red' や $式）は style 属性になり CSP で止まる。名前は app.js の Alpine.data の物だけにする。
+ */
+function viewRulesBoundStyle(string $blade): array
+{
+    return viewRulesNotName($blade, '(?<![\w:.@-])(?:x-bind:|::?)style');
+}
+
+/** (10) インラインの事件の属性（onclick= など。CSP で止まる。x-on: を使う） */
+function viewRulesInlineHandler(string $blade): array
+{
+    return viewRulesMatches(viewRulesStripBladeComments($blade), '/(?<![\w:.@-])on[a-z]+\s*=/i');
+}
+
+/** (11) javascript: の URL（href・src・action・formaction と、その x-bind） */
+function viewRulesJavascriptUrl(string $blade): array
+{
+    return viewRulesMatches(viewRulesStripBladeComments($blade), '/(?<![\w-])(?:href|src|action|formaction)\s*=\s*["\'\s]*javascript\s*:/i');
+}
+
+/** (12) Blade の部品の :x-data="$式"・x-bind:x-data（x-data は書いた名前だけにする） */
+function viewRulesBoundXData(string $blade): array
+{
+    return viewRulesMatches(viewRulesStripBladeComments($blade), '/(?<![\w:.-])(?:x-bind:|::?)x-data(?![\w-])/i');
 }
 
 /** (6) ダークの指定 */
@@ -337,6 +381,26 @@ describe('画面のファイル', function (): void {
     it('(7) 字の色に灰を使わない', function (): void {
         expect(viewRulesViolations(viewRulesCss(), viewRulesGrayText(...)))->toBe([]);
     });
+
+    it('(8) <style> の要素を書かない', function (): void {
+        expect(viewRulesViolations(viewRulesBlade(), viewRulesStyleElement(...)))->toBe([]);
+    });
+
+    it('(9) x-bind:style・:style に字の値を書かない', function (): void {
+        expect(viewRulesViolations(viewRulesBlade(), viewRulesBoundStyle(...)))->toBe([]);
+    });
+
+    it('(10) インラインの事件の属性（on…=）を書かない', function (): void {
+        expect(viewRulesViolations(viewRulesBlade(), viewRulesInlineHandler(...)))->toBe([]);
+    });
+
+    it('(11) javascript: の URL を書かない', function (): void {
+        expect(viewRulesViolations(viewRulesBlade(), viewRulesJavascriptUrl(...)))->toBe([]);
+    });
+
+    it('(12) x-data を式で渡さない（:x-data・x-bind:x-data）', function (): void {
+        expect(viewRulesViolations(viewRulesBlade(), viewRulesBoundXData(...)))->toBe([]);
+    });
 });
 
 /*
@@ -425,6 +489,66 @@ describe('見分けの関数', function (): void {
     it('(7) 輪になった定義で止まらない', function (): void {
         expect(viewRulesGrayText(':root { --a: var(--b); --b: var(--a); } .x { color: var(--a); }'))->toBe([]);
     });
+
+    it('(8) <style> の要素に当たり、style の名の付く物と注釈には当たらない', function (string $source, int $count): void {
+        expect(viewRulesStyleElement($source))->toHaveCount($count);
+    })->with([
+        '要素' => ['<style>.a { color: red }</style>', 1],
+        '大文字と属性' => ['<STYLE media="print">', 1],
+        'link' => ['<link rel="stylesheet" href="/css/app.css">', 0],
+        '似た名前の要素' => ['<styled-box>', 0],
+        '注釈' => ['{{-- <style> を書かない --}}', 0],
+    ]);
+
+    it('(9) x-bind:style・:style の字の値に当たり、名前には当たらない', function (string $source, int $count): void {
+        expect(viewRulesBoundStyle($source))->toHaveCount($count);
+    })->with([
+        'x-bind の字' => ['<p x-bind:style="\'color: red\'">', 1],
+        '短い形のオブジェクト' => ['<p :style="{ color: \'red\' }">', 1],
+        'Blade の部品の $式' => ['<x-button :style="$style">', 1],
+        'Blade の ::style' => ['<p ::style="\'width: 1px\'">', 1],
+        '一重の引用符' => ["<p x-bind:style='a + b'>", 1],
+        '名前' => ['<p x-bind:style="barStyle">', 0],
+        'x-bind:class' => ['<p x-bind:class="busyClass" :class="stateClass">', 0],
+        '注釈' => ['{{-- :style="\'x\'" を書かない --}}', 0],
+    ]);
+
+    it('(10) on…= に当たり、x-on: と似た名前には当たらない', function (string $source, int $count): void {
+        expect(viewRulesInlineHandler($source))->toHaveCount($count);
+    })->with([
+        'onclick' => ['<button onclick="go()">', 1],
+        '大文字と空白' => ['<img ONERROR = "x()">', 1],
+        '一重の引用符' => ["<form onsubmit='return false'>", 1],
+        '2 つ' => ['<a onmouseover="a()" onfocus="b()">', 2],
+        'x-on' => ['<button x-on:click="press" @click="press">', 0],
+        'data 属性' => ['<p data-onclick="x" data-on="y">', 0],
+        '似た名前' => ['<p class="button" content="x" lang="ja">', 0],
+        '注釈' => ['{{-- onclick= を書かない --}}', 0],
+    ]);
+
+    it('(11) javascript: の URL に当たり、普通の URL には当たらない', function (string $source, int $count): void {
+        expect(viewRulesJavascriptUrl($source))->toHaveCount($count);
+    })->with([
+        'href' => ['<a href="javascript:void(0)">', 1],
+        '大文字と空白' => ['<a HREF = " JavaScript:go()">', 1],
+        'x-bind の字' => ['<a x-bind:href="\'javascript:go()\'">', 1],
+        'form の action' => ['<form action="javascript:x">', 1],
+        'button の formaction' => ['<button formaction=\'javascript:x\'>', 1],
+        '普通の URL' => ['<a href="/kitchen/javascript">', 0],
+        'data 属性' => ['<a data-href="javascript:x">', 0],
+        '注釈' => ['{{-- href="javascript:" を書かない --}}', 0],
+    ]);
+
+    it('(12) :x-data と x-bind:x-data に当たり、書いた名前の x-data には当たらない', function (string $source, int $count): void {
+        expect(viewRulesBoundXData($source))->toHaveCount($count);
+    })->with([
+        'Blade の部品の $式' => ['<x-action-form :x-data="$name">', 1],
+        'Blade の ::x-data' => ['<div ::x-data="name">', 1],
+        'x-bind' => ['<div x-bind:x-data="name">', 1],
+        '名前' => ['<div x-data="actionForm">', 0],
+        'data 属性' => ['<div data-x-data="x">', 0],
+        '注釈' => ['{{-- :x-data は使わない --}}', 0],
+    ]);
 
     it('違反の場所はパスと行で出し、許したファイルを外す', function (): void {
         $files = ['resources/views/layouts/app.blade.php'];

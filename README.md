@@ -27,6 +27,8 @@ docker compose up -d
 
 `.env` はコミットしない。
 
+手元のエラーの画面（`APP_DEBUG=true`）は CSP で崩れて出るので、エラーの中身は `storage/logs/laravel.log` で読む。
+
 PII の鍵（`.env` の `PII_ENCRYPTION_KEY` と `PII_INDEX_KEY`）は、次のコマンドを 2 回叩いて、別の値を 1 つずつ入れる: `docker compose run --rm app php -r 'echo base64_encode(random_bytes(32)), PHP_EOL;'`
 
 `hirutasu_test` が無いと言われたら、`docker compose down -v` で DB の volume を消してから、もう一度起こす（手元の DB の中身は消える）。
