@@ -10,7 +10,8 @@
 @section('back_label', 'ホーム')
 
 @section('content')
-@if ($kitchens->isEmpty())
+{{-- 店が 1 つも無いときだけ「まだありません」。最後より先のページは空の一覧と前へのボタンだけ --}}
+@if ($kitchens->isEmpty() && $kitchens->onFirstPage())
     <p class="lead">店はまだありません</p>
 @else
     <div class="list">

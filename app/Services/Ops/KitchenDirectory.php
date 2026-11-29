@@ -100,7 +100,7 @@ final class KitchenDirectory
     /**
      * オーナーの氏名と電話を戻す（O-16）。1 つの tx で、先に監査を 1 行書いてから戻す。
      * 監査が書けなければ例外のまま戻さない。metadata に PII を書かない。
-     * オーナーの行が無いときは、氏名も電話も null。
+     * オーナーの行が無いとき・消したときは、氏名も電話も null。
      *
      * @return array{name: string|null, phone: string|null}
      */
@@ -115,7 +115,8 @@ final class KitchenDirectory
                 $kitchen->id,
             );
 
-            // 1 店に有効なログインは 1 つ。止めたログインも連絡先は持つので引く
+            // 1 店に有効なログインは 1 つ。止めたログイン（disabled_at）も連絡先は持つので引く。
+            // 消したログイン（deleted_at）は既定の scope で外れ、氏名も電話も null になる
             $account = KitchenAccount::query()
                 ->where('kitchen_id', $kitchen->id)
                 ->first();

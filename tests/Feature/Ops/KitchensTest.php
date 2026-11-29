@@ -80,6 +80,24 @@ describe('一覧', function (): void {
             ->assertSee('前の 50 件')->assertDontSee('次の 50 件');
     });
 
+    it('店が 1 つも無いときは「店はまだありません」と出す', function (): void {
+        $this->get('/ops/kitchens')
+            ->assertOk()
+            ->assertSee('店はまだありません')
+            ->assertDontSee('前の 50 件');
+    });
+
+    it('最後より先のページは「店はまだありません」を出さず、前のページへ戻れる', function (): void {
+        Kitchen::factory()->count(51)->create();
+
+        $this->get('/ops/kitchens?page=3')
+            ->assertOk()
+            ->assertDontSee('店はまだありません')
+            ->assertSee('前の 50 件')
+            ->assertSee('href="'.url('/ops/kitchens').'?page=2"', false)
+            ->assertDontSee('次の 50 件');
+    });
+
     it('50 件までなら次のページを出さない', function (): void {
         Kitchen::factory()->count(50)->create();
 
@@ -163,6 +181,13 @@ describe('詳細', function (): void {
             ->assertDontSee('090-9999-0000');
 
         expect(AuditLog::query()->count())->toBe(0);
+    });
+
+    it('数字でない店の id は 404', function (): void {
+        $kitchen = Kitchen::factory()->create();
+
+        // MySQL が '1abc' を 1 と読み替えて別の店に当たらないよう、route で弾く
+        $this->get("/ops/kitchens/{$kitchen->id}abc")->assertNotFound();
     });
 
     it('無い店・消した店は 404', function (): void {
@@ -261,6 +286,12 @@ describe('オーナーの連絡先', function (): void {
         expect(AuditLog::query()->count())->toBe(0);
     });
 
+    it('数字でない店の id は 404 で、監査を書かない', function (): void {
+        $this->post("/ops/kitchens/{$this->kitchen->id}abc/owner-contact")->assertNotFound();
+
+        expect(AuditLog::query()->count())->toBe(0);
+    });
+
     it('消した店は 404 で、監査を書かない', function (): void {
         $deleted = Kitchen::factory()->create(['deleted_at' => CarbonImmutable::parse('2026-11-20 00:00:00')]);
 
@@ -284,6 +315,23 @@ describe('オーナーの連絡先', function (): void {
             ->assertSee('070-3333-4444');
 
         expect(AuditLog::query()->where('target_id', (string) $stopped->id)->count())->toBe(1);
+    });
+    it('消したログインのオーナーは氏名も電話も「なし」と出し、監査は書く', function (): void {
+        $left = Kitchen::factory()->create();
+        KitchenAccount::factory()->create([
+            'kitchen_id' => $left->id,
+            'owner_name' => '消した 三郎',
+            'owner_phone' => '070-5555-6666',
+            'deleted_at' => CarbonImmutable::parse('2026-11-25 00:00:00'),
+        ]);
+
+        $this->post("/ops/kitchens/{$left->id}/owner-contact")
+            ->assertOk()
+            ->assertDontSee('消した 三郎')
+            ->assertDontSee('070-5555-6666')
+            ->assertSeeInOrder(['氏名', 'なし', '電話', 'なし']);
+
+        expect(AuditLog::query()->where('target_id', (string) $left->id)->count())->toBe(1);
     });
 });
 
