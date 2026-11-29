@@ -10,10 +10,10 @@ use App\Models\Concerns\GuardsStateColumns;
 use App\Models\Contracts\HasStateColumns;
 use Carbon\CarbonImmutable;
 use Database\Factories\KitchenFactory;
+use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Database\Query\Builder;
 
 /**
  * 店（設計書 §10-3・§5-3・§6-2 K-3・K-7・K-9・§6-1 O-21）。
@@ -46,6 +46,7 @@ use Illuminate\Database\Query\Builder;
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
+#[UseEloquentBuilder(StateGuardedBuilder::class)]
 class Kitchen extends Model implements HasStateColumns
 {
     use GuardsStateColumns;
@@ -59,20 +60,6 @@ class Kitchen extends Model implements HasStateColumns
     public function stateColumns(): array
     {
         return ['status', 'approved_via', 'published_at', 'suspended_at', 'image_quota', 'deleted_at'];
-    }
-
-    /**
-     * 状態の列の一括の書き換えを、StateWrites::run の外で止める。
-     *
-     * @param  Builder  $query
-     * @return StateGuardedBuilder<self>
-     */
-    public function newEloquentBuilder($query): StateGuardedBuilder
-    {
-        /** @var StateGuardedBuilder<self> $builder */
-        $builder = new StateGuardedBuilder($query);
-
-        return $builder;
     }
 
     /**

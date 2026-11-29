@@ -31,7 +31,7 @@ final class StateGuardedBuilder extends Builder
     public function update(array $values): int
     {
         if (! StateWrites::active()) {
-            $state = array_map(strtolower(...), $this->model->stateColumns());
+            $state = $this->model->stateColumns();
 
             foreach (array_keys($values) as $key) {
                 if (in_array(self::columnName((string) $key), $state, true)) {

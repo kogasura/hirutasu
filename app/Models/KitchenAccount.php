@@ -12,10 +12,10 @@ use App\Support\Crypto\PiiCrypto;
 use Carbon\CarbonImmutable;
 use Database\Factories\KitchenAccountFactory;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use LogicException;
 
@@ -48,6 +48,7 @@ use LogicException;
  * @property-read string|null $active_email_key
  * @property-read Kitchen|null $kitchen
  */
+#[UseEloquentBuilder(StateGuardedBuilder::class)]
 #[Hidden(['password', 'remember_token', 'owner_name_enc', 'owner_phone_enc'])]
 class KitchenAccount extends Authenticatable implements HasStateColumns
 {
@@ -77,20 +78,6 @@ class KitchenAccount extends Authenticatable implements HasStateColumns
     public function stateColumns(): array
     {
         return ['kitchen_id', 'disabled_at', 'deleted_at'];
-    }
-
-    /**
-     * 状態の列の一括の書き換えを、StateWrites::run の外で止める。
-     *
-     * @param  Builder  $query
-     * @return StateGuardedBuilder<self>
-     */
-    public function newEloquentBuilder($query): StateGuardedBuilder
-    {
-        /** @var StateGuardedBuilder<self> $builder */
-        $builder = new StateGuardedBuilder($query);
-
-        return $builder;
     }
 
     /**

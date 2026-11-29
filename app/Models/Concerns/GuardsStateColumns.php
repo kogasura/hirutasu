@@ -25,10 +25,7 @@ trait GuardsStateColumns
                 return;
             }
 
-            $dirty = array_values(array_filter(
-                $model->stateColumns(),
-                static fn (string $column): bool => $model->isDirty($column),
-            ));
+            $dirty = array_values(array_intersect($model->stateColumns(), array_keys($model->getDirty())));
 
             if ($dirty !== []) {
                 throw new LogicException('状態の列（'.implode('・', $dirty).'）は、決まった所でしか書き換えられません。');

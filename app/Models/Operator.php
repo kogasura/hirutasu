@@ -10,8 +10,8 @@ use App\Models\Contracts\HasStateColumns;
 use Carbon\CarbonImmutable;
 use Database\Factories\OperatorFactory;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
 /**
@@ -31,6 +31,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
+#[UseEloquentBuilder(StateGuardedBuilder::class)]
 #[Hidden(['password', 'remember_token'])]
 class Operator extends Authenticatable implements HasStateColumns
 {
@@ -55,20 +56,6 @@ class Operator extends Authenticatable implements HasStateColumns
     public function stateColumns(): array
     {
         return ['disabled_at'];
-    }
-
-    /**
-     * 状態の列の一括の書き換えを、StateWrites::run の外で止める。
-     *
-     * @param  Builder  $query
-     * @return StateGuardedBuilder<self>
-     */
-    public function newEloquentBuilder($query): StateGuardedBuilder
-    {
-        /** @var StateGuardedBuilder<self> $builder */
-        $builder = new StateGuardedBuilder($query);
-
-        return $builder;
     }
 
     /**

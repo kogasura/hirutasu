@@ -79,6 +79,8 @@ describe('店（Kitchen）の状態の列', function () use ($raw): void {
         'そのまま' => 'status',
         '表の名前つき' => 'kitchens.status',
         '大文字' => 'STATUS',
+        'backtick つき' => '`status`',
+        'JSON の道' => 'kitchens.status->x',
     ]);
 
     it('run の外で、クエリビルダーの :dataset は列によらず断る', function (Closure $write) use ($raw): void {
@@ -158,9 +160,6 @@ describe('印（StateWrites）', function (): void {
         expect(StateWrites::active())->toBeFalse();
         expect(StateWrites::run(fn () => StateWrites::active()))->toBeTrue();
         expect(StateWrites::active())->toBeFalse();
-    });
-
-    it('run は fn の戻り値を返す', function (): void {
         expect(StateWrites::run(fn () => 42))->toBe(42);
     });
 
@@ -282,11 +281,9 @@ describe('運営者（Operator）の状態の列', function () use ($raw): void 
 });
 
 describe('埋められない属性', function (): void {
-    it('黙って捨てる設定は切ってある', function (): void {
+    it('黙って捨てる設定は切ってあり、$fillable に無い属性を fill に渡すと、捨てずに例外にする', function (): void {
         expect(Model::preventsSilentlyDiscardingAttributes())->toBeTrue();
-    });
 
-    it('$fillable に無い属性を fill に渡すと、捨てずに例外にする', function (): void {
         $model = new class extends Model
         {
             protected $fillable = ['name'];
