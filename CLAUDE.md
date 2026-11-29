@@ -118,6 +118,12 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 - 説明文は原則ゼロ。補足は ⓘ。
 - 画面を変えたら、本物の URL をブラウザで開いて目で確かめる。灰色の字の数も数える。
 
+## ドキュメント
+
+- ドキュメント係は `doc-keeper`（`.claude/agents/doc-keeper.md`）。受け持ちは `docs/progress.md`・設計書・`docs/ops/`・README・CLAUDE.md。
+- PR を作る前に `doc-keeper` を呼び、差分に合わせてドキュメントを直させる。直しはコードと同じ PR に入れる。
+- ユーザーが設計を決めたときも `doc-keeper` に設計書を直させる。
+
 ## レビュー
 
 - 自分が実装した PR は毎回、独立したエージェントにレビューさせる。判定を自分で上書きしない。
