@@ -51,9 +51,9 @@ final class SiteAdmin
      *
      * @param  array{name: string, prefecture: int, address: string, delivery_note: string|null, markup: int}  $data
      */
-    public function update(Site $site, array $data, Operator $by): Site
+    public function update(Site $site, array $data, Operator $by): void
     {
-        return DB::transaction(function () use ($site, $data, $by): Site {
+        DB::transaction(function () use ($site, $data, $by): void {
             $target = Site::query()->lockForUpdate()->findOrFail($site->id);
             $markupBefore = $target->markup;
 
@@ -61,7 +61,7 @@ final class SiteAdmin
             $changed = array_keys($target->getDirty());
 
             if ($changed === []) {
-                return $target;
+                return;
             }
 
             $target->save();
@@ -74,54 +74,39 @@ final class SiteAdmin
             }
 
             $this->audit->write(ActorType::Operator, $by->id, 'site.updated', 'site', $target->id, ['detail' => $detail]);
-
-            return $target;
         });
     }
 
     /**
      * 現場を止める。もう止めてあれば何もしない（押し直しで監査を重ねない）。
-     *
-     * @return bool 止めたら true・もう止めてあったら false
      */
-    public function stop(Site $site, Operator $by): bool
+    public function stop(Site $site, Operator $by): void
     {
-        return DB::transaction(function () use ($site, $by): bool {
-            $target = Site::query()->lockForUpdate()->findOrFail($site->id);
-
-            if ($target->stopped_at !== null) {
-                return false;
-            }
-
-            $target->forceFill(['stopped_at' => CarbonImmutable::now('UTC')]);
-            $target->save();
-
-            $this->audit->write(ActorType::Operator, $by->id, 'site.stopped', 'site', $target->id);
-
-            return true;
-        });
+        $this->setStopped($site, $by, true);
     }
 
     /**
      * 止めた現場を再開する。止めていなければ何もしない（押し直しで監査を重ねない）。
-     *
-     * @return bool 再開したら true・止めていなかったら false
      */
-    public function resume(Site $site, Operator $by): bool
+    public function resume(Site $site, Operator $by): void
     {
-        return DB::transaction(function () use ($site, $by): bool {
+        $this->setStopped($site, $by, false);
+    }
+
+    /** stop が true なら止める・false なら再開する。もうその形なら何もしない */
+    private function setStopped(Site $site, Operator $by, bool $stop): void
+    {
+        DB::transaction(function () use ($site, $by, $stop): void {
             $target = Site::query()->lockForUpdate()->findOrFail($site->id);
 
-            if ($target->stopped_at === null) {
-                return false;
+            if (($target->stopped_at !== null) === $stop) {
+                return;
             }
 
-            $target->forceFill(['stopped_at' => null]);
+            $target->forceFill(['stopped_at' => $stop ? CarbonImmutable::now('UTC') : null]);
             $target->save();
 
-            $this->audit->write(ActorType::Operator, $by->id, 'site.resumed', 'site', $target->id);
-
-            return true;
+            $this->audit->write(ActorType::Operator, $by->id, $stop ? 'site.stopped' : 'site.resumed', 'site', $target->id);
         });
     }
 }

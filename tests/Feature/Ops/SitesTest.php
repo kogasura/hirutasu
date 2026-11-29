@@ -48,16 +48,25 @@ beforeEach(function (): void {
 });
 
 describe('ログイン', function (): void {
-    it('ログインしていなければ運営者のログインへ戻す', function (string $method, string $path): void {
-        $site = Site::factory()->create();
+    it('運営者でなければ運営者のログインへ戻し、何も変えない', function (?string $who, string $method, string $path): void {
+        // 再開の道は、止めた現場で試す（断られた後も止めたままか見る）
+        $stopped = str_ends_with($path, '/resume');
+        $site = Site::factory()->create($stopped ? ['stopped_at' => now()] : []);
         $path = str_replace('{id}', (string) $site->id, $path);
+
+        if ($who === 'kitchen') {
+            $this->actingAs(KitchenAccount::factory()->create(), 'kitchen');
+        }
 
         $this->call($method, $path, sitesInput())->assertRedirect('/ops/login');
 
         expect(Site::query()->count())->toBe(1)
-            ->and(Site::query()->findOrFail($site->id)->stopped_at)->toBeNull()
+            ->and(Site::query()->findOrFail($site->id)->stopped_at !== null)->toBe($stopped)
             ->and(sitesAudits())->toBe([]);
     })->with([
+        'ログインしていない' => [null],
+        '店のオーナー（kitchen の guard）' => ['kitchen'],
+    ])->with([
         ['GET', '/ops/sites'],
         ['GET', '/ops/sites/create'],
         ['POST', '/ops/sites'],
@@ -65,59 +74,51 @@ describe('ログイン', function (): void {
         ['GET', '/ops/sites/{id}/edit'],
         ['PUT', '/ops/sites/{id}'],
         ['POST', '/ops/sites/{id}/stop'],
-    ]);
-
-    it('店のオーナーのログイン（kitchen の guard）では入れない', function (string $method, string $path): void {
-        $site = Site::factory()->create();
-        $path = str_replace('{id}', (string) $site->id, $path);
-
-        $this->actingAs(KitchenAccount::factory()->create(), 'kitchen')
-            ->call($method, $path, sitesInput())
-            ->assertRedirect('/ops/login');
-
-        expect(Site::query()->count())->toBe(1)
-            ->and(Site::query()->findOrFail($site->id)->stopped_at)->toBeNull()
-            ->and(sitesAudits())->toBe([]);
-    })->with([
-        ['GET', '/ops/sites'],
-        ['POST', '/ops/sites'],
-        ['GET', '/ops/sites/{id}'],
-        ['PUT', '/ops/sites/{id}'],
-        ['POST', '/ops/sites/{id}/stop'],
+        ['POST', '/ops/sites/{id}/resume'],
     ]);
 });
 
 describe('一覧', function (): void {
+    beforeEach(function (): void {
+        $this->actingAs($this->operator, 'operator');
+    });
+
     it('現場名・都道府県・加算額・止めているかを出す', function (): void {
         Site::factory()->create(['name' => '大阪の現場', 'prefecture' => 27, 'markup' => 1200]);
         Site::factory()->create(['name' => '札幌の現場', 'prefecture' => 1, 'markup' => 0, 'stopped_at' => now()]);
 
-        $response = $this->actingAs($this->operator, 'operator')->get('/ops/sites')->assertOk();
+        $response = $this->get('/ops/sites')->assertOk();
 
-        $response->assertSeeInOrder(['大阪の現場', '大阪府', '1,200', '札幌の現場', '北海道', '0', '止めています']);
+        $response->assertSeeInOrder([
+            '大阪の現場', '大阪府', '加算額 <span class="num">1,200</span> 円',
+            '札幌の現場', '北海道', '加算額 <span class="num">0</span> 円', '止めています',
+        ], false);
         expect(substr_count((string) $response->getContent(), '止めています'))->toBe(1);
     });
 
     it('現場が無ければ、無いと出す', function (): void {
-        $this->actingAs($this->operator, 'operator')->get('/ops/sites')
+        $this->get('/ops/sites')
             ->assertOk()
             ->assertSee('現場はまだありません');
     });
 });
 
 describe('作る', function (): void {
+    beforeEach(function (): void {
+        $this->actingAs($this->operator, 'operator');
+    });
+
     it('作る画面は都道府県の 47 の選択肢と、加算額の既定 0 を出す', function (): void {
-        $response = $this->actingAs($this->operator, 'operator')->get('/ops/sites/create')->assertOk();
+        $response = $this->get('/ops/sites/create')->assertOk();
 
         $html = (string) $response->getContent();
         expect(preg_match_all('/<option value="\d+"/', $html))->toBe(47);
-        $response->assertSee('北海道')->assertSee('沖縄県')
-            ->assertSee('name="markup"', false)
-            ->assertSee('value="0"', false);
+        $response->assertSee('北海道')->assertSee('沖縄県');
+        expect($html)->toMatch('/<input\b[^>]*\bname="markup"[^>]*\bvalue="0"[^>]*>/');
     });
 
     it('現場を作り、監査を 1 行書いて詳細へ戻す', function (): void {
-        $response = $this->actingAs($this->operator, 'operator')->post('/ops/sites', sitesInput());
+        $response = $this->post('/ops/sites', sitesInput());
 
         $site = Site::query()->sole();
         $response->assertRedirect('/ops/sites/'.$site->id)
@@ -131,6 +132,7 @@ describe('作る', function (): void {
             ->and($site->stopped_at)->toBeNull();
 
         // metadata は MySQL の JSON の列なので、キーの並びは保たれない。並びを見ない toEqual で比べる
+        // 名前・住所・申し送りを書かない（決まった形と丸ごと比べる）
         $audits = sitesAudits();
         expect($audits)->toHaveCount(1)
             ->and($audits[0]->action)->toBe('site.created')
@@ -138,14 +140,10 @@ describe('作る', function (): void {
             ->and($audits[0]->actor_id)->toBe($this->operator->id)
             ->and($audits[0]->target_id)->toBe((string) $site->id)
             ->and($audits[0]->metadata)->toEqual(['detail' => ['prefecture' => 13, 'markup' => 150]]);
-
-        // 監査に現場名・住所・申し送りを書かない
-        $json = (string) json_encode($audits[0]->metadata, JSON_UNESCAPED_UNICODE);
-        expect($json)->not->toContain('丸の内')->not->toContain('南の門');
     });
 
     it('前後の空白（全角を含む）を落とし、空の申し送りは null にする', function (): void {
-        $this->actingAs($this->operator, 'operator')->post('/ops/sites', sitesInput([
+        $this->post('/ops/sites', sitesInput([
             'name' => '　丸の内の現場 ',
             'address' => ' 千代田区丸の内 2-2-2　',
             'delivery_note' => '　',
@@ -160,7 +158,7 @@ describe('作る', function (): void {
     });
 
     it('加算額は 0 と 10,000 を受ける', function (string $markup, int $expected): void {
-        $this->actingAs($this->operator, 'operator')->post('/ops/sites', sitesInput(['markup' => $markup]))
+        $this->post('/ops/sites', sitesInput(['markup' => $markup]))
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
@@ -171,8 +169,7 @@ describe('作る', function (): void {
     ]);
 
     it('入力が違えば断り、行も監査も作らない', function (string $field, mixed $value): void {
-        $this->actingAs($this->operator, 'operator')
-            ->from('/ops/sites/create')
+        $this->from('/ops/sites/create')
             ->post('/ops/sites', sitesInput([$field => $value]))
             ->assertRedirect('/ops/sites/create')
             ->assertSessionHasErrors($field);
@@ -197,9 +194,17 @@ describe('作る', function (): void {
         '現場名が配列' => ['name', ['a']],
     ]);
 
+    it('真偽値を JSON で送っても断り、行も監査も作らない', function (string $field): void {
+        $this->postJson('/ops/sites', sitesInput([$field => true]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors($field);
+
+        expect(Site::query()->count())->toBe(0)
+            ->and(sitesAudits())->toBe([]);
+    })->with(['prefecture', 'markup']);
+
     it('断った理由を日本語で項目の下に出す', function (): void {
-        $this->actingAs($this->operator, 'operator')
-            ->from('/ops/sites/create')
+        $this->from('/ops/sites/create')
             ->post('/ops/sites', sitesInput(['markup' => '10001', 'prefecture' => '99']));
 
         $this->get('/ops/sites/create')
@@ -210,10 +215,14 @@ describe('作る', function (): void {
 });
 
 describe('詳細', function (): void {
+    beforeEach(function (): void {
+        $this->actingAs($this->operator, 'operator');
+    });
+
     it('中身と、止める操作と、店と QR の場所を出す', function (): void {
         $site = Site::factory()->create(['name' => '福岡の現場', 'prefecture' => 40, 'address' => '博多区 1-1', 'markup' => 300, 'delivery_note' => '詰所に渡す']);
 
-        $this->actingAs($this->operator, 'operator')->get('/ops/sites/'.$site->id)
+        $this->get('/ops/sites/'.$site->id)
             ->assertOk()
             ->assertSeeInOrder(['福岡の現場', '福岡県', '博多区 1-1', '詰所に渡す', '300', '動いています'])
             ->assertSee('/ops/sites/'.$site->id.'/edit', false)
@@ -225,7 +234,7 @@ describe('詳細', function (): void {
     it('止めた現場は再開の操作を出す', function (): void {
         $site = Site::factory()->create(['stopped_at' => now()]);
 
-        $this->actingAs($this->operator, 'operator')->get('/ops/sites/'.$site->id)
+        $this->get('/ops/sites/'.$site->id)
             ->assertOk()
             ->assertSee('止めています')
             ->assertSee('action="'.url('/ops/sites/'.$site->id.'/resume').'"', false)
@@ -233,8 +242,9 @@ describe('詳細', function (): void {
     });
 
     it('無い現場は 404', function (string $method, string $suffix): void {
-        $this->actingAs($this->operator, 'operator')
-            ->call($method, '/ops/sites/999999'.$suffix, sitesInput())
+        $missing = Site::factory()->create()->id + 1;
+
+        $this->call($method, '/ops/sites/'.$missing.$suffix, sitesInput())
             ->assertNotFound();
 
         expect(sitesAudits())->toBe([]);
@@ -248,10 +258,14 @@ describe('詳細', function (): void {
 });
 
 describe('直す', function (): void {
+    beforeEach(function (): void {
+        $this->actingAs($this->operator, 'operator');
+    });
+
     it('直す画面は今の値を入れて出す', function (): void {
         $site = Site::factory()->create(['name' => '名古屋の現場', 'prefecture' => 23, 'markup' => 500]);
 
-        $response = $this->actingAs($this->operator, 'operator')->get('/ops/sites/'.$site->id.'/edit')->assertOk();
+        $response = $this->get('/ops/sites/'.$site->id.'/edit')->assertOk();
 
         $response->assertSee('value="名古屋の現場"', false)
             ->assertSee('<option value="23" selected', false)
@@ -262,8 +276,7 @@ describe('直す', function (): void {
     it('直して、変わった列の名前と加算額の前後を監査に書く', function (): void {
         $site = Site::factory()->create(['name' => '前の名前', 'prefecture' => 13, 'address' => '前の住所', 'markup' => 100]);
 
-        $this->actingAs($this->operator, 'operator')
-            ->put('/ops/sites/'.$site->id, sitesInput(['name' => '後の名前', 'prefecture' => '13', 'address' => '後の住所', 'delivery_note' => '', 'markup' => '200']))
+        $this->put('/ops/sites/'.$site->id, sitesInput(['name' => '後の名前', 'prefecture' => '13', 'address' => '後の住所', 'delivery_note' => '', 'markup' => '200']))
             ->assertRedirect('/ops/sites/'.$site->id)
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '保存しました');
 
@@ -279,16 +292,12 @@ describe('直す', function (): void {
             ->and($audits[0]->actor_id)->toBe($this->operator->id)
             ->and($audits[0]->target_id)->toBe((string) $site->id)
             ->and($audits[0]->metadata)->toEqual(['detail' => ['changed' => ['name', 'address', 'markup'], 'markupFrom' => 100, 'markupTo' => 200]]);
-
-        $json = (string) json_encode($audits[0]->metadata, JSON_UNESCAPED_UNICODE);
-        expect($json)->not->toContain('住所')->not->toContain('名前');
     });
 
     it('何も変わらなければ監査を書かない', function (): void {
         $site = Site::factory()->create(['name' => '同じ現場', 'prefecture' => 13, 'address' => '同じ住所', 'delivery_note' => null, 'markup' => 0]);
 
-        $this->actingAs($this->operator, 'operator')
-            ->put('/ops/sites/'.$site->id, sitesInput(['name' => '同じ現場', 'address' => '同じ住所', 'delivery_note' => '', 'markup' => '0']))
+        $this->put('/ops/sites/'.$site->id, sitesInput(['name' => '同じ現場', 'address' => '同じ住所', 'delivery_note' => '', 'markup' => '0']))
             ->assertRedirect('/ops/sites/'.$site->id);
 
         expect(sitesAudits())->toBe([]);
@@ -297,8 +306,7 @@ describe('直す', function (): void {
     it('入力が違えば断り、行を変えない', function (): void {
         $site = Site::factory()->create(['markup' => 100]);
 
-        $this->actingAs($this->operator, 'operator')
-            ->put('/ops/sites/'.$site->id, sitesInput(['markup' => '10001']))
+        $this->put('/ops/sites/'.$site->id, sitesInput(['markup' => '10001']))
             ->assertSessionHasErrors('markup');
 
         expect($site->refresh()->markup)->toBe(100)
@@ -307,18 +315,23 @@ describe('直す', function (): void {
 });
 
 describe('止める・再開', function (): void {
-    it('止めると stopped_at を立て、監査を 1 行書く。押し直しても重ねない', function (): void {
+    beforeEach(function (): void {
+        $this->actingAs($this->operator, 'operator');
+    });
+
+    it('止めると stopped_at を立て、監査を 1 行書く。押し直しても重ねない。ほかの現場は変えない', function (): void {
         $site = Site::factory()->create();
+        $other = Site::factory()->create();
         $this->travelTo('2026-12-10 03:04:05');
 
-        $this->actingAs($this->operator, 'operator')->post('/ops/sites/'.$site->id.'/stop')
+        $this->post('/ops/sites/'.$site->id.'/stop')
             ->assertRedirect('/ops/sites/'.$site->id)
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'site' && $notice['text'] === '現場を止めました');
 
         expect($site->refresh()->stopped_at?->utc()->format('Y-m-d H:i:s'))->toBe('2026-12-10 03:04:05');
 
         $this->travelTo('2026-12-10 05:00:00');
-        $this->actingAs($this->operator, 'operator')->post('/ops/sites/'.$site->id.'/stop')->assertRedirect();
+        $this->post('/ops/sites/'.$site->id.'/stop')->assertRedirect();
 
         expect($site->refresh()->stopped_at?->utc()->format('Y-m-d H:i:s'))->toBe('2026-12-10 03:04:05');
 
@@ -328,39 +341,35 @@ describe('止める・再開', function (): void {
             ->and($audits[0]->actor_type)->toBe(ActorType::Operator)
             ->and($audits[0]->actor_id)->toBe($this->operator->id)
             ->and($audits[0]->target_id)->toBe((string) $site->id)
-            ->and($audits[0]->metadata)->toBeNull();
+            ->and($audits[0]->metadata)->toBeNull()
+            ->and($other->refresh()->stopped_at)->toBeNull();
     });
 
-    it('再開すると stopped_at を外し、監査を 1 行書く。押し直しても重ねない', function (): void {
+    it('再開すると stopped_at を外し、監査を 1 行書く。押し直しても重ねない。ほかの現場は変えない', function (): void {
         $site = Site::factory()->create(['stopped_at' => now()]);
+        $other = Site::factory()->create(['stopped_at' => now()]);
 
-        $this->actingAs($this->operator, 'operator')->post('/ops/sites/'.$site->id.'/resume')
+        $this->post('/ops/sites/'.$site->id.'/resume')
             ->assertRedirect('/ops/sites/'.$site->id)
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '現場を再開しました');
 
         expect($site->refresh()->stopped_at)->toBeNull();
 
-        $this->actingAs($this->operator, 'operator')->post('/ops/sites/'.$site->id.'/resume')->assertRedirect();
+        $this->post('/ops/sites/'.$site->id.'/resume')->assertRedirect();
 
         $audits = sitesAudits();
         expect($audits)->toHaveCount(1)
             ->and($audits[0]->action)->toBe('site.resumed')
             ->and($audits[0]->actor_id)->toBe($this->operator->id)
-            ->and($audits[0]->target_id)->toBe((string) $site->id);
-    });
-
-    it('止めても再開しても、ほかの現場は変えない', function (): void {
-        $site = Site::factory()->create();
-        $other = Site::factory()->create();
-
-        $this->actingAs($this->operator, 'operator')->post('/ops/sites/'.$site->id.'/stop');
-
-        expect($other->refresh()->stopped_at)->toBeNull();
+            ->and($audits[0]->target_id)->toBe((string) $site->id)
+            ->and($other->refresh()->stopped_at)->not->toBeNull();
     });
 });
 
 describe('CSRF', function (): void {
     beforeEach(function (): void {
+        $this->actingAs($this->operator, 'operator');
+
         // テストの間は CSRF の検査が外れるので、外れない形に差し替える
         $this->app->instance(PreventRequestForgery::class, new class($this->app, $this->app->make('encrypter')) extends PreventRequestForgery
         {
@@ -372,25 +381,26 @@ describe('CSRF', function (): void {
     });
 
     it('token の無い送信は 419 で断り、何も変えない', function (string $method, string $suffix): void {
-        $site = Site::factory()->create(['markup' => 100]);
+        // 再開の道は、止めた現場で試す（断られた後も止めたままか見る）
+        $stopped = str_ends_with($suffix, '/resume');
+        $site = Site::factory()->create(['markup' => 100, 'stopped_at' => $stopped ? now() : null]);
 
-        $this->actingAs($this->operator, 'operator')
-            ->call($method, '/ops/sites'.str_replace('{id}', (string) $site->id, $suffix), sitesInput())
+        $this->call($method, '/ops/sites'.str_replace('{id}', (string) $site->id, $suffix), sitesInput())
             ->assertStatus(419);
 
         expect(Site::query()->count())->toBe(1)
             ->and($site->refresh()->markup)->toBe(100)
-            ->and($site->stopped_at)->toBeNull()
+            ->and($site->stopped_at !== null)->toBe($stopped)
             ->and(sitesAudits())->toBe([]);
     })->with([
         ['POST', ''],
         ['PUT', '/{id}'],
         ['POST', '/{id}/stop'],
+        ['POST', '/{id}/resume'],
     ]);
 
     it('token が合えば通る', function (): void {
-        $this->actingAs($this->operator, 'operator')
-            ->withSession(['_token' => 'test-token'])
+        $this->withSession(['_token' => 'test-token'])
             ->post('/ops/sites', sitesInput(['_token' => 'test-token']))
             ->assertRedirect();
 

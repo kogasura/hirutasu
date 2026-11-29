@@ -15,8 +15,8 @@ use Illuminate\Validation\Rule;
  */
 final class SiteRequest extends FormRequest
 {
-    /** 字の項目。前後の空白を JpText::trim で落とす */
-    private const array TEXT_FIELDS = ['name', 'address', 'delivery_note', 'markup', 'prefecture'];
+    /** 前後の空白を JpText::trim で落とす項目（数の項目も入力は字で来るので含める） */
+    private const array TRIMMED_FIELDS = ['name', 'address', 'delivery_note', 'markup', 'prefecture'];
 
     /** 運営者の組の route だけで使う（ログインは auth:operator が見る） */
     public function authorize(): bool
@@ -31,10 +31,11 @@ final class SiteRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:100'],
-            'prefecture' => ['required', 'integer', Rule::in(Prefecture::codes())],
+            // numeric を先に置く。true は integer と in を通ってしまうが、numeric で断れる
+            'prefecture' => ['required', 'numeric', 'integer', Rule::in(Prefecture::codes())],
             'address' => ['required', 'string', 'max:255'],
             'delivery_note' => ['nullable', 'string', 'max:1000'],
-            'markup' => ['required', 'integer', 'between:0,10000'],
+            'markup' => ['required', 'numeric', 'integer', 'between:0,10000'],
         ];
     }
 
@@ -48,6 +49,7 @@ final class SiteRequest extends FormRequest
             'name.string' => '現場名を入れてください',
             'name.max' => '現場名は 100 字までにしてください',
             'prefecture.required' => '都道府県を選んでください',
+            'prefecture.numeric' => '都道府県を選んでください',
             'prefecture.integer' => '都道府県を選んでください',
             'prefecture.in' => '都道府県を選んでください',
             'address.required' => '住所を入れてください',
@@ -56,6 +58,7 @@ final class SiteRequest extends FormRequest
             'delivery_note.string' => '申し送りを字で入れてください',
             'delivery_note.max' => '申し送りは 1,000 字までにしてください',
             'markup.required' => '加算額を入れてください',
+            'markup.numeric' => '加算額を数字で入れてください',
             'markup.integer' => '加算額を数字で入れてください',
             'markup.between' => '加算額は 0〜10,000 円にしてください',
         ];
@@ -68,7 +71,7 @@ final class SiteRequest extends FormRequest
     {
         $trimmed = [];
 
-        foreach (self::TEXT_FIELDS as $field) {
+        foreach (self::TRIMMED_FIELDS as $field) {
             $value = $this->input($field);
 
             if (is_string($value)) {
@@ -87,18 +90,12 @@ final class SiteRequest extends FormRequest
      */
     public function siteData(): array
     {
-        $name = $this->validated('name');
-        $prefecture = $this->validated('prefecture');
-        $address = $this->validated('address');
-        $note = $this->validated('delivery_note');
-        $markup = $this->validated('markup');
-
         return [
-            'name' => is_string($name) ? $name : '',
-            'prefecture' => is_numeric($prefecture) ? (int) $prefecture : 0,
-            'address' => is_string($address) ? $address : '',
-            'delivery_note' => is_string($note) ? $note : null,
-            'markup' => is_numeric($markup) ? (int) $markup : 0,
+            'name' => $this->string('name')->toString(),
+            'prefecture' => $this->integer('prefecture'),
+            'address' => $this->string('address')->toString(),
+            'delivery_note' => $this->filled('delivery_note') ? $this->string('delivery_note')->toString() : null,
+            'markup' => $this->integer('markup'),
         ];
     }
 }

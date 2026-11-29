@@ -20,9 +20,6 @@ use Illuminate\Http\Request;
  */
 final class SiteController extends Controller
 {
-    /** 知らせの名前（詳細の画面の <x-action-form> と <x-confirm-twice> の notice） */
-    private const string NOTICE = 'site';
-
     public function __construct(private readonly SiteAdmin $admin) {}
 
     public function index(): View
@@ -49,10 +46,7 @@ final class SiteController extends Controller
 
     public function show(Site $site): View
     {
-        return view('ops.sites.show', [
-            'site' => $site,
-            'prefectureName' => Prefecture::name($site->prefecture),
-        ]);
+        return view('ops.sites.show', ['site' => $site]);
     }
 
     public function edit(Site $site): View
@@ -65,7 +59,7 @@ final class SiteController extends Controller
 
     public function update(SiteRequest $request, Site $site): RedirectResponse
     {
-        $site = $this->admin->update($site, $request->siteData(), self::operator($request));
+        $this->admin->update($site, $request->siteData(), self::operator($request));
 
         return self::backToShow($site, '保存しました');
     }
@@ -91,13 +85,7 @@ final class SiteController extends Controller
      */
     private static function prefectures(): array
     {
-        $names = [];
-
-        foreach (Prefecture::codes() as $code) {
-            $names[$code] = Prefecture::name($code);
-        }
-
-        return $names;
+        return array_combine(Prefecture::codes(), array_map(Prefecture::name(...), Prefecture::codes()));
     }
 
     /** ログインしている運営者。auth:operator の組の route なので、居なければ 403 */
@@ -113,9 +101,8 @@ final class SiteController extends Controller
     private static function backToShow(Site $site, string $text, string $tone = 'ok'): RedirectResponse
     {
         return redirect()->route('ops.sites.show', $site)->with('notice', [
-            'for' => self::NOTICE,
+            'for' => 'site',
             'text' => $text,
-            'undo' => null,
             'tone' => $tone,
         ]);
     }

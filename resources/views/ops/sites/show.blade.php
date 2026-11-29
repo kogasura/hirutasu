@@ -3,6 +3,7 @@
     「割り当てた店と QR」（O-2・O-4）は後の PR で足す。場所だけ空けておく。
 --}}
 @extends('layouts.ops')
+@use('App\Domain\Geo\Prefecture')
 
 @section('title', $site->name)
 @section('heading', $site->name)
@@ -14,7 +15,7 @@
         <h2 class="section-label" id="site-info">現場</h2>
         <ul class="list">
             <li>
-                <span class="grow"><span class="meta">都道府県</span><span class="name">{{ $prefectureName }}</span></span>
+                <span class="grow"><span class="meta">都道府県</span><span class="name">{{ Prefecture::name($site->prefecture) }}</span></span>
             </li>
             <li>
                 <span class="grow"><span class="meta">住所</span><span class="name">{{ $site->address }}</span></span>

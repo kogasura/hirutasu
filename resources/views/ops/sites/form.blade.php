@@ -6,9 +6,8 @@
 
 @php
     $editing = $site !== null;
-    $prefectureKey = 'prefecture';
-    $prefectureError = $errors->first($prefectureKey);
-    $prefectureCurrent = old($prefectureKey, $site?->prefecture);
+    $prefectureError = $errors->first('prefecture');
+    $prefectureCurrent = old('prefecture', $site?->prefecture);
     $prefectureCurrent = is_scalar($prefectureCurrent) ? (string) $prefectureCurrent : '';
 @endphp
 

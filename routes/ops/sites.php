@@ -10,13 +10,13 @@ use Illuminate\Support\Facades\Route;
 | 運営者の組（routes/web.php が auth:operator・prefix /ops・name の頭 ops. を付ける）。
 | 現場は運営の物なので、店の文脈では絞らない。{site} は id の数だけを受ける。
 */
-Route::controller(SiteController::class)->prefix('sites')->name('sites.')->group(function (): void {
+Route::controller(SiteController::class)->prefix('sites')->name('sites.')->whereNumber('site')->group(function (): void {
     Route::get('/', 'index')->name('index');
     Route::get('/create', 'create')->name('create');
     Route::post('/', 'store')->name('store');
-    Route::get('/{site}', 'show')->whereNumber('site')->name('show');
-    Route::get('/{site}/edit', 'edit')->whereNumber('site')->name('edit');
-    Route::put('/{site}', 'update')->whereNumber('site')->name('update');
-    Route::post('/{site}/stop', 'stop')->whereNumber('site')->name('stop');
-    Route::post('/{site}/resume', 'resume')->whereNumber('site')->name('resume');
+    Route::get('/{site}', 'show')->name('show');
+    Route::get('/{site}/edit', 'edit')->name('edit');
+    Route::put('/{site}', 'update')->name('update');
+    Route::post('/{site}/stop', 'stop')->name('stop');
+    Route::post('/{site}/resume', 'resume')->name('resume');
 });
