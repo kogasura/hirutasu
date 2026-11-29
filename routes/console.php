@@ -64,3 +64,11 @@ Schedule::command('hirutasu:cache-prune')
     ->hourly()
     ->runInBackground()
     ->withoutOverlapping(10);
+
+// 期限から 1 日を過ぎた登録の行を消す（設計書 §10-3）。50 秒で打ち切る。
+// 心拍は付けない。監査も書かない（PII の行の片付けで、件数を残すかは §10-5 の記録の整理と合わせて後で決める）。
+Schedule::command('hirutasu:kitchen-signups-prune')
+    ->dailyAt('04:40')
+    ->timezone('Asia/Tokyo')
+    ->runInBackground()
+    ->withoutOverlapping(10);
