@@ -9,10 +9,24 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * 表のテストの共通の手。Pest のテストのファイルに全体の名前の関数を置くと、2 つ目のファイルで再定義になるので、ここに集める。
+ * 表のテストの共通の手。Pest のテストのファイルに全体の名前の関数や定数を置くと、2 つ目のファイルで再定義になるので、ここに集める。
  */
 final class SchemaAssertions
 {
+    /**
+     * kitchens に後から列と CHECK を足す migration のファイル。
+     */
+    public const string KITCHEN_PROFILE_COLUMNS_MIGRATION = '2026_12_02_000001_add_profile_columns_to_kitchens_table.php';
+
+    /**
+     * 前の版のコードが kitchens に書く列だけの行。
+     */
+    public const array KITCHEN_PREVIOUS_ROW = [
+        'notify_email' => 'owner@example.jp',
+        'created_at' => '2026-12-01 00:00:00.000000',
+        'updated_at' => '2026-12-01 00:00:00.000000',
+    ];
+
     /**
      * migration のファイルを読み、その物を返す。
      */

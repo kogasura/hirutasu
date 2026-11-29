@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 use App\Domain\Kitchen\BusinessWeekdays;
 
+beforeEach(function (): void {
+    // 営業する曜日の番号（1〜7）の一覧
+    $this->openDays = fn (BusinessWeekdays $weekdays): array => array_values(array_filter(range(1, 7), $weekdays->has(...)));
+});
+
 it('fromBits は 31 を月〜金にする', function (): void {
     $weekdays = BusinessWeekdays::fromBits(31);
 
-    $open = array_values(array_filter(range(1, 7), $weekdays->has(...)));
-
-    expect($open)->toBe([1, 2, 3, 4, 5])
+    expect(($this->openDays)($weekdays))->toBe([1, 2, 3, 4, 5])
         ->and($weekdays->toBits())->toBe(31);
 });
 
@@ -17,7 +20,7 @@ it('曜日とビットは 1 つずつ決まった値で行き来する', functio
     $weekdays = BusinessWeekdays::fromIsoDays([$isoDay]);
 
     expect($weekdays->toBits())->toBe($bits)
-        ->and(array_values(array_filter(range(1, 7), BusinessWeekdays::fromBits($bits)->has(...))))->toBe([$isoDay]);
+        ->and(($this->openDays)(BusinessWeekdays::fromBits($bits)))->toBe([$isoDay]);
 })->with([
     '月' => [1, 1],
     '火' => [2, 2],
@@ -33,11 +36,8 @@ it('fromIsoDays は重なりを 1 つに数え、並びに左右されない', f
 });
 
 it('0 はどの曜日も営業しない・127 は毎日営業する', function (): void {
-    $none = BusinessWeekdays::fromBits(0);
-    $all = BusinessWeekdays::fromBits(127);
-
-    expect(array_filter(range(1, 7), $none->has(...)))->toBe([])
-        ->and(array_values(array_filter(range(1, 7), $all->has(...))))->toBe(range(1, 7))
+    expect(($this->openDays)(BusinessWeekdays::fromBits(0)))->toBe([])
+        ->and(($this->openDays)(BusinessWeekdays::fromBits(127)))->toBe(range(1, 7))
         ->and(BusinessWeekdays::fromIsoDays([])->toBits())->toBe(0)
         ->and(BusinessWeekdays::fromIsoDays(range(1, 7))->toBits())->toBe(127);
 });

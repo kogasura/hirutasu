@@ -10,8 +10,6 @@ use Tests\Support\SchemaAssertions;
 
 uses(RefreshDatabase::class);
 
-const KITCHEN_COLUMNS_MIGRATION = '2026_12_02_000001_add_profile_columns_to_kitchens_table.php';
-
 // 足した列（列名 => 型と NULL の可否）
 const KITCHEN_ADDED_COLUMNS = [
     'prefecture' => 'tinyint unsigned null',
@@ -31,12 +29,19 @@ const KITCHEN_ADDED_COLUMNS = [
 ];
 
 beforeEach(function (): void {
-    // 前の版のコードが書く列だけ
-    $this->kitchen = [
-        'notify_email' => 'owner@example.jp',
-        'created_at' => '2026-12-01 00:00:00.000000',
-        'updated_at' => '2026-12-01 00:00:00.000000',
+    $this->kitchen = SchemaAssertions::KITCHEN_PREVIOUS_ROW;
+});
+
+it('kitchens の列は元の 10 列と足した 14 列だけ', function (): void {
+    $columns = array_keys(SchemaAssertions::columnTypes('kitchens'));
+    $expected = [
+        'id', 'name', 'status', 'approved_via', 'published_at', 'suspended_at', 'notify_email', 'deleted_at', 'created_at', 'updated_at',
+        ...array_keys(KITCHEN_ADDED_COLUMNS),
     ];
+    sort($columns);
+    sort($expected);
+
+    expect($columns)->toBe($expected);
 });
 
 it('足した列は決めた型と NULL の可否', function (): void {
@@ -63,11 +68,6 @@ it('前の版のコードの列だけで作れて、営業する曜日は月〜�
         'agreement_signed_at' => null,
         'insurance_confirmed_at' => null,
     ]);
-});
-
-it('kitchens は足した 2 つの CHECK を持つ', function (): void {
-    expect(SchemaAssertions::checkConstraints('kitchens'))
-        ->toContain('kitchens_prefecture_check', 'kitchens_business_weekdays_check');
 });
 
 it('CHECK は範囲の中の値を通す', function (array $row): void {
@@ -101,12 +101,12 @@ it('CHECK は書き換えでも効く', function (): void {
 });
 
 /*
-| ここから下は DDL を流す。MySQL の DDL は RefreshDatabase のトランザクションを確定させるので、
-| 各テストは表を元の形に戻し、入れた行を消して終える。
+| ここから下は DDL を流す。DDL がトランザクションを確定させると、RefreshDatabase は次のテストの前に migrate:fresh を流し直す。
+| finally の up は、同じテストの中で後の検査を続けるための物。
 */
 
 it('up を 2 回流しても落ちず、形は変わらない', function (): void {
-    $migration = SchemaAssertions::loadMigration(KITCHEN_COLUMNS_MIGRATION);
+    $migration = SchemaAssertions::loadMigration(SchemaAssertions::KITCHEN_PROFILE_COLUMNS_MIGRATION);
     $before = SchemaAssertions::snapshot('kitchens');
 
     try {
@@ -120,7 +120,7 @@ it('up を 2 回流しても落ちず、形は変わらない', function (): voi
 });
 
 it('途中で落ちて列と CHECK が欠けた表に、やり直しで残りを足す', function (): void {
-    $migration = SchemaAssertions::loadMigration(KITCHEN_COLUMNS_MIGRATION);
+    $migration = SchemaAssertions::loadMigration(SchemaAssertions::KITCHEN_PROFILE_COLUMNS_MIGRATION);
     $before = SchemaAssertions::snapshot('kitchens');
 
     try {
@@ -142,22 +142,20 @@ it('途中で落ちて列と CHECK が欠けた表に、やり直しで残りを
 });
 
 it('前からある行には、営業する曜日と写真の枠の既定が入り、ほかは NULL', function (): void {
-    $migration = SchemaAssertions::loadMigration(KITCHEN_COLUMNS_MIGRATION);
+    $migration = SchemaAssertions::loadMigration(SchemaAssertions::KITCHEN_PROFILE_COLUMNS_MIGRATION);
     $id = null;
 
     try {
         $migration->down();
         expect(array_intersect_key(SchemaAssertions::columnTypes('kitchens'), KITCHEN_ADDED_COLUMNS))->toBe([])
-            ->and(SchemaAssertions::checkConstraints('kitchens'))->not->toContain('kitchens_prefecture_check', 'kitchens_business_weekdays_check');
+            ->and(array_intersect(SchemaAssertions::checkConstraints('kitchens'), ['kitchens_prefecture_check', 'kitchens_business_weekdays_check']))->toBe([]);
 
         $id = DB::table('kitchens')->insertGetId($this->kitchen);
 
         $migration->up();
 
         $row = (array) DB::table('kitchens')->where('id', $id)->first(array_keys(KITCHEN_ADDED_COLUMNS));
-        expect($row['business_weekdays'])->toBe(31)
-            ->and($row['image_quota'])->toBe(50)
-            ->and(array_filter($row, fn (mixed $value): bool => $value !== null))->toBe(['business_weekdays' => 31, 'image_quota' => 50]);
+        expect(array_filter($row, fn (mixed $value): bool => $value !== null))->toBe(['business_weekdays' => 31, 'image_quota' => 50]);
     } finally {
         $migration->up();
         if ($id !== null) {

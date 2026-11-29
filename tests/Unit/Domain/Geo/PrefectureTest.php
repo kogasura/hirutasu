@@ -11,8 +11,7 @@ it('codes は 1 から 47 を順に返す', function (): void {
 it('47 のコードはどれも名前を持ち、名前は重ならない', function (): void {
     $names = array_map(Prefecture::name(...), Prefecture::codes());
 
-    expect($names)->toHaveCount(47)
-        ->and(array_unique($names))->toHaveCount(47);
+    expect(array_unique($names))->toHaveCount(47);
 });
 
 it('name は JIS のコードの名前を返す', function (int $code, string $name): void {

@@ -25,15 +25,8 @@ dataset('auth migrations', [
     ]],
 ]);
 
-// kitchens に後から列と CHECK を足す migration。表の写しの鍵にしないので、データセットの外に置く
-const KITCHEN_PROFILE_COLUMNS_MIGRATION = '2026_12_02_000001_add_profile_columns_to_kitchens_table.php';
-
 beforeEach(function (): void {
-    $this->kitchen = [
-        'notify_email' => 'owner@example.jp',
-        'created_at' => '2026-12-01 00:00:00.000000',
-        'updated_at' => '2026-12-01 00:00:00.000000',
-    ];
+    $this->kitchen = SchemaAssertions::KITCHEN_PREVIOUS_ROW;
 
     $this->account = [
         'password' => 'hashed',
@@ -432,14 +425,14 @@ it('migration は、途中で落ちて索引・外部キー・CHECK が無い表
             ->and(Schema::getForeignKeys('kitchen_accounts'))->toBe([]);
 
         // kitchens の CHECK の一部は、後から列を足した migration が持つので、それも流し直す
-        foreach ([...array_keys($files), KITCHEN_PROFILE_COLUMNS_MIGRATION] as $file) {
+        foreach ([...array_keys($files), SchemaAssertions::KITCHEN_PROFILE_COLUMNS_MIGRATION] as $file) {
             SchemaAssertions::loadMigration($file)->up();
         }
 
         expect(array_map(SchemaAssertions::snapshot(...), $files))->toBe($before);
     } finally {
         // 途中で落ちても、後のテストのために表を元の形に戻す（up は何度流しても落ちない）
-        foreach ([...array_keys($files), KITCHEN_PROFILE_COLUMNS_MIGRATION] as $file) {
+        foreach ([...array_keys($files), SchemaAssertions::KITCHEN_PROFILE_COLUMNS_MIGRATION] as $file) {
             SchemaAssertions::loadMigration($file)->up();
         }
     }
