@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Domain\Audit\ActorType;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder;
 use LogicException;
 
 /**
@@ -28,6 +29,20 @@ class AuditLog extends Model
 
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';
+
+    /**
+     * クエリビルダーの一括の書き換えと消しも止める（updating・deleting の event を通らないため）。
+     *
+     * @param  Builder  $query
+     * @return AuditLogBuilder<self>
+     */
+    public function newEloquentBuilder($query): AuditLogBuilder
+    {
+        /** @var AuditLogBuilder<self> $builder */
+        $builder = new AuditLogBuilder($query);
+
+        return $builder;
+    }
 
     protected static function booted(): void
     {

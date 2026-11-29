@@ -58,3 +58,19 @@ it('queue:work が失敗したら心拍を打たない', function (): void {
 
     expect(DB::table('cron_heartbeats')->count())->toBe(0);
 });
+
+it('hirutasu:cache-prune は期限の切れた cache の行だけを消し、毎時に回る', function (): void {
+    DB::table('cache')->insert([
+        ['key' => 'old', 'value' => 'x', 'expiration' => time() - 10],
+        ['key' => 'new', 'value' => 'x', 'expiration' => time() + 3600],
+    ]);
+
+    $this->artisan('hirutasu:cache-prune')->assertSuccessful();
+
+    expect(DB::table('cache')->pluck('key')->all())->toBe(['new']);
+
+    $event = collect(app(Schedule::class)->events())
+        ->first(fn ($e): bool => str_contains((string) $e->command, 'hirutasu:cache-prune'));
+    expect($event)->not->toBeNull()
+        ->and($event->expression)->toBe('0 * * * *');
+});

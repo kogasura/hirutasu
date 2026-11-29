@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Support\Heartbeat;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
@@ -32,3 +33,29 @@ Schedule::command('queue:work --stop-when-empty --max-time=50')
 Schedule::command('queue:prune-failed --hours=720')
     ->dailyAt('04:30')
     ->timezone('Asia/Tokyo');
+
+// 期限の切れた cache の行を消す。database の cache は、同じキーを読んだときにしか期限切れの行を消さない
+// （レート制限のバケットが IP やトークンごとに残り続ける）。1,000 行ずつ・50 秒で打ち切る。
+Artisan::command('hirutasu:cache-prune', function (): void {
+    $deadline = microtime(true) + 50;
+    $now = time();
+    $deleted = 0;
+
+    foreach (['cache.stores.database.table', 'cache.stores.database.lock_table'] as $key) {
+        $table = config($key);
+        if (! is_string($table) || $table === '') {
+            continue;
+        }
+
+        do {
+            $count = DB::table($table)->where('expiration', '<=', $now)->limit(1000)->delete();
+            $deleted += $count;
+        } while ($count > 0 && microtime(true) < $deadline);
+    }
+
+    $this->info("期限の切れた cache の行を {$deleted} 行消しました。");
+})->purpose('期限の切れた database の cache の行を消す');
+
+Schedule::command('hirutasu:cache-prune')
+    ->hourly()
+    ->withoutOverlapping(10);

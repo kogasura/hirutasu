@@ -39,6 +39,23 @@ final class AuditLogger
     ];
 
     /**
+     * この語で終わるキーも置けない（phoneNumber・clientIp・userEmail・remote_addr など）。
+     * name・ip・tel で終わる語は業務のキー（kitchenName・zip・hotel）とぶつかるので、ここには入れない。
+     */
+    private const array FORBIDDEN_SUFFIXES = [
+        'email',
+        'phone',
+        'phonenumber',
+        'ipaddress',
+        'clientip',
+        'remoteip',
+        'remoteaddr',
+        'useragent',
+        'nickname',
+        'ownername',
+    ];
+
+    /**
      * @param  array<string, mixed>  $metadata  一番上のキーは event・eventId・detail だけ。PII と IP を入れない。
      *
      * @throws LogicException トランザクションの外で呼んだとき
@@ -114,7 +131,7 @@ final class AuditLogger
     private static function assertNoForbiddenKeys(array $values): void
     {
         foreach ($values as $key => $value) {
-            if (is_string($key) && in_array(self::normalizeKey($key), self::FORBIDDEN_KEYS, true)) {
+            if (is_string($key) && self::isForbiddenKey(self::normalizeKey($key))) {
                 // 入力から来たキーかもしれないので、キーの名前は文に入れない
                 throw new InvalidArgumentException('監査の metadata に PII や IP のキーは入れられません。');
             }
@@ -131,5 +148,20 @@ final class AuditLogger
     private static function normalizeKey(string $key): string
     {
         return strtolower((string) preg_replace('/[\s_\-.]+/u', '', $key));
+    }
+
+    private static function isForbiddenKey(string $normalized): bool
+    {
+        if (in_array($normalized, self::FORBIDDEN_KEYS, true)) {
+            return true;
+        }
+
+        foreach (self::FORBIDDEN_SUFFIXES as $suffix) {
+            if (str_ends_with($normalized, $suffix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

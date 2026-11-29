@@ -172,3 +172,28 @@ it('監査の行は消せない', function (): void {
 
     expect(DB::table('audit_logs')->where('id', $log->id)->exists())->toBeTrue();
 });
+
+it('よくある組み合わせの PII と IP のキー（:dataset）も断る', function (string $key): void {
+    DB::transaction(function () use ($key): void {
+        expect(fn () => app(AuditLogger::class)->write(ActorType::Cron, null, 'test', metadata: ['detail' => [$key => 'x']]))
+            ->toThrow(InvalidArgumentException::class);
+    });
+})->with(['phoneNumber', 'clientIp', 'userEmail', 'remote_addr', 'owner_name', 'guestNickname']);
+
+it('業務のキー（:dataset）は通す', function (string $key): void {
+    DB::transaction(function () use ($key): void {
+        $log = app(AuditLogger::class)->write(ActorType::Cron, null, 'test', metadata: ['detail' => [$key => 'x']]);
+        expect($log->exists)->toBeTrue();
+    });
+})->with(['kitchenName', 'itemName', 'zip', 'count']);
+
+it('クエリビルダーの一括の書き換えと消しも止める', function (): void {
+    DB::transaction(function (): void {
+        app(AuditLogger::class)->write(ActorType::Cron, null, 'test');
+    });
+
+    expect(fn () => AuditLog::query()->update(['action' => 'x']))->toThrow(LogicException::class)
+        ->and(fn () => AuditLog::query()->delete())->toThrow(LogicException::class)
+        ->and(fn () => AuditLog::query()->increment('actor_id'))->toThrow(LogicException::class);
+    expect(AuditLog::query()->where('action', 'test')->count())->toBe(1);
+});
