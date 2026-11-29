@@ -252,7 +252,7 @@ it('login はメールと IP の組ごとに数える', function (): void {
     $this->post($url, ['email' => 'a@example.jp'])->assertOk();
 });
 
-it(':dataset は大小と前後の空白の違うメールを同じに数える', function (string $name, string $variant): void {
+it(':dataset は大小・全角と半角・前後の空白の違うメールを同じに数える', function (string $name, string $variant): void {
     config(["hirutasu.rate_limits.{$name}" => 1]);
     $url = rateLimitEmailRoute($name);
 
@@ -264,18 +264,39 @@ it(':dataset は大小と前後の空白の違うメールを同じに数える'
     '前後の半角の空白' => "\t owner@example.jp ",
     '前後の全角の空白' => "\u{3000}owner@example.jp\u{3000}",
     'ゼロ幅の字と改行' => "\u{200B}OWNER@example.jp\n",
+    '全角の英字' => 'ｏｗｎｅｒ＠ｅｘａｍｐｌｅ．ｊｐ',
+    '全角の大文字と半角の混ざり' => 'ＯＷＮＥＲ@example.jp',
 ]);
 
-it(':dataset はメールが無い・文字列でない要求を、空のメールとして 1 つに数える', function (string $name): void {
+it(':dataset はメールが無い・空・文字列でない要求を、IP ごとに 1 つに数える', function (string $name): void {
     config(["hirutasu.rate_limits.{$name}" => 1]);
     $url = rateLimitEmailRoute($name);
 
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1']);
     $this->post($url)->assertOk();
     $this->post($url, ['email' => ['a@example.jp']])->assertStatus(429);
     $this->post($url, ['email' => '   '])->assertStatus(429);
+    $this->post($url, ['email' => "\u{3000}"])->assertStatus(429);
 
     // メールのある要求は巻き込まない
     $this->post($url, ['email' => 'a@example.jp'])->assertOk();
+
+    // 別の IP の、メールの無い要求も巻き込まない（空で送るだけで、全員の数えを使い切られない）
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2']);
+    $this->post($url)->assertOk();
+    $this->post($url)->assertStatus(429);
+})->with(['login', 'signup_email', 'password_email']);
+
+it(':dataset のメールの無い要求のキーは none と IP', function (string $name): void {
+    rateLimitUseDatabaseCache();
+    $url = rateLimitEmailRoute($name);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1'])
+        ->post($url)
+        ->assertOk();
+
+    // Laravel は名前とキーを md5 にして数える
+    expect(DB::table('cache')->pluck('key')->all())->toContain(config('cache.prefix').md5($name.'none|10.0.0.1'));
 })->with(['login', 'signup_email', 'password_email']);
 
 it(':dataset のキーはメールの HMAC で、cache に生のメールが無い', function (string $name, Closure $expectedKey): void {

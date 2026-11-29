@@ -92,3 +92,30 @@ it(':dataset でログインした後も、行に誰か・IP・ブラウザが�
     'オーナー' => [KitchenAccount::class, 'kitchen'],
     '運営者' => [Operator::class, 'operator'],
 ]);
+
+it('前の handler が値を書いた行も、次の要求で NULL に書き直す', function (): void {
+    $response = $this->get('/__test/session/touch')->assertOk();
+    $sessionId = (string) $response->getCookie(config()->string('session.cookie'))?->getValue();
+
+    // 前の handler（Laravel の database の driver）が書いた形にする
+    $owner = KitchenAccount::factory()->create();
+    DB::table('sessions')->where('id', $sessionId)->update([
+        'user_id' => $owner->id,
+        'ip_address' => '203.0.113.7',
+        'user_agent' => 'OldBrowser/1.0',
+    ]);
+    expect(sessionTrackingColumns())->toBe([
+        ['user_id' => $owner->id, 'ip_address' => '203.0.113.7', 'user_agent' => 'OldBrowser/1.0'],
+    ]);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.8'])
+        ->withHeader('User-Agent', 'TestBrowser/2.0')
+        ->withCookie(config()->string('session.cookie'), $sessionId)
+        ->get('/__test/session/touch')
+        ->assertOk();
+
+    expect(DB::table('sessions')->where('id', $sessionId)->exists())->toBeTrue();
+    expect(sessionTrackingColumns())->toBe([
+        ['user_id' => null, 'ip_address' => null, 'user_agent' => null],
+    ]);
+});

@@ -29,10 +29,13 @@ return [
             'remember' => 43200,
         ],
 
-        // 運営者は「ログインしたまま」を使わない（ログインの画面に出さない）。だから remember を書かない
+        // 運営者は「ログインしたまま」を使わない（ログインの画面に出さない）。
+        // それでも remember の cookie ができたときに備え、期限を 120 分に縮める（本体の既定は 400 日）。
+        // remember は guard ごとに決められる（AuthManager が SessionGuard::setRememberDuration に渡す）
         'operator' => [
             'driver' => 'session',
             'provider' => 'operators',
+            'remember' => 120,
         ],
     ],
 

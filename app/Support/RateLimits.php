@@ -11,13 +11,15 @@ use Illuminate\Cache\RateLimiting\Unlimited;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Normalizer;
 use RuntimeException;
 
 /**
  * レート制限の名前を決める（route に throttle:<名前> で付ける）。
  * 回数は config/hirutasu.php の rate_limits。超えたら 429。
  * トークンは route の引数 {token} から取り、Tokens::hash の HMAC にしてから数える。
- * メールは入力の email から取り、前後の空白を落として小文字にし、Tokens::hash の HMAC にしてから数える。
+ * メールは入力の email から取り、前後の空白を落とし、NFKC と小文字にそろえ、Tokens::hash の HMAC にしてから数える。
+ * メールが空か文字列でない要求は、IP ごとに数える。
  */
 final class RateLimits
 {
@@ -61,7 +63,7 @@ final class RateLimits
 
         // ログイン（オーナー・運営者）のメールと IP の組ごと
         RateLimiter::for('login', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('login'))
-            ->by(self::emailKey($request).'|'.$request->ip()));
+            ->by(self::emailKey($request, withIp: true)));
 
         // 登録の IP ごと（1 時間）
         RateLimiter::for('signup_ip', fn (Request $request): Limit => Limit::perHour(self::rateLimit('signup_ip'))
@@ -106,16 +108,37 @@ final class RateLimits
     }
 
     /**
-     * 入力の email の HMAC。生のメールを cache に置かない。
-     * 前後の空白を JpText::trim で落とし、小文字にしてから作る（大小と空白の違いで数えを分けない）。
-     * email が無い・文字列でないときは空のメールとして数える（そういう要求どうしで 1 つの数えを分ける）。
+     * 入力の email から作る数えの鍵。生のメールを cache に置かない。
+     * メールの入力は FormRequest で ASCII に絞る（後の PR）。ここは数えの鍵をそろえるだけ。
+     * 前後の空白を JpText::trim で落とし、NFKC で全角の英字を半角にし、小文字にしてから HMAC にする。
+     * NFKC には intl の Normalizer を使う。intl は本番（設計書 C-2）と Docker の入れ物にある。
+     * 無いときは、ここでクラスが見つからずに落ちる（黙って、そろえずに数えることはしない）。
+     * メールが空か文字列でないときは 'none|'.IP にする（空で送るだけで、全員の数えを使い切られないように）。
+     * $withIp のときは、メールの HMAC の後ろに '|'.IP を付ける（login はメールと IP の組で数える）。
      */
-    private static function emailKey(Request $request): string
+    private static function emailKey(Request $request, bool $withIp = false): string
     {
         $email = $request->input('email');
-        $normalized = is_string($email) ? mb_strtolower(JpText::trim($email), 'UTF-8') : '';
+        $ip = (string) $request->ip();
+        $normalized = is_string($email) ? self::normalizeEmail($email) : '';
 
-        return app(Tokens::class)->hash($normalized);
+        if ($normalized === '') {
+            return 'none|'.$ip;
+        }
+
+        $hmac = app(Tokens::class)->hash($normalized);
+
+        return $withIp ? $hmac.'|'.$ip : $hmac;
+    }
+
+    /**
+     * 前後の空白を落とし、NFKC と小文字にそろえる。そろえられない字のときは空を返す。
+     */
+    private static function normalizeEmail(string $email): string
+    {
+        $normalized = Normalizer::normalize(JpText::trim($email), Normalizer::FORM_KC);
+
+        return is_string($normalized) ? mb_strtolower($normalized, 'UTF-8') : '';
     }
 
     /**
