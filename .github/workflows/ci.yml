@@ -1,0 +1,77 @@
+# PR ごとと main への push で、秘密の検出 → 整形 → 静的解析 → テストを回す。
+# 手元と同じ入れ物（compose.yaml の app と db）で回す。
+# GitHub の service container は使わない（MySQL に --default-time-zone=+09:00 を渡せないため）。
+# job は 1 つにまとめる（Actions の分数は job ごとに 1 分単位で切り上げるため）。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# 読むだけ。書き込みの権限は渡さない
+permissions:
+  contents: read
+
+# 同じ ref の古い実行を止める。main は全部の実行を残す
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    # ubuntu-latest は版が勝手に替わるので使わない
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: コードを取る（全部の履歴）
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gitleaks で全部の履歴を調べるため
+          fetch-depth: 0
+          persist-credentials: false
+
+      # 当たれば job を落とす。--redact でログに秘密の値を出さない。
+      # gitleaks は git が履歴を読めなくても「0 commits scanned」で 0 を返すので、それも落とす
+      - name: 秘密の検出（gitleaks）
+        run: |
+          docker run --rm -v "$PWD:/repo" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --config /repo/.gitleaks.toml --redact --no-banner --no-color --verbose /repo \
+            2>&1 | tee "$RUNNER_TEMP/gitleaks.log"
+          if grep -q ' 0 commits scanned\.' "$RUNNER_TEMP/gitleaks.log"; then
+            echo "gitleaks が履歴を 1 つも読めなかった"
+            exit 1
+          fi
+
+      - name: .env を作る
+        run: cp .env.example .env
+
+      # 入れ物のユーザーを runner のユーザーと同じ uid・gid にする。
+      # ずれると、bind mount に書く所（vendor・storage・bootstrap/cache）で権限の問題が出る。
+      # compose.yaml の既定（1000）は手元の物なので、ここで上書きする
+      - name: 入れ物を組み立てる
+        run: |
+          id
+          docker compose build --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" app
+
+      - name: DB を起こす
+        run: docker compose up -d --wait db
+
+      - name: 依存を入れる
+        run: docker compose run --rm app composer install --no-interaction --prefer-dist
+
+      # phpunit.xml に APP_KEY が無いため、.env に入れる
+      - name: APP_KEY を作る
+        run: docker compose run --rm app php artisan key:generate
+
+      - name: 整形・静的解析・テスト（composer check）
+        run: docker compose run --rm app composer check
+
+      - name: 落ちたときに DB のログを出す
+        if: failure()
+        run: docker compose logs db
