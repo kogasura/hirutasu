@@ -12,6 +12,38 @@ parameters:
         - config
         - database
         - routes
+        # 独自ルール（phpstan/rules）も同じ段で見る
+        - phpstan/rules
         - tests/TestCase.php
     # tests は TestCase.php（テストの DB を守る仕組み）だけを入れ、ほかは外す。Pest のテストは閉包の中の $this が走る時に TestCase へ結び付くので、
     # PHPStan はその型を知らず、正しいコードでもエラーになる。テストの正しさは Pest を走らせて確かめる。
+
+    # 独自ルール（scope を外す・素の SQL・状態の列の一括の書き換え）の対象の外。理由と所を 1 つずつ書く
+    ignoreErrors:
+        # migration は表を作る所で、素の SQL（DB::statement・information_schema の読み）が要る。店の持ち物を引かない
+        -
+            identifier: hirutasu.unscopedQuery
+            path: database/migrations/*
+        # テストの土台は、つなぐ DB の名前を確かめるために DB の接続を読む
+        -
+            identifier: hirutasu.unscopedQuery
+            path: tests/*
+        # 期限の切れた cache の行を消すコマンド（hirutasu:cache-prune）。cache の表は店の持ち物ではない。
+        # 外す呼び出しを文と数で 1 つに固める（鎖の後ろの where・delete は、ルールが鎖の頭の 1 つにまとめる）
+        -
+            identifier: hirutasu.unscopedQuery
+            rawMessage: 'DB の facade の table は、決まった所でしか使えません。'
+            path: routes/console.php
+            count: 1
+        # 本番で DB を消すコマンドを止める設定（DB::prohibitDestructiveCommands）。DB には触らない。
+        # どこでも呼べる facade のメソッドには足さない（ほかの所から false で呼んで、止めを外せてしまうため）
+        -
+            identifier: hirutasu.unscopedQuery
+            rawMessage: 'DB の facade の prohibitDestructiveCommands は、決まった所でしか使えません。'
+            path: app/Providers/AppServiceProvider.php
+            count: 1
+
+rules:
+    - Hirutasu\PHPStan\UnscopedQueryRule
+    - Hirutasu\PHPStan\UnscopedAccessAttributeRule
+    - Hirutasu\PHPStan\StateColumnBulkWriteRule
