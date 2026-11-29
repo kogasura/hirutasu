@@ -18,12 +18,15 @@
 #
 # 手順:
 #   成果物を一時フォルダに送る → down → config:cache（今の .env を読み直す）
-#   → queue:restart と待ち（最大 3 分）
+#   → queue:restart と待ち（最大 3 分・プロセスを確かめられなければ止める）
 #   → 上書き（.env と storage/ は除く）→ bootstrap/cache を消す → config:cache
 #   → migrate → route:cache・view:cache → up → /health の版を確かめる
-# どこで落ちても、down のままなら up して非 0 で抜ける。
-# ただし migrate が落ちたときと、流す前からメンテナンスだったときは up しない
-# （新しいコードと半端な DB の組で開けない）。
+# 初めて置くとき（artisan が無いとき）は、上書き先が空か .env・storage・public だけかを確かめ、
+# 上書きの後に down する。
+# 上書きの前（送る・待ち・queue:restart）で落ちたら、down のままなら up して非 0 で抜ける。
+# 上書きを始めた後で落ちたとき・流す前からメンテナンスだったときは up しない
+# （前と新しいコードが混ざった形や、新しいコードと半端な DB の組で開けない）。
+# どこで落ちても、一時フォルダは消す。
 
 set -euo pipefail
 
@@ -152,6 +155,10 @@ artisan() {
 is_down=0
 was_down=0
 migrating=0
+# 上書き（rsync）を始めたら 1。ここから先で落ちたら up しない
+overwriting=0
+# 一時フォルダを作ったら 1。落ちたときも on_exit で消す
+release_made=0
 body_file=""
 
 on_exit() {
@@ -161,14 +168,25 @@ on_exit() {
         rm -f "$body_file"
     fi
     if [ "$rc" -ne 0 ]; then
-        if [ "$migrating" -eq 1 ] || { [ "$is_down" -eq 1 ] && [ "$was_down" -eq 1 ]; }; then
-            if [ "$migrating" -eq 1 ]; then
-                echo "!! migrate が落ちました。メンテナンスのまま（503）にしてあります。" >&2
+        local head="" why=""
+        if [ "$migrating" -eq 1 ]; then
+            head="migrate が落ちました。"
+            why="新しいコードと途中の DB の組で開けないためです。"
+        elif [ "$overwriting" -eq 1 ]; then
+            head="上書きを始めた後で落ちました。"
+            why="前と新しいコードが混ざっているか、新しいコードと途中の DB の組の見込みがあり、自動では開けません。"
+        elif [ "$is_down" -eq 1 ] && [ "$was_down" -eq 1 ]; then
+            head="流す前からメンテナンスでした（前の回が途中で落ちた見込み）。"
+            why="新しいコードと途中の DB の組で開けないためです。"
+        fi
+        if [ -n "$head" ]; then
+            if [ "$is_down" -eq 1 ]; then
+                echo "!! ${head}メンテナンスのまま（503）にしてあります。" >&2
             else
-                echo "!! 流す前からメンテナンスでした（前の回の migrate が落ちた見込み）。メンテナンスのまま（503）にしてあります。" >&2
+                echo "!! ${head}まだメンテナンスに入っていません（初めて置く途中）。" >&2
             fi
             cat >&2 <<EOF
-   新しいコードと途中の DB の組で開けないためです。
+   $why
    1. 出力とサーバーの $app/storage/logs/ の新しいログで、落ちた所と理由を見る。
       起動の確かめで止まったときは、出力に出た env のキーを $app/.env で直し、
       cd '$app' && '$php' artisan config:cache を流す。
@@ -177,10 +195,13 @@ on_exit() {
    開けてよいと決めたときだけ、手で cd '$app' && '$php' artisan up を打つ。
 EOF
         elif [ "$is_down" -eq 1 ]; then
-            echo "!! 途中で落ちたので、メンテナンスを解きます（artisan up）。" >&2
+            echo "!! 上書きの前に落ちたので、メンテナンスを解きます（artisan up）。" >&2
             if ! artisan up; then
                 echo "!! artisan up も落ちました。手で cd '$app' && '$php' artisan up を打ってください。" >&2
             fi
+        fi
+        if [ "$release_made" -eq 1 ] && ! remote "rm -rf '$release'"; then
+            echo "!! 一時フォルダ $release を消せませんでした。手で消してください。" >&2
         fi
         echo "!! デプロイは失敗しました（終了コード $rc）。" >&2
     fi
@@ -223,10 +244,11 @@ check_health() {
 say "宛先 ${target}:${DEPLOY_SSH_PORT} の $app に、版 $revision を当てます。"
 if [ "$dry_run" -eq 1 ]; then
     say "--dry-run です。SSH は打ちません。"
+    say "初めて置くときは、上書きの後に down します（下は artisan がもうあるときの手順です）。"
 fi
 
 # メンテナンスに入る。前の回からメンテナンスのまま（down のファイルがある）なら was_down を立てる。
-# そのときは途中で落ちても up しない（前の回の migrate が落ちて、DB が半端な見込みがあるため）。
+# そのときは途中で落ちても up しない（前の回の上書きか migrate が落ちて、コードか DB が半端な見込みがあるため）。
 enter_maintenance() {
     local rc=0
     remote "test -f '$app/storage/framework/down'" || rc=$?
@@ -262,6 +284,7 @@ case "$rc" in
 esac
 
 say "3. 成果物を一時フォルダ $release に送ります。"
+release_made=1
 remote_in "rm -rf '$release' && mkdir -p '$release' && tar -xzf - -C '$release' && test -f '$release/REVISION'" <"$artifact"
 
 if [ "$first" -eq 0 ]; then
@@ -276,16 +299,44 @@ if [ "$first" -eq 0 ]; then
 
     say "5. 動いている artisan（hirutasu:*・queue:work）が止まるのを待ちます（最大 ${WAIT_SECONDS} 秒）。"
     artisan queue:restart
-    # 自分の ps と grep の行に当たらない形の正規表現にしてある（.? の後ろが空白でないため）
-    if ! remote "n=0; while ps -u \"\$(id -u)\" -o args= | grep -Eq 'artisan.?[[:space:]]+(hirutasu:|queue:work)'; do n=\$((n + ${WAIT_INTERVAL})); if [ \"\$n\" -gt ${WAIT_SECONDS} ]; then exit 1; fi; sleep ${WAIT_INTERVAL}; done"; then
-        echo "!! ${WAIT_SECONDS} 秒待っても止まりませんでした。上書きせずに中止します。" >&2
-        exit 1
-    fi
+    # 自分の ps と grep の行に当たらない形の正規表現にしてある（.? の後ろが空白でないため）。
+    # ps が落ちたか何も返さないときは、確かめられないので 3 で抜ける（動いていないと見なさない）。
+    # 待ちきれなければ 1
+    ps_now="out=\$(ps -u \"\$(id -u)\" -o args=) && [ -n \"\$out\" ] || exit 3"
+    wait_rc=0
+    remote "${ps_now}; n=0; while printf '%s\\n' \"\$out\" | grep -Eq 'artisan.?[[:space:]]+(hirutasu:|queue:work)'; do n=\$((n + ${WAIT_INTERVAL})); if [ \"\$n\" -gt ${WAIT_SECONDS} ]; then exit 1; fi; sleep ${WAIT_INTERVAL}; ${ps_now}; done" || wait_rc=$?
+    case "$wait_rc" in
+        0) ;;
+        1)
+            echo "!! ${WAIT_SECONDS} 秒待っても止まりませんでした。上書きせずに中止します。" >&2
+            exit 1
+            ;;
+        3)
+            echo "!! プロセスを確かめられない（ps が動かない）ので、上書きせずに中止します。" >&2
+            exit 1
+            ;;
+        *)
+            echo "!! 待ちの確かめが落ちました（終了コード $wait_rc）。上書きせずに中止します。" >&2
+            exit 1
+            ;;
+    esac
 else
     say "4・5. 初めて置くので、メンテナンスと待ちは上書きの後にします。"
+    # DEPLOY_APP_DIR の打ち間違いで、ホームや ~/web を --delete で消さないため。
+    # 上書き先は「無い」か「中身が .env・storage・public だけ」でなければ止める（public の中は問わない）。
+    # 知らない物があれば 1 で抜け、その名前を出す
+    say "上書き先が空か（.env・storage・public だけか）を確かめます。"
+    guard_rc=0
+    remote "if [ ! -e '$app' ] && [ ! -L '$app' ]; then exit 0; fi; [ -d '$app' ] || exit 1; extra=\$(cd '$app' && find . -mindepth 1 -maxdepth 1 ! -name .env ! -name storage ! -name public) || exit 1; [ -z \"\$extra\" ] && exit 0; printf '%s\\n' \"\$extra\" | head -n 20 >&2; exit 1" || guard_rc=$?
+    if [ "$guard_rc" -ne 0 ]; then
+        echo "!! 上書き先 $app に .env・storage・public のほかの物があります（または確かめられませんでした・終了コード $guard_rc）。" >&2
+        echo "   DEPLOY_APP_DIR が合っているかを見てください。上書きせずに止めます。" >&2
+        exit 1
+    fi
 fi
 
 say "6. 上書きします（.env と storage/ は除く・消さない）。"
+overwriting=1
 remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' '$release/' '$app/'"
 
 if [ "$first" -eq 1 ]; then
@@ -309,8 +360,10 @@ artisan view:cache
 say "9. メンテナンスを解きます。"
 artisan up
 is_down=0
+overwriting=0
 
 remote "rm -rf '$release'"
+release_made=0
 
 say "10. /health の版を確かめます。"
 check_health

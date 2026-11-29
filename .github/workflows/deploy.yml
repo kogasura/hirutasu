@@ -4,14 +4,9 @@
 # 国外の IP から SSH で入れないとき（C-3）は、手元の PC から同じスクリプトを流す（docs/ops/deploy.md）。
 name: Deploy
 
+# 出すコミットは「Use workflow from」で選んだ物（github.sha）だけで決める。入力は持たない
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        description: 出す ref（「Use workflow from」と同じ物を選ぶ）
-        required: true
-        default: main
-        type: string
 
 # 読むだけ。書き込みの権限は渡さない
 permissions:
@@ -40,30 +35,17 @@ jobs:
     # 成果物を作る数分＋待ち（最大 3 分）＋上書きと migrate
     timeout-minutes: 20
     steps:
-      # 検査（ci.yml）は「Use workflow from」で選んだコミットを調べる。
-      # 調べていないコミットを出さないため、入力の ref がそれと同じコミットかを確かめる
-      - name: コードを取る（入力の ref）
+      # 検査（ci.yml）と同じく、「Use workflow from」で選んだコミット（github.sha）を取る
+      - name: コードを取る
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
-
-      - name: 検査したコミットと同じか確かめる
-        env:
-          CHECKED_SHA: ${{ github.sha }}
-          INPUT_REF: ${{ inputs.ref }}
-        run: |
-          head_sha="$(git rev-parse HEAD)"
-          if [ "$head_sha" != "$CHECKED_SHA" ]; then
-            echo "入力の ref（$INPUT_REF）は、検査したコミットと違います。"
-            echo "検査した版: $CHECKED_SHA・入力の版: $head_sha"
-            echo "「Use workflow from」で同じ ref を選んで、起こし直してください。"
-            exit 1
-          fi
 
       # build.sh が入れ物（compose.yaml の app）を組み立てて composer install を流す
       - name: 成果物を作る
-        run: scripts/deploy/build.sh "$(git rev-parse HEAD)" "$RUNNER_TEMP/hirutasu.tar.gz"
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+        run: scripts/deploy/build.sh "$DEPLOY_SHA" "$RUNNER_TEMP/hirutasu.tar.gz"
 
       # 鍵と known_hosts は Secrets から一時ファイルに書く（umask 077 で権限 600）。値はログに出さない
       - name: SSH の鍵を置く

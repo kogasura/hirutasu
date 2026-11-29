@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # scripts/deploy/build.sh と deploy.sh の試験。
 #
-# 本番にも SSH にも触らない。ssh・curl・sleep・docker は、一時フォルダに置いた偽物を PATH の頭に置いて差し替える。
-# 偽物の ssh は、受けたコマンドを記録して 0 を返す（FAKE_SSH_FAIL に当たるコマンドだけ FAKE_SSH_RC で落ちる）。
+# 本番にも SSH にも触らない。ssh・curl・sleep・docker・ps は、一時フォルダに置いた偽物を PATH の頭に置いて差し替える。
+# 偽物の ssh は、受けたコマンドを記録して 0 を返す（FAKE_SSH_FAIL に当たるコマンドだけ FAKE_SSH_RC で落ちる。
+# FAKE_SSH_FAIL_NTH を渡すと、当たる N 回目から落ちる）。
 # storage/framework/down があるかの問いには、FAKE_SSH_DOWN=1 のときだけ 0（もう down）を返す。
+# FAKE_SSH_EXEC に当たるコマンドは、手元の bash で本当に流す（待ちと初回の守りの中身を確かめるため）。
+# 偽物の ps は FAKE_PS_OUT を出す。FAKE_PS_FAIL_FROM を渡すと、その回から非 0 で落ちる。
 #
 # 実行: bash tests/deploy/test-deploy.sh
 
@@ -19,6 +22,7 @@ trap 'rm -rf "$TMP"' EXIT
 FAKE="$TMP/bin"
 mkdir -p "$FAKE"
 export SSH_LOG="$TMP/ssh.log" SSH_ARGS_LOG="$TMP/ssh-args.log" DOCKER_LOG="$TMP/docker.log"
+export FAIL_COUNT="$TMP/fail-count" PS_COUNT="$TMP/ps-count"
 
 cat >"$FAKE/ssh" <<'EOF'
 #!/usr/bin/env bash
@@ -27,7 +31,15 @@ printf '%s\n' "$cmd" >>"$SSH_LOG"
 printf '%s\n' "$*" >>"$SSH_ARGS_LOG"
 case "$cmd" in *"tar -xzf -"*) cat >/dev/null ;; esac
 if [ -n "${FAKE_SSH_FAIL:-}" ] && [[ "$cmd" == *"$FAKE_SSH_FAIL"* ]]; then
-    exit "${FAKE_SSH_RC:-1}"
+    n=$(($(cat "$FAIL_COUNT" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$FAIL_COUNT"
+    if [ "$n" -ge "${FAKE_SSH_FAIL_NTH:-1}" ]; then
+        exit "${FAKE_SSH_RC:-1}"
+    fi
+fi
+if [ -n "${FAKE_SSH_EXEC:-}" ] && [[ "$cmd" == *"$FAKE_SSH_EXEC"* ]]; then
+    bash -c "$cmd"
+    exit
 fi
 if [[ "$cmd" == "test -f "*"/storage/framework/down'" ]] && [ "${FAKE_SSH_DOWN:-0}" != 1 ]; then
     exit 1
@@ -47,6 +59,16 @@ printf '%s' "${FAKE_CURL_CODE:-200}"
 EOF
 
 printf '#!/usr/bin/env bash\nexit 0\n' >"$FAKE/sleep"
+
+cat >"$FAKE/ps" <<'EOF'
+#!/usr/bin/env bash
+n=$(($(cat "$PS_COUNT" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$PS_COUNT"
+if [ -n "${FAKE_PS_FAIL_FROM:-}" ] && [ "$n" -ge "$FAKE_PS_FAIL_FROM" ]; then
+    exit 1
+fi
+printf '%s\n' "${FAKE_PS_OUT-bash}"
+EOF
 
 # docker compose run の -v <一時フォルダ>:/build に、composer install の代わりに vendor/autoload.php を置く
 cat >"$FAKE/docker" <<'EOF'
@@ -85,13 +107,14 @@ set_env() {
     export DEPLOY_APP_DIR=/home/u/web/hirutasu
     export DEPLOY_PHP=/usr/local/php/8.5/bin/php
     export APP_URL=https://hirutasu.example.test
-    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_DOWN FAKE_CURL_BODY FAKE_CURL_CODE
+    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_DOWN FAKE_SSH_EXEC FAKE_PS_OUT FAKE_PS_FAIL_FROM FAKE_CURL_BODY FAKE_CURL_CODE
 }
 
 # run_deploy <引数…>: 出力を $OUT、終了コードを $RC に入れる。ssh の記録は毎回空にする
 run_deploy() {
     : >"$SSH_LOG"
     : >"$SSH_ARGS_LOG"
+    rm -f "$FAIL_COUNT" "$PS_COUNT"
     OUT="$(bash "$DEPLOY" "$@" 2>&1)"
     RC=$?
 }
@@ -157,6 +180,7 @@ set_env
 run_deploy --dry-run "$ART"
 if [ "$RC" -eq 0 ]; then ok; else ng "--dry-run が落ちた（rc=$RC）" "$OUT"; fi
 if [ ! -s "$SSH_LOG" ]; then ok; else ng "--dry-run なのに ssh を呼んだ"; fi
+if grep -qF "初めて置くときは、上書きの後に down します" <<<"$OUT"; then ok; else ng "--dry-run に初めて置くときの注記が無い" "$OUT"; fi
 
 steps=(
     "tar -xzf - -C '/home/u/web/hirutasu-release-$REV'"
@@ -248,28 +272,73 @@ run_deploy "$ART"
 if [ "$RC" -eq 0 ] && grep -qF "404" <<<"$OUT"; then ok; else ng "/health が 404 なら警告だけのはず（rc=$RC）" "$OUT"; fi
 
 # ── 落ちたとき ──────────────────────────────────────────────────────
-# fail_at <落とすコマンド> [終了コード] [1 なら前から down] : 落として、記録を $SSH_LOG に残す
+# fail_at <落とすコマンド> [終了コード] [1 なら前から down] [N 回目から落とす] : 落として、記録を $SSH_LOG に残す
 fail_at() {
     set_env
     export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
-    export FAKE_SSH_FAIL="$1" FAKE_SSH_RC="${2:-1}" FAKE_SSH_DOWN="${3:-0}"
+    export FAKE_SSH_FAIL="$1" FAKE_SSH_RC="${2:-1}" FAKE_SSH_DOWN="${3:-0}" FAKE_SSH_FAIL_NTH="${4:-1}"
     run_deploy "$ART"
 }
-last_is_up() { [[ "$(tail -n 1 "$SSH_LOG")" == *"artisan up" ]]; }
+did_up() { grep -qE "artisan up$" "$SSH_LOG"; }
+release_rm="rm -rf '/home/u/web/hirutasu-release-$REV'"
+# 落ちたときも、一時フォルダを最後に消す
+release_removed() { [ "$(tail -n 1 "$SSH_LOG")" = "$release_rm" ]; }
 
 # migrate が落ちたら up しない
 fail_at "artisan migrate --force"
-if [ "$RC" -ne 0 ] && ! grep -qF "artisan up" "$SSH_LOG" && grep -qF "migrate:status" <<<"$OUT" && grep -qF "migrate:rollback" <<<"$OUT"; then ok; else ng "migrate が落ちたのに up した・手順を出していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+if [ "$RC" -ne 0 ] && ! did_up && grep -qF "migrate:status" <<<"$OUT" && grep -qF "migrate:rollback" <<<"$OUT"; then ok; else ng "migrate が落ちたのに up した・手順を出していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+if release_removed; then ok; else ng "migrate が落ちたとき、一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
 
 # 待ちきれなければ、上書きせずに up して非 0
 fail_at "ps -u"
-if [ "$RC" -ne 0 ] && last_is_up && ! grep -qF "rsync" "$SSH_LOG"; then ok; else ng "待ちきれないとき、上書きせずに up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+if [ "$RC" -ne 0 ] && did_up && ! grep -qF "rsync" "$SSH_LOG"; then ok; else ng "待ちきれないとき、上書きせずに up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 
-# down の後の段で落ちたら up して非 0
-for step in "bootstrap/cache/config.php" "artisan config:cache" "artisan queue:restart" "rsync -a" "bootstrap/cache/*.php" "artisan route:cache" "artisan view:cache"; do
+# 上書きの前の段で落ちたら up して非 0。一時フォルダも消す
+for step in "bootstrap/cache/config.php" "artisan config:cache" "artisan queue:restart"; do
     fail_at "$step"
-    if [ "$RC" -ne 0 ] && last_is_up; then ok; else ng "「$step」で落ちたのに up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+    if [ "$RC" -ne 0 ] && did_up && ! grep -qF "rsync" "$SSH_LOG"; then ok; else ng "上書きの前の「$step」で落ちたのに up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+    if release_removed; then ok; else ng "「$step」で落ちたとき、一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
 done
+
+# 上書きを始めた後の段で落ちたら up しない。見る物と、直してから up することを出す。一時フォルダは消す
+# config:cache は上書きの前にも 1 回あるので、2 回目（上書きの後）で落とす
+for spec in "rsync -a:1" "bootstrap/cache/*.php:1" "artisan config:cache:2" "artisan route:cache:1" "artisan view:cache:1"; do
+    step="${spec%:*}"
+    fail_at "$step" 1 0 "${spec##*:}"
+    if [ "$RC" -ne 0 ] && grep -qF "rsync -a" "$SSH_LOG" && ! did_up && grep -qF "上書きを始めた後で落ちました" <<<"$OUT" && grep -qF "storage/logs/" <<<"$OUT" && grep -qF "migrate:status" <<<"$OUT" && grep -qF "artisan up を打つ" <<<"$OUT"; then ok; else ng "上書きの後の「$step」で落ちて up した・手順を出していない（rc=$RC）" "$OUT"; fi
+    if release_removed; then ok; else ng "「$step」で落ちたとき、一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
+done
+
+# 送る段で落ちても、一時フォルダを消す
+fail_at "tar -xzf -"
+if release_removed; then ok; else ng "送る段で落ちたとき、一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
+
+# ── 待ちの中身を本当に流す（偽物の ps）──────────────────────────────
+# wait_with <説明> <期待: ok / busy / noproc> : 待ちの ssh だけ手元の bash で流す
+wait_with() {
+    local what="$1" want="$2"
+    FAKE_SSH_EXEC="ps -u" run_deploy "$ART"
+    case "$want" in
+        ok)
+            if [ "$RC" -eq 0 ] && grep -qF "rsync -a" "$SSH_LOG"; then ok; else ng "$what: 止まっているのに先へ進まない（rc=$RC）" "$OUT"; fi
+            ;;
+        busy)
+            if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && did_up && grep -qF "180 秒待っても" <<<"$OUT"; then ok; else ng "$what: 待ちきれないのに上書きした・up していない（rc=$RC）" "$OUT"; fi
+            ;;
+        noproc)
+            if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && did_up && grep -qF "プロセスを確かめられない" <<<"$OUT"; then ok; else ng "$what: ps が動かないのに上書きした・up していない（rc=$RC）" "$OUT"; fi
+            ;;
+    esac
+}
+set_env
+export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+wait_with "ps に artisan が無い" ok
+FAKE_PS_OUT="/usr/local/php/8.5/bin/php artisan queue:work --stop-when-empty" wait_with "queue:work が動き続ける" busy
+FAKE_PS_FAIL_FROM=1 wait_with "待つ前に ps が落ちる" noproc
+FAKE_PS_OUT="" wait_with "ps が何も返さない" noproc
+# 1 回目は動いているのが見え、ループの中の 2 回目で ps が落ちる
+FAKE_PS_OUT="/usr/local/php/8.5/bin/php artisan hirutasu:close-orders" FAKE_PS_FAIL_FROM=2 wait_with "ループの中で ps が落ちる" noproc
+if [ "$(cat "$PS_COUNT" 2>/dev/null)" = "2" ]; then ok; else ng "ループの中の ps を呼んでいない（ps の回数 $(cat "$PS_COUNT" 2>/dev/null)）"; fi
 
 # 流す前からメンテナンス（前の回の migrate が落ちた）なら、migrate の前の段で落ちても up しない
 for step in "artisan config:cache" "artisan queue:restart" "ps -u" "rsync -a"; do
@@ -298,10 +367,49 @@ fail_at "test -f '/home/u/web/hirutasu/artisan'" 1
 unset FAKE_SSH_FAIL
 log="$(cat "$SSH_LOG")"
 OUT="$log"
+n_guard="$(line_of "mindepth")"
 n_rsync="$(line_of "rsync -a")"
 n_down="$(line_of "artisan down")"
 n_migrate="$(line_of "artisan migrate --force")"
-if [ "$RC" -eq 0 ] && ! grep -qF "queue:restart" <<<"$log" && [ "$n_rsync" -gt 0 ] && [ "$n_down" -gt "$n_rsync" ] && [ "$n_migrate" -gt "$n_down" ]; then ok; else ng "初めて置くときの順が違う（rc=$RC）" "$log"; fi
+if [ "$RC" -eq 0 ] && ! grep -qF "queue:restart" <<<"$log" && [ "$n_guard" -gt 0 ] && [ "$n_rsync" -gt "$n_guard" ] && [ "$n_down" -gt "$n_rsync" ] && [ "$n_migrate" -gt "$n_down" ]; then ok; else ng "初めて置くときの順が違う（rc=$RC）" "$log"; fi
+
+# 初めて置くとき、上書きの rsync が落ちても up しない（まだ down もしていない）。一時フォルダは消す
+fail_at "test -f '/home/u/web/hirutasu/artisan'" 1
+export FAKE_SSH_FAIL="rsync -a"
+run_deploy "$ART"
+if [ "$RC" -ne 0 ] && ! did_up && grep -qF "上書きを始めた後で落ちました" <<<"$OUT" && release_removed; then ok; else ng "初めて置くとき、rsync で落ちて up した・一時フォルダを消していない（rc=$RC）" "$OUT"; fi
+
+# 初めて置くときの守りを、手元のフォルダで本当に流す
+# first_guard <説明> <0 なら rsync する・1 なら止める> : $TMP/first/app を上書き先にする
+first_guard() {
+    local what="$1" want="$2"
+    set_env
+    export DEPLOY_APP_DIR="$TMP/first/app" FAKE_SSH_FAIL="/app/artisan'" FAKE_SSH_EXEC="mindepth"
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    run_deploy "$ART"
+    if [ "$want" -eq 0 ]; then
+        if [ "$RC" -eq 0 ] && grep -qF "rsync -a" "$SSH_LOG"; then ok; else ng "$what: 上書きしてよいのに止まった（rc=$RC）" "$OUT"; fi
+    else
+        if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! grep -qF "' artisan " "$SSH_LOG" && grep -qF "DEPLOY_APP_DIR" <<<"$OUT" \
+            && [ "$(tail -n 1 "$SSH_LOG")" = "rm -rf '$TMP/first/app-release-$REV'" ]; then ok; else ng "$what: 知らない物があるのに上書きした・一時フォルダを消していない（rc=$RC）" "$OUT"; fi
+    fi
+}
+rm -rf "$TMP/first" && mkdir -p "$TMP/first"
+first_guard "上書き先が無い" 0
+mkdir -p "$TMP/first/app"
+first_guard "上書き先が空" 0
+mkdir -p "$TMP/first/app/storage/logs" "$TMP/first/app/public/css" && touch "$TMP/first/app/.env" "$TMP/first/app/public/index.php" "$TMP/first/app/public/css/a.css"
+first_guard "上書き先が .env・storage・public だけ" 0
+touch "$TMP/first/app/.bash_history"
+first_guard "上書き先に隠しファイルがある" 1
+if grep -qF "./.bash_history" <<<"$OUT"; then ok; else ng "知らない物の名前を出していない" "$OUT"; fi
+rm "$TMP/first/app/.bash_history" && mkdir "$TMP/first/app/web"
+first_guard "上書き先に知らないフォルダがある" 1
+rm -rf "$TMP/first/app" && touch "$TMP/first/app"
+first_guard "上書き先がファイル" 1
+rm -f "$TMP/first/app" && ln -s "$TMP/first/nowhere" "$TMP/first/app"
+first_guard "上書き先が壊れたリンク" 1
+rm -f "$TMP/first/app"
 
 # ── build.sh ────────────────────────────────────────────────────────
 # 使い捨てのリポジトリに build.sh を置いて流す（このリポジトリの履歴は使わない）

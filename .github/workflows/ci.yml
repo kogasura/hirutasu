@@ -1,4 +1,4 @@
-# PR ごとと main への push で、秘密の検出 → 整形 → 静的解析 → テストを回す。
+# PR ごとと main への push で、秘密の検出 → デプロイのスクリプトの試験 → 整形 → 静的解析 → テストを回す。
 # 手元と同じ入れ物（compose.yaml の app と db）で回す。
 # GitHub の service container は使わない（MySQL に --default-time-zone=+09:00 を渡せないため）。
 # job は 1 つにまとめる（Actions の分数は job ごとに 1 分単位で切り上げるため）。
@@ -51,6 +51,20 @@ jobs:
           if grep -q ' 0 commits scanned\.' "$RUNNER_TEMP/gitleaks.log"; then
             echo "gitleaks が履歴を 1 つも読めなかった"
             exit 1
+          fi
+
+      # PHP の検査より速く落ちるので先に回す。本番にも SSH にも触らない（偽物の ssh を使う）
+      - name: デプロイのスクリプトの試験
+        run: bash tests/deploy/test-deploy.sh
+
+      # runner に shellcheck が無ければ、版を固定した入れ物で回す
+      - name: デプロイのスクリプトの静的検査（shellcheck）
+        run: |
+          if command -v shellcheck >/dev/null; then
+            shellcheck --version
+            shellcheck scripts/deploy/*.sh tests/deploy/*.sh
+          else
+            docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb scripts/deploy/*.sh tests/deploy/*.sh
           fi
 
       - name: .env を作る

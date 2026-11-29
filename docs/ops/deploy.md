@@ -13,7 +13,7 @@
 ## Actions から出す
 
 1. GitHub の Actions → 「Deploy」→「Run workflow」。
-2. 「Use workflow from」と入力の `ref` に、同じ物を選ぶ（既定は両方 `main`）。違うと止まる（検査していないコミットを出さないため）。
+2. 「Use workflow from」で出すブランチかタグを選ぶ（既定は `main`）。そのコミットを検査して、同じコミットを出す。
 3. 1 つ目の job で CI と同じ検査を回す。通れば 2 つ目の job で成果物を作って当てる。
 4. 最後に `/health` の `revision` が出したコミットと同じかを見る。緑なら終わり。
 5. 変えた画面を本番で 1 回見る（§9-10）。
@@ -97,7 +97,7 @@ gh variable set DEPLOY_SSH_PORT --body 2222
      storage/framework/sessions storage/framework/views storage/logs
    ```
 
-3. 上の手順でデプロイを流す。`deploy.sh` は、まだ `artisan` が無ければ、上書きしてから `down` する。最初の migrate はその中で当たる（`.env` の ★ のキーがそろっていないと止まる）。終わったら `/usr/local/php/8.5/bin/php artisan migrate:status` で全部 `Ran` かを見る。
+3. 上の手順でデプロイを流す。`deploy.sh` は、まだ `artisan` が無ければ、上書き先が空か `.env`・`storage`・`public` だけかを確かめ（ほかの物があれば上書きせずに止まる）、上書きしてから `down` する。最初の migrate はその中で当たる（`.env` の ★ のキーがそろっていないと止まる）。終わったら `/usr/local/php/8.5/bin/php artisan migrate:status` で全部 `Ran` かを見る。
 4. cron の登録は別の PR で書く。
 
 ## 止まったとき
@@ -106,13 +106,15 @@ gh variable set DEPLOY_SSH_PORT --body 2222
 
 | 様子 | すること |
 |---|---|
-| メンテナンスのまま（画面が 503） | `/usr/local/php/8.5/bin/php artisan up` |
+| 上書きの前（送る・待ち・`queue:restart`）で落ちた | `deploy.sh` が上書きせずに `up` している。出力を見て、直してから出し直す |
 | 動いている処理が 3 分で終わらなかった | `deploy.sh` が上書きせずに `up` している。少し待って出し直す |
-| migrate が落ちた | `deploy.sh` は `up` しない（新しいコードと半端な DB の組で開けない）。下を見る |
+| プロセスを確かめられない（`ps` が動かない） | `deploy.sh` が上書きせずに `up` している。サーバーで `ps -u "$(id -u)" -o args=` が動くかを見る |
+| 上書きを始めた後（rsync・キャッシュ・migrate）で落ちた | `deploy.sh` は `up` しない（前と新しいコードが混ざった形や、半端な DB の組で開けない）。下を見る |
+| 初めて置くとき、上書き先に知らない物がある | `DEPLOY_APP_DIR` が合っているかを見る。上書きはしていない |
 | `/health` が 404（警告だけ） | `/health` がまだ無い。版は確かめていないので、変えた画面を見て確かめる |
 | `/health` の `revision` が違う | OPcache が古いコードを持っている見込み（C-14）。数秒おいて `curl -sS <APP_URL>/health` を見直す。直らなければ止めて考え直す |
 
-migrate が落ちたとき:
+上書きを始めた後で落ちたとき（migrate が落ちたときも）:
 
 - 見る物: 出力のエラー・`/usr/local/php/8.5/bin/php artisan migrate:status`（どこまで当たったか）・`storage/logs/laravel-<日付>.log`。
 - 起動の確かめで止まったときは、`.env` を直したら `cd ~/web/hirutasu && /usr/local/php/8.5/bin/php artisan config:cache` を流してから出し直す。
@@ -123,5 +125,5 @@ migrate が落ちたとき:
 
 前の版に戻すときは、前のコミットで同じ手順を流す。migration は戻さない（Expand-Contract で、前の版のコードも新しい DB で動く形にしてある・§16-3）。
 
-- Actions から戻すときは、前のコミットにタグかブランチを付けて、それを「Use workflow from」と `ref` の両方に選ぶ。
+- Actions から戻すときは、前のコミットにタグかブランチを付けて、それを「Use workflow from」に選ぶ。
 - `deploy.yml` と `scripts/deploy/` が入る前のコミットは、手元から `scripts/deploy/build.sh <前のコミット> <出力>` で作って `deploy.sh` で当てる（今の作業ツリーの `build.sh` はどのコミットでも作れる）。
