@@ -13,6 +13,8 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\RateLimiter;
 use LogicException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Throwable;
 
 /**
  * 店の登録の入口（設計書 §11-4 の 1〜4・§6-2 K-1）。
@@ -56,7 +58,7 @@ final class SignupController extends Controller
     /**
      * メールごとの数え（signup_email）を 1 つ進める。上限の内なら true、超えていれば false（数えは進めない）。
      * 決まり（回数とキー）は RateLimits の名前の物をそのまま使う。超えても 429 にせず、呼ぶ側が黙って送らない。
-     * cache に書けないときは例外のまま落ちる（数えずに送ることはしない）。
+     * cache に書けないときは 503 で断る（数えずに送ることはしない）。throttle の middleware（FailClosedThrottleRequests）とそろえる。
      */
     private function countEmail(SignupRequest $request): bool
     {
@@ -69,11 +71,17 @@ final class SignupController extends Controller
 
         $key = self::EMAIL_LIMIT.':'.$limit->key;
 
-        if (RateLimiter::tooManyAttempts($key, $limit->maxAttempts)) {
-            return false;
-        }
+        try {
+            if (RateLimiter::tooManyAttempts($key, $limit->maxAttempts)) {
+                return false;
+            }
 
-        RateLimiter::hit($key, $limit->decaySeconds);
+            RateLimiter::hit($key, $limit->decaySeconds);
+        } catch (Throwable $e) {
+            report($e);
+
+            throw new HttpException(503, '回数を数えられないので断りました。', $e);
+        }
 
         return true;
     }

@@ -10,13 +10,19 @@ use App\Models\KitchenAccount;
 use App\Models\KitchenSignup;
 use App\Models\Operator;
 use App\Support\Crypto\Tokens;
+use App\Support\RateLimits;
 use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -109,6 +115,15 @@ describe('画面', function (): void {
             ->assertSee('Resend')
             ->assertSee(signupTestVersion());
     });
+
+    it('同意の文の版は空でなく、consent_version の列の長さに収まる', function (string $table): void {
+        $column = collect(Schema::getColumns($table))->firstWhere('name', 'consent_version');
+        assert(is_array($column) && is_string($column['type']));
+        expect(preg_match('/\Avarchar\((\d+)\)\z/', $column['type'], $m))->toBe(1);
+
+        expect(signupTestVersion())->not->toBe('')
+            ->and(mb_strlen(signupTestVersion()))->toBeLessThanOrEqual((int) $m[1]);
+    })->with(['kitchen_signups', 'kitchen_accounts']);
 });
 
 describe('入力', function (): void {
@@ -193,6 +208,13 @@ describe('入力', function (): void {
         Queue::assertPushed(ProcessKitchenSignup::class, fn (ProcessKitchenSignup $job): bool => $job->email === 'shop@example.jp'
             && $job->consentVersion === signupTestVersion()
             && $job->consentAt->equalTo($now));
+    });
+
+    it('一時の失敗で登録を落とさないよう、QueuedMailable と同じ回数と間で試し直す', function (): void {
+        signupTestPost($this, ['email' => 'shop@example.jp', 'consent' => '1'])->assertRedirect('/kitchen/signup/sent');
+
+        Queue::assertPushed(ProcessKitchenSignup::class, fn (ProcessKitchenSignup $job): bool => $job->tries === 3
+            && $job->backoff === 60);
     });
 });
 
@@ -403,5 +425,35 @@ describe('レート制限', function (): void {
             ->assertSee('回数が多すぎます');
 
         Queue::assertPushed(ProcessKitchenSignup::class, 2);
+    });
+
+    it('signup_email を数えられない（cache が落ちた）ときは 503 で断り、積まない', function (): void {
+        Exceptions::fake();
+
+        // signup_email の数えのキーだけ、読むと落ちる cache（signup_ip・signup_global の middleware は通す）
+        $store = new class extends ArrayStore
+        {
+            public function get($key): mixed
+            {
+                if (is_string($key) && str_starts_with($key, 'signup_email:')) {
+                    throw new RuntimeException('テストのための cache の失敗です。');
+                }
+
+                return parent::get($key);
+            }
+        };
+        Cache::extend('signup_flaky', fn () => Cache::repository($store));
+        config([
+            'cache.stores.signup_flaky' => ['driver' => 'signup_flaky'],
+            'cache.limiter' => 'signup_flaky',
+        ]);
+        app()->forgetInstance(Illuminate\Cache\RateLimiter::class);
+        RateLimiter::clearResolvedInstance(Illuminate\Cache\RateLimiter::class);
+        RateLimits::define();
+
+        signupTestPost($this, ['email' => 'shop@example.jp', 'consent' => '1'])->assertStatus(503);
+
+        Queue::assertNothingPushed();
+        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'テストのための cache の失敗です。');
     });
 });

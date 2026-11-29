@@ -19,6 +19,21 @@ final class ProcessKitchenSignup implements ShouldBeEncrypted, ShouldQueue
     use Queueable;
 
     /**
+     * 試す回数（最初の 1 回を含めて 3 回）。QueuedMailable とそろえる。
+     * 返事はもう返したので、一時の失敗で黙って登録を落とさないよう、時間をおいて試し直す。
+     *
+     * @var int
+     */
+    public $tries = 3;
+
+    /**
+     * 次に試すまでの秒数。
+     *
+     * @var int
+     */
+    public $backoff = 60;
+
+    /**
      * @param  string  $email  小文字にそろえたメール（SignupRequest で確かめた物）
      * @param  string  $consentVersion  同意した文の版
      * @param  CarbonImmutable  $consentAt  同意のチェックを送った時刻
