@@ -3,6 +3,7 @@
 #
 # 本番にも SSH にも触らない。ssh・curl・sleep・docker は、一時フォルダに置いた偽物を PATH の頭に置いて差し替える。
 # 偽物の ssh は、受けたコマンドを記録して 0 を返す（FAKE_SSH_FAIL に当たるコマンドだけ FAKE_SSH_RC で落ちる）。
+# storage/framework/down があるかの問いには、FAKE_SSH_DOWN=1 のときだけ 0（もう down）を返す。
 #
 # 実行: bash tests/deploy/test-deploy.sh
 
@@ -27,6 +28,9 @@ printf '%s\n' "$*" >>"$SSH_ARGS_LOG"
 case "$cmd" in *"tar -xzf -"*) cat >/dev/null ;; esac
 if [ -n "${FAKE_SSH_FAIL:-}" ] && [[ "$cmd" == *"$FAKE_SSH_FAIL"* ]]; then
     exit "${FAKE_SSH_RC:-1}"
+fi
+if [[ "$cmd" == "test -f "*"/storage/framework/down'" ]] && [ "${FAKE_SSH_DOWN:-0}" != 1 ]; then
+    exit 1
 fi
 exit 0
 EOF
@@ -81,7 +85,7 @@ set_env() {
     export DEPLOY_APP_DIR=/home/u/web/hirutasu
     export DEPLOY_PHP=/usr/local/php/8.5/bin/php
     export APP_URL=https://hirutasu.example.test
-    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_CURL_BODY FAKE_CURL_CODE
+    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_DOWN FAKE_CURL_BODY FAKE_CURL_CODE
 }
 
 # run_deploy <引数…>: 出力を $OUT、終了コードを $RC に入れる。ssh の記録は毎回空にする
@@ -97,6 +101,13 @@ line_of() {
     local n
     n="$(printf '%s\n' "$OUT" | grep -nF -- "$1" | head -n 1 | cut -d: -f1)"
     echo "${n:-0}"
+}
+
+# line_after <行> <固定の文字列>: <行> より後で最初に出る行の番号（無ければ 0）
+line_after() {
+    local n
+    n="$(printf '%s\n' "$OUT" | tail -n +"$(($1 + 1))" | grep -nF -- "$2" | head -n 1 | cut -d: -f1)"
+    if [ -n "$n" ]; then echo $(($1 + n)); else echo 0; fi
 }
 
 # ── 宛先の env が 1 つでも無ければ、SSH を打つ前に非 0 ─────────────────
@@ -150,6 +161,8 @@ if [ ! -s "$SSH_LOG" ]; then ok; else ng "--dry-run なのに ssh を呼んだ";
 steps=(
     "tar -xzf - -C '/home/u/web/hirutasu-release-$REV'"
     "artisan down"
+    "rm -f '/home/u/web/hirutasu'/bootstrap/cache/config.php"
+    "artisan config:cache"
     "artisan queue:restart"
     "ps -u"
     "rsync -a --delete"
@@ -164,7 +177,7 @@ steps=(
 prev=0
 prev_step="(初め)"
 for s in "${steps[@]}"; do
-    n="$(line_of "$s")"
+    n="$(line_after "$prev" "$s")"
     if [ "$n" -gt "$prev" ]; then ok; else ng "順が違う: 「$s」（行 $n）が「$prev_step」（行 $prev）の後に無い" "$OUT"; fi
     prev="$n"
     prev_step="$s"
@@ -206,22 +219,16 @@ for want in "-p 2222" "BatchMode=yes" "StrictHostKeyChecking=yes" "deploy-user@s
     if grep -qF -- "$want" <<<"$args"; then ok; else ng "ssh の引数に $want が無い" "$args"; fi
 done
 
-# 鍵と known_hosts のファイルを渡したとき
-touch "$TMP/key" "$TMP/known"
+# 鍵と known_hosts のファイルを渡したとき（鍵の中身は出力に出さない・パスだけを渡す）
+echo SECRET-KEY-BODY >"$TMP/key"
+touch "$TMP/known"
 export DEPLOY_SSH_KEY_FILE="$TMP/key" DEPLOY_KNOWN_HOSTS_FILE="$TMP/known"
 run_deploy "$ART"
 args="$(head -n 1 "$SSH_ARGS_LOG")"
-if [ "$RC" -eq 0 ] && grep -qF -- "-i $TMP/key" <<<"$args" && grep -qF -- "UserKnownHostsFile=$TMP/known" <<<"$args"; then ok; else ng "鍵と known_hosts のファイルを使っていない" "$args"; fi
+if [ "$RC" -eq 0 ] && grep -qF -- "-i $TMP/key" <<<"$args" && grep -qF -- "UserKnownHostsFile=$TMP/known" <<<"$args" && ! grep -qF SECRET-KEY-BODY <<<"$OUT"; then ok; else ng "鍵と known_hosts のファイルを使っていない・鍵の中身が出力に出た" "$args"; fi
 export DEPLOY_SSH_KEY_FILE="$TMP/no-such-key"
 run_deploy "$ART"
 if [ "$RC" -ne 0 ] && [ ! -s "$SSH_LOG" ]; then ok; else ng "無い鍵のファイルで止まらない"; fi
-
-# 秘密を出さない: 鍵のファイルの中身は出力に出ない（パスだけを渡す）
-set_env
-echo "SECRET-KEY-BODY" >"$TMP/key"
-export DEPLOY_SSH_KEY_FILE="$TMP/key"
-run_deploy "$ART"
-if ! grep -qF "SECRET-KEY-BODY" <<<"$OUT"; then ok; else ng "鍵の中身が出力に出た"; fi
 
 # ── /health ─────────────────────────────────────────────────────────
 set_env
@@ -241,11 +248,11 @@ run_deploy "$ART"
 if [ "$RC" -eq 0 ] && grep -qF "404" <<<"$OUT"; then ok; else ng "/health が 404 なら警告だけのはず（rc=$RC）" "$OUT"; fi
 
 # ── 落ちたとき ──────────────────────────────────────────────────────
-# fail_at <落とすコマンド> : 落として、記録を $SSH_LOG に残す
+# fail_at <落とすコマンド> [終了コード] [1 なら前から down] : 落として、記録を $SSH_LOG に残す
 fail_at() {
     set_env
     export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
-    export FAKE_SSH_FAIL="$1" FAKE_SSH_RC="${2:-1}"
+    export FAKE_SSH_FAIL="$1" FAKE_SSH_RC="${2:-1}" FAKE_SSH_DOWN="${3:-0}"
     run_deploy "$ART"
 }
 last_is_up() { [[ "$(tail -n 1 "$SSH_LOG")" == *"artisan up" ]]; }
@@ -259,10 +266,24 @@ fail_at "ps -u"
 if [ "$RC" -ne 0 ] && last_is_up && ! grep -qF "rsync" "$SSH_LOG"; then ok; else ng "待ちきれないとき、上書きせずに up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 
 # down の後の段で落ちたら up して非 0
-for step in "artisan queue:restart" "rsync -a" "bootstrap/cache" "artisan config:cache" "artisan route:cache" "artisan view:cache"; do
+for step in "bootstrap/cache/config.php" "artisan config:cache" "artisan queue:restart" "rsync -a" "bootstrap/cache/*.php" "artisan route:cache" "artisan view:cache"; do
     fail_at "$step"
     if [ "$RC" -ne 0 ] && last_is_up; then ok; else ng "「$step」で落ちたのに up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 done
+
+# 流す前からメンテナンス（前の回の migrate が落ちた）なら、migrate の前の段で落ちても up しない
+for step in "artisan config:cache" "artisan queue:restart" "ps -u" "rsync -a"; do
+    fail_at "$step" 1 1
+    if [ "$RC" -ne 0 ] && ! grep -qF "artisan up" "$SSH_LOG" && grep -qF "migrate:status" <<<"$OUT"; then ok; else ng "前から down なのに「$step」で落ちて up した・手順を出していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+done
+# 前から down でも、最後まで行けば up する
+set_env
+export FAKE_SSH_DOWN=1 FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+run_deploy "$ART"
+if [ "$RC" -eq 0 ] && grep -qF "artisan up" "$SSH_LOG"; then ok; else ng "前から down のとき、うまくいっても up していない（rc=$RC）" "$OUT"; fi
+# down かを確かめる SSH が通らなければ、down せずに止める
+fail_at "storage/framework/down" 255
+if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "down かを確かめられないのに先へ進んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 
 # down の前（送る段）で落ちたら、down も up もしない
 fail_at "tar -xzf -"
@@ -308,6 +329,9 @@ OUT="$(bash "$REPO/scripts/deploy/build.sh" HEAD "$TMP/out.tar.gz" 2>&1)"
 RC=$?
 if [ "$RC" -eq 0 ] && [ -f "$TMP/out.tar.gz" ]; then ok; else ng "build.sh が落ちた（rc=$RC）" "$OUT"; fi
 list="$(tar -tzf "$TMP/out.tar.gz" 2>/dev/null)"
+# 成果物の ./ は 755（rsync -a がアプリのフォルダに写すため）
+top="$(tar -tvzf "$TMP/out.tar.gz" 2>/dev/null | head -n 1)"
+if [[ "$top" == drwxr-xr-x*" ./" ]]; then ok; else ng "成果物の ./ が 755 でない" "$top"; fi
 got_rev="$(tar -xzOf "$TMP/out.tar.gz" ./REVISION 2>/dev/null)"
 if [ "$got_rev" = "$want_rev" ]; then ok; else ng "REVISION が違う（期待 $want_rev・実際 $got_rev）"; fi
 for want in ./artisan ./composer.json ./app/A.php ./vendor/autoload.php ./scripts/deploy/build.sh; do

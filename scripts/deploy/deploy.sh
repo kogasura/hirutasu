@@ -17,11 +17,13 @@
 #   DEPLOY_KNOWN_HOSTS_FILE  known_hosts のファイル
 #
 # 手順:
-#   成果物を一時フォルダに送る → down → queue:restart と待ち（最大 3 分）
+#   成果物を一時フォルダに送る → down → config:cache（今の .env を読み直す）
+#   → queue:restart と待ち（最大 3 分）
 #   → 上書き（.env と storage/ は除く）→ bootstrap/cache を消す → config:cache
 #   → migrate → route:cache・view:cache → up → /health の版を確かめる
 # どこで落ちても、down のままなら up して非 0 で抜ける。
-# ただし migrate が落ちたときは up しない（新しいコードと半端な DB の組で開けない）。
+# ただし migrate が落ちたときと、流す前からメンテナンスだったときは up しない
+# （新しいコードと半端な DB の組で開けない）。
 
 set -euo pipefail
 
@@ -148,6 +150,7 @@ artisan() {
 }
 
 is_down=0
+was_down=0
 migrating=0
 body_file=""
 
@@ -158,12 +161,17 @@ on_exit() {
         rm -f "$body_file"
     fi
     if [ "$rc" -ne 0 ]; then
-        if [ "$migrating" -eq 1 ]; then
+        if [ "$migrating" -eq 1 ] || { [ "$is_down" -eq 1 ] && [ "$was_down" -eq 1 ]; }; then
+            if [ "$migrating" -eq 1 ]; then
+                echo "!! migrate が落ちました。メンテナンスのまま（503）にしてあります。" >&2
+            else
+                echo "!! 流す前からメンテナンスでした（前の回の migrate が落ちた見込み）。メンテナンスのまま（503）にしてあります。" >&2
+            fi
             cat >&2 <<EOF
-!! migrate が落ちました。メンテナンスのまま（503）にしてあります。
    新しいコードと途中の DB の組で開けないためです。
-   1. 出力とサーバーの $app/storage/logs/ の新しいログで、落ちた migration と理由を見る。
-      起動の確かめで止まったときは、出力に出た env のキーを $app/.env で直す。
+   1. 出力とサーバーの $app/storage/logs/ の新しいログで、落ちた所と理由を見る。
+      起動の確かめで止まったときは、出力に出た env のキーを $app/.env で直し、
+      cd '$app' && '$php' artisan config:cache を流す。
    2. cd '$app' && '$php' artisan migrate:status で、どこまで当たったかを見る。
    3. 直した版でこのスクリプトをもう一度流す。migrate:rollback は本番では止めてあり、使えない。
    開けてよいと決めたときだけ、手で cd '$app' && '$php' artisan up を打つ。
@@ -217,6 +225,28 @@ if [ "$dry_run" -eq 1 ]; then
     say "--dry-run です。SSH は打ちません。"
 fi
 
+# メンテナンスに入る。前の回からメンテナンスのまま（down のファイルがある）なら was_down を立てる。
+# そのときは途中で落ちても up しない（前の回の migrate が落ちて、DB が半端な見込みがあるため）。
+enter_maintenance() {
+    local rc=0
+    remote "test -f '$app/storage/framework/down'" || rc=$?
+    # --dry-run では「down でない」として進める
+    [ "$dry_run" -eq 0 ] || rc=1
+    case "$rc" in
+        0)
+            was_down=1
+            echo "?? 流す前からメンテナンスです。途中で落ちても up しません。"
+            ;;
+        1) ;;
+        *)
+            echo "!! SSH で入れませんでした（終了コード $rc）。" >&2
+            exit 1
+            ;;
+    esac
+    is_down=1
+    artisan down
+}
+
 # 初めて置くときは、まだ artisan が無い（down も待ちもできない）。
 # test の 1 は「無い」、それ以外の非 0 は SSH が通らなかった。
 first=0
@@ -236,8 +266,13 @@ remote_in "rm -rf '$release' && mkdir -p '$release' && tar -xzf - -C '$release' 
 
 if [ "$first" -eq 0 ]; then
     say "4. メンテナンスに入ります。"
-    is_down=1
-    artisan down
+    enter_maintenance
+
+    # 前の回で壊れた .env から作った設定のキャッシュが残っていると、queue:restart が起動の確かめで落ちる。
+    # 消して、今の .env で作り直す
+    say "設定のキャッシュを今の .env で作り直します。"
+    remote "rm -f '$app'/bootstrap/cache/config.php"
+    artisan config:cache
 
     say "5. 動いている artisan（hirutasu:*・queue:work）が止まるのを待ちます（最大 ${WAIT_SECONDS} 秒）。"
     artisan queue:restart
@@ -255,8 +290,7 @@ remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/st
 
 if [ "$first" -eq 1 ]; then
     say "4. メンテナンスに入ります。"
-    is_down=1
-    artisan down
+    enter_maintenance
 fi
 
 say "古い設定のキャッシュを消して、作り直します。"

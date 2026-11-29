@@ -65,7 +65,7 @@ jobs:
       - name: 成果物を作る
         run: scripts/deploy/build.sh "$(git rev-parse HEAD)" "$RUNNER_TEMP/hirutasu.tar.gz"
 
-      # 鍵と known_hosts は Secrets から一時ファイルに書く（権限 600）。値はログに出さない
+      # 鍵と known_hosts は Secrets から一時ファイルに書く（umask 077 で権限 600）。値はログに出さない
       - name: SSH の鍵を置く
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -78,7 +78,6 @@ jobs:
           umask 077
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
-          chmod 600 "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
 
       # 宛先は vars から渡す（秘密ではない）。既定は持たない（無ければ deploy.sh が止める）
       - name: 送って当てる

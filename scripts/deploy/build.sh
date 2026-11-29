@@ -42,6 +42,9 @@ out="$out_dir/$(basename "$out")"
 
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
+# mktemp -d は 700 で作る。tar はこの権限を成果物の ./ に記録し、
+# サーバーの rsync -a がそれをアプリのフォルダに写すので、755 にしておく
+chmod 755 "$stage"
 
 echo "コミット $revision を取り出します。"
 git -C "$root" archive --format=tar "$sha" | tar -x -C "$stage"

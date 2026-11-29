@@ -7,7 +7,7 @@
 
 ## いつ出すか
 
-- 締切の前後 30 分は出さない（D-40）。締めの直前を避け、人の少ない時間に出す。
+- 締めの直前を避け、人の少ない時間に出す（§9-4）。締切の前後 30 分は出さない（出典は未確認）。
 - 止まるのは数分（`down` から `up` まで）。その間は画面も Webhook も cron も止まる。
 
 ## Actions から出す
@@ -115,8 +115,13 @@ gh variable set DEPLOY_SSH_PORT --body 2222
 migrate が落ちたとき:
 
 - 見る物: 出力のエラー・`/usr/local/php/8.5/bin/php artisan migrate:status`（どこまで当たったか）・`storage/logs/laravel-<日付>.log`。
+- 起動の確かめで止まったときは、`.env` を直したら `cd ~/web/hirutasu && /usr/local/php/8.5/bin/php artisan config:cache` を流してから出し直す。
+- 出し直すときも、`deploy.sh` は流す前からメンテナンスだったと見て、途中で落ちても `up` しない。
 - MySQL の DDL はトランザクションに入らない。途中まで当たっていることがある。
 - `migrate:rollback`・`migrate:fresh`・`migrate:reset` は本番では止めてある（使えない）。DB の写しも取っていない（D-36）。
 - 直す migration を足して（やり直しても落ちない形）、もう一度出す。開けるのは、新しいコードがその DB で動くと分かってから。
 
 前の版に戻すときは、前のコミットで同じ手順を流す。migration は戻さない（Expand-Contract で、前の版のコードも新しい DB で動く形にしてある・§16-3）。
+
+- Actions から戻すときは、前のコミットにタグかブランチを付けて、それを「Use workflow from」と `ref` の両方に選ぶ。
+- `deploy.yml` と `scripts/deploy/` が入る前のコミットは、手元から `scripts/deploy/build.sh <前のコミット> <出力>` で作って `deploy.sh` で当てる（今の作業ツリーの `build.sh` はどのコミットでも作れる）。
