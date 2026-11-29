@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Casts\PiiEncrypted;
 use App\Domain\Text\JpText;
+use App\Mail\Kitchen\PasswordResetMail;
 use App\Models\Concerns\GuardsStateColumns;
 use App\Models\Concerns\StoresDatesInUtc;
 use App\Models\Contracts\HasStateColumns;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Mail;
 use LogicException;
 
 /**
@@ -64,6 +66,9 @@ class KitchenAccount extends Authenticatable implements HasStateColumns
     /** PII の暗号文の列。null か暗号文だけを置く */
     private const array ENCRYPTED_COLUMNS = ['owner_name_enc', 'owner_phone_enc'];
 
+    /** 再設定のリンクの開く先。route は routes/public/kitchen-auth.php */
+    private const string RESET_PATH = '/kitchen/reset';
+
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';
 
@@ -74,6 +79,25 @@ class KitchenAccount extends Authenticatable implements HasStateColumns
     public static function emailTaken(string $email): bool
     {
         return static::query()->where('email', JpText::trim($email))->exists();
+    }
+
+    /**
+     * 再設定のリンクのメールをキューに積む（broker の sendResetLink が呼ぶ・設計書 §11-4 の 7）。
+     * Laravel の既定の通知は使わない。リンクは /kitchen/reset?token=…&email=…（broker は token をメールで引く）。
+     * token とリンクはログに出さない。
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        $url = url(self::RESET_PATH).'?'.http_build_query(
+            ['token' => $token, 'email' => $this->email],
+            '',
+            '&',
+            PHP_QUERY_RFC3986,
+        );
+
+        Mail::to($this->email)->queue(new PasswordResetMail($url));
     }
 
     public function stateColumns(): array
