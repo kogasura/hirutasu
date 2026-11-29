@@ -1,0 +1,297 @@
+<section class="hk group" id="g-shop">
+  <style>
+    /* お店の組（接頭辞 shop）。色・字・余白は shared.css の var(--…) だけ */
+
+    /* 欄のまとまり: 箱に入れず、細線と余白で区切る */
+    .hk .shop-sec { display: flex; flex-direction: column; gap: var(--s4); margin: 0; }
+    .hk .shop-sec > .section-label { margin: 0; }
+    .hk .shop-sec + .shop-sec { border-top: 1px solid var(--line); padding-top: var(--s5); }
+    .hk .shop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: var(--tap-lg); }
+    .hk .shop-label-row { display: flex; align-items: center; gap: var(--s2); }
+    .hk .shop-label-row .info { margin: -12px -12px -12px auto; }
+
+    /* 入力の誤り: 触ったあとに欄の下へ（DADS・「＊」で始める） */
+    .hk .shop-field .error { display: none; }
+    .hk .shop-field:has(.input:user-invalid) .error { display: block; }
+    .hk .shop-field:has(.input:user-invalid) .input { border-color: var(--error); }
+
+    /* ⓘ の補足（checkbox で開く） */
+    .hk .shop-tip { display: none; }
+    .hk .shop-field:has(.shop-tip-in:checked) .shop-tip { display: block; }
+    .hk .shop-field:has(.shop-tip-in:focus-visible) .info { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+
+    /* 選ぶ（配達エリア・休みの曜日）: 選ばれている印だけキーカラー */
+    .hk .shop-fs { border: 0; margin: 0; padding: 0; min-width: 0; }
+    .hk .shop-fs > legend { padding: 0; margin-bottom: var(--s2); }
+    .hk .shop-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
+    .hk .shop-chips--days { grid-template-columns: repeat(4, 1fr); }
+    .hk .shop-chip { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--s1); min-height: var(--tap); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); color: var(--text-1); font-size: var(--fs-16); cursor: pointer; transition: background-color var(--dur) var(--ease); }
+    .hk .shop-chip input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+    .hk .shop-chip .ico { display: none; }
+    .hk .shop-chip:has(input:checked) { border-color: var(--key-900); background: var(--key-50); color: var(--key-900); font-weight: 700; }
+    .hk .shop-chip:has(input:checked) .ico { display: block; }
+    .hk .shop-chip:has(input:focus-visible) { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+
+    /* 一覧の行: 行ぜんたいを押せる link にする */
+    .hk .shop-links > li { padding: 0; }
+    .hk .shop-links a { display: flex; align-items: center; gap: var(--s3); flex: 1; min-width: 0; min-height: 64px; padding: var(--s3) var(--s4); color: inherit; text-decoration: none; border-radius: var(--r-card); }
+    .hk .shop-chev { color: var(--text-3); }
+    .hk .shop-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); }
+    .hk .shop-head .section-label { margin: 0; }
+    .hk .shop-tally { font-size: var(--fs-16); color: var(--text-2); }
+    .hk .shop-tally b { font-size: var(--fs-20); font-weight: 700; color: var(--text-1); }
+
+    /* 項目と値の行 */
+    .hk .shop-kv > li { min-height: 56px; }
+    .hk .shop-key { flex: none; font-size: var(--fs-16); color: var(--text-2); }
+    .hk .shop-val { margin-left: auto; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+
+    /* 知らせ */
+    .hk .shop-foot { display: flex; flex-direction: column; gap: var(--s3); margin-top: auto; }
+
+    /* checkbox の状態で出し分ける */
+    .hk .shop-p1:has(.shop-cat:checked) .shop-if-off,
+    .hk .shop-p1:has(.shop-save:not(:checked)) .shop-if-saved,
+    .hk .shop-p3:has(.shop-start:checked) .shop-if-before,
+    .hk .shop-p3:has(.shop-start:not(:checked)) .shop-if-started { display: none; }
+    .hk .shop-p1:has(.shop-save:focus-visible) .shop-save-btn,
+    .hk .shop-p3:has(.shop-start:focus-visible) .shop-start-btn { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+  </style>
+
+  <header class="grp-head">
+    <h2>お店</h2>
+    <p>店の情報を手入れし、5 つそろったらお店を始め、運営に止められたときはここで知る</p>
+  </header>
+
+  <div class="phones">
+
+    <!-- 1. お店の情報 -->
+    <figure class="shot">
+      <div class="phone shop-ph shop-p1">
+        <div class="status" aria-hidden="true"><span>9:41</span><span>100%</span></div>
+        <div class="screen">
+          <input type="checkbox" class="sr shop-save" id="shop-save" aria-label="保存する">
+          <header class="appbar"><h1>お店の情報</h1><span class="shopname">おんたけ弁当</span></header>
+
+          <div class="content">
+            <section class="shop-sec" aria-label="カタログ">
+              <div class="shop-row">
+                <span class="label">カタログ</span>
+                <label class="toggle">
+                  <input type="checkbox" class="shop-cat" id="shop-cat" checked aria-label="カタログに出す">
+                  <span class="track" aria-hidden="true"></span>
+                  <span class="on" aria-hidden="true">出す</span><span class="off" aria-hidden="true">休み</span>
+                </label>
+              </div>
+              <div class="notice notice--quiet shop-if-off" role="status">
+                <span class="grow">カタログを休みにしました</span>
+                <label class="btn btn--text" for="shop-cat">取り消す</label>
+              </div>
+            </section>
+
+            <section class="shop-sec" aria-labelledby="shop-info-h">
+              <h2 class="section-label" id="shop-info-h">お店</h2>
+              <div class="field shop-field">
+                <div class="shop-label-row"><label class="label" for="shop-name">店の名前</label><span class="req">必須</span></div>
+                <input class="input" id="shop-name" type="text" value="おんたけ弁当" required autocomplete="organization" aria-describedby="shop-name-err">
+                <p class="error" id="shop-name-err">＊店の名前を入れてください</p>
+              </div>
+              <div class="field shop-field">
+                <div class="shop-label-row"><label class="label" for="shop-tel">電話</label><span class="req">必須</span></div>
+                <input class="input num" id="shop-tel" type="tel" value="0264-00-1234" required pattern="[0-9\-]{10,13}" autocomplete="tel" aria-describedby="shop-tel-err">
+                <p class="error" id="shop-tel-err">＊数字で入れてください（例: 0264-00-1234）</p>
+              </div>
+              <div class="field shop-field">
+                <div class="shop-label-row">
+                  <label class="label" for="shop-mail">発注を受けるメール</label><span class="req">必須</span>
+                  <label class="info"><input type="checkbox" class="sr shop-tip-in" aria-controls="shop-tip-mail"><span class="sr">発注を受けるメールについて</span><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg></label>
+                </div>
+                <p class="shop-tip tip-box" id="shop-tip-mail">注文が入ると、このメールに届きます</p>
+                <input class="input" id="shop-mail" type="email" value="order@ontake.example" required autocomplete="email" aria-describedby="shop-mail-err">
+                <p class="error" id="shop-mail-err">＊メールの形が違います（例: mise@example.jp）</p>
+              </div>
+            </section>
+
+            <section class="shop-sec" aria-labelledby="shop-deliv-h">
+              <h2 class="section-label" id="shop-deliv-h">お昼の配達</h2>
+              <fieldset class="shop-fs">
+                <legend class="label">配達エリア（木曽町）</legend>
+                <div class="shop-chips">
+                  <label class="shop-chip"><input type="checkbox" name="shop-area" value="福島" checked><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>福島</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-area" value="新開" checked><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>新開</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-area" value="日義" checked><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>日義</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-area" value="三岳" checked><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>三岳</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-area" value="開田"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>開田</label>
+                </div>
+              </fieldset>
+              <fieldset class="shop-fs">
+                <legend class="label">休みの曜日</legend>
+                <div class="shop-chips shop-chips--days">
+                  <label class="shop-chip"><input type="checkbox" name="shop-off" value="日" checked><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>日</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-off" value="月"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>月</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-off" value="火"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>火</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-off" value="水"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>水</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-off" value="木"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>木</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-off" value="金"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>金</label>
+                  <label class="shop-chip"><input type="checkbox" name="shop-off" value="土" checked><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg>土</label>
+                </div>
+              </fieldset>
+            </section>
+
+            <div class="shop-foot">
+              <label class="btn btn--fill shop-save-btn" for="shop-save">保存する</label>
+              <div class="notice shop-if-saved" role="status">
+                <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg>
+                <span class="grow">保存しました</span>
+              </div>
+            </div>
+          </div>
+
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>お店の情報（カタログに出している）</figcaption>
+    </figure>
+
+    <!-- 2. お店の準備（そろっていない） -->
+    <figure class="shot">
+      <div class="phone shop-ph">
+        <div class="status" aria-hidden="true"><span>9:41</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>お店の準備</h1><span class="shopname">おんたけ弁当</span></header>
+
+          <div class="content">
+            <div class="staterow"><span class="state state--open">準備中</span></div>
+
+            <section aria-labelledby="shop-prep-h">
+              <div class="shop-head">
+                <h2 class="section-label" id="shop-prep-h">そろえるもの</h2>
+                <span class="shop-tally"><b class="num">4</b> / 5</span>
+              </div>
+              <ul class="list shop-links">
+                <li><a href="#g-shop"><span class="grow"><span class="name">店の名前</span><span class="meta">おんたけ弁当</span></span><span class="state state--done">済み</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-shop"><span class="grow"><span class="name">電話</span><span class="meta num">0264-00-1234</span></span><span class="state state--done">済み</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-shop"><span class="grow"><span class="name">発注のメール</span><span class="meta">order@ontake.example</span></span><span class="state state--done">済み</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-shop"><span class="grow"><span class="name">配達エリア</span><span class="meta">福島・新開・日義・三岳</span></span><span class="state state--done">済み</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-menu"><span class="grow"><span class="name">弁当 1 品以上</span><span class="meta">0 品</span></span><span class="state state--open">まだ</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+              </ul>
+            </section>
+
+            <a class="btn btn--outline" href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>弁当を足す</a>
+
+            <div class="shop-foot">
+              <div>
+                <button class="btn btn--fill" type="button" aria-disabled="true" aria-describedby="shop-why">お店を始める</button>
+                <p class="btn-note" id="shop-why">弁当を 1 品足すと押せます</p>
+              </div>
+            </div>
+          </div>
+
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>お店の準備（準備中・弁当がまだ）</figcaption>
+    </figure>
+
+    <!-- 3. お店の準備（そろった） -->
+    <figure class="shot">
+      <div class="phone shop-ph shop-p3">
+        <div class="status" aria-hidden="true"><span>9:41</span><span>100%</span></div>
+        <div class="screen">
+          <input type="checkbox" class="sr shop-start" id="shop-start" aria-label="お店を始める">
+          <header class="appbar"><h1>お店の準備</h1><span class="shopname">おんたけ弁当</span></header>
+
+          <div class="content">
+            <div class="staterow"><span class="state state--open shop-if-before">準備中</span><span class="state state--done shop-if-started">カタログに出しています</span></div>
+
+            <section aria-labelledby="shop-ready-h">
+              <div class="shop-head">
+                <h2 class="section-label" id="shop-ready-h">そろえるもの</h2>
+                <span class="shop-tally"><b class="num">5</b> / 5</span>
+              </div>
+              <ul class="list shop-links">
+                <li><a href="#g-shop"><span class="grow"><span class="name">店の名前</span><span class="meta">おんたけ弁当</span></span><span class="state state--done">済み</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-shop"><span class="grow"><span class="name">電話</span><span class="meta num">0264-00-1234</span></span><span class="state state--done">済み</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-shop"><span class="grow"><span class="name">発注のメール</span><span class="meta">order@ontake.example</span></span><span class="state state--done">済み</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-shop"><span class="grow"><span class="name">配達エリア</span><span class="meta">福島・新開・日義・三岳</span></span><span class="state state--done">済み</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                <li><a href="#g-menu"><span class="grow"><span class="name">弁当 1 品以上</span><span class="meta">4 品</span></span><span class="state state--done">済み</span><svg class="ico shop-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+              </ul>
+            </section>
+
+            <div class="shop-foot">
+              <div class="notice shop-if-started" role="status">
+                <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg>
+                <span class="grow">お店を始めました</span>
+                <label class="btn btn--text" for="shop-start">取り消す</label>
+              </div>
+              <a class="btn btn--outline shop-if-started" href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店の情報を開く</a>
+              <label class="btn btn--fill shop-start-btn shop-if-before" for="shop-start">お店を始める</label>
+            </div>
+          </div>
+
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>お店の準備（そろった・お店を始める前）</figcaption>
+    </figure>
+
+    <!-- 4. 止められている -->
+    <figure class="shot">
+      <div class="phone shop-ph">
+        <div class="status" aria-hidden="true"><span>9:41</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>お店</h1><span class="shopname">おんたけ弁当</span></header>
+
+          <div class="content">
+            <div class="staterow"><span class="state state--alert">止められています</span></div>
+
+            <section aria-labelledby="shop-now-h">
+              <h2 class="section-label" id="shop-now-h">いまのお店</h2>
+              <ul class="list shop-kv">
+                <li><span class="shop-key">カタログ</span><span class="shop-val">出せません</span></li>
+                <li><span class="shop-key">新しい注文</span><span class="shop-val">入りません</span></li>
+                <li><span class="grow"><span class="shop-key">締め切った注文</span><span class="meta num">12/3（木）38 食</span></span><span class="state state--fixed">届けます</span></li>
+              </ul>
+            </section>
+
+            <a class="btn btn--outline" href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数を見る</a>
+
+            <section aria-labelledby="shop-help-h">
+              <h2 class="section-label" id="shop-help-h">運営の連絡先</h2>
+              <ul class="list shop-kv">
+                <li><span class="shop-key">名前</span><span class="shop-val">昼タス 運営</span></li>
+                <li><span class="shop-key">電話</span><span class="shop-val num">0120-000-000</span></li>
+                <li><span class="shop-key">メール</span><span class="shop-val">help@hirutas.example</span></li>
+                <li><span class="shop-key">受付</span><span class="shop-val">平日 9:00〜17:00</span></li>
+              </ul>
+            </section>
+
+            <div class="shop-foot">
+              <a class="btn btn--fill" href="tel:0120000000"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>運営に電話する</a>
+            </div>
+          </div>
+
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>お店（運営に止められている）</figcaption>
+    </figure>
+
+  </div>
+</section>

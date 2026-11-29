@@ -1,0 +1,326 @@
+<section class="hk group" id="g-today">
+  <style>
+    /* 明日の数の組で足す部品。色・余白は shared.css の var(--…) からだけ取る */
+
+    /* 状態の行は shared の .staterow */
+    .hk .today-until { font-size: var(--fs-16); color: var(--text-2); }
+    .hk .today-until b { font-weight: 700; color: var(--text-1); }
+
+    /* 見せ場 1: 合計（.hero-num は shared のまま。上下に余白を取って静かに置く） */
+    .hk .today-hero { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s2) 0 var(--s1); }
+    .hk .today-from { margin: 0; font-size: var(--fs-14); color: var(--text-3); }
+
+    /* 品目の行の名前 */
+    .hk .today-name { display: block; }
+
+    /* 押せない理由は、ボタンのすぐ下に */
+    .hk .today-act { display: flex; flex-direction: column; }
+
+    /* 届け先への入口の行 */
+    .hk .today-lead { color: var(--text-2); }
+    .hk .today-chev { color: var(--text-3); }
+
+    /* 知らせ: 画面の下に寄せる。済んだ印だけ緑 */
+    .hk .today-notice { margin-top: auto; }
+
+    /* ⓘ: 隠した checkbox で補足を開く */
+    .hk .today-tip-toggle { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .hk .today-tip { display: none; margin-top: calc(var(--s3) * -1); }
+    .hk .today-tipwrap:has(.today-tip-toggle:checked) .today-tip { display: block; }
+    .hk .today-tipwrap:has(.today-tip-toggle:focus-visible) .info { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+    .hk .today-tipwrap:has(.today-tip-toggle:checked) .info { color: var(--key-900); }
+
+    /* 作り終えました: 隠した checkbox を、ボタンと「取り消す」の label が切り替える */
+    .hk .today-made:has(.today-made-toggle:checked) .today-made-before { display: none; }
+    .hk .today-made:not(:has(.today-made-toggle:checked)) .today-made-after { display: none; }
+    .hk .today-made:has(.today-made-toggle:focus-visible) .today-made-press { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+
+    /* 今日の届け: 残りと進み具合 */
+    .hk .today-left { margin: 0; font-size: var(--fs-17); color: var(--text-2); }
+    .hk .today-left b { font-size: var(--fs-28); font-weight: 700; line-height: 1.2; color: var(--text-1); }
+    .hk .today-meter { margin-top: calc(var(--s4) * -1); }
+
+    /* 届け先の行（1 枚の .list の中で、縦に積む） */
+    .hk .today-stops > .today-stop { flex-direction: column; align-items: stretch; gap: var(--s2); padding: var(--s4); }
+    .hk .today-stop-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+    .hk .today-time { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--fs-16); font-weight: 700; color: var(--text-2); }
+    .hk .today-time .ico { color: var(--text-3); }
+    .hk .today-stop-main { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
+    .hk .today-stop-main .name { min-width: 0; font-weight: 700; }
+    .hk .today-stop--done .today-stop-main .name { font-weight: 400; color: var(--text-2); }
+    .hk .today-stop--done .count { font-size: var(--fs-20); color: var(--text-2); }
+    .hk .today-stop--done .state { color: var(--text-2); }
+
+    /* 内訳: 伝票のように、細線の上に品目と数 */
+    .hk .today-mix { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--s5); margin: 0 0 var(--s2); }
+    .hk .today-mix div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); padding: var(--s1) 0; border-bottom: 1px solid var(--line); }
+    .hk .today-mix dt { min-width: 0; font-size: var(--fs-16); color: var(--text-2); }
+    .hk .today-mix dd { margin: 0; font-weight: 700; }
+  </style>
+
+  <header class="grp-head"><h2>明日の数</h2><p>締切までの数を見て、確定したら作る数を決め、当日は作り終えたら現場ごとに届ける</p></header>
+
+  <div class="phones">
+
+    <!-- 1. 明日の数・受付中（締切前） -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>10:30</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>明日の数</h1><span class="shopname">おんたけ弁当</span></header>
+          <div class="content">
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">明日</span></div>
+
+            <div class="staterow">
+              <span class="state state--open">受付中</span>
+              <span class="today-until">締切 12:00・あと <b class="num">1</b> 時間 <b class="num">30</b> 分</span>
+            </div>
+
+            <div class="today-hero">
+              <p class="hero-label">いまの数</p>
+              <div class="hero-num"><b>35</b><span>食</span></div>
+              <p class="today-from">木曽ふくしま建設</p>
+            </div>
+
+            <ul class="list">
+              <li><span class="photo photo--md photo--karaage" aria-hidden="true"></span><span class="grow"><span class="name today-name">唐揚げ弁当</span><span class="meta">650 円</span></span><span class="count">16<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--sake" aria-hidden="true"></span><span class="grow"><span class="name today-name">焼き鮭弁当</span><span class="meta">700 円</span></span><span class="count">9<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><span class="grow"><span class="name today-name">生姜焼き弁当</span><span class="meta">650 円</span></span><span class="count">6<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><span class="grow"><span class="name today-name">朴葉みそ弁当</span><span class="meta">750 円</span></span><span class="count">4<span class="unit">食</span></span></li>
+            </ul>
+
+            <div class="today-act">
+              <button class="btn btn--fill" type="button" aria-disabled="true" aria-describedby="today-1-note"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>この数で作ります</button>
+              <p class="btn-note" id="today-1-note">12:00 から押せます</p>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>明日の数（受付中・12/2 10:30）</figcaption>
+    </figure>
+
+    <!-- 2. 明日の数・確定 -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>12:05</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>明日の数</h1><span class="shopname">おんたけ弁当</span></header>
+          <div class="content today-tipwrap">
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">明日</span></div>
+
+            <div class="staterow">
+              <span class="state state--fixed">確定 12:00</span>
+              <label class="info" aria-label="確定のこと">
+                <input type="checkbox" class="today-tip-toggle" aria-controls="today-tip-fixed">
+                <svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>
+              </label>
+            </div>
+            <p class="today-tip tip-box" id="today-tip-fixed">12:00 で締め切った数</p>
+
+            <div class="today-hero">
+              <p class="hero-label">合計</p>
+              <div class="hero-num"><b>38</b><span>食</span></div>
+              <p class="today-from">木曽ふくしま建設</p>
+            </div>
+
+            <ul class="list">
+              <li><span class="photo photo--md photo--karaage" aria-hidden="true"></span><span class="grow"><span class="name today-name">唐揚げ弁当</span><span class="meta">650 円</span></span><span class="count">18<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--sake" aria-hidden="true"></span><span class="grow"><span class="name today-name">焼き鮭弁当</span><span class="meta">700 円</span></span><span class="count">9<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><span class="grow"><span class="name today-name">生姜焼き弁当</span><span class="meta">650 円</span></span><span class="count">7<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><span class="grow"><span class="name today-name">朴葉みそ弁当</span><span class="meta">750 円</span></span><span class="count">4<span class="unit">食</span></span></li>
+            </ul>
+
+            <button class="btn btn--fill" type="button"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>この数で作ります</button>
+
+            <div class="list">
+              <a href="#g-deliver"><svg class="ico today-lead" aria-hidden="true"><use href="#i-truck"/></svg><span class="grow"><span class="name today-name">届け先 4 か所</span><span class="meta">11:40〜12:10</span></span><svg class="ico today-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>明日の数（確定・12/2 12:05）</figcaption>
+    </figure>
+
+    <!-- 3. 「この数で作ります」を押した後 -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>12:06</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>明日の数</h1><span class="shopname">おんたけ弁当</span></header>
+          <div class="content">
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">明日</span></div>
+
+            <div class="staterow">
+              <span class="state state--done">作ります</span>
+            </div>
+
+            <div class="today-hero">
+              <p class="hero-label">合計</p>
+              <div class="hero-num"><b>38</b><span>食</span></div>
+              <p class="today-from">木曽ふくしま建設</p>
+            </div>
+
+            <ul class="list">
+              <li><span class="photo photo--md photo--karaage" aria-hidden="true"></span><span class="grow"><span class="name today-name">唐揚げ弁当</span></span><span class="count">18<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--sake" aria-hidden="true"></span><span class="grow"><span class="name today-name">焼き鮭弁当</span></span><span class="count">9<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><span class="grow"><span class="name today-name">生姜焼き弁当</span></span><span class="count">7<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><span class="grow"><span class="name today-name">朴葉みそ弁当</span></span><span class="count">4<span class="unit">食</span></span></li>
+            </ul>
+
+            <div class="list">
+              <a href="#g-deliver"><svg class="ico today-lead" aria-hidden="true"><use href="#i-truck"/></svg><span class="grow"><span class="name today-name">届け先 4 か所</span><span class="meta">11:40〜12:10</span></span><svg class="ico today-chev" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+            </div>
+
+            <div class="notice today-notice" role="status" aria-live="polite">
+              <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg><span class="grow">作ると伝えました</span>
+              <button class="btn btn--text" type="button">取り消す</button>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>明日の数（「この数で作ります」を押した後・12/2 12:06）</figcaption>
+    </figure>
+
+    <!-- 4. 当日の朝・「作り終えました」: 押すと知らせと「取り消す」が出る -->
+    <figure class="shot">
+      <div class="phone today-made">
+        <div class="status" aria-hidden="true"><span>10:50</span><span>100%</span></div>
+        <div class="screen">
+          <input type="checkbox" class="sr today-made-toggle" id="today-made-a" aria-label="作り終えました">
+          <header class="appbar"><h1>今日の数</h1><span class="shopname">おんたけ弁当</span></header>
+          <div class="content">
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">今日</span></div>
+
+            <div class="staterow">
+              <span class="state state--done today-made-before">作ります</span>
+              <span class="state state--done today-made-after">作り終えました 10:50</span>
+            </div>
+
+            <div class="today-hero">
+              <p class="hero-label">作る数</p>
+              <div class="hero-num"><b>38</b><span>食</span></div>
+              <p class="today-from">木曽ふくしま建設</p>
+            </div>
+
+            <ul class="list">
+              <li><span class="photo photo--md photo--karaage" aria-hidden="true"></span><span class="grow"><span class="name today-name">唐揚げ弁当</span></span><span class="count">18<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--sake" aria-hidden="true"></span><span class="grow"><span class="name today-name">焼き鮭弁当</span></span><span class="count">9<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><span class="grow"><span class="name today-name">生姜焼き弁当</span></span><span class="count">7<span class="unit">食</span></span></li>
+              <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><span class="grow"><span class="name today-name">朴葉みそ弁当</span></span><span class="count">4<span class="unit">食</span></span></li>
+            </ul>
+
+            <label class="btn btn--fill today-made-press today-made-before" for="today-made-a"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>作り終えました</label>
+            <a class="btn btn--fill today-made-after" href="#g-deliver"><svg class="ico" aria-hidden="true"><use href="#i-truck"/></svg>届け先 4 か所へ</a>
+
+            <div class="notice today-notice today-made-after" role="status" aria-live="polite">
+              <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg><span class="grow">作り終えました</span>
+              <label class="btn btn--text today-made-press" for="today-made-a">取り消す</label>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>今日の数（当日 12/3 10:50・「作り終えました」を押す前・押すと知らせが出る）</figcaption>
+    </figure>
+
+    <!-- 5. 今日の届け（2 か所済み） -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>11:49</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>今日の届け</h1><span class="shopname">おんたけ弁当</span></header>
+          <div class="content">
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">今日</span></div>
+
+            <div class="staterow">
+              <span class="state state--done">作り終えました 10:50</span>
+            </div>
+
+            <p class="today-left">残り <b class="num">2</b> か所・<b class="num">13</b> 食</p>
+            <div class="meter today-meter" role="img" aria-label="届けた 2 / 4 か所">
+              <span class="is-on"></span><span class="is-on"></span><span></span><span></span>
+            </div>
+
+            <ol class="list today-stops">
+              <li class="today-stop today-stop--done">
+                <div class="today-stop-top">
+                  <span class="today-time num"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-clock"/></svg>11:40</span>
+                  <span class="state state--done">届けました 11:38</span>
+                </div>
+                <div class="today-stop-main"><span class="name">福島 庁舎改修現場</span><span class="count">14<span class="unit">食</span></span></div>
+              </li>
+
+              <li class="today-stop today-stop--done">
+                <div class="today-stop-top">
+                  <span class="today-time num"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-clock"/></svg>11:50</span>
+                  <span class="state state--done">届けました 11:49</span>
+                </div>
+                <div class="today-stop-main"><span class="name">新開 道路改良現場</span><span class="count">11<span class="unit">食</span></span></div>
+              </li>
+
+              <li class="today-stop today-stop--next">
+                <div class="today-stop-top">
+                  <span class="today-time num"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-clock"/></svg>12:00</span>
+                  <span class="state state--open">つぎ</span>
+                </div>
+                <div class="today-stop-main"><span class="name">日義 橋梁補修現場</span><span class="count">8<span class="unit">食</span></span></div>
+                <dl class="today-mix">
+                  <div><dt>唐揚げ</dt><dd class="num">4</dd></div>
+                  <div><dt>焼き鮭</dt><dd class="num">2</dd></div>
+                  <div><dt>生姜焼き</dt><dd class="num">1</dd></div>
+                  <div><dt>朴葉みそ</dt><dd class="num">1</dd></div>
+                </dl>
+                <button class="btn btn--fill" type="button"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>届けました</button>
+              </li>
+
+              <li class="today-stop">
+                <div class="today-stop-top">
+                  <span class="today-time num"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-clock"/></svg>12:10</span>
+                </div>
+                <div class="today-stop-main"><span class="name">三岳 法面工事現場</span><span class="count">5<span class="unit">食</span></span></div>
+                <dl class="today-mix">
+                  <div><dt>唐揚げ</dt><dd class="num">2</dd></div>
+                  <div><dt>焼き鮭</dt><dd class="num">1</dd></div>
+                  <div><dt>生姜焼き</dt><dd class="num">1</dd></div>
+                  <div><dt>朴葉みそ</dt><dd class="num">1</dd></div>
+                </dl>
+                <button class="btn btn--outline" type="button"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>届けました</button>
+              </li>
+            </ol>
+
+            <div class="notice today-notice" role="status" aria-live="polite">
+              <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg><span class="grow">新開に届けました</span>
+              <button class="btn btn--text" type="button">取り消す</button>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>今日の届け（当日 12/3 11:49・2 か所済み）</figcaption>
+    </figure>
+
+  </div>
+</section>

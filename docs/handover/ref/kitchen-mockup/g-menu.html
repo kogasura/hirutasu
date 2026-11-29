@@ -1,0 +1,340 @@
+<section class="hk group" id="g-menu">
+  <style>
+    /* メニューの組で足した部品（.hk .menu- で始める・色は var だけ） */
+
+    /* 品目／日替わり（DADS のタブ: 選ばれている所だけ下に杉の線） */
+    .hk .menu-tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); }
+    .hk .menu-tabs a { position: relative; display: flex; align-items: center; justify-content: center; min-height: var(--tap); color: var(--text-2); font-size: var(--fs-16); text-decoration: none; border-radius: var(--r-ctl) var(--r-ctl) 0 0; }
+    .hk .menu-tabs a:hover { color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; }
+    .hk .menu-tabs a[aria-current="page"] { color: var(--text-1); font-weight: 700; }
+    .hk .menu-tabs a[aria-current="page"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 4px; background: var(--key-900); }
+
+    /* 数と「品目を足す」 */
+    .hk .menu-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+    .hk .menu-count { margin: 0; font-size: var(--fs-16); color: var(--text-2); }
+    .hk .menu-count .num { font-weight: 700; color: var(--text-1); margin-right: 2px; }
+
+    /* 品目の行（写真 ｜ 名前 ／ 値段・出す休み） */
+    .hk .menu-item { position: relative; }
+    .hk .menu-pic { flex: none; display: block; border-radius: var(--r-photo); }
+    .hk .menu-pic .photo { display: block; transition: opacity var(--dur) var(--ease), filter var(--dur) var(--ease); }
+    .hk .menu-name { display: block; color: var(--text-1); font-size: var(--fs-17); font-weight: 700; line-height: 1.5; text-decoration: none; border-radius: 4px; }
+    .hk .menu-name::after { content: ""; position: absolute; inset: 0; }
+    .hk .menu-item:hover .menu-name { text-decoration: underline; text-underline-offset: 3px; }
+    .hk .menu-item .toggle { z-index: 1; }
+    .hk .menu-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: calc(-1 * var(--s2)); }
+    .hk .menu-price { font-size: var(--fs-16); color: var(--text-2); }
+    .hk .menu-price .num { font-size: var(--fs-17); font-weight: 400; color: var(--text-1); margin-right: 1px; }
+    .hk .menu-item:has(.toggle input:not(:checked)) .photo { opacity: .5; filter: grayscale(1); }
+    .hk .menu-item:has(.toggle input:not(:checked)) .menu-name,
+    .hk .menu-item:has(.toggle input:not(:checked)) .menu-price .num { color: var(--text-3); }
+
+    /* 知らせ（休みは中立の線）。下に寄せる */
+    .hk .menu-notice { margin-top: auto; }
+    .hk .menu-s1:has(#menu-sw-hoba:checked) .menu-paused { display: none; }
+
+    /* 品目を直す */
+    .hk .menu-form { display: flex; flex-direction: column; gap: var(--s5); }
+    .hk .menu-photo-edit { display: flex; flex-direction: column; gap: var(--s3); }
+    .hk .menu-photo-edit .photo--lg { aspect-ratio: 4 / 3; }
+    .hk .menu-file:has(input:focus-visible) { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+    .hk .menu-yen { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-16); color: var(--text-2); }
+    .hk .menu-yen .input { max-width: 160px; }
+        .hk .menu-price-field:has(.input:valid) .input { border-color: var(--line-strong); }
+    .hk .menu-price-field:has(.input:valid) .error { display: none; }
+
+    /* 日替わり: 週の見出し・前後・ⓘ */
+    .hk .menu-weekhead { display: flex; flex-direction: column; gap: var(--s1); }
+    .hk .menu-weeknav { display: flex; align-items: center; gap: var(--s1); }
+    .hk .menu-weeknav .btn--text { padding: 8px; gap: 2px; }
+    .hk .menu-weeknav .btn--text:first-child { margin-left: calc(-1 * var(--s2)); }
+    .hk .menu-tip { position: relative; margin-left: auto; }
+    .hk .menu-tip > summary { list-style: none; margin: 0; }
+    .hk .menu-tip > summary::-webkit-details-marker { display: none; }
+    .hk .menu-tip[open] > summary { color: var(--key-900); }
+    .hk .menu-pop { position: absolute; right: 0; top: calc(100% + var(--s1)); z-index: 2; width: 264px; }
+
+    /* 日替わり: 表（行＝日・列＝品目）。1 枚の白い面に細線 */
+    .hk .menu-weekform { flex: 1; display: flex; flex-direction: column; gap: var(--s5); }
+    .hk .menu-weekwrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+    .hk .menu-week { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    .hk .menu-week th, .hk .menu-week td { padding: var(--s1) 2px; border-top: 1px solid var(--line); text-align: center; vertical-align: middle; }
+    .hk .menu-week thead th { border-top: 0; padding: var(--s3) 2px var(--s2); font-size: var(--fs-14); font-weight: 700; color: var(--text-2); line-height: 1.4; letter-spacing: 0; white-space: nowrap; }
+    .hk .menu-week tbody th { padding-left: var(--s3); text-align: left; font-size: var(--fs-16); font-weight: 700; line-height: 1.4; white-space: nowrap; }
+    .hk .menu-wd { letter-spacing: 0; font-size: var(--fs-14); font-weight: 400; color: var(--text-2); }
+    .hk .menu-sub { display: block; font-size: var(--fs-14); font-weight: 400; color: var(--text-2); }
+    .hk .menu-week .state { font-size: var(--fs-14); gap: 6px; }
+    .hk .menu-week .state::before { width: 8px; height: 8px; }
+    .hk .menu-today > th, .hk .menu-today > td { background: var(--bg); }
+    .hk .menu-cell { position: relative; display: grid; place-items: center; height: var(--tap); cursor: pointer; }
+    .hk .menu-cell input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .hk .menu-box { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--line-strong); border-radius: 4px; background: var(--white); color: var(--white); transition: background-color var(--dur) var(--ease); }
+    .hk .menu-box .ico { width: 20px; height: 20px; stroke-width: 3; visibility: hidden; }
+    .hk .menu-cell:hover .menu-box { border-color: var(--black); }
+    .hk .menu-cell:has(input:checked) .menu-box { background: var(--key-900); border-color: var(--key-900); }
+    .hk .menu-cell:has(input:checked) .menu-box .ico { visibility: visible; }
+    .hk .menu-cell:has(input:focus-visible) .menu-box { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+    .hk .menu-lock { display: grid; place-items: center; height: var(--tap); color: var(--text-2); }
+    .hk .menu-lock--none { color: var(--text-3); }
+    .hk .menu-closed { display: flex; align-items: center; justify-content: center; gap: var(--s1); height: var(--tap); color: var(--text-3); font-size: var(--fs-16); }
+    .hk .menu-weekform .menu-saved { display: none; }
+    .hk .menu-weekform:has(.menu-cell input:checked:not(:default), .menu-cell input:not(:checked):default) .menu-saved { display: flex; }
+
+    /* 空のとき */
+    .hk .menu-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s5); padding: var(--s7) 0; text-align: center; }
+    .hk .menu-empty-text { margin: 0; font-size: var(--fs-20); font-weight: 700; line-height: 1.6; }
+  </style>
+
+  <header class="grp-head"><h2>メニュー</h2><p>弁当を出す／休みに切り替え、直し、日ごとに出す弁当を決める</p></header>
+
+  <div class="phones">
+
+    <!-- 1. メニューの一覧 -->
+    <figure class="shot">
+      <div class="phone menu-s1">
+        <div class="status" aria-hidden="true"><span>14:10</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>メニュー</h1><span class="shopname">おんたけ弁当</span></header>
+          <div class="content">
+            <nav class="menu-tabs" aria-label="メニューの中">
+              <a href="#" aria-current="page">弁当</a>
+              <a href="#">日替わり</a>
+            </nav>
+
+            <div class="menu-bar">
+              <p class="menu-count"><span class="num">4</span>品</p>
+              <a class="btn btn--outline btn--auto" href="#"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-plus"/></svg>弁当を足す</a>
+            </div>
+
+            <ul class="list">
+              <li class="menu-item">
+                <span class="menu-pic" aria-hidden="true"><span class="photo photo--md photo--karaage"></span></span>
+                <div class="grow">
+                  <a class="menu-name" href="#">唐揚げ弁当</a>
+                  <div class="menu-foot">
+                    <span class="menu-price"><span class="num">650</span>円</span>
+                    <label class="toggle"><input type="checkbox" id="menu-sw-karaage" checked aria-label="唐揚げ弁当を出す"><span class="track" aria-hidden="true"></span><span class="on" aria-hidden="true">出す</span><span class="off" aria-hidden="true">休み</span></label>
+                  </div>
+                </div>
+              </li>
+              <li class="menu-item">
+                <span class="menu-pic" aria-hidden="true"><span class="photo photo--md photo--sake"></span></span>
+                <div class="grow">
+                  <a class="menu-name" href="#">焼き鮭弁当</a>
+                  <div class="menu-foot">
+                    <span class="menu-price"><span class="num">700</span>円</span>
+                    <label class="toggle"><input type="checkbox" id="menu-sw-sake" checked aria-label="焼き鮭弁当を出す"><span class="track" aria-hidden="true"></span><span class="on" aria-hidden="true">出す</span><span class="off" aria-hidden="true">休み</span></label>
+                  </div>
+                </div>
+              </li>
+              <li class="menu-item">
+                <span class="menu-pic" aria-hidden="true"><span class="photo photo--md photo--shoga"></span></span>
+                <div class="grow">
+                  <a class="menu-name" href="#">生姜焼き弁当</a>
+                  <div class="menu-foot">
+                    <span class="menu-price"><span class="num">650</span>円</span>
+                    <label class="toggle"><input type="checkbox" id="menu-sw-shoga" checked aria-label="生姜焼き弁当を出す"><span class="track" aria-hidden="true"></span><span class="on" aria-hidden="true">出す</span><span class="off" aria-hidden="true">休み</span></label>
+                  </div>
+                </div>
+              </li>
+              <li class="menu-item">
+                <span class="menu-pic" aria-hidden="true"><span class="photo photo--md photo--hoba"></span></span>
+                <div class="grow">
+                  <a class="menu-name" href="#">朴葉みそ弁当</a>
+                  <div class="menu-foot">
+                    <span class="menu-price"><span class="num">750</span>円</span>
+                    <label class="toggle"><input type="checkbox" id="menu-sw-hoba" aria-label="朴葉みそ弁当を出す"><span class="track" aria-hidden="true"></span><span class="on" aria-hidden="true">出す</span><span class="off" aria-hidden="true">休み</span></label>
+                  </div>
+                </div>
+              </li>
+            </ul>
+
+            <div class="notice notice--quiet menu-notice menu-paused" role="status" aria-live="polite">
+              <span class="grow">朴葉みそ弁当を休みにしました</span>
+              <label class="btn btn--text" for="menu-sw-hoba">取り消す</label>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>メニューの一覧（朴葉みそを休みにした直後）</figcaption>
+    </figure>
+
+    <!-- 2. 品目を直す -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>14:10</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar appbar--sub">
+            <a class="back" href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>メニュー</a>
+            <h1>弁当を直す</h1>
+          </header>
+          <div class="content">
+            <form class="menu-form" action="#" novalidate>
+              <div class="menu-photo-edit">
+                <span class="photo photo--lg photo--karaage" role="img" aria-label="いまの写真（唐揚げ弁当）"></span>
+                <label class="btn btn--outline menu-file"><input class="sr" type="file" id="menu-photo-file" accept="image/*"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-camera"/></svg>写真を変える</label>
+              </div>
+
+              <div class="field">
+                <label class="label" for="menu-name">名前<span class="req">必須</span></label>
+                <input class="input" id="menu-name" name="name" type="text" value="唐揚げ弁当" autocomplete="off" required>
+              </div>
+
+              <div class="field menu-price-field">
+                <label class="label" for="menu-price">値段<span class="req">必須</span></label>
+                <div class="menu-yen">
+                  <input class="input num" id="menu-price" name="price" type="text" inputmode="numeric" pattern="[0-9０-９,，]+" value="六百五十" autocomplete="off" required aria-invalid="true" aria-describedby="menu-price-err">
+                  <span>円</span>
+                </div>
+                <p class="error" id="menu-price-err">＊値段を数字で入れてください</p>
+              </div>
+
+              <button class="btn btn--fill" type="button">保存する</button>
+            </form>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>弁当を直す（値段の誤り）</figcaption>
+    </figure>
+
+    <!-- 3. 日替わり -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>14:10</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>メニュー</h1><span class="shopname">おんたけ弁当</span></header>
+          <div class="content">
+            <nav class="menu-tabs" aria-label="メニューの中">
+              <a href="#">弁当</a>
+              <a href="#" aria-current="page">日替わり</a>
+            </nav>
+
+            <div class="menu-weekhead">
+              <div class="kakegami"><span class="day num">11/30（月）〜12/6（日）</span></div>
+              <div class="menu-weeknav">
+                <a class="btn btn--text" href="#"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-back"/></svg>前の週</a>
+                <a class="btn btn--text" href="#">次の週<svg class="ico ico--sm" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+                <details class="menu-tip">
+                  <summary class="info" aria-label="日替わりについて"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg></summary>
+                  <p class="menu-pop tip-box tip-box--float">印の付いた弁当を、その日に出します。締切（前の日の 12:00）を過ぎた日は変えられません。</p>
+                </details>
+              </div>
+            </div>
+
+            <form class="menu-weekform" action="#">
+              <div class="menu-weekwrap">
+                <table class="menu-week">
+                  <caption class="sr">11/30（月）から 12/6（日）に出す弁当</caption>
+                  <colgroup><col style="width:76px"><col><col><col><col></colgroup>
+                  <thead>
+                    <tr>
+                      <th scope="col"><span class="sr">日</span></th>
+                      <th scope="col">唐揚げ</th>
+                      <th scope="col">焼き鮭</th>
+                      <th scope="col">生姜焼き</th>
+                      <th scope="col">朴葉みそ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row"><span class="num">30</span><span class="menu-wd">（月）</span></th>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                      <td><span class="menu-lock menu-lock--none"><span aria-hidden="true">－</span><span class="sr">なし</span></span></td>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                      <td><span class="menu-lock menu-lock--none"><span aria-hidden="true">－</span><span class="sr">なし</span></span></td>
+                    </tr>
+                    <tr>
+                      <th scope="row"><span class="num">1</span><span class="menu-wd">（火）</span></th>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                      <td><span class="menu-lock menu-lock--none"><span aria-hidden="true">－</span><span class="sr">なし</span></span></td>
+                      <td><span class="menu-lock menu-lock--none"><span aria-hidden="true">－</span><span class="sr">なし</span></span></td>
+                    </tr>
+                    <tr class="menu-today">
+                      <th scope="row"><span class="num">2</span><span class="menu-wd">（水）</span><span class="menu-sub">今日</span></th>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                      <td><span class="menu-lock menu-lock--none"><span aria-hidden="true">－</span><span class="sr">なし</span></span></td>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                      <td><span class="menu-lock menu-lock--none"><span aria-hidden="true">－</span><span class="sr">なし</span></span></td>
+                    </tr>
+                    <tr>
+                      <th scope="row"><span class="num">3</span><span class="menu-wd">（木）</span><span class="menu-sub"><span class="state state--done">作ります</span></span></th>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                      <td><span class="menu-lock"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="sr">出す</span></span></td>
+                    </tr>
+                    <tr>
+                      <th scope="row"><span class="num">4</span><span class="menu-wd">（金）</span></th>
+                      <td><label class="menu-cell"><input type="checkbox" checked aria-label="4日 唐揚げ弁当を出す"><span class="menu-box" aria-hidden="true"><svg class="ico"><use href="#i-check"/></svg></span></label></td>
+                      <td><label class="menu-cell"><input type="checkbox" aria-label="4日 焼き鮭弁当を出す"><span class="menu-box" aria-hidden="true"><svg class="ico"><use href="#i-check"/></svg></span></label></td>
+                      <td><label class="menu-cell"><input type="checkbox" checked aria-label="4日 生姜焼き弁当を出す"><span class="menu-box" aria-hidden="true"><svg class="ico"><use href="#i-check"/></svg></span></label></td>
+                      <td><label class="menu-cell"><input type="checkbox" aria-label="4日 朴葉みそ弁当を出す"><span class="menu-box" aria-hidden="true"><svg class="ico"><use href="#i-check"/></svg></span></label></td>
+                    </tr>
+                    <tr>
+                      <th scope="row"><span class="num">5</span><span class="menu-wd">（土）</span></th>
+                      <td colspan="4"><span class="menu-closed"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-pause"/></svg>休み</span></td>
+                    </tr>
+                    <tr>
+                      <th scope="row"><span class="num">6</span><span class="menu-wd">（日）</span></th>
+                      <td colspan="4"><span class="menu-closed"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-pause"/></svg>休み</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="notice menu-notice menu-saved" role="status" aria-live="polite">
+                <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg><span class="grow">保存しました</span>
+                <button class="btn btn--text" type="reset">取り消す</button>
+              </div>
+            </form>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>日替わり（11/30（月）〜12/6（日）・今日は 12/2（水））</figcaption>
+    </figure>
+
+    <!-- 4. メニューが空のとき -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>14:10</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>メニュー</h1><span class="shopname">おんたけ弁当</span></header>
+          <div class="content">
+            <nav class="menu-tabs" aria-label="メニューの中">
+              <a href="#" aria-current="page">弁当</a>
+              <a href="#">日替わり</a>
+            </nav>
+
+            <div class="menu-empty">
+              <p class="menu-empty-text">まず、売る弁当を<br>1 つ足しましょう</p>
+              <a class="btn btn--fill" href="#"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>弁当を足す</a>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>メニューが空のとき（はじめての店）</figcaption>
+    </figure>
+
+  </div>
+</section>
