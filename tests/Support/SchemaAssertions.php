@@ -19,6 +19,16 @@ final class SchemaAssertions
     public const string KITCHEN_PROFILE_COLUMNS_MIGRATION = '2026_12_02_000001_add_profile_columns_to_kitchens_table.php';
 
     /**
+     * メニューの表の migration（ファイル => 表）。流す順に並べる。menu_item_images と daily_menus が menu_items を指すので、消すときは逆の順。
+     */
+    public const array MENU_MIGRATIONS = [
+        '2026_12_04_000001_create_menu_items_table.php' => 'menu_items',
+        '2026_12_04_000002_create_menu_item_images_table.php' => 'menu_item_images',
+        '2026_12_04_000003_create_daily_menus_table.php' => 'daily_menus',
+        '2026_12_04_000004_create_kitchen_closures_table.php' => 'kitchen_closures',
+    ];
+
+    /**
      * 前の版のコードが kitchens に書く列だけの行。
      */
     public const array KITCHEN_PREVIOUS_ROW = [
@@ -69,6 +79,30 @@ final class SchemaAssertions
         }
 
         return $columns;
+    }
+
+    /**
+     * 列の照合（無ければ null）。
+     */
+    public static function collation(string $table, string $column): ?string
+    {
+        return collect(Schema::getColumns($table))->firstWhere('name', $column)['collation'] ?? null;
+    }
+
+    /**
+     * 外部キーを [名前, 列, 相手の表, 相手の列, 消すとき, 書き換えるとき] の形で、名前の順に返す。
+     *
+     * @return list<array{string, list<string>, string, list<string>, string, string}>
+     */
+    public static function foreignKeys(string $table): array
+    {
+        return collect(Schema::getForeignKeys($table))
+            ->map(fn (array $key): array => [
+                $key['name'], $key['columns'], $key['foreign_table'], $key['foreign_columns'], $key['on_delete'], $key['on_update'],
+            ])
+            ->sortBy(fn (array $key): string => $key[0])
+            ->values()
+            ->all();
     }
 
     /**

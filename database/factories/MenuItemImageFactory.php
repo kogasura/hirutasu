@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Factories\Factory;
  * 品目の写真の印（JPEG・中身のファイルは置かない）。
  * 品目を渡さなければ、品目（と店）を新しく作り、その店の id を kitchen_id に使う（複合 FK）。
  * 店の文脈を張っているときは forItem でその店の品目を渡す。
+ * for と recycle は使えない（kitchen_id がそろわない）。品目を決めるときは必ず forItem を使う。
  *
  * @extends Factory<MenuItemImage>
  */

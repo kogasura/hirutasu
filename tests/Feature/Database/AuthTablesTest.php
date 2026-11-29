@@ -372,10 +372,7 @@ it('token_hash は大文字と小文字を分けて比べ、同じ値は断る',
 it('6 本の migration は 2 回流しても落ちない', function (array $files): void {
     // kitchens を指す表は、先に外して最後に戻す（外すのは後の物から。menu_item_images と daily_menus は menu_items を指す）
     $dependents = array_map(SchemaAssertions::loadMigration(...), [
-        '2026_12_04_000004_create_kitchen_closures_table.php',
-        '2026_12_04_000003_create_daily_menus_table.php',
-        '2026_12_04_000002_create_menu_item_images_table.php',
-        '2026_12_04_000001_create_menu_items_table.php',
+        ...array_reverse(array_keys(SchemaAssertions::MENU_MIGRATIONS)),
         '2026_12_03_000002_create_site_qrs_table.php',
     ]);
 

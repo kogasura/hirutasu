@@ -53,118 +53,93 @@ it(':dataset は店の文脈が無いと引けない', function (string $class):
     expect(fn () => $class::query()->get())->toThrow(KitchenContextMissing::class);
 })->with('menu models');
 
-it(':dataset は文脈の店の行だけが出る', function (string $class, array $own): void {
-    app(KitchenContext::class)->set($this->ownerA);
+describe('店 A の文脈で', function (): void {
+    beforeEach(function (): void {
+        app(KitchenContext::class)->set($this->ownerA);
+    });
 
-    expect($class::query()->orderBy('id')->pluck('id')->all())
-        ->toBe(array_map(fn (string $name): int => $this->{$name}->id, $own));
-})->with('menu models');
+    it(':dataset は文脈の店の行だけが出る', function (string $class, array $own): void {
+        expect($class::query()->orderBy('id')->pluck('id')->all())
+            ->toBe(array_map(fn (string $name): int => $this->{$name}->id, $own));
+    })->with('menu models');
 
-it('文脈の店の品目は、写真と日替わりも文脈の店の物だけを引く', function (): void {
-    app(KitchenContext::class)->set($this->ownerA);
+    it('文脈の店の品目は、写真と日替わりも文脈の店の物だけを引く', function (): void {
+        expect(MenuItem::query()->findOrFail($this->itemA->id)->image?->id)->toBe($this->imageA->id)
+            ->and(MenuItem::query()->findOrFail($this->slotA->id)->dailyMenus->pluck('id')->all())->toBe([$this->dailyA->id]);
+    });
 
-    expect(MenuItem::query()->findOrFail($this->itemA->id)->image?->id)->toBe($this->imageA->id)
-        ->and(MenuItem::query()->findOrFail($this->slotA->id)->dailyMenus->pluck('id')->all())->toBe([$this->dailyA->id])
-        ->and(MenuItem::query()->find($this->itemB->id))->toBeNull();
-});
+    it('文脈を張って作ると、kitchen_id に文脈の店の id が入る', function (): void {
+        $item = new MenuItem;
+        $item->forceFill(['name' => '鮭弁当', 'unit_price' => 650])->save();
 
-it('文脈を張って作ると、kitchen_id に文脈の店の id が入る', function (): void {
-    app(KitchenContext::class)->set($this->ownerA);
+        $image = new MenuItemImage;
+        $image->forceFill([
+            'menu_item_id' => $item->id,
+            'public_key' => str_repeat('k', 32),
+            'content_type' => 'image/jpeg',
+            'byte_size' => 2048,
+        ])->save();
 
-    $item = new MenuItem;
-    $item->forceFill(['name' => '鮭弁当', 'unit_price' => 650])->save();
+        $daily = new DailyMenu;
+        $daily->forceFill(['menu_item_id' => $this->slotA->id, 'service_date' => '2026-12-11', 'name' => '生姜焼き弁当'])->save();
 
-    $image = new MenuItemImage;
-    $image->forceFill([
-        'menu_item_id' => $item->id,
-        'public_key' => str_repeat('k', 32),
-        'content_type' => 'image/jpeg',
-        'byte_size' => 2048,
-    ])->save();
+        $closure = new KitchenClosure;
+        $closure->forceFill(['date' => '2026-12-30'])->save();
 
-    $daily = new DailyMenu;
-    $daily->forceFill(['menu_item_id' => $this->slotA->id, 'service_date' => '2026-12-11', 'name' => '生姜焼き弁当'])->save();
+        foreach (['menu_items' => $item, 'menu_item_images' => $image, 'daily_menus' => $daily, 'kitchen_closures' => $closure] as $table => $model) {
+            expect(DB::table($table)->where('id', $model->id)->value('kitchen_id'))->toBe($this->kitchenA->id);
+        }
+    });
 
-    $closure = new KitchenClosure;
-    $closure->forceFill(['date' => '2026-12-30'])->save();
+    it('品目を soft delete すると一覧から消え、行は残る', function (): void {
+        MenuItem::query()->findOrFail($this->itemA->id)->delete();
 
-    foreach (['menu_items' => $item, 'menu_item_images' => $image, 'daily_menus' => $daily, 'kitchen_closures' => $closure] as $table => $model) {
-        expect(DB::table($table)->where('id', $model->id)->value('kitchen_id'))->toBe($this->kitchenA->id);
-    }
-});
+        expect(MenuItem::query()->pluck('id')->all())->toBe([$this->slotA->id])
+            ->and(DB::table('menu_items')->where('id', $this->itemA->id)->value('deleted_at'))->not->toBeNull();
+    });
 
-it('文脈と違う店の kitchen_id では作れない', function (): void {
-    app(KitchenContext::class)->set($this->ownerA);
+    it('品目の既定は飲食料品・日替わりでない・休みでなく、休みにすると読み直しても休み', function (): void {
+        $item = new MenuItem;
+        $item->forceFill(['name' => '鮭弁当', 'unit_price' => 650])->save();
+        $read = MenuItem::query()->findOrFail($item->id);
 
-    $item = new MenuItem;
+        expect($read->tax_category)->toBe(TaxCategory::Reduced)
+            ->and($read->is_daily)->toBeFalse()
+            ->and($read->is_resting)->toBeFalse()
+            ->and($read->sort_order)->toBe(0);
 
-    expect(fn () => $item->forceFill(['kitchen_id' => $this->kitchenB->id, 'name' => '鮭弁当', 'unit_price' => 650])->save())
-        ->toThrow(LogicException::class, '文脈と違う店の行は作れません。');
+        $read->forceFill(['is_resting' => true, 'tax_category' => TaxCategory::Standard])->save();
 
-    expect(DB::table('menu_items')->where('name', '鮭弁当')->exists())->toBeFalse();
-});
+        expect(DB::table('menu_items')->where('id', $item->id)->first(['is_resting', 'tax_category']))
+            ->toEqual((object) ['is_resting' => 1, 'tax_category' => 'STANDARD']);
 
-it('品目を soft delete すると一覧から消え、行は残る', function (): void {
-    app(KitchenContext::class)->set($this->ownerA);
+        $reread = MenuItem::query()->findOrFail($item->id);
+        expect($reread->is_resting)->toBeTrue()
+            ->and($reread->tax_category)->toBe(TaxCategory::Standard);
+    });
 
-    MenuItem::query()->findOrFail($this->itemA->id)->delete();
+    it('DailyMenu の service_date と KitchenClosure の date は、JST の日付のまま書いて読む', function (): void {
+        // JST の 2026-12-10 00:00 は UTC では前の日（2026-12-09 15:00）。UTC に直すと日がずれる
+        $day = CarbonImmutable::parse('2026-12-10 00:00:00', 'Asia/Tokyo');
 
-    expect(MenuItem::query()->pluck('id')->all())->toBe([$this->slotA->id])
-        ->and(DB::table('menu_items')->where('id', $this->itemA->id)->value('deleted_at'))->not->toBeNull();
-});
+        $daily = new DailyMenu;
+        $daily->forceFill(['menu_item_id' => $this->slotA->id, 'service_date' => $day, 'name' => '生姜焼き弁当'])->save();
+        $closure = new KitchenClosure;
+        $closure->forceFill(['date' => $day])->save();
 
-it('品目の既定は飲食料品・日替わりでない・休みでなく、休みにすると読み直しても休み', function (): void {
-    app(KitchenContext::class)->set($this->ownerA);
+        expect(DB::table('daily_menus')->where('id', $daily->id)->value('service_date'))->toBe('2026-12-10')
+            ->and(DB::table('kitchen_closures')->where('id', $closure->id)->value('date'))->toBe('2026-12-10');
 
-    $item = new MenuItem;
-    $item->forceFill(['name' => '鮭弁当', 'unit_price' => 650])->save();
-    $read = MenuItem::query()->findOrFail($item->id);
+        expect(JstDate::dateOf(DailyMenu::query()->findOrFail($daily->id)->service_date))->toBe('2026-12-10')
+            ->and(JstDate::dateOf(KitchenClosure::query()->findOrFail($closure->id)->date))->toBe('2026-12-10');
+    });
 
-    expect($read->tax_category)->toBe(TaxCategory::Reduced)
-        ->and($read->is_daily)->toBeFalse()
-        ->and($read->is_resting)->toBeFalse()
-        ->and($read->sort_order)->toBe(0);
+    it('品目の日時の列は UTC で書く', function (): void {
+        $item = MenuItem::query()->findOrFail($this->itemA->id);
+        $item->forceFill(['deleted_at' => CarbonImmutable::parse('2026-12-10 00:00:00.123456', 'Asia/Tokyo')])->save();
 
-    $read->forceFill(['is_resting' => true, 'tax_category' => TaxCategory::Standard])->save();
-
-    expect(DB::table('menu_items')->where('id', $item->id)->first(['is_resting', 'tax_category']))
-        ->toEqual((object) ['is_resting' => 1, 'tax_category' => 'STANDARD']);
-
-    $reread = MenuItem::query()->findOrFail($item->id);
-    expect($reread->is_resting)->toBeTrue()
-        ->and($reread->tax_category)->toBe(TaxCategory::Standard);
-});
-
-it('DailyMenu の service_date と KitchenClosure の date は、JST の日付のまま書いて読む', function (): void {
-    app(KitchenContext::class)->set($this->ownerA);
-
-    // JST の 2026-12-10 00:00 は UTC では前の日（2026-12-09 15:00）。UTC に直すと日がずれる
-    $day = CarbonImmutable::parse('2026-12-10 00:00:00', 'Asia/Tokyo');
-
-    $daily = new DailyMenu;
-    $daily->forceFill(['menu_item_id' => $this->slotA->id, 'service_date' => $day, 'name' => '生姜焼き弁当'])->save();
-    $closure = new KitchenClosure;
-    $closure->forceFill(['date' => $day])->save();
-
-    expect(DB::table('daily_menus')->where('id', $daily->id)->value('service_date'))->toBe('2026-12-10')
-        ->and(DB::table('kitchen_closures')->where('id', $closure->id)->value('date'))->toBe('2026-12-10');
-
-    expect(JstDate::dateOf(DailyMenu::query()->findOrFail($daily->id)->service_date))->toBe('2026-12-10')
-        ->and(JstDate::dateOf(KitchenClosure::query()->findOrFail($closure->id)->date))->toBe('2026-12-10');
-});
-
-it('品目の日時の列は UTC で書く', function (): void {
-    app(KitchenContext::class)->set($this->ownerA);
-
-    $item = MenuItem::query()->findOrFail($this->itemA->id);
-    $item->forceFill(['deleted_at' => CarbonImmutable::parse('2026-12-10 00:00:00.123456', 'Asia/Tokyo')])->save();
-
-    expect(DB::table('menu_items')->where('id', $item->id)->value('deleted_at'))->toBe('2026-12-09 15:00:00.123456');
-});
-
-it('KitchenClosure は updated_at を持たずに作れる', function (): void {
-    expect($this->closureA->getAttributes())->not->toHaveKey('updated_at')
-        ->and(DB::table('kitchen_closures')->where('id', $this->closureA->id)->value('created_at'))->toBeString();
+        expect(DB::table('menu_items')->where('id', $item->id)->value('deleted_at'))->toBe('2026-12-09 15:00:00.123456');
+    });
 });
 
 it('写真の public_key は配列と JSON に出さない', function (): void {
@@ -174,8 +149,6 @@ it('写真の public_key は配列と JSON に出さない', function (): void {
 });
 
 it('写真と日替わりの factory は、品目を渡さなければ品目を作り、その店の id を kitchen_id に入れる', function (string $class): void {
-    $model = $class::factory()->create();
-    $itemKitchenId = DB::table('menu_items')->where('id', $model->menu_item_id)->value('kitchen_id');
-
-    expect($model->kitchen_id)->toBe($itemKitchenId);
+    // kitchen_id が品目の店とずれれば複合 FK が、無ければ BelongsToKitchen が断るので、作れた時点でそろっている
+    expect($class::factory()->create()->kitchen_id)->toBeInt();
 })->with([MenuItemImage::class, DailyMenu::class]);

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
-use App\Domain\Time\JstDate;
 use App\Models\Kitchen;
 use App\Models\KitchenClosure;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -17,6 +17,9 @@ use Illuminate\Database\Eloquent\Factories\Factory;
  */
 class KitchenClosureFactory extends Factory
 {
+    /** 次の行の日の連番。決まった日から 1 日ずつ進める（今の時刻と乱数に頼らない） */
+    private static int $nextDay = 0;
+
     /**
      * @return array<string, mixed>
      */
@@ -25,7 +28,7 @@ class KitchenClosureFactory extends Factory
         return [
             'kitchen_id' => Kitchen::factory(),
             // JST の日付（DATE）
-            'date' => JstDate::dateOf(now()->addDays(fake()->unique()->numberBetween(1, 3650))),
+            'date' => CarbonImmutable::parse('2030-01-01')->addDays(self::$nextDay++)->toDateString(),
         ];
     }
 }

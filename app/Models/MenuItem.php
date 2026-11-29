@@ -9,6 +9,7 @@ use App\Models\Concerns\BelongsToKitchen;
 use App\Models\Concerns\StoresDatesInUtc;
 use Carbon\CarbonImmutable;
 use Database\Factories\MenuItemFactory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -32,6 +33,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  * @property-read MenuItemImage|null $image
+ * @property-read Collection<int, DailyMenu> $dailyMenus
  */
 class MenuItem extends Model
 {
