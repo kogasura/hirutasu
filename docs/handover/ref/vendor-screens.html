@@ -1,0 +1,1341 @@
+<title>昼タスの弁当屋の画面</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=IBM+Plex+Mono:wght@500;700&family=IBM+Plex+Sans+JP:wght@400;500;600&family=Zen+Maru+Gothic:wght@700;900&display=swap">
+<style>
+/* 並べて見比べる台紙。案の見本は各自の色で描かれ、台紙は控えめな中間色で引く */
+:root{
+  --pg-bg:#f3f4f2; --pg-fg:#1d2224; --pg-sub:#1d2224; --pg-line:#d6dad8; --pg-card:#ffffff; --pg-accent:#2f5d6b;
+  --pg-font:"IBM Plex Sans JP","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif; color-scheme:light;
+}
+body{background:var(--pg-bg);color:var(--pg-fg);font-family:var(--pg-font);line-height:1.7}
+.page{max-width:1240px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 72px;display:flex;flex-direction:column;gap:56px}
+.top h1{font-size:1.9rem;line-height:1.3;margin:0 0 8px;text-wrap:balance;letter-spacing:.02em}
+.top p{margin:0;color:var(--pg-sub);max-width:62ch}
+.sec-head{display:grid;grid-template-columns:auto 1fr;column-gap:14px;align-items:baseline;margin-bottom:20px}
+.sec-head .eyebrow{grid-row:span 2;margin:0;font:600 1.6rem/1 var(--pg-font);color:var(--pg-accent);font-variant-numeric:tabular-nums}
+.sec-head h2{margin:0;font-size:1.4rem;line-height:1.3}
+.sec-head .lead{margin:4px 0 0;color:var(--pg-sub);max-width:64ch}
+.dirs{display:flex;flex-direction:column;gap:28px}
+.dirs > section.dir{border-radius:6px;overflow:hidden;border:1px solid var(--pg-line)}
+.pick{background:var(--pg-card);border:1px solid var(--pg-line);border-radius:6px;padding:18px 20px}
+.pick h3{margin:0 0 10px;font-size:1.05rem}
+.pick table{border-collapse:collapse;width:100%;min-width:560px;font-size:.92rem}
+.pick th,.pick td{text-align:left;padding:8px 10px;border-top:1px solid var(--pg-line);vertical-align:top}
+.pick th{color:var(--pg-sub);font-weight:500;border-top:0}
+.scroll{overflow-x:auto}
+/* 表の設計 */
+.tbl .map{display:flex;flex-direction:column;gap:14px}
+.tbl .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:720px){.tbl .cols{grid-template-columns:1fr}}
+.tbl .zone{background:var(--pg-card);border:1px solid var(--pg-line);border-radius:6px;padding:16px 18px;min-width:0}
+.tbl .zone h3{margin:0 0 10px;font-size:1rem;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.tbl .zone h3 em{font-style:normal;font-size:.78rem;color:var(--pg-sub);border:1px solid var(--pg-line);border-radius:999px;padding:0 8px}
+.tbl .zone-kitchen{border-color:var(--pg-accent);border-width:2px}
+.tbl .t{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:7px 0;border-top:1px dashed var(--pg-line)}
+.tbl .t:first-of-type{border-top:0}
+.tbl .t b{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500;font-size:.9rem}
+.tbl .t span{color:var(--pg-sub);font-size:.86rem}
+.tbl .t.new b{color:var(--pg-accent)}
+.tbl .grid6{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 18px}
+@media (max-width:720px){.tbl .grid6{grid-template-columns:1fr}}
+.tbl .grid6 .t{border-top:1px dashed var(--pg-line)}
+.tbl .owner{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--pg-line);font-size:.9rem}
+.tbl .chip{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.82rem;padding:1px 8px;border-radius:4px;border:1px solid var(--pg-line)}
+.tbl .chip.v{border-color:var(--pg-accent);color:var(--pg-accent)}
+.tbl .note{margin:8px 0 0;color:var(--pg-sub);font-size:.86rem}
+.tbl .list{margin:0;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.86rem;overflow-wrap:anywhere}
+.tbl .rules{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:18px}
+@media (max-width:900px){.tbl .rules{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.tbl .rules{grid-template-columns:1fr}}
+.tbl .rule{border-top:3px solid var(--pg-accent);padding-top:10px;min-width:0}
+.tbl .rule h4{margin:0 0 4px;font-size:.95rem}
+.tbl .rule p{margin:0;color:var(--pg-sub);font-size:.88rem}
+.tbl .status{margin-top:22px;background:var(--pg-card);border:1px solid var(--pg-line);border-radius:6px;padding:16px 18px}
+.tbl .status h3{margin:0 0 12px;font-size:1rem}
+.tbl .flow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.tbl .flow.later{margin-top:12px;padding-top:12px;border-top:1px dashed var(--pg-line)}
+.tbl .flow.later p{margin:0;color:var(--pg-sub);font-size:.86rem;flex:1 1 220px}
+.tbl .st{border:1px dashed var(--pg-line);border-radius:6px;padding:6px 12px;display:flex;flex-direction:column;font-weight:600;color:var(--pg-sub)}
+.tbl .st.on{border:2px solid var(--pg-accent);color:var(--pg-fg)}
+.tbl .st small{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500;font-size:.75rem;color:var(--pg-sub)}
+.tbl .arr{font-size:.84rem;color:var(--pg-sub)}
+.tbl .arr::before{content:"→ "}
+</style>
+<div class="page">
+<header class="top">
+  <h1>昼タスの弁当屋の画面</h1>
+  <p>弁当屋（出店者）の管理画面の、見た目の方向性 3 案と、表の設計です。見本の中身は試しのデータです。</p>
+</header>
+<section id="look">
+  <div class="sec-head">
+    <p class="eyebrow">1</p>
+    <h2>見た目の方向性</h2>
+    <p class="lead">どれも発注する側の Atlas とは別の見た目です。メニューの「出す／休み」は押すと切り替わります。</p>
+  </div>
+  <div class="dirs">
+<section class="dir d1">
+<style>
+.d1 {
+  --d1-paper: #ffffff;
+  --d1-ground: #dde0e3;
+  --d1-desk: #eceef0;
+  --d1-ink: #14171b;
+  --d1-lead: #565c64;
+  --d1-rule: #b4b9bf;
+  --d1-sig: #ffc21a;
+  --d1-frame: #8d939a;
+  --d1-jp: "BIZ UDPGothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+  --d1-num: "IBM Plex Mono", "SFMono-Regular", "Consolas", "Menlo", monospace;
+  --d1-bold: 3px;
+  --d1-gut: 16px;
+  color-scheme: light;
+  background: var(--d1-ground);
+  color: var(--d1-ink);
+  font-family: var(--d1-jp);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  padding: 40px var(--d1-gut) 56px;
+}
+.d1 *, .d1 *::before, .d1 *::after { box-sizing: border-box; }
+.d1 h2, .d1 h3, .d1 h4, .d1 p, .d1 ul { margin: 0; padding: 0; }
+.d1 ul { list-style: none; }
+.d1 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.d1 .d1-num { font-family: var(--d1-num); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+/* ---------- 案の見出し ---------- */
+.d1 .d1-head { max-width: 760px; margin: 0 auto; }
+.d1 .d1-name {
+  display: inline-block;
+  background: var(--d1-ink);
+  color: var(--d1-paper);
+  font-size: 28px;
+  font-weight: 700;
+  padding: 6px 16px 8px;
+  line-height: 1.2;
+}
+.d1 .d1-idea { margin-top: 14px; font-size: 16px; max-width: 34em; }
+.d1 .d1-swatches { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.d1 .d1-sw-item { width: 104px; }
+.d1 .d1-chip { height: 52px; border: 2px solid var(--d1-ink); }
+.d1 .d1-sw-name { display: block; margin-top: 6px; font-size: 13px; font-weight: 700; }
+.d1 .d1-sw-hex { display: block; font-family: var(--d1-num); font-size: 12px; color: var(--d1-lead); }
+.d1 .d1-specimen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  margin-top: 24px;
+  background: var(--d1-paper);
+  border: var(--d1-bold) solid var(--d1-ink);
+  padding: 14px 18px;
+}
+.d1 .d1-spec-big { font-family: var(--d1-num); font-weight: 700; font-size: 72px; line-height: 1; }
+.d1 .d1-spec-lines { display: grid; gap: 4px; min-width: 0; }
+.d1 .d1-spec-b { font-size: 20px; font-weight: 700; }
+.d1 .d1-spec-r { font-size: 15px; }
+.d1 .d1-spec-meta { font-family: var(--d1-num); font-size: 12px; color: var(--d1-lead); }
+
+/* ---------- スマホ ---------- */
+.d1 .d1-phones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 32px;
+  margin-top: 40px;
+}
+.d1 .d1-phone {
+  width: 360px;
+  max-width: 100%;
+  border: 1.5px solid var(--d1-frame);
+  border-radius: 30px;
+  padding: 8px;
+  background: var(--d1-paper);
+}
+.d1 .d1-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 760px;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--d1-desk);
+}
+.d1 .d1-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 18px 16px 12px;
+  background: var(--d1-paper);
+  border-bottom: var(--d1-bold) solid var(--d1-ink);
+}
+.d1 .d1-shop { font-size: 13px; font-weight: 700; color: var(--d1-lead); }
+.d1 .d1-title { font-size: 24px; font-weight: 700; line-height: 1.2; margin-top: 2px; }
+.d1 .d1-date { display: flex; align-items: center; gap: 6px; }
+.d1 .d1-date-d { font-family: var(--d1-num); font-weight: 700; font-size: 28px; line-height: 1; }
+.d1 .d1-date-w {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px;
+  background: var(--d1-ink); color: var(--d1-paper);
+  font-size: 15px; font-weight: 700;
+}
+.d1 .d1-count-tag { font-size: 14px; font-weight: 700; color: var(--d1-lead); }
+.d1 .d1-count-tag .d1-num { font-size: 22px; color: var(--d1-ink); margin-left: 4px; }
+.d1 .d1-body { flex: 1; padding: 16px; }
+
+/* 伝票 */
+.d1 .d1-ticket { background: var(--d1-paper); border: var(--d1-bold) solid var(--d1-ink); }
+.d1 .d1-tk-hd {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--d1-ink); color: var(--d1-paper);
+  padding: 8px 14px;
+  font-size: 16px; font-weight: 700;
+}
+.d1 .d1-tk-hd .d1-num { margin-left: auto; font-size: 15px; }
+.d1 .d1-i {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px;
+  border: 2px solid currentColor; border-radius: 50%;
+  font-family: var(--d1-num); font-size: 12px; font-weight: 700; line-height: 1;
+}
+.d1 .d1-lines li {
+  display: flex; justify-content: space-between; align-items: center;
+  min-height: 58px;
+  padding: 0 14px;
+  border-bottom: 2px dashed var(--d1-rule);
+}
+.d1 .d1-lines li:last-child { border-bottom: 0; }
+.d1 .d1-item { font-size: 18px; font-weight: 700; }
+.d1 .d1-qty { font-family: var(--d1-num); font-weight: 700; font-size: 40px; line-height: 1; }
+.d1 .d1-total {
+  display: flex; align-items: baseline; gap: 6px;
+  padding: 10px 14px 12px;
+  border-top: 6px double var(--d1-ink);
+}
+.d1 .d1-total-l { font-size: 18px; font-weight: 700; margin-right: auto; }
+.d1 .d1-total-n { font-family: var(--d1-num); font-weight: 700; font-size: 76px; line-height: 1; }
+.d1 .d1-unit { font-size: 18px; font-weight: 700; }
+
+/* 押す所（差し色はここだけ） */
+.d1 .d1-go {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  margin: 16px 0 28px;
+  background: var(--d1-sig);
+  border: var(--d1-bold) solid var(--d1-ink);
+  border-radius: 2px;
+  box-shadow: 0 4px 0 var(--d1-ink);
+  font-size: 21px; font-weight: 700;
+}
+.d1 .d1-go:active { transform: translateY(4px); box-shadow: 0 0 0 var(--d1-ink); }
+.d1 .d1-go:focus-visible, .d1 .d1-nav-i:focus-visible {
+  outline: 3px dashed var(--d1-ink); outline-offset: 3px;
+}
+.d1 .d1-plus { position: relative; width: 18px; height: 18px; }
+.d1 .d1-plus::before, .d1 .d1-plus::after {
+  content: ""; position: absolute; background: var(--d1-ink);
+}
+.d1 .d1-plus::before { left: 0; right: 0; top: 7px; height: 4px; }
+.d1 .d1-plus::after { top: 0; bottom: 0; left: 7px; width: 4px; }
+
+/* 届け先 */
+.d1 .d1-sec { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.d1 .d1-sec-h { font-size: 20px; font-weight: 700; }
+.d1 .d1-sec-sub { font-size: 13px; font-weight: 700; color: var(--d1-lead); }
+.d1 .d1-sec .d1-num { margin-left: auto; font-size: 14px; font-weight: 700; }
+.d1 .d1-drops { background: var(--d1-paper); border: var(--d1-bold) solid var(--d1-ink); }
+.d1 .d1-drops li {
+  display: grid;
+  grid-template-columns: 64px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 68px;
+  padding: 8px 14px;
+  border-bottom: 2px solid var(--d1-rule);
+}
+.d1 .d1-drops li:last-child { border-bottom: 0; }
+.d1 .d1-time { font-family: var(--d1-num); font-weight: 700; font-size: 20px; }
+.d1 .d1-site { min-width: 0; }
+.d1 .d1-site-a { display: block; font-size: 18px; font-weight: 700; line-height: 1.2; }
+.d1 .d1-site-w { display: block; font-size: 13px; color: var(--d1-lead); }
+.d1 .d1-drops .d1-qty { font-size: 34px; }
+
+/* 下のナビ */
+.d1 .d1-nav {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  background: var(--d1-paper);
+  border-top: var(--d1-bold) solid var(--d1-ink);
+}
+.d1 .d1-nav-i {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-height: 64px;
+  font-size: 13px; font-weight: 700;
+  color: var(--d1-lead);
+}
+.d1 .d1-nav-i + .d1-nav-i { border-left: 2px solid var(--d1-rule); }
+.d1 .d1-nav-i[aria-current="page"] { background: var(--d1-ink); color: var(--d1-paper); }
+.d1 .d1-nav-i svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: miter; }
+
+/* メニュー */
+.d1 .d1-menu { background: var(--d1-paper); border: var(--d1-bold) solid var(--d1-ink); }
+.d1 .d1-mrow {
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px;
+  border-bottom: 2px solid var(--d1-rule);
+}
+.d1 .d1-mrow:last-child { border-bottom: 0; }
+.d1 .d1-mrow > span:nth-child(2) { min-width: 0; }
+.d1 .d1-mname { display: block; font-size: 16px; font-weight: 700; line-height: 1.25; }
+.d1 .d1-price { display: block; margin-top: 2px; font-size: 14px; font-weight: 700; }
+.d1 .d1-price .d1-num { font-size: 24px; margin-right: 2px; }
+.d1 .d1-mrow:has(input:not(:checked)) .d1-ph { filter: grayscale(1); opacity: .45; }
+.d1 .d1-mrow:has(input:not(:checked)) .d1-mname,
+.d1 .d1-mrow:has(input:not(:checked)) .d1-price { color: var(--d1-lead); }
+
+/* 仮の写真（弁当箱を上から） */
+.d1 .d1-ph {
+  width: 72px; height: 72px;
+  border: 2px solid var(--d1-ink);
+  border-radius: 2px;
+  background-color: #1d1f22;
+}
+.d1 .d1-ph-karaage {
+  background:
+    radial-gradient(circle, #b8323a 0 5px, transparent 6px) 7px 26px / 16px 16px no-repeat,
+    radial-gradient(circle, #a35e20 0 11px, transparent 12px) 34px 3px / 26px 26px no-repeat,
+    radial-gradient(circle, #ba7631 0 11px, transparent 12px) 42px 28px / 26px 26px no-repeat,
+    radial-gradient(circle, #8f501a 0 9px, transparent 10px) 30px 44px / 22px 22px no-repeat,
+    linear-gradient(90deg, #f3f1ea 0 28px, #1d1f22 28px 30px, #7c9a3e 30px);
+}
+.d1 .d1-ph-sake {
+  background:
+    radial-gradient(circle, #b8323a 0 5px, transparent 6px) 7px 26px / 16px 16px no-repeat,
+    linear-gradient(#f7c9b2, #f7c9b2) 38px 20px / 24px 4px no-repeat,
+    linear-gradient(#e47e5e, #e47e5e) 35px 10px / 30px 26px no-repeat,
+    linear-gradient(#e8cf5c, #e8cf5c) 35px 44px / 14px 16px no-repeat,
+    linear-gradient(#5f8a3a, #5f8a3a) 52px 44px / 13px 16px no-repeat,
+    linear-gradient(90deg, #f3f1ea 0 28px, #1d1f22 28px 30px, #d8d2c4 30px);
+}
+.d1 .d1-ph-shoga {
+  background:
+    radial-gradient(circle, #b8323a 0 5px, transparent 6px) 7px 26px / 16px 16px no-repeat,
+    linear-gradient(#dcbf82, #dcbf82) 38px 18px / 22px 5px no-repeat,
+    linear-gradient(#dcbf82, #dcbf82) 44px 34px / 18px 5px no-repeat,
+    linear-gradient(#7d4f2c, #7d4f2c) 34px 8px / 32px 42px no-repeat,
+    linear-gradient(90deg, #f3f1ea 0 28px, #1d1f22 28px 30px, #a9c46a 30px);
+}
+.d1 .d1-ph-hoba {
+  background:
+    radial-gradient(circle, #b8323a 0 5px, transparent 6px) 7px 26px / 16px 16px no-repeat,
+    radial-gradient(circle, #7a4520 0 9px, transparent 10px) 37px 23px / 22px 22px no-repeat,
+    linear-gradient(#56632a, #56632a) 32px 33px / 32px 2px no-repeat,
+    radial-gradient(ellipse 18px 28px at 50% 50%, #6f7d37 0 96%, transparent 100%) 30px 4px / 36px 60px no-repeat,
+    linear-gradient(90deg, #f3f1ea 0 28px, #1d1f22 28px 30px, #3a3326 30px);
+}
+
+/* 出す／休み の切り替え */
+.d1 .d1-sw { position: relative; display: inline-block; cursor: pointer; }
+.d1 .d1-sw input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.d1 .d1-seg {
+  display: grid; grid-template-columns: 1fr 1fr;
+  width: 96px; height: 52px;
+  border: var(--d1-bold) solid var(--d1-ink);
+  background: var(--d1-paper);
+  font-size: 15px; font-weight: 700;
+}
+.d1 .d1-seg span { display: flex; align-items: center; justify-content: center; color: var(--d1-lead); }
+.d1 .d1-seg span + span { border-left: 2px solid var(--d1-ink); }
+.d1 .d1-sw input:checked + .d1-seg .d1-seg-on,
+.d1 .d1-sw input:not(:checked) + .d1-seg .d1-seg-off { background: var(--d1-ink); color: var(--d1-paper); }
+.d1 .d1-sw input:focus-visible + .d1-seg { outline: 3px dashed var(--d1-ink); outline-offset: 3px; }
+
+@media (max-width: 420px) {
+  .d1 .d1-phones { gap: 24px; }
+  .d1 .d1-spec-big { font-size: 56px; }
+}
+</style>
+
+<header class="d1-head">
+  <h2 class="d1-name">厨房の伝票</h2>
+  <p class="d1-idea">数を一番大きく、厨房の奥からでも読める伝票にする。太い墨の線と大きな数字で組み、黄色は押す所にだけ使う。</p>
+  <div class="d1-swatches">
+    <div class="d1-sw-item"><div class="d1-chip" style="background:#ffffff"></div><span class="d1-sw-name">伝票</span><span class="d1-sw-hex">#FFFFFF</span></div>
+    <div class="d1-sw-item"><div class="d1-chip" style="background:#dde0e3"></div><span class="d1-sw-name">鋼板</span><span class="d1-sw-hex">#DDE0E3</span></div>
+    <div class="d1-sw-item"><div class="d1-chip" style="background:#14171b"></div><span class="d1-sw-name">墨</span><span class="d1-sw-hex">#14171B</span></div>
+    <div class="d1-sw-item"><div class="d1-chip" style="background:#565c64"></div><span class="d1-sw-name">鉛</span><span class="d1-sw-hex">#565C64</span></div>
+    <div class="d1-sw-item"><div class="d1-chip" style="background:#b4b9bf"></div><span class="d1-sw-name">罫</span><span class="d1-sw-hex">#B4B9BF</span></div>
+    <div class="d1-sw-item"><div class="d1-chip" style="background:#ffc21a"></div><span class="d1-sw-name">合図</span><span class="d1-sw-hex">#FFC21A</span></div>
+  </div>
+  <div class="d1-specimen">
+    <span class="d1-spec-big">38</span>
+    <div class="d1-spec-lines">
+      <span class="d1-spec-b">この数で作ります</span>
+      <span class="d1-spec-r">福島 庁舎改修現場　<span class="d1-num">11:40</span></span>
+      <span class="d1-spec-meta">BIZ UDPGothic 400/700 ・ IBM Plex Mono 500/700</span>
+    </div>
+  </div>
+</header>
+
+<div class="d1-phones">
+
+  <!-- 1 枚目: 明日の数 -->
+  <div class="d1-phone">
+    <div class="d1-screen">
+      <div class="d1-bar">
+        <div>
+          <p class="d1-shop">おんたけ弁当</p>
+          <h3 class="d1-title">明日の数</h3>
+        </div>
+        <div class="d1-date"><span class="d1-date-d">12/3</span><span class="d1-date-w">水</span></div>
+      </div>
+      <div class="d1-body">
+        <div class="d1-ticket">
+          <div class="d1-tk-hd">確定 <span class="d1-i" title="締切 12/2 12:00" aria-label="締切 12/2 12:00">i</span><span class="d1-num">4品</span></div>
+          <ul class="d1-lines">
+            <li><span class="d1-item">唐揚げ弁当</span><span class="d1-qty">18</span></li>
+            <li><span class="d1-item">焼き鮭弁当</span><span class="d1-qty">9</span></li>
+            <li><span class="d1-item">生姜焼き弁当</span><span class="d1-qty">7</span></li>
+            <li><span class="d1-item">朴葉みそ弁当</span><span class="d1-qty">4</span></li>
+          </ul>
+          <div class="d1-total"><span class="d1-total-l">合計</span><span class="d1-total-n">38</span><span class="d1-unit">個</span></div>
+        </div>
+
+        <button type="button" class="d1-go">この数で作ります</button>
+
+        <div class="d1-sec">
+          <h4 class="d1-sec-h">届け先</h4>
+          <span class="d1-sec-sub">木曽ふくしま建設</span>
+          <span class="d1-num">4か所</span>
+        </div>
+        <ul class="d1-drops">
+          <li><span class="d1-time">11:40</span><span class="d1-site"><span class="d1-site-a">福島</span><span class="d1-site-w">庁舎改修現場</span></span><span class="d1-qty">14</span></li>
+          <li><span class="d1-time">11:50</span><span class="d1-site"><span class="d1-site-a">新開</span><span class="d1-site-w">道路改良現場</span></span><span class="d1-qty">11</span></li>
+          <li><span class="d1-time">12:00</span><span class="d1-site"><span class="d1-site-a">日義</span><span class="d1-site-w">橋梁補修現場</span></span><span class="d1-qty">8</span></li>
+          <li><span class="d1-time">12:10</span><span class="d1-site"><span class="d1-site-a">三岳</span><span class="d1-site-w">法面工事現場</span></span><span class="d1-qty">5</span></li>
+        </ul>
+      </div>
+      <nav class="d1-nav" aria-label="画面の切り替え">
+        <button type="button" class="d1-nav-i" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21z"/><path d="M9 8h6M9 12h6"/></svg>
+          明日の数
+        </button>
+        <button type="button" class="d1-nav-i">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14"/><path d="M11 5v14M11 12h10"/></svg>
+          メニュー
+        </button>
+        <button type="button" class="d1-nav-i">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l2-5h14l2 5z"/><path d="M5 9v11h14V9M10 20v-6h4v6"/></svg>
+          お店
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- 2 枚目: メニュー -->
+  <div class="d1-phone">
+    <div class="d1-screen">
+      <div class="d1-bar">
+        <div>
+          <p class="d1-shop">おんたけ弁当</p>
+          <h3 class="d1-title">メニュー</h3>
+        </div>
+        <span class="d1-count-tag">出す<span class="d1-num">3/4</span></span>
+      </div>
+      <div class="d1-body">
+        <ul class="d1-menu">
+          <li class="d1-mrow">
+            <span class="d1-ph d1-ph-karaage" role="img" aria-label="唐揚げ弁当の写真"></span>
+            <span><span class="d1-mname">唐揚げ弁当</span><span class="d1-price"><span class="d1-num">650</span>円</span></span>
+            <label class="d1-sw"><input type="checkbox" checked aria-label="唐揚げ弁当をカタログに出す"><span class="d1-seg"><span class="d1-seg-on">出す</span><span class="d1-seg-off">休み</span></span></label>
+          </li>
+          <li class="d1-mrow">
+            <span class="d1-ph d1-ph-sake" role="img" aria-label="焼き鮭弁当の写真"></span>
+            <span><span class="d1-mname">焼き鮭弁当</span><span class="d1-price"><span class="d1-num">700</span>円</span></span>
+            <label class="d1-sw"><input type="checkbox" checked aria-label="焼き鮭弁当をカタログに出す"><span class="d1-seg"><span class="d1-seg-on">出す</span><span class="d1-seg-off">休み</span></span></label>
+          </li>
+          <li class="d1-mrow">
+            <span class="d1-ph d1-ph-shoga" role="img" aria-label="生姜焼き弁当の写真"></span>
+            <span><span class="d1-mname">生姜焼き弁当</span><span class="d1-price"><span class="d1-num">650</span>円</span></span>
+            <label class="d1-sw"><input type="checkbox" checked aria-label="生姜焼き弁当をカタログに出す"><span class="d1-seg"><span class="d1-seg-on">出す</span><span class="d1-seg-off">休み</span></span></label>
+          </li>
+          <li class="d1-mrow">
+            <span class="d1-ph d1-ph-hoba" role="img" aria-label="朴葉みそ弁当の写真"></span>
+            <span><span class="d1-mname">朴葉みそ弁当</span><span class="d1-price"><span class="d1-num">750</span>円</span></span>
+            <label class="d1-sw"><input type="checkbox" aria-label="朴葉みそ弁当をカタログに出す"><span class="d1-seg"><span class="d1-seg-on">出す</span><span class="d1-seg-off">休み</span></span></label>
+          </li>
+        </ul>
+
+        <button type="button" class="d1-go"><span class="d1-plus" aria-hidden="true"></span>品目を足す</button>
+      </div>
+      <nav class="d1-nav" aria-label="画面の切り替え">
+        <button type="button" class="d1-nav-i">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21z"/><path d="M9 8h6M9 12h6"/></svg>
+          明日の数
+        </button>
+        <button type="button" class="d1-nav-i" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14"/><path d="M11 5v14M11 12h10"/></svg>
+          メニュー
+        </button>
+        <button type="button" class="d1-nav-i">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l2-5h14l2 5z"/><path d="M5 9v11h14V9M10 20v-6h4v6"/></svg>
+          お店
+        </button>
+      </nav>
+    </div>
+  </div>
+
+</div>
+</section>
+<section class="dir d2">
+<style>
+.d2 {
+  --d2-stone: #e8eae3;
+  --d2-paper: #fbfbf8;
+  --d2-ink: #262c28;
+  --d2-ink-2: #5d6660;
+  --d2-line: #d3d7cd;
+  --d2-cedar: #2d5540;
+  --d2-cedar-press: #234534;
+  --d2-cedar-soft: #dfe8e1;
+  --d2-hoba: #9c7a35;
+  --d2-hoba-soft: #efe6d1;
+  --d2-river: #4c6b74;
+  --d2-hinoki: #d8c49c;
+  --d2-font: "Zen Maru Gothic", "BIZ UDPGothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  --d2-font-ui: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  --d2-r-lg: 22px;
+  --d2-r-md: 14px;
+  --d2-r-sm: 8px;
+  --d2-s1: 4px;
+  --d2-s2: 8px;
+  --d2-s3: 12px;
+  --d2-s4: 16px;
+  --d2-s5: 24px;
+  --d2-s6: 32px;
+  color-scheme: light;
+  display: block;
+  background: #f3f4ef;
+  color: var(--d2-ink);
+  font-family: var(--d2-font-ui);
+  padding: var(--d2-s6) var(--d2-s4);
+}
+.d2 *, .d2 *::before, .d2 *::after { box-sizing: border-box; }
+.d2 .d2-num { font-family: var(--d2-font); font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+/* ---- header ---- */
+.d2 .d2-head { max-width: 760px; margin: 0 auto var(--d2-s6); }
+.d2 .d2-head h2 {
+  font-family: var(--d2-font); font-weight: 900; font-size: 28px; letter-spacing: 0.04em;
+  margin: 0 0 var(--d2-s2); color: var(--d2-cedar);
+}
+.d2 .d2-head p { margin: 0 0 var(--d2-s5); font-size: 15px; line-height: 1.8; color: var(--d2-ink-2); }
+.d2 .d2-swatches { display: flex; flex-wrap: wrap; gap: var(--d2-s3); margin: 0 0 var(--d2-s5); padding: 0; list-style: none; }
+.d2 .d2-swatches li { display: flex; align-items: center; gap: var(--d2-s2); font-size: 13px; color: var(--d2-ink-2); }
+.d2 .d2-swatches i {
+  display: block; width: 36px; height: 36px; border-radius: 50% 50% 50% 12%;
+  border: 1px solid rgba(38, 44, 40, 0.12);
+}
+.d2 .d2-swatches b { display: block; color: var(--d2-ink); font-weight: 700; font-size: 13px; }
+.d2 .d2-type { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--d2-s5); padding-top: var(--d2-s4); border-top: 1px solid var(--d2-line); }
+.d2 .d2-type-a { font-family: var(--d2-font); font-weight: 900; font-size: 30px; color: var(--d2-ink); }
+.d2 .d2-type-b { font-family: var(--d2-font-ui); font-size: 16px; color: var(--d2-ink); }
+.d2 .d2-type small { display: block; font-family: var(--d2-font-ui); font-size: 12px; color: var(--d2-ink-2); font-weight: 400; margin-top: var(--d2-s1); }
+
+/* ---- phones ---- */
+.d2 .d2-phones { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--d2-s6); }
+.d2 .d2-phone {
+  width: 360px; max-width: 100%; min-height: 740px;
+  background: var(--d2-stone);
+  border: 1px solid #c9cdc2; border-radius: 30px;
+  overflow: hidden; display: flex; flex-direction: column;
+  box-shadow: 0 1px 2px rgba(38, 44, 40, 0.08);
+}
+.d2 .d2-status {
+  display: flex; justify-content: space-between; padding: 10px 22px 0;
+  font-size: 12px; color: var(--d2-ink-2); font-variant-numeric: tabular-nums;
+}
+.d2 .d2-body { flex: 1; padding: 0 var(--d2-s4) var(--d2-s5); }
+
+/* top band with ridge line (御嶽の稜線) */
+.d2 .d2-top { position: relative; padding: var(--d2-s4) var(--d2-s1) var(--d2-s5); }
+.d2 .d2-ridge {
+  position: absolute; left: -16px; right: -16px; bottom: 0; height: 26px;
+  background: #d9ddd3;
+  clip-path: polygon(0 100%, 0 70%, 12% 48%, 22% 60%, 36% 18%, 44% 30%, 52% 6%, 62% 34%, 74% 22%, 86% 52%, 100% 40%, 100% 100%);
+}
+.d2 .d2-shop { font-size: 13px; color: var(--d2-ink-2); margin: 0 0 var(--d2-s1); }
+.d2 .d2-title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--d2-s3); }
+.d2 .d2-title { font-family: var(--d2-font); font-weight: 900; font-size: 26px; margin: 0; letter-spacing: 0.02em; }
+.d2 .d2-info {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 1.5px solid var(--d2-ink-2); color: var(--d2-ink-2);
+  font: 700 12px/1 var(--d2-font-ui); vertical-align: 3px; margin-left: 6px;
+}
+.d2 .d2-date { font-family: var(--d2-font); font-weight: 700; font-size: 17px; color: var(--d2-river); }
+
+/* confirm panel */
+.d2 .d2-panel {
+  background: var(--d2-paper); border-radius: var(--d2-r-lg);
+  padding: var(--d2-s4) var(--d2-s4) var(--d2-s4);
+  border: 1px solid var(--d2-line);
+}
+.d2 .d2-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--d2-s2); }
+.d2 .d2-tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 700; color: var(--d2-hoba);
+}
+.d2 .d2-leaf {
+  display: inline-block; width: 12px; height: 12px; background: var(--d2-hoba);
+  border-radius: 0 100% 0 100%;
+}
+.d2 .d2-total { display: flex; align-items: baseline; gap: 4px; color: var(--d2-ink); }
+.d2 .d2-total-label { font-size: 13px; color: var(--d2-ink-2); margin-right: 6px; }
+.d2 .d2-total b { font-family: var(--d2-font); font-weight: 900; font-size: 44px; line-height: 1; font-variant-numeric: tabular-nums; }
+.d2 .d2-total span { font-size: 15px; font-weight: 700; }
+.d2 .d2-items { list-style: none; margin: 0 0 var(--d2-s4); padding: 0; }
+.d2 .d2-items li {
+  display: flex; align-items: baseline; justify-content: space-between;
+  min-height: 48px; padding: 12px 0; border-bottom: 1px dashed var(--d2-line);
+  font-size: 17px;
+}
+.d2 .d2-items li:last-child { border-bottom: 0; }
+.d2 .d2-items .d2-num { font-weight: 900; font-size: 26px; min-width: 2.2em; text-align: right; }
+.d2 .d2-items .d2-num small { font-family: var(--d2-font-ui); font-size: 13px; font-weight: 400; color: var(--d2-ink-2); margin-left: 3px; }
+
+.d2 .d2-btn {
+  display: flex; align-items: center; justify-content: center; gap: var(--d2-s2);
+  width: 100%; min-height: 60px; padding: 0 var(--d2-s4);
+  border: 0; border-radius: var(--d2-r-md);
+  background: var(--d2-cedar); color: #fff;
+  font: 900 19px/1 var(--d2-font); letter-spacing: 0.06em; cursor: pointer;
+  box-shadow: inset 0 -3px 0 var(--d2-cedar-press);
+}
+.d2 .d2-btn:active { background: var(--d2-cedar-press); }
+.d2 .d2-btn:focus-visible, .d2 .d2-act:focus-visible, .d2 .d2-add:focus-visible, .d2 .d2-switch input:focus-visible + .d2-track {
+  outline: 3px solid var(--d2-hoba); outline-offset: 2px;
+}
+
+/* deliveries */
+.d2 .d2-sec {
+  display: flex; align-items: baseline; justify-content: space-between;
+  margin: var(--d2-s5) var(--d2-s1) var(--d2-s2);
+}
+.d2 .d2-sec h4 { margin: 0; font-family: var(--d2-font); font-weight: 900; font-size: 18px; }
+.d2 .d2-sec span { font-size: 13px; color: var(--d2-ink-2); }
+.d2 .d2-drops { list-style: none; margin: 0; padding: 0; background: var(--d2-paper); border-radius: var(--d2-r-md); border: 1px solid var(--d2-line); }
+.d2 .d2-drops li {
+  display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: var(--d2-s3);
+  padding: var(--d2-s3) var(--d2-s3) var(--d2-s3) var(--d2-s4);
+  border-bottom: 1px solid var(--d2-line);
+}
+.d2 .d2-drops li:last-child { border-bottom: 0; }
+.d2 .d2-time { font-family: var(--d2-font); font-weight: 700; font-size: 17px; color: var(--d2-river); font-variant-numeric: tabular-nums; }
+.d2 .d2-site, .d2 .d2-menu li > span:nth-child(2) { min-width: 0; }
+.d2 .d2-site-name { display: block; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d2 .d2-site-n { display: flex; align-items: center; gap: var(--d2-s2); margin-top: 6px; }
+.d2 .d2-site-n b { font-family: var(--d2-font); font-weight: 900; font-size: 18px; font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: right; }
+.d2 .d2-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--d2-cedar-soft); overflow: hidden; max-width: 96px; }
+.d2 .d2-bar i { display: block; height: 100%; background: var(--d2-cedar); border-radius: 3px; }
+.d2 .d2-act {
+  min-height: 48px; min-width: 76px; padding: 0 var(--d2-s3);
+  border: 1.5px solid var(--d2-cedar); border-radius: var(--d2-r-sm);
+  background: transparent; color: var(--d2-cedar);
+  font: 700 14px/1.2 var(--d2-font-ui); cursor: pointer;
+}
+.d2 .d2-act.is-done { background: var(--d2-hoba-soft); border-color: transparent; color: var(--d2-hoba); }
+
+/* nav */
+.d2 .d2-nav {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  background: var(--d2-paper); border-top: 1px solid var(--d2-line);
+  padding: 4px 8px 14px;
+}
+.d2 .d2-nav a {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-height: 56px; color: var(--d2-ink-2); text-decoration: none;
+  font-size: 12px; font-weight: 700; border-radius: var(--d2-r-sm);
+}
+.d2 .d2-nav svg { width: 24px; height: 24px; }
+.d2 .d2-nav a[aria-current="page"] { color: var(--d2-cedar); }
+.d2 .d2-nav a[aria-current="page"]::after {
+  content: ""; width: 18px; height: 3px; border-radius: 2px; background: var(--d2-hoba); margin-top: 1px;
+}
+
+/* menu screen */
+.d2 .d2-count { font-size: 14px; color: var(--d2-ink-2); }
+.d2 .d2-count b { font-family: var(--d2-font); color: var(--d2-ink); font-size: 17px; font-variant-numeric: tabular-nums; }
+.d2 .d2-menu { list-style: none; margin: 0 0 var(--d2-s4); padding: 0; }
+.d2 .d2-menu li {
+  display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: var(--d2-s3);
+  padding: var(--d2-s3) var(--d2-s3) var(--d2-s3) var(--d2-s3);
+  background: var(--d2-paper);
+  border-bottom: 1px solid var(--d2-line);
+}
+.d2 .d2-menu li:first-child { border-radius: var(--d2-r-lg) var(--d2-r-lg) 0 0; }
+.d2 .d2-menu li:last-child { border-radius: 0 0 var(--d2-r-lg) var(--d2-r-lg); border-bottom: 0; }
+.d2 .d2-menu li:has(input:not(:checked)) .d2-photo { filter: saturate(0.25); opacity: 0.6; }
+.d2 .d2-menu li:has(input:not(:checked)) .d2-m-name { color: var(--d2-ink-2); }
+.d2 .d2-photo {
+  width: 76px; height: 76px; border-radius: 12px 12px 12px 26px;
+  border: 3px solid var(--d2-hinoki); position: relative; overflow: hidden;
+}
+.d2 .d2-ph-kara { background:
+  radial-gradient(circle at 30% 38%, #c47a2c 0 13px, transparent 14px),
+  radial-gradient(circle at 58% 30%, #b56b22 0 12px, transparent 13px),
+  radial-gradient(circle at 48% 62%, #cf8a3a 0 13px, transparent 14px),
+  linear-gradient(90deg, #f3efe4 0 42%, #a9c77a 42% 100%); }
+.d2 .d2-ph-sake { background:
+  radial-gradient(ellipse 26px 14px at 50% 40%, #e98f6c 0 100%, transparent 101%),
+  linear-gradient(180deg, transparent 62%, #f4f0e6 62%),
+  linear-gradient(90deg, #f4f0e6 0 60%, #e7c75a 60% 78%, #6f8f4a 78%); }
+.d2 .d2-ph-shoga { background:
+  radial-gradient(ellipse 22px 10px at 40% 36%, #8a5630 0 100%, transparent 101%),
+  radial-gradient(ellipse 22px 10px at 56% 52%, #9b6236 0 100%, transparent 101%),
+  linear-gradient(90deg, #dfe8b9 0 34%, #f3efe4 34%); }
+.d2 .d2-ph-hoba { background:
+  radial-gradient(ellipse 20px 12px at 52% 52%, #7a4a26 0 100%, transparent 101%),
+  radial-gradient(ellipse 34px 26px at 50% 50%, #9a8443 0 100%, transparent 101%),
+  #6d7d45; }
+.d2 .d2-m-name { display: block; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.d2 .d2-m-price { display: block; margin-top: 4px; font-family: var(--d2-font); font-weight: 900; font-size: 19px; font-variant-numeric: tabular-nums; }
+.d2 .d2-m-price small { font-family: var(--d2-font-ui); font-weight: 400; font-size: 13px; margin-left: 2px; color: var(--d2-ink-2); }
+
+.d2 .d2-switch { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 48px; cursor: pointer; }
+.d2 .d2-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.d2 .d2-track {
+  position: relative; width: 60px; height: 34px; border-radius: 17px;
+  background: #c7ccc2; transition: background 0.15s;
+}
+.d2 .d2-track::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(38, 44, 40, 0.25); transition: transform 0.15s;
+}
+.d2 .d2-switch input:checked + .d2-track { background: var(--d2-cedar); }
+.d2 .d2-switch input:checked + .d2-track::after { transform: translateX(26px); }
+.d2 .d2-sw-label { font-size: 12px; font-weight: 700; color: var(--d2-ink-2); }
+.d2 .d2-sw-label .d2-on { display: none; color: var(--d2-cedar); }
+.d2 .d2-switch input:checked ~ .d2-sw-label .d2-on { display: inline; }
+.d2 .d2-switch input:checked ~ .d2-sw-label .d2-off { display: none; }
+
+.d2 .d2-add {
+  display: flex; align-items: center; justify-content: center; gap: var(--d2-s2);
+  width: 100%; min-height: 56px; border-radius: var(--d2-r-md);
+  border: 2px dashed var(--d2-cedar); background: transparent; color: var(--d2-cedar);
+  font: 900 17px/1 var(--d2-font); letter-spacing: 0.04em; cursor: pointer;
+}
+.d2 .d2-add svg { width: 22px; height: 22px; }
+
+@media (max-width: 420px) {
+  .d2 { padding: var(--d2-s5) var(--d2-s4); }
+  .d2 .d2-phone { border-radius: 24px; }
+}
+</style>
+
+<header class="d2-head">
+  <h2>木曽の山の店</h2>
+  <p>檜の白木、杉の深い緑、朴葉の茶、川原の石。木曽の店先にある材料の色だけで組み、角は丸く、字は大きく、押す場所は一つずつはっきりさせる。</p>
+  <ul class="d2-swatches">
+    <li><i style="background:#2d5540"></i><span><b>杉の緑</b>#2d5540</span></li>
+    <li><i style="background:#9c7a35"></i><span><b>朴葉</b>#9c7a35</span></li>
+    <li><i style="background:#4c6b74"></i><span><b>木曽川</b>#4c6b74</span></li>
+    <li><i style="background:#d8c49c"></i><span><b>檜</b>#d8c49c</span></li>
+    <li><i style="background:#e8eae3"></i><span><b>川原の石</b>#e8eae3</span></li>
+    <li><i style="background:#262c28"></i><span><b>炭</b>#262c28</span></li>
+  </ul>
+  <div class="d2-type">
+    <div class="d2-type-a">明日の数 38<small>Zen Maru Gothic 700 / 900</small></div>
+    <div class="d2-type-b">福島 庁舎改修現場 11:40<small>BIZ UDPGothic 400 / 700</small></div>
+  </div>
+</header>
+
+<div class="d2-phones">
+
+  <!-- 1: 明日の数 -->
+  <div class="d2-phone" aria-label="明日の数の画面">
+    <div class="d2-status"><span>17:05</span><span>●●● 82%</span></div>
+    <div class="d2-body">
+      <div class="d2-top">
+        <p class="d2-shop">おんたけ弁当</p>
+        <div class="d2-title-row">
+          <h3 class="d2-title">明日の数<span class="d2-info" aria-label="補足">i</span></h3>
+          <span class="d2-date d2-num">12/3（水）</span>
+        </div>
+        <div class="d2-ridge" aria-hidden="true"></div>
+      </div>
+
+      <div class="d2-panel">
+        <div class="d2-panel-head">
+          <span class="d2-tag"><span class="d2-leaf" aria-hidden="true"></span>確定 12:00</span>
+          <div class="d2-total"><span class="d2-total-label">合計</span><b>38</b><span>食</span></div>
+        </div>
+        <ul class="d2-items">
+          <li><span>唐揚げ弁当</span><span class="d2-num">18<small>食</small></span></li>
+          <li><span>焼き鮭弁当</span><span class="d2-num">9<small>食</small></span></li>
+          <li><span>生姜焼き弁当</span><span class="d2-num">7<small>食</small></span></li>
+          <li><span>朴葉みそ弁当</span><span class="d2-num">4<small>食</small></span></li>
+        </ul>
+        <button class="d2-btn" type="button">この数で作ります</button>
+      </div>
+
+      <div class="d2-sec"><h4>届け先</h4><span class="d2-num">4 か所</span></div>
+      <ul class="d2-drops">
+        <li>
+          <span class="d2-time">11:40</span>
+          <span class="d2-site"><span class="d2-site-name">福島 庁舎改修現場</span><span class="d2-site-n"><b>14</b><span class="d2-bar"><i style="width:100%"></i></span></span></span>
+          <button class="d2-act" type="button">届けました</button>
+        </li>
+        <li>
+          <span class="d2-time">11:50</span>
+          <span class="d2-site"><span class="d2-site-name">新開 道路改良現場</span><span class="d2-site-n"><b>11</b><span class="d2-bar"><i style="width:79%"></i></span></span></span>
+          <button class="d2-act" type="button">届けました</button>
+        </li>
+        <li>
+          <span class="d2-time">12:00</span>
+          <span class="d2-site"><span class="d2-site-name">日義 橋梁補修現場</span><span class="d2-site-n"><b>8</b><span class="d2-bar"><i style="width:57%"></i></span></span></span>
+          <button class="d2-act" type="button">届けました</button>
+        </li>
+        <li>
+          <span class="d2-time">12:10</span>
+          <span class="d2-site"><span class="d2-site-name">三岳 法面工事現場</span><span class="d2-site-n"><b>5</b><span class="d2-bar"><i style="width:36%"></i></span></span></span>
+          <button class="d2-act" type="button">届けました</button>
+        </li>
+      </ul>
+    </div>
+    <nav class="d2-nav" aria-label="下のナビ">
+      <a href="#" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>
+        明日の数
+      </a>
+      <a href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="6" width="17" height="13" rx="3"/><path d="M12 6v13M3.5 12.5H12"/></svg>
+        メニュー
+      </a>
+      <a href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l1.5-5h13L20 10"/><path d="M4 10c0 1.7 1.3 3 3 3s2.5-1.3 2.5-3c0 1.7 1.1 3 2.5 3s2.5-1.3 2.5-3c0 1.7 1.3 3 3 3s2.5-1.3 2.5-3"/><path d="M5.5 13v7h13v-7M10 20v-4h4v4"/></svg>
+        お店
+      </a>
+    </nav>
+  </div>
+
+  <!-- 2: メニュー -->
+  <div class="d2-phone" aria-label="メニューの画面">
+    <div class="d2-status"><span>17:06</span><span>●●● 82%</span></div>
+    <div class="d2-body">
+      <div class="d2-top">
+        <p class="d2-shop">おんたけ弁当</p>
+        <div class="d2-title-row">
+          <h3 class="d2-title">メニュー</h3>
+          <span class="d2-count">出している <b>3</b> / 4</span>
+        </div>
+        <div class="d2-ridge" aria-hidden="true"></div>
+      </div>
+
+      <ul class="d2-menu">
+        <li>
+          <span class="d2-photo d2-ph-kara" aria-hidden="true"></span>
+          <span><span class="d2-m-name">唐揚げ弁当</span><span class="d2-m-price">650<small>円</small></span></span>
+          <label class="d2-switch"><input type="checkbox" checked aria-label="唐揚げ弁当をカタログに出す"><span class="d2-track"></span><span class="d2-sw-label"><span class="d2-on">出す</span><span class="d2-off">休み</span></span></label>
+        </li>
+        <li>
+          <span class="d2-photo d2-ph-sake" aria-hidden="true"></span>
+          <span><span class="d2-m-name">焼き鮭弁当</span><span class="d2-m-price">700<small>円</small></span></span>
+          <label class="d2-switch"><input type="checkbox" checked aria-label="焼き鮭弁当をカタログに出す"><span class="d2-track"></span><span class="d2-sw-label"><span class="d2-on">出す</span><span class="d2-off">休み</span></span></label>
+        </li>
+        <li>
+          <span class="d2-photo d2-ph-shoga" aria-hidden="true"></span>
+          <span><span class="d2-m-name">生姜焼き弁当</span><span class="d2-m-price">650<small>円</small></span></span>
+          <label class="d2-switch"><input type="checkbox" checked aria-label="生姜焼き弁当をカタログに出す"><span class="d2-track"></span><span class="d2-sw-label"><span class="d2-on">出す</span><span class="d2-off">休み</span></span></label>
+        </li>
+        <li>
+          <span class="d2-photo d2-ph-hoba" aria-hidden="true"></span>
+          <span><span class="d2-m-name">朴葉みそ弁当</span><span class="d2-m-price">750<small>円</small></span></span>
+          <label class="d2-switch"><input type="checkbox" aria-label="朴葉みそ弁当をカタログに出す"><span class="d2-track"></span><span class="d2-sw-label"><span class="d2-on">出す</span><span class="d2-off">休み</span></span></label>
+        </li>
+      </ul>
+
+      <button class="d2-add" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        品目を足す
+      </button>
+    </div>
+    <nav class="d2-nav" aria-label="下のナビ">
+      <a href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>
+        明日の数
+      </a>
+      <a href="#" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="6" width="17" height="13" rx="3"/><path d="M12 6v13M3.5 12.5H12"/></svg>
+        メニュー
+      </a>
+      <a href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l1.5-5h13L20 10"/><path d="M4 10c0 1.7 1.3 3 3 3s2.5-1.3 2.5-3c0 1.7 1.1 3 2.5 3s2.5-1.3 2.5-3c0 1.7 1.3 3 3 3s2.5-1.3 2.5-3"/><path d="M5.5 13v7h13v-7M10 20v-4h4v4"/></svg>
+        お店
+      </a>
+    </nav>
+  </div>
+
+</div>
+</section>
+<section class="dir d3">
+  <style>
+    .d3 {
+      --d3-bg: #e8ebe9;
+      --d3-surface: #fbfbf9;
+      --d3-ink: #1b2225;
+      --d3-sub: #5e696e;
+      --d3-line: #d3d9d6;
+      --d3-frame: #c5ccc9;
+      --d3-accent: #1d5a6e;
+      --d3-accent-press: #164858;
+      --d3-on: #ffffff;
+      --d3-done: #3a7450;
+      --d3-font: "IBM Plex Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+      --d3-s1: 4px;
+      --d3-s2: 8px;
+      --d3-s3: 12px;
+      --d3-s4: 16px;
+      --d3-s5: 24px;
+      --d3-s6: 32px;
+      --d3-s7: 48px;
+
+      display: block;
+      background: var(--d3-bg);
+      color: var(--d3-ink);
+      font-family: var(--d3-font);
+      font-weight: 400;
+      line-height: 1.5;
+      padding: var(--d3-s7) var(--d3-s5);
+      -webkit-font-smoothing: antialiased;
+    }
+    .d3 *,
+    .d3 *::before,
+    .d3 *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    .d3 .d3-num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+    /* ---------- 案の頭 ---------- */
+    .d3 .d3-head {
+      max-width: 784px;
+      margin: 0 auto var(--d3-s7);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--d3-s5) var(--d3-s6);
+      align-items: start;
+    }
+    .d3 .d3-head-title { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--d3-s3); flex-wrap: wrap; }
+    .d3 .d3-head-no { font-size: 13px; font-weight: 500; color: var(--d3-sub); letter-spacing: 0.04em; }
+    .d3 .d3-head-name { font-size: 26px; font-weight: 600; letter-spacing: 0.02em; }
+    .d3 .d3-head-idea { grid-column: 1 / -1; font-size: 15px; color: var(--d3-sub); max-width: 40em; }
+    .d3 .d3-head-label { font-size: 12px; font-weight: 500; color: var(--d3-sub); margin-bottom: var(--d3-s2); }
+    .d3 .d3-swatches { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--d3-line); border-radius: 6px; overflow: hidden; background: var(--d3-surface); }
+    .d3 .d3-sw { padding: var(--d3-s2) var(--d3-s3) var(--d3-s3); border-right: 1px solid var(--d3-line); border-bottom: 1px solid var(--d3-line); }
+    .d3 .d3-sw:nth-child(3n) { border-right: 0; }
+    .d3 .d3-sw:nth-child(n+4) { border-bottom: 0; }
+    .d3 .d3-sw-chip { display: block; height: 28px; border-radius: 3px; margin-bottom: var(--d3-s2); box-shadow: inset 0 0 0 1px rgba(27, 34, 37, 0.08); }
+    .d3 .d3-sw-name { display: block; font-size: 13px; font-weight: 500; }
+    .d3 .d3-sw-hex { display: block; font-size: 11px; color: var(--d3-sub); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+    .d3 .d3-type { border: 1px solid var(--d3-line); border-radius: 6px; background: var(--d3-surface); padding: var(--d3-s3) var(--d3-s4); }
+    .d3 .d3-type-big { font-size: 34px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .d3 .d3-type-mid { font-size: 17px; font-weight: 500; margin-top: var(--d3-s2); }
+    .d3 .d3-type-small { font-size: 13px; color: var(--d3-sub); margin-top: var(--d3-s1); font-variant-numeric: tabular-nums; }
+    .d3 .d3-type-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--d3-sub); border-top: 1px solid var(--d3-line); margin-top: var(--d3-s3); padding-top: var(--d3-s2); }
+
+    /* ---------- 画面の並び ---------- */
+    .d3 .d3-phones {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--d3-s6) var(--d3-s7);
+    }
+    .d3 .d3-phone {
+      width: 100%;
+      max-width: 360px;
+      min-height: 760px;
+      background: var(--d3-surface);
+      border: 1px solid var(--d3-frame);
+      border-radius: 28px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 1px 2px rgba(27, 34, 37, 0.06), 0 12px 28px -18px rgba(27, 34, 37, 0.25);
+    }
+    .d3 .d3-status { height: 32px; padding: 0 var(--d3-s5); display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 500; color: var(--d3-ink); }
+    .d3 .d3-status-r { display: flex; gap: 5px; align-items: center; }
+    .d3 .d3-status-r i { display: block; width: 4px; background: var(--d3-ink); border-radius: 1px; }
+    .d3 .d3-status-batt { width: 22px; height: 11px; border: 1.5px solid var(--d3-ink); border-radius: 3px; position: relative; margin-left: 4px; }
+    .d3 .d3-status-batt::after { content: ""; position: absolute; inset: 1.5px 6px 1.5px 1.5px; background: var(--d3-ink); border-radius: 1px; }
+    .d3 .d3-body { flex: 1; padding: 0 var(--d3-s4); }
+
+    /* 画面の頭 */
+    .d3 .d3-top { display: flex; align-items: flex-end; justify-content: space-between; padding: var(--d3-s4) 0 var(--d3-s3); border-bottom: 1px solid var(--d3-ink); }
+    .d3 .d3-shop { font-size: 12px; font-weight: 500; color: var(--d3-sub); }
+    .d3 .d3-title { font-size: 22px; font-weight: 600; line-height: 1.3; letter-spacing: 0.02em; }
+    .d3 .d3-date { text-align: right; line-height: 1.1; }
+    .d3 .d3-date-d { font-size: 28px; font-weight: 600; }
+    .d3 .d3-date-w { font-size: 14px; font-weight: 500; color: var(--d3-sub); margin-left: 2px; }
+    .d3 .d3-meta { display: flex; align-items: center; justify-content: space-between; height: 40px; font-size: 13px; color: var(--d3-sub); }
+    .d3 .d3-state { display: inline-flex; align-items: center; gap: var(--d3-s2); color: var(--d3-ink); font-weight: 500; }
+    .d3 .d3-state::before { content: ""; width: 8px; height: 8px; background: var(--d3-accent); border-radius: 1px; }
+    .d3 .d3-info {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 16px; height: 16px; border: 1px solid var(--d3-sub); border-radius: 50%;
+      font-size: 10px; font-weight: 600; font-style: normal; color: var(--d3-sub); line-height: 1;
+      margin-left: 2px;
+    }
+
+    /* 帳面（明日の数） */
+    .d3 .d3-ledger { list-style: none; }
+    .d3 .d3-cols { display: flex; justify-content: space-between; font-size: 11px; font-weight: 500; color: var(--d3-sub); padding: var(--d3-s1) 0; border-bottom: 1px solid var(--d3-line); }
+    .d3 .d3-row { display: flex; align-items: center; justify-content: space-between; min-height: 48px; border-bottom: 1px solid var(--d3-line); }
+    .d3 .d3-row-name { font-size: 16px; }
+    .d3 .d3-row-n { font-size: 22px; font-weight: 500; min-width: 3ch; text-align: right; }
+    .d3 .d3-total { display: flex; align-items: baseline; justify-content: space-between; padding: var(--d3-s3) 0 var(--d3-s2); border-top: 3px double var(--d3-ink); margin-top: -1px; }
+    .d3 .d3-total-l { font-size: 15px; font-weight: 600; }
+    .d3 .d3-total-n { font-size: 40px; font-weight: 600; line-height: 1; }
+
+    .d3 .d3-btn {
+      display: flex; align-items: center; justify-content: center; gap: var(--d3-s2);
+      width: 100%; min-height: 56px;
+      border: 0; border-radius: 8px;
+      background: var(--d3-accent); color: var(--d3-on);
+      font-family: inherit; font-size: 17px; font-weight: 600; letter-spacing: 0.04em;
+      cursor: pointer;
+    }
+    .d3 .d3-btn:active { background: var(--d3-accent-press); }
+    .d3 .d3-btn:focus-visible { outline: 3px solid var(--d3-ink); outline-offset: 2px; }
+    .d3 .d3-cta { margin: var(--d3-s3) 0 var(--d3-s6); }
+
+    /* 届け先 */
+    .d3 .d3-sec { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: var(--d3-s2); border-bottom: 1px solid var(--d3-ink); }
+    .d3 .d3-sec-t { font-size: 16px; font-weight: 600; }
+    .d3 .d3-sec-r { font-size: 12px; color: var(--d3-sub); }
+    .d3 .d3-drop { list-style: none; margin-bottom: var(--d3-s5); }
+    .d3 .d3-drop li { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: var(--d3-s3); min-height: 60px; border-bottom: 1px solid var(--d3-line); }
+    .d3 .d3-drop-t { font-size: 15px; font-weight: 500; color: var(--d3-sub); }
+    .d3 .d3-drop-name { font-size: 15px; font-weight: 500; line-height: 1.35; }
+    .d3 .d3-bar { display: block; height: 3px; background: var(--d3-line); margin-top: 6px; border-radius: 0; }
+    .d3 .d3-bar i { display: block; height: 100%; background: var(--d3-accent); opacity: 0.55; }
+    .d3 .d3-drop-n { font-size: 22px; font-weight: 600; min-width: 2ch; text-align: right; }
+
+    /* 下のナビ */
+    .d3 .d3-nav { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--d3-line); background: var(--d3-surface); padding-bottom: 14px; }
+    .d3 .d3-nav a {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      min-height: 60px; font-size: 12px; font-weight: 500; color: var(--d3-sub); text-decoration: none;
+      border-top: 2px solid transparent; margin-top: -1px;
+    }
+    .d3 .d3-nav a[aria-current="page"] { color: var(--d3-ink); border-top-color: var(--d3-accent); font-weight: 600; }
+    .d3 .d3-nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* メニュー */
+    .d3 .d3-menu { list-style: none; }
+    .d3 .d3-item { display: grid; grid-template-columns: 64px 1fr auto; gap: var(--d3-s3); align-items: center; padding: var(--d3-s3) 0; border-bottom: 1px solid var(--d3-line); }
+    .d3 .d3-photo { width: 64px; height: 64px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(27, 34, 37, 0.1); background-color: #efece4; }
+    .d3 .d3-photo-kara {
+      background:
+        radial-gradient(circle at 30% 38%, #b06a2a 0 13px, transparent 14px),
+        radial-gradient(circle at 58% 30%, #c27c36 0 11px, transparent 12px),
+        radial-gradient(circle at 50% 62%, #a45f26 0 12px, transparent 13px),
+        radial-gradient(circle at 80% 70%, #7f9a45 0 7px, transparent 8px),
+        linear-gradient(90deg, #efece4 0 72%, #f5f3ee 72%);
+    }
+    .d3 .d3-photo-sake {
+      background:
+        linear-gradient(170deg, transparent 0 24%, #e2876a 24% 50%, #f0b29b 50% 56%, transparent 56%),
+        radial-gradient(circle at 78% 78%, #d9c46a 0 6px, transparent 7px),
+        linear-gradient(0deg, #f6f4ef 0 42%, #ebe7dd 42%);
+    }
+    .d3 .d3-photo-shoga {
+      background:
+        repeating-linear-gradient(115deg, #8a5330 0 7px, #9d6438 7px 11px, transparent 11px 14px),
+        radial-gradient(circle at 70% 70%, #e3d39a 0 9px, transparent 10px);
+      background-size: 100% 60%, 100% 100%;
+      background-repeat: no-repeat;
+      background-position: 0 20%, 0 0;
+      background-color: #efece4;
+    }
+    .d3 .d3-photo-hoba {
+      background:
+        radial-gradient(ellipse at 50% 50%, #8e5a2c 0 14px, #a8723c 15px 18px, transparent 19px),
+        radial-gradient(ellipse 34px 26px at 50% 50%, #5f7535 0 100%, transparent 101%),
+        #e9e6dc;
+    }
+    .d3 .d3-item-name { font-size: 16px; font-weight: 500; line-height: 1.35; }
+    .d3 .d3-item-price { font-size: 15px; color: var(--d3-sub); margin-top: 2px; }
+    .d3 .d3-item-price b { font-weight: 600; color: var(--d3-ink); font-size: 17px; }
+    .d3 .d3-item:has(.d3-tog input:not(:checked)) .d3-item-name,
+    .d3 .d3-item:has(.d3-tog input:not(:checked)) .d3-item-price b { color: var(--d3-sub); }
+    .d3 .d3-item:has(.d3-tog input:not(:checked)) .d3-photo { opacity: 0.5; }
+
+    /* 切り替え */
+    .d3 .d3-tog { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 64px; min-height: 56px; cursor: pointer; }
+    .d3 .d3-tog input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+    .d3 .d3-track { position: relative; width: 52px; height: 30px; border-radius: 15px; background: #c4cbc8; transition: background 0.15s; }
+    .d3 .d3-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(27, 34, 37, 0.25); transition: transform 0.15s; }
+    .d3 .d3-tog input:checked + .d3-track { background: var(--d3-done); }
+    .d3 .d3-tog input:checked + .d3-track::after { transform: translateX(22px); }
+    .d3 .d3-tog input:focus-visible + .d3-track { outline: 3px solid var(--d3-ink); outline-offset: 2px; }
+    .d3 .d3-tog-l { font-size: 11px; font-weight: 500; color: var(--d3-sub); }
+    .d3 .d3-tog-l .d3-l-on { display: none; color: var(--d3-done); }
+    .d3 .d3-tog input:checked ~ .d3-tog-l .d3-l-on { display: inline; }
+    .d3 .d3-tog input:checked ~ .d3-tog-l .d3-l-off { display: none; }
+
+    .d3 .d3-add {
+      display: flex; align-items: center; justify-content: center; gap: var(--d3-s2);
+      width: 100%; min-height: 52px; margin: var(--d3-s4) 0 var(--d3-s5);
+      background: transparent; color: var(--d3-accent);
+      border: 1.5px solid var(--d3-accent); border-radius: 8px;
+      font-family: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
+    }
+    .d3 .d3-add::before { content: "+"; font-size: 22px; font-weight: 400; line-height: 1; margin-top: -2px; }
+    .d3 .d3-add:focus-visible { outline: 3px solid var(--d3-ink); outline-offset: 2px; }
+
+    @media (max-width: 720px) {
+      .d3 { padding: var(--d3-s6) var(--d3-s4); }
+      .d3 .d3-head { grid-template-columns: 1fr; }
+    }
+  </style>
+
+  <header class="d3-head">
+    <div class="d3-head-title">
+      <span class="d3-head-no">案 3</span>
+      <h2 class="d3-head-name">すっきり帳場</h2>
+    </div>
+    <p class="d3-head-idea">帳簿の罫線と合計の二重線を借りて、数字を一列に揃えて並べる。中間色の地と一色の鉄藍だけで、厨房のスマホでも事務所の PC でも静かに読める道具にする。</p>
+    <div>
+      <p class="d3-head-label">色</p>
+      <div class="d3-swatches">
+        <span class="d3-sw"><i class="d3-sw-chip" style="background:#e8ebe9"></i><span class="d3-sw-name">石灰</span><span class="d3-sw-hex">#E8EBE9</span></span>
+        <span class="d3-sw"><i class="d3-sw-chip" style="background:#fbfbf9"></i><span class="d3-sw-name">紙</span><span class="d3-sw-hex">#FBFBF9</span></span>
+        <span class="d3-sw"><i class="d3-sw-chip" style="background:#1b2225"></i><span class="d3-sw-name">墨</span><span class="d3-sw-hex">#1B2225</span></span>
+        <span class="d3-sw"><i class="d3-sw-chip" style="background:#d3d9d6"></i><span class="d3-sw-name">罫</span><span class="d3-sw-hex">#D3D9D6</span></span>
+        <span class="d3-sw"><i class="d3-sw-chip" style="background:#1d5a6e"></i><span class="d3-sw-name">鉄藍</span><span class="d3-sw-hex">#1D5A6E</span></span>
+        <span class="d3-sw"><i class="d3-sw-chip" style="background:#3a7450"></i><span class="d3-sw-name">青竹</span><span class="d3-sw-hex">#3A7450</span></span>
+      </div>
+    </div>
+    <div>
+      <p class="d3-head-label">字</p>
+      <div class="d3-type">
+        <p class="d3-type-big">38 <span style="font-size:17px;font-weight:500">合計</span></p>
+        <p class="d3-type-mid">唐揚げ弁当　福島 庁舎改修現場</p>
+        <p class="d3-type-small">11:40　650 円　12/3 水</p>
+        <p class="d3-type-meta"><span>IBM Plex Sans JP</span><span>400 / 500 / 600</span></p>
+      </div>
+    </div>
+  </header>
+
+  <div class="d3-phones">
+    <!-- 1 枚目: 明日の数 -->
+    <article class="d3-phone" aria-label="明日の数">
+      <div class="d3-status d3-num"><span>9:41</span><span class="d3-status-r"><i style="height:5px"></i><i style="height:7px"></i><i style="height:9px"></i><i style="height:11px"></i><span class="d3-status-batt"></span></span></div>
+      <div class="d3-body">
+        <div class="d3-top">
+          <div>
+            <p class="d3-shop">おんたけ弁当</p>
+            <h3 class="d3-title">明日の数</h3>
+          </div>
+          <p class="d3-date"><span class="d3-date-d d3-num">12/3</span><span class="d3-date-w">水</span></p>
+        </div>
+        <div class="d3-meta">
+          <span class="d3-state">確定 <span class="d3-num">12/2 12:00</span></span>
+          <i class="d3-info" title="締切: 前日 12:00">i</i>
+        </div>
+
+        <div class="d3-cols"><span>品目</span><span>数</span></div>
+        <ul class="d3-ledger">
+          <li class="d3-row"><span class="d3-row-name">唐揚げ弁当</span><span class="d3-row-n d3-num">18</span></li>
+          <li class="d3-row"><span class="d3-row-name">焼き鮭弁当</span><span class="d3-row-n d3-num">9</span></li>
+          <li class="d3-row"><span class="d3-row-name">生姜焼き弁当</span><span class="d3-row-n d3-num">7</span></li>
+          <li class="d3-row"><span class="d3-row-name">朴葉みそ弁当</span><span class="d3-row-n d3-num">4</span></li>
+        </ul>
+        <div class="d3-total"><span class="d3-total-l">合計</span><span class="d3-total-n d3-num">38</span></div>
+
+        <button class="d3-btn d3-cta" type="button">この数で作ります</button>
+
+        <div class="d3-sec">
+          <span class="d3-sec-t">届け先</span>
+          <span class="d3-sec-r">木曽ふくしま建設</span>
+        </div>
+        <ul class="d3-drop">
+          <li><span class="d3-drop-t d3-num">11:40</span><span><span class="d3-drop-name">福島 庁舎改修現場</span><span class="d3-bar"><i style="width:100%"></i></span></span><span class="d3-drop-n d3-num">14</span></li>
+          <li><span class="d3-drop-t d3-num">11:50</span><span><span class="d3-drop-name">新開 道路改良現場</span><span class="d3-bar"><i style="width:78.6%"></i></span></span><span class="d3-drop-n d3-num">11</span></li>
+          <li><span class="d3-drop-t d3-num">12:00</span><span><span class="d3-drop-name">日義 橋梁補修現場</span><span class="d3-bar"><i style="width:57.1%"></i></span></span><span class="d3-drop-n d3-num">8</span></li>
+          <li><span class="d3-drop-t d3-num">12:10</span><span><span class="d3-drop-name">三岳 法面工事現場</span><span class="d3-bar"><i style="width:35.7%"></i></span></span><span class="d3-drop-n d3-num">5</span></li>
+        </ul>
+      </div>
+      <nav class="d3-nav" aria-label="下のナビ">
+        <a href="#" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>明日の数</a>
+        <a href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M12 5v14M4 12h16"/></svg>メニュー</a>
+        <a href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10l1.5-5h13L20 10"/><path d="M4 10h16v0a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0A2.7 2.7 0 0 1 4 10z"/><path d="M5.5 12.5V20h13v-7.5M10 20v-4h4v4"/></svg>お店</a>
+      </nav>
+    </article>
+
+    <!-- 2 枚目: メニュー -->
+    <article class="d3-phone" aria-label="メニュー">
+      <div class="d3-status d3-num"><span>9:41</span><span class="d3-status-r"><i style="height:5px"></i><i style="height:7px"></i><i style="height:9px"></i><i style="height:11px"></i><span class="d3-status-batt"></span></span></div>
+      <div class="d3-body">
+        <div class="d3-top">
+          <div>
+            <p class="d3-shop">おんたけ弁当</p>
+            <h3 class="d3-title">メニュー</h3>
+          </div>
+          <p class="d3-date"><span class="d3-date-d d3-num">4</span><span class="d3-date-w">品目</span></p>
+        </div>
+        <div class="d3-meta">
+          <span class="d3-state">カタログに出している <span class="d3-num">3</span></span>
+          <i class="d3-info" title="カタログ: 発注する側に見える一覧">i</i>
+        </div>
+
+        <div class="d3-cols"><span>品目・値段</span><span>カタログ</span></div>
+        <ul class="d3-menu">
+          <li class="d3-item">
+            <span class="d3-photo d3-photo-kara" role="img" aria-label="唐揚げ弁当の写真"></span>
+            <span><span class="d3-item-name">唐揚げ弁当</span><span class="d3-item-price" style="display:block"><b class="d3-num">650</b> 円</span></span>
+            <label class="d3-tog"><input type="checkbox" checked aria-label="唐揚げ弁当をカタログに出す"><span class="d3-track"></span><span class="d3-tog-l"><span class="d3-l-on">出す</span><span class="d3-l-off">休む</span></span></label>
+          </li>
+          <li class="d3-item">
+            <span class="d3-photo d3-photo-sake" role="img" aria-label="焼き鮭弁当の写真"></span>
+            <span><span class="d3-item-name">焼き鮭弁当</span><span class="d3-item-price" style="display:block"><b class="d3-num">700</b> 円</span></span>
+            <label class="d3-tog"><input type="checkbox" checked aria-label="焼き鮭弁当をカタログに出す"><span class="d3-track"></span><span class="d3-tog-l"><span class="d3-l-on">出す</span><span class="d3-l-off">休む</span></span></label>
+          </li>
+          <li class="d3-item">
+            <span class="d3-photo d3-photo-shoga" role="img" aria-label="生姜焼き弁当の写真"></span>
+            <span><span class="d3-item-name">生姜焼き弁当</span><span class="d3-item-price" style="display:block"><b class="d3-num">650</b> 円</span></span>
+            <label class="d3-tog"><input type="checkbox" checked aria-label="生姜焼き弁当をカタログに出す"><span class="d3-track"></span><span class="d3-tog-l"><span class="d3-l-on">出す</span><span class="d3-l-off">休む</span></span></label>
+          </li>
+          <li class="d3-item">
+            <span class="d3-photo d3-photo-hoba" role="img" aria-label="朴葉みそ弁当の写真"></span>
+            <span><span class="d3-item-name">朴葉みそ弁当</span><span class="d3-item-price" style="display:block"><b class="d3-num">750</b> 円</span></span>
+            <label class="d3-tog"><input type="checkbox" aria-label="朴葉みそ弁当をカタログに出す"><span class="d3-track"></span><span class="d3-tog-l"><span class="d3-l-on">出す</span><span class="d3-l-off">休む</span></span></label>
+          </li>
+        </ul>
+
+        <button class="d3-add" type="button">品目を足す</button>
+      </div>
+      <nav class="d3-nav" aria-label="下のナビ">
+        <a href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>明日の数</a>
+        <a href="#" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M12 5v14M4 12h16"/></svg>メニュー</a>
+        <a href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10l1.5-5h13L20 10"/><path d="M4 10h16v0a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0A2.7 2.7 0 0 1 4 10z"/><path d="M5.5 12.5V20h13v-7.5M10 20v-4h4v4"/></svg>お店</a>
+      </nav>
+    </article>
+  </div>
+</section>
+  <div class="pick">
+    <h3>見比べるところ</h3>
+    <div class="scroll"><table>
+      <tr><th></th><th>厨房の伝票</th><th>木曽の山の店</th><th>すっきり帳場</th></tr>
+      <tr><td>得意なこと</td><td>離れていても数が読める</td><td>親しみやすく、押す所が迷わない</td><td>情報が多くても整って読める</td></tr>
+      <tr><td>向く人</td><td>忙しい厨房で、ぱっと見たい店</td><td>年配の店主・小さな店</td><td>PC でも使う店・品目の多い店</td></tr>
+      <tr><td>気になる点</td><td>硬く、冷たく見えうる</td><td>土地に寄せた分、ほかの土地の店には合いにくい</td><td>おとなしく、印象に残りにくい</td></tr>
+    </table></div>
+  </div>
+  </div>
+</section>
+<section class="tbl" id="tables">
+  <div class="sec-head">
+    <p class="eyebrow">2</p>
+    <h2>表の設計</h2>
+    <p class="lead">DB は 1 つのまま。1 店 = 1 kitchen。店の表は suppliers を kitchens に改名し、tenantId を落とす。店はどのテナントにも属さない。弁当屋のログインは kitchen_accounts に持つ。</p>
+  </div>
+
+  <div class="map">
+    <div class="zone zone-auth">
+      <h3>ログインの台帳（Supabase Auth・共用）</h3>
+      <div class="t"><b>auth.users</b><span>sub・メール・パスワード</span></div>
+      <p class="note">ほかの 5 つのサービスの利用者も入っている。Atlas も弁当屋も、sub の値で引くだけ。どの表も FK は張らない</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 14px;margin-top:10px">
+        <div style="border:1px solid var(--pg-line);border-radius:4px;padding:6px 10px;font-size:.86rem">users.cognitoSub ＝ sub</div>
+        <div style="border:1px solid var(--pg-accent);border-radius:4px;padding:6px 10px;font-size:.86rem">kitchen_accounts.authSub ＝ sub</div>
+      </div>
+    </div>
+
+    <div class="cols">
+      <div class="zone zone-atlas">
+        <h3>Atlas（工事会社・注文する側）<em>変えない</em></h3>
+        <div class="t"><b>users</b><span>cognitoSub＝sub・電話の名寄せ</span></div>
+        <div class="t"><b>tenants</b><span>会社 1 社</span></div>
+        <div class="t"><b>memberships</b><span>人×会社×ロール</span></div>
+        <div class="t"><b>audit_logs</b><span>tenantId 必須</span></div>
+        <p class="note">店を作る手続きは無い。メニューも直せない。カタログから選んで注文するだけ</p>
+      </div>
+
+      <div class="zone zone-kitchen">
+        <h3>弁当屋の店（1 店 = 1 kitchen）<em>どこにもぶら下がらない</em></h3>
+        <div class="t"><b>kitchens</b><small style="font-size:.75rem;border:1px solid var(--pg-line);border-radius:4px;padding:0 6px">旧 suppliers</small><span>店そのもの・状態・写真の枠</span></div>
+        <div class="t new"><b>kitchen_accounts</b><span>kitchenId で店を直接指す・authSub＝sub（消していない行で一意）・OWNER は 1 店に 1 人・氏名/電話は暗号化・メールは持たない</span></div>
+        <div class="t new"><b>kitchen_audit_logs</b><span>店と運営の操作の記録</span></div>
+        <div class="t new"><b>kitchen_signups</b><span>登録で作った sub の控え（片付け用）</span></div>
+        <p style="margin:12px 0 0;padding:8px 12px;border:2px solid var(--pg-accent);border-radius:4px;font-weight:600">kitchens に tenantId は無い。店を作れるのは弁当屋さんだけ</p>
+        <p class="note">事業者の表は作らない。2 店以上を持つ弁当屋が出たら、そのとき会社の表を Expand で足す</p>
+      </div>
+    </div>
+
+    <div class="zone zone-shared">
+      <h3>店の子の表（5 表）<em>持ち主は kitchenId だけ</em></h3>
+      <div class="grid6">
+        <div class="t"><b>menu_items</b><span>品目・kitchenId で店を指す</span></div>
+        <div class="t"><b>menu_item_images</b><span>写真・品目を経て店へ</span></div>
+        <div class="t"><b>daily_menus</b><span>日替わり・品目を経て店へ</span></div>
+        <div class="t"><b>kitchen_day_progress</b><small style="font-size:.75rem;border:1px solid var(--pg-line);border-radius:4px;padding:0 6px">旧 supplier_day_progress</small><span>「この数で作ります」</span></div>
+        <div class="t"><b>kitchen_deliveries</b><small style="font-size:.75rem;border:1px solid var(--pg-line);border-radius:4px;padding:0 6px">旧 supplier_deliveries</small><span>「届けました」</span></div>
+      </div>
+      <p class="note">kitchenId は旧 supplierId の改名。tenantId は 5 表とも落とす（索引も）。持ち主の列と店の参照が同じ列なので、親から写すトリガは要らない</p>
+    </div>
+
+    <div class="zone zone-order">
+      <h3>注文の側（発注元の会社の行）<em>改名のほかは変えない</em></h3>
+      <p class="list">order_cycles・orders・order_lines・kitchen_orders（旧 supplier_orders）・訂正・drop_off_points・guest_qrs・guest_orders・guest_capacities・guest_item_limits</p>
+      <p style="margin:12px 0 0;padding:8px 12px;border:2px solid var(--pg-accent);border-radius:4px;font-weight:600">Atlas の側とのつながりは、ここの行が店の id を持つことだけ</p>
+      <p class="list" style="margin-top:8px">kitchen_orders.kitchenId・drop_off_points.defaultKitchenId・guest_qrs.kitchenId → kitchens.id／order_lines.menuItemId → menu_items.id</p>
+      <p class="note">行は発注元のテナントのもの。店の側の表には行を持たない。列は kitchenId・defaultKitchenId に改名し、つながりは張り替えない</p>
+    </div>
+
+    <div class="zone">
+      <h3>消す表</h3>
+      <div class="t"><b style="text-decoration:line-through">supplier_members</b><span>Atlas の User を店のログインにする今の形。改名せず表ごと落とす。kitchen_accounts に替わる</span></div>
+    </div>
+  </div>
+
+  <div class="rules">
+    <div class="rule">
+      <h4>店はどこにもぶら下がらない</h4>
+      <p>kitchens にも子の 5 表にも tenantId が無い。持ち主は kitchenId だけ。店の状態の列は、アプリのロールから変えられない（トリガ）。</p>
+    </div>
+    <div class="rule">
+      <h4>つながりは店の id だけ</h4>
+      <p>Atlas の側と結ぶのは、工事会社の注文の行が持つ店の id だけ。発注元は取引のある店と品目だけを読める（読み取りの policy 2 本）。</p>
+    </div>
+    <div class="rule">
+      <h4>ログインは sub で引くだけ</h4>
+      <p>auth.users は共用。kitchen_accounts は users を指さない。FK も張らない。弁当屋の電話番号は kitchen_accounts にだけ入り、Atlas の名寄せに入らない。</p>
+    </div>
+    <div class="rule">
+      <h4>見える範囲は DB で</h4>
+      <p>弁当屋のログインでは、自分の店とその子の行、自分あての注文だけが見える（kitchen の GUC・RLS）。テナントの文脈には、店の側の表へ書き込む policy が 1 本も無い。</p>
+    </div>
+  </div>
+
+  <div class="status">
+    <h3>店の状態（kitchens.status・どの店も持つ）</h3>
+    <div class="flow">
+      <div class="st on">準備中<small>DRAFT</small></div>
+      <div class="arr">「お店を始める」で自動で認める</div>
+      <div class="st on">公開できる<small>APPROVED</small></div>
+      <div class="arr">運営が止める ⇄ 再開</div>
+      <div class="st on">止めている<small>SUSPENDED</small></div>
+    </div>
+    <div class="flow later">
+      <div class="st">確認待ち<small>PENDING_REVIEW</small></div>
+      <div class="st">差し戻し<small>REJECTED</small></div>
+      <p>値だけ先に作っておき、当面は使わない。後で確かめる仕組みを入れるときに使う</p>
+    </div>
+    <p class="note">状態を変えるのは DB の定義者権限の関数だけ。カタログに出るのは、APPROVED で公開中のときだけ。止めても publishedAt は触らない。切り替えのときに残っている店は APPROVED（approvedVia＝OPERATOR）にする</p>
+  </div>
+</section>
+</div>

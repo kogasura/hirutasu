@@ -1,0 +1,167 @@
+/* 昼タス 弁当屋の画面 v2 — デジタル庁デザインシステム（DADS）を骨組みに、木曽の弁当屋の世界を少しだけ
+   値の出典: @digital-go-jp/design-tokens 2.1.0（MIT）と design-system-example-components-html の button / input-text
+   すべて .hk の中に閉じる。ライトだけ。色は token からだけ取る */
+.hk {
+  /* DADS プリミティブ（使う分だけ） */
+  --green-50: #e6f5ec; --green-100: #c2e5d1; --green-200: #9bd4b5; --green-600: #259d63; --green-800: #197a4b;
+  --green-900: #115a36; --green-1000: #0c472a; --green-1200: #032213;
+  --gray-50: #f2f2f2; --gray-100: #e6e6e6; --gray-200: #cccccc; --gray-300: #b3b3b3; --gray-420: #949494;
+  --gray-536: #767676; --gray-600: #666666; --gray-700: #4d4d4d; --gray-800: #333333; --gray-900: #1a1a1a;
+  --yellow-300: #ffd43d; --red-800: #ec0000; --red-900: #ce0000; --red-50: #fdeeee;
+  --white: #ffffff; --black: #000000;
+
+  /* キーカラー: 杉の緑（DADS の緑系） */
+  --key-50: var(--green-50); --key-200: var(--green-200); --key-900: var(--green-900); --key-1000: var(--green-1000); --key-1200: var(--green-1200);
+
+  /* 役割（DADS の決まり: 字 4.5:1 以上・線や印 3:1 以上） */
+  --bg: #f7f6f3;               /* 画面の地: ほんの少し暖かい白（灰 50 より暖かく、主張しない） */
+  --surface: var(--white);     /* 面 */
+  --text-1: var(--gray-900);   /* 主な字 */
+  --text-2: var(--gray-900);   /* 次の字（灰にしない。差は大きさと太さで付ける） */
+  --text-3: var(--gray-900);   /* 控えめな字（灰にしない） */
+  --line: rgba(0,0,0,.10);     /* 区切りの細線（情報は持たせない） */
+  --line-strong: var(--gray-600); /* 入力・切り替えの枠（DADS の入力と同じ） */
+  --success: var(--green-800);
+  --error: var(--red-900);     /* DADS red-900。error-1（red-800）は地 #f7f6f3 で 4.26:1 と 4.5 に届かないので、全組でこちらに揃える */
+  --kakegami: #f3ead6;         /* しるし: 掛け紙の帯（その日の見出しだけに使う） */
+  --kakegami-ink: #6b4f1d;     /* 帯の上の字（帯の色で 6:1 以上） */
+
+  /* 字（DADS: Noto Sans JP・N=400 / B=700・字の間隔 0.02em） */
+  --font: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+  --fs-14: 14px; --fs-16: 16px; --fs-17: 17px; --fs-20: 20px; --fs-24: 24px; --fs-28: 28px; --fs-45: 45px; --fs-64: 64px;
+
+  /* 余白（8 の刻み）・角（DADS: 部品 8・面 12〜16） */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 40px; --s8: 48px;
+  --r-ctl: 8px; --r-card: 16px; --r-photo: 12px;
+  --tap: 48px; --tap-lg: 56px;  /* DADS ボタン md / lg */
+  --ease: cubic-bezier(.2,.7,.2,1); --dur: 150ms;
+
+  color-scheme: light;
+  color: var(--text-1);
+  font-family: var(--font);
+  font-size: var(--fs-17);
+  line-height: 1.7;
+  letter-spacing: .02em;
+}
+.hk *, .hk *::before, .hk *::after { box-sizing: border-box; }
+.hk .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; letter-spacing: 0; }
+/* DADS のフォーカス: 黒 4px ＋ 黄 2px（変えない） */
+.hk :focus-visible { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+@media (prefers-reduced-motion: reduce) { .hk * { transition: none !important; animation: none !important; } }
+.hk .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- 画面の枠（見本用・控えめに） ---- */
+.hk .phone { width: 360px; max-width: 100%; flex: none; min-height: 720px; background: var(--bg); border: 1px solid rgba(0,0,0,.12); border-radius: 28px; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+.hk .status { display: flex; justify-content: space-between; padding: 10px 24px 0; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.hk .screen { flex: 1; display: flex; flex-direction: column; }
+.hk .content { flex: 1; padding: var(--s4) var(--s4) var(--s5); display: flex; flex-direction: column; gap: var(--s5); }
+
+/* ---- 上の見出し（静か） ---- */
+.hk .appbar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 56px; padding: var(--s2) var(--s4) 0; }
+.hk .appbar h1 { margin: 0; font-size: var(--fs-24); font-weight: 700; line-height: 1.5; letter-spacing: .02em; }
+.hk .shopname { font-size: var(--fs-14); color: var(--text-2); }
+/* 戻るのある画面: 1 段目に戻る（右に添え字）、2 段目に見出し。全組この形 */
+.hk .appbar--sub { flex-wrap: wrap; row-gap: 0; }
+.hk .appbar--sub h1 { flex-basis: 100%; }
+.hk .back { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); margin-left: -8px; padding: 0 var(--s2); color: var(--key-900); font-weight: 700; font-size: var(--fs-16); text-decoration: none; border-radius: var(--r-ctl); }
+
+/* ---- しるし: 掛け紙の帯（その日の見出しにだけ使う） ---- */
+.hk .kakegami { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); background: var(--kakegami); color: var(--kakegami-ink); border-radius: 4px; padding: var(--s2) var(--s4); position: relative; }
+.hk .kakegami::before, .hk .kakegami::after { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--key-900); opacity: .85; }
+.hk .kakegami::before { left: 10px; } .hk .kakegami::after { right: 10px; }
+.hk .kakegami .day { font-size: var(--fs-20); font-weight: 700; padding-left: var(--s3); }
+.hk .kakegami .when { font-size: var(--fs-14); padding-right: var(--s3); }
+
+/* ---- 見せ場: 大きな数 ---- */
+.hk .hero-num { display: flex; align-items: baseline; gap: var(--s2); }
+.hk .hero-num b { font-size: var(--fs-64); font-weight: 700; line-height: 1.1; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.hk .hero-num span { font-size: var(--fs-20); font-weight: 700; color: var(--text-2); }
+.hk .hero-label { font-size: var(--fs-16); color: var(--text-2); margin: 0; }
+
+/* ---- 状態: 点と字（札にしない） ---- */
+.hk .state { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-16); font-weight: 700; color: var(--text-2); }
+.hk .state::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--gray-420); flex: none; }
+.hk .state--open::before { background: transparent; border: 2px solid var(--gray-600); }     /* 受付中: 白抜き */
+.hk .state--fixed { color: var(--text-1); } .hk .state--fixed::before { background: var(--text-1); } /* 確定: 黒丸 */
+.hk .state--done { color: var(--success); } .hk .state--done::before { background: var(--success); } /* 作ります・届けました */
+.hk .state--alert { color: var(--error); } .hk .state--alert::before { background: var(--error); border-radius: 2px; } /* 止められています: 四角 */
+
+/* 状態の行: 見出しのすぐ下に、点と字（左）と締切・ⓘ・数（右） */
+.hk .staterow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s3); min-height: var(--tap); }
+
+/* 進み具合の線（字が正。線は添えるだけ） */
+.hk .meter { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--s1); }
+.hk .meter > * { height: 6px; border-radius: 3px; background: var(--gray-200); }
+.hk .meter > .is-on { background: var(--key-900); }
+
+/* ---- 一覧（箱を重ねず、細線で区切る） ---- */
+.hk .list { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--r-card); border: 1px solid var(--line); }
+.hk .list > li, .hk .list > a { display: flex; align-items: center; gap: var(--s3); min-height: 64px; padding: var(--s3) var(--s4); border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.hk .list > :first-child { border-top: 0; }
+.hk .list .grow { flex: 1; min-width: 0; }
+.hk .list .name { font-size: var(--fs-17); line-height: 1.5; }
+.hk .list .meta { display: block; font-size: var(--fs-14); color: var(--text-3); line-height: 1.5; }
+.hk .list .count { font-size: var(--fs-28); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
+.hk .list .unit { font-size: var(--fs-14); font-weight: 400; color: var(--text-2); margin-left: 2px; }
+.hk .section-label { margin: 0 0 var(--s2); font-size: var(--fs-16); font-weight: 700; color: var(--text-2); }
+
+/* ---- 料理の写真（見せ場） ---- */
+.hk .photo { width: 56px; height: 56px; flex: none; border-radius: var(--r-photo); background: var(--gray-100) center/cover no-repeat; }
+.hk .photo--lg { width: 100%; height: auto; aspect-ratio: 1 / 1; border-radius: var(--r-card); }
+.hk .photo--md { width: 72px; height: 72px; }
+
+/* ---- ボタン（DADS button） ---- */
+.hk .btn { display: flex; align-items: center; justify-content: center; gap: var(--s2); width: 100%; min-height: var(--tap-lg); padding: 12px 16px; border-radius: var(--r-ctl);
+  font: 700 var(--fs-17)/1 var(--font); letter-spacing: .02em; text-decoration: none; cursor: pointer; transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+.hk .btn--fill { border: 4px double transparent; background: var(--key-900); color: var(--white); }
+.hk .btn--fill:hover { background: var(--key-1000); text-decoration: underline; text-decoration-thickness: 1px; }
+.hk .btn--fill:active { background: var(--key-1200); }
+.hk .btn--outline { border: 1px solid currentColor; background: var(--white); color: var(--key-900); min-height: var(--tap); padding: 8px 16px; }
+.hk .btn--outline:hover { background: var(--key-200); color: var(--key-1000); }
+.hk .btn--text { border: 0; background: transparent; color: var(--key-900); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; min-height: var(--tap); width: auto; padding: 8px 12px; }
+.hk .btn--fill[aria-disabled="true"], .hk .btn--fill:disabled { border: 1px solid var(--gray-420); background: var(--gray-100); color: var(--gray-900); text-decoration: none; cursor: default; }
+.hk .btn--auto { width: auto; }
+.hk .btn-note { margin: var(--s2) 0 0; font-size: var(--fs-14); color: var(--text-2); text-align: center; } /* DADS: 押せない理由をそばに書く */
+
+/* ---- 入力（DADS input-text lg） ---- */
+.hk .field { display: flex; flex-direction: column; gap: var(--s2); }
+.hk .label { font-size: var(--fs-16); font-weight: 700; color: var(--text-1); }
+.hk .req { font-size: var(--fs-14); font-weight: 400; color: var(--text-2); margin-left: var(--s2); }
+.hk .input { height: var(--tap-lg); width: 100%; padding: 12px 16px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--white); color: var(--text-1); font: 400 var(--fs-16)/1 var(--font); letter-spacing: .02em; }
+.hk .input:hover { border-color: var(--black); }
+.hk .input[aria-invalid="true"] { border-color: var(--error); }
+.hk .error { margin: 0; font-size: var(--fs-16); color: var(--error); }  /* DADS: 項目の下・「＊」で始める */
+
+/* ---- 出す／休み（DADS switch に倣う・checkbox） ---- */
+.hk .toggle { position: relative; display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); cursor: pointer; font-size: var(--fs-16); font-weight: 700; color: var(--text-2); }
+.hk .toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.hk .toggle .track { width: 52px; height: 32px; border-radius: 16px; background: var(--white); border: 1px solid var(--line-strong); position: relative; flex: none; transition: background-color var(--dur) var(--ease); }
+.hk .toggle .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--gray-600); transition: transform var(--dur) var(--ease); }
+.hk .toggle input:checked + .track { background: var(--key-900); border-color: var(--key-900); }
+.hk .toggle input:checked + .track::after { transform: translateX(20px); background: var(--white); }
+.hk .toggle .on { display: none; } .hk .toggle input:checked ~ .on { display: inline; color: var(--key-900); }
+.hk .toggle .off { display: inline; } .hk .toggle input:checked ~ .off { display: none; }
+.hk .toggle:has(input:focus-visible) .track { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+
+/* ---- 知らせ（DADS notification-banner の静かな形） ---- */
+.hk .notice { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: var(--r-ctl); background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--success); font-size: var(--fs-16); }
+.hk .notice .grow { flex: 1; min-width: 0; word-break: auto-phrase; }
+.hk .notice--alert { border-left-color: var(--error); }
+.hk .notice--quiet { border-left-color: var(--line-strong); }  /* 休みにした等、済んだのではない知らせ */
+.hk .notice .ok { color: var(--success); }
+.hk .notice .btn--text { flex: none; white-space: nowrap; margin: calc(var(--s2) * -1) calc(var(--s3) * -1) calc(var(--s2) * -1) 0; }  /* 「取り消す」は全組この位置・この形 */
+
+/* ⓘ の中身: 開き方（その場／重ねる）は組ごと、見た目はこれ 1 つ */
+.hk .tip-box { margin: 0; padding: var(--s3) var(--s4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--text-1); font-size: var(--fs-16); line-height: 1.7; }  /* 枠は細線（入力の濃い枠と見分ける） */
+.hk .tip-box--float { box-shadow: 0 2px 8px rgba(0,0,0,.16); }  /* 重ねて開くときだけ、DADS の elevation に倣って影で浮かせる */
+
+/* ---- 下のナビ ---- */
+.hk .tabbar { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); background: var(--surface); border-top: 1px solid var(--line); padding: var(--s1) var(--s2) calc(var(--s2) + env(safe-area-inset-bottom, 0px)); }
+.hk .tabbar a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; color: var(--text-2); text-decoration: none; font-size: var(--fs-14); border-radius: var(--r-ctl); }
+.hk .tabbar a[aria-current="page"] { color: var(--key-900); font-weight: 700; }
+.hk .tabbar a[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 30%; right: 30%; height: 3px; border-radius: 0 0 3px 3px; background: var(--key-900); }
+
+/* ---- アイコン（lucide に倣う・24・線 1.75） ---- */
+.hk .ico { width: 24px; height: 24px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.hk .ico--sm { width: 20px; height: 20px; }
+.hk .info { display: inline-grid; place-items: center; width: var(--tap); height: var(--tap); margin: -12px; border: 0; background: none; color: var(--text-2); border-radius: 50%; cursor: pointer; }

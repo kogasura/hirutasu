@@ -1,0 +1,231 @@
+<section class="hk group" id="g-deliver">
+  <style>
+    /* 届け先の組だけの部品。色・字・余白は shared.css の var(--…) からだけ取る */
+
+    /* 「届けました」と「取り消す」: 隠した checkbox（.sr）を label が切り替える */
+    .hk .deliver-screen:has(.deliver-toggle:checked) .deliver-before { display: none; }
+    .hk .deliver-screen:not(:has(.deliver-toggle:checked)) .deliver-after { display: none; }
+    .hk .deliver-screen:has(.deliver-toggle:focus-visible) .deliver-press { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+
+    /* 上の段: 戻ると「何か所目か」 */
+    .hk .deliver-step { font-size: var(--fs-16); color: var(--text-2); white-space: nowrap; }
+
+    /* 題と、その下の時刻・状態 */
+    .hk .deliver-head { display: flex; flex-direction: column; gap: var(--s1); }
+    .hk .deliver-title { margin: 0; font-size: var(--fs-24); font-weight: 700; line-height: 1.5; letter-spacing: .02em; word-break: keep-all; overflow-wrap: anywhere; }
+    .hk .deliver-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); margin: 0; font-size: var(--fs-16); color: var(--text-2); }
+    .hk .deliver-time { display: inline-flex; align-items: center; gap: var(--s1); }
+
+    /* 届ける数: 見出しの右に計 */
+    .hk .deliver-sumrow { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); }
+    .hk .deliver-sumrow .section-label { margin: 0; }
+    .hk .deliver-sum { display: inline-flex; align-items: baseline; gap: var(--s1); font-size: var(--fs-14); color: var(--text-2); }
+    .hk .deliver-sum b { font-size: var(--fs-20); font-weight: 700; color: var(--text-1); }
+
+    /* 下の操作の置き場 */
+    .hk .deliver-foot { margin-top: auto; display: flex; flex-direction: column; gap: var(--s3); }
+    .hk .deliver-go { justify-content: space-between; line-height: 1.5; text-align: left; }
+    .hk .deliver-next { display: flex; flex-direction: column; min-width: 0; }
+    .hk .deliver-next small { font-size: var(--fs-14); font-weight: 400; }
+
+    /* 詰める数の表（行=現場・列=品目）。1 枚の白い面に細線 */
+    .hk .deliver-pack-head { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); }
+    .hk .deliver-pack-head .section-label { margin: 0; }
+    .hk .deliver-pack-head .info { margin: -12px -12px -12px auto; }
+    .hk .deliver-pack:has(.deliver-info-toggle:focus-visible) .info { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+    .hk .deliver-pop { display: none; margin: 0 0 var(--s3); }
+    .hk .deliver-pack:has(.deliver-info-toggle:checked) .deliver-pop { display: block; }
+
+    .hk .deliver-sheet { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: var(--s3) var(--s3) var(--s1); }
+    .hk .deliver-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .hk .deliver-col-site { width: 64px; }
+    .hk .deliver-col-sum { width: 40px; }
+    .hk .deliver-table thead th { padding: 0 0 var(--s2); font-size: var(--fs-14); font-weight: 400; line-height: 1.3; letter-spacing: 0; color: var(--text-2); text-align: center; vertical-align: top; }
+    .hk .deliver-table thead th:first-child, .hk .deliver-table thead th.deliver-c-sum { vertical-align: bottom; }
+    .hk .deliver-table thead th:first-child { text-align: left; }
+    .hk .deliver-table .deliver-pic { width: 32px; height: 32px; border-radius: var(--r-ctl); display: block; margin: 0 auto var(--s1); }
+    .hk .deliver-table tbody th, .hk .deliver-table tbody td { border-top: 1px solid var(--line); padding: var(--s1) 0; }
+    .hk .deliver-table td { text-align: center; vertical-align: middle; font-size: var(--fs-20); font-weight: 700; line-height: 1.2; }
+    .hk .deliver-table .deliver-c-sum { border-left: 1px solid var(--line); }
+    .hk .deliver-site { display: flex; flex-direction: column; justify-content: center; min-height: var(--tap); color: var(--text-1); text-decoration: none; text-align: left; line-height: 1.4; border-radius: var(--r-ctl); }
+    .hk .deliver-site .num { font-size: var(--fs-14); font-weight: 400; color: var(--text-3); }
+    .hk .deliver-site b { display: flex; align-items: center; gap: 2px; font-size: var(--fs-16); font-weight: 700; }
+    .hk .deliver-site .ico { color: var(--text-3); }
+    .hk .deliver-table tfoot th, .hk .deliver-table tfoot td { border-top: 1px solid var(--line-strong); padding: var(--s3) 0 var(--s2); }
+    .hk .deliver-table tfoot th { text-align: left; font-size: var(--fs-16); font-weight: 700; }
+    .hk .deliver-table tfoot td.deliver-c-sum { font-size: var(--fs-24); }
+  </style>
+
+  <header class="grp-head">
+    <h2>届け先</h2>
+    <p>現場ごとに数を詰め、届けたら「届けました」を押して次の現場へ進む</p>
+  </header>
+
+  <div class="phones">
+
+    <!-- 1. 届け先の詳細（届ける前）: 押すと届けた後に変わる -->
+    <figure class="shot">
+      <div class="phone deliver-screen">
+        <div class="status" aria-hidden="true"><span>11:31</span><span>100%</span></div>
+        <div class="screen">
+          <input type="checkbox" class="sr deliver-toggle" id="deliver-done-a" aria-label="届けました">
+          <header class="appbar appbar--sub">
+            <a class="back" href="#g-deliver"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>届け先</a>
+            <span class="deliver-step num">1 / 4 か所</span>
+            <h1 class="deliver-title">福島 庁舎改修現場</h1>
+          </header>
+          <div class="content">
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">今日</span></div>
+            <div class="deliver-head">
+              <p class="deliver-meta">
+                <span class="deliver-time"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-clock"/></svg><span class="sr">届ける時刻</span><span class="num">11:40</span></span>
+                <span class="state state--done deliver-before">作り終えました <span class="num">10:50</span></span>
+                <span class="state state--done deliver-after">届けました <span class="num">11:38</span></span>
+              </p>
+            </div>
+
+            <a class="btn btn--outline" href="tel:0264000000"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-phone"/></svg>受け取り <span class="num">0264-00-0000</span></a>
+
+            <div>
+              <div class="deliver-sumrow">
+                <h2 class="section-label"><span class="deliver-before">届ける数</span><span class="deliver-after">届けた数</span></h2>
+                <span class="deliver-sum">計<b class="num">14</b>食</span>
+              </div>
+              <ul class="list">
+                <li><span class="photo photo--md photo--karaage" aria-hidden="true"></span><span class="grow name">唐揚げ弁当</span><span class="count">7<span class="unit">食</span></span></li>
+                <li><span class="photo photo--md photo--sake" aria-hidden="true"></span><span class="grow name">焼き鮭弁当</span><span class="count">3<span class="unit">食</span></span></li>
+                <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><span class="grow name">生姜焼き弁当</span><span class="count">3<span class="unit">食</span></span></li>
+                <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><span class="grow name">朴葉みそ弁当</span><span class="count">1<span class="unit">食</span></span></li>
+              </ul>
+            </div>
+
+            <div class="deliver-foot">
+              <label class="btn btn--fill deliver-press deliver-before" for="deliver-done-a"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>届けました</label>
+              <div class="notice deliver-after" role="status"><svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg><span class="grow">福島に届けました</span><label class="btn btn--text deliver-press" for="deliver-done-a">取り消す</label></div>
+              <a class="btn btn--fill deliver-go deliver-after" href="#g-deliver"><span class="deliver-next"><small>次 <span class="num">11:50</span></small><span>新開 道路改良現場</span></span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>届け先の詳細（届ける前）</figcaption>
+    </figure>
+
+    <!-- 2. 届け先の詳細（届けた後）: 「取り消す」で届ける前に戻る -->
+    <figure class="shot">
+      <div class="phone deliver-screen">
+        <div class="status" aria-hidden="true"><span>11:38</span><span>100%</span></div>
+        <div class="screen">
+          <input type="checkbox" class="sr deliver-toggle" id="deliver-done-b" aria-label="届けました" checked>
+          <header class="appbar appbar--sub">
+            <a class="back" href="#g-deliver"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>届け先</a>
+            <span class="deliver-step num">1 / 4 か所</span>
+            <h1 class="deliver-title">福島 庁舎改修現場</h1>
+          </header>
+          <div class="content">
+            <div class="kakegami"><span class="day">12/3（木）</span><span class="when">今日</span></div>
+            <div class="deliver-head">
+              <p class="deliver-meta">
+                <span class="deliver-time"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-clock"/></svg><span class="sr">届ける時刻</span><span class="num">11:40</span></span>
+                <span class="state state--done deliver-before">作り終えました <span class="num">10:50</span></span>
+                <span class="state state--done deliver-after">届けました <span class="num">11:38</span></span>
+              </p>
+            </div>
+
+            <a class="btn btn--outline" href="tel:0264000000"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-phone"/></svg>受け取り <span class="num">0264-00-0000</span></a>
+
+            <div>
+              <div class="deliver-sumrow">
+                <h2 class="section-label"><span class="deliver-before">届ける数</span><span class="deliver-after">届けた数</span></h2>
+                <span class="deliver-sum">計<b class="num">14</b>食</span>
+              </div>
+              <ul class="list">
+                <li><span class="photo photo--md photo--karaage" aria-hidden="true"></span><span class="grow name">唐揚げ弁当</span><span class="count">7<span class="unit">食</span></span></li>
+                <li><span class="photo photo--md photo--sake" aria-hidden="true"></span><span class="grow name">焼き鮭弁当</span><span class="count">3<span class="unit">食</span></span></li>
+                <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><span class="grow name">生姜焼き弁当</span><span class="count">3<span class="unit">食</span></span></li>
+                <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><span class="grow name">朴葉みそ弁当</span><span class="count">1<span class="unit">食</span></span></li>
+              </ul>
+            </div>
+
+            <div class="deliver-foot">
+              <label class="btn btn--fill deliver-press deliver-before" for="deliver-done-b"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>届けました</label>
+              <div class="notice deliver-after" role="status"><svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg><span class="grow">福島に届けました</span><label class="btn btn--text deliver-press" for="deliver-done-b">取り消す</label></div>
+              <a class="btn btn--fill deliver-go deliver-after" href="#g-deliver"><span class="deliver-next"><small>次 <span class="num">11:50</span></small><span>新開 道路改良現場</span></span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>届け先の詳細（届けた後）</figcaption>
+    </figure>
+
+    <!-- 3. 届け先の一覧（詰めるとき）: 行=現場・列=品目 -->
+    <figure class="shot">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>9:05</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar appbar--sub">
+            <a class="back" href="#g-today"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>今日の数</a>
+            <h1>届け先</h1>
+          </header>
+          <div class="content">
+
+            <div class="kakegami">
+              <span class="day num">12/3（木）</span>
+              <span class="when">今日</span>
+            </div>
+
+            <div class="deliver-pack">
+              <input type="checkbox" class="sr deliver-info-toggle" id="deliver-info">
+              <div class="deliver-pack-head">
+                <h2 class="section-label">詰める数</h2>
+                <span class="state state--done">作ります</span>
+                <label class="info" for="deliver-info"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="sr">詰める数のこと</span></label>
+              </div>
+              <p class="deliver-pop tip-box">現場を押すと、その現場の画面を開きます。合計は「この数で作ります」の数と同じです。</p>
+              <div class="deliver-sheet">
+                <table class="deliver-table">
+                  <colgroup><col class="deliver-col-site"><col><col><col><col><col class="deliver-col-sum"></colgroup>
+                  <thead>
+                    <tr>
+                      <th scope="col">現場</th>
+                      <th scope="col"><span class="photo photo--karaage deliver-pic" aria-hidden="true"></span>唐揚げ</th>
+                      <th scope="col"><span class="photo photo--sake deliver-pic" aria-hidden="true"></span>焼き鮭</th>
+                      <th scope="col"><span class="photo photo--shoga deliver-pic" aria-hidden="true"></span>生姜<br>焼き</th>
+                      <th scope="col"><span class="photo photo--hoba deliver-pic" aria-hidden="true"></span>朴葉<br>みそ</th>
+                      <th scope="col" class="deliver-c-sum">計</th>
+                    </tr>
+                  </thead>
+                  <tbody class="num">
+                    <tr><th scope="row"><a class="deliver-site" href="#g-deliver" aria-label="11:40 福島 庁舎改修現場"><span class="num">11:40</span><b>福島<svg class="ico ico--sm" aria-hidden="true"><use href="#i-chevron"/></svg></b></a></th><td>7</td><td>3</td><td>3</td><td>1</td><td class="deliver-c-sum">14</td></tr>
+                    <tr><th scope="row"><a class="deliver-site" href="#g-deliver" aria-label="11:50 新開 道路改良現場"><span class="num">11:50</span><b>新開<svg class="ico ico--sm" aria-hidden="true"><use href="#i-chevron"/></svg></b></a></th><td>5</td><td>3</td><td>2</td><td>1</td><td class="deliver-c-sum">11</td></tr>
+                    <tr><th scope="row"><a class="deliver-site" href="#g-deliver" aria-label="12:00 日義 橋梁補修現場"><span class="num">12:00</span><b>日義<svg class="ico ico--sm" aria-hidden="true"><use href="#i-chevron"/></svg></b></a></th><td>4</td><td>2</td><td>1</td><td>1</td><td class="deliver-c-sum">8</td></tr>
+                    <tr><th scope="row"><a class="deliver-site" href="#g-deliver" aria-label="12:10 三岳 法面工事現場"><span class="num">12:10</span><b>三岳<svg class="ico ico--sm" aria-hidden="true"><use href="#i-chevron"/></svg></b></a></th><td>2</td><td>1</td><td>1</td><td>1</td><td class="deliver-c-sum">5</td></tr>
+                  </tbody>
+                  <tfoot class="num">
+                    <tr><th scope="row">合計</th><td>18</td><td>9</td><td>7</td><td>4</td><td class="deliver-c-sum">38</td></tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+          <nav class="tabbar" aria-label="弁当屋のナビ">
+            <a href="#g-today" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-today"/></svg>明日の数</a>
+            <a href="#g-menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>メニュー</a>
+            <a href="#g-shop"><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>
+          </nav>
+        </div>
+      </div>
+      <figcaption>届け先の一覧（詰めるとき）</figcaption>
+    </figure>
+
+  </div>
+</section>

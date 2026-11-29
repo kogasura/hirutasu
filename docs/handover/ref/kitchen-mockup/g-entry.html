@@ -1,0 +1,353 @@
+<section class="hk group" id="g-entry">
+  <style>
+    /* 入口の組で足した部品。色・字・余白は shared.css の var(--…) からだけ取る */
+
+    .hk .entry-sub { margin: 0; }
+
+    /* ログインの名乗り（飾らない） */
+    .hk .entry-brand { padding: var(--s7) var(--s4) var(--s2); }
+    .hk .entry-photos { display: flex; gap: var(--s2); margin-top: var(--s3); }
+    .hk .entry-logo { margin: 0; font-size: var(--fs-28); font-weight: 700; line-height: 1.4; letter-spacing: .02em; }
+
+    /* 入力のまとまり */
+    .hk .entry-form { display: flex; flex-direction: column; gap: var(--s5); }
+    .hk .entry-help { margin: 0; font-size: var(--fs-16); color: var(--text-2); }
+
+    /* パスワード: 「見る」で字を出す（checkbox で 2 つの欄を入れ替える） */
+    .hk .entry-pwrow { display: flex; gap: var(--s2); }
+    .hk .entry-pwrow .input { flex: 1; min-width: 0; }
+    .hk .entry-pwrow .entry-pw-show { display: none; }
+    .hk .entry-pwrow:has(.entry-eye input:checked) .entry-pw-hide { display: none; }
+    .hk .entry-pwrow:has(.entry-eye input:checked) .entry-pw-show { display: block; }
+    .hk .entry-eye { position: relative; display: grid; place-items: center; flex: none; min-width: 80px; height: var(--tap-lg); padding: 0 var(--s3); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--white); color: var(--key-900); font-size: var(--fs-16); font-weight: 700; cursor: pointer; transition: background-color var(--dur) var(--ease); }
+    .hk .entry-eye input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .hk .entry-eye:hover { background: var(--key-50); }
+    .hk .entry-eye:has(input:checked) { background: var(--key-50); border-color: var(--key-900); }
+    .hk .entry-eye:has(input:focus-visible) { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+    .hk .entry-eye .entry-eye-b { display: none; }
+    .hk .entry-eye:has(input:checked) .entry-eye-a { display: none; }
+    .hk .entry-eye:has(input:checked) .entry-eye-b { display: inline; }
+
+    /* 誤りの字は文節で折る（色は shared の --error） */
+    .hk .entry-form .error { word-break: auto-phrase; }
+
+    /* 欄を離れたときの誤り（:user-invalid）。入れる前・空のときは出さない（placeholder=" " で空を見分ける） */
+    .hk .entry-live .entry-err { display: none; }
+    .hk .entry-live:has(.input:user-invalid:not(:placeholder-shown)) .input { border-color: var(--error); }
+    .hk .entry-live:has(.input:user-invalid:not(:placeholder-shown)) .entry-err { display: block; }
+
+    /* いまどの段か（字が正。線は添えるだけ） */
+    .hk .entry-step { display: flex; flex-direction: column; gap: var(--s2); margin: 0; }
+    .hk .entry-step-text { font-size: var(--fs-16); font-weight: 700; color: var(--text-2); }
+    .hk .entry-step-text .num { color: var(--text-1); margin-right: var(--s2); }
+
+    /* 登録の段の一覧（番号は字だけ。状態は右の点と字に任せる） */
+    .hk .entry-no { width: var(--s5); flex: none; text-align: center; font-size: var(--fs-17); color: var(--text-2); }
+    .hk .entry-later { color: var(--text-3); }
+
+    /* メールの宛先 */
+    .hk .entry-addr { display: block; font-size: var(--fs-17); overflow-wrap: anywhere; }
+    .hk .entry-lead { margin: 0; font-size: var(--fs-17); }
+
+    /* ⓘ の中身（details で開く） */
+    .hk .entry-tip { position: relative; flex: none; }
+    .hk .entry-tip > summary { list-style: none; }
+    .hk .entry-tip > summary::-webkit-details-marker { display: none; }
+    .hk .entry-pop { position: absolute; right: -4px; top: calc(100% + var(--s3)); z-index: 3; width: 248px; }
+    .hk .entry-tip--up .entry-pop { top: auto; bottom: calc(100% + var(--s3)); }
+
+    /* 下に寄せるまとまり */
+    .hk .entry-push { margin-top: auto; }
+    .hk .entry-foot { display: flex; flex-direction: column; gap: var(--s2); padding-top: var(--s4); border-top: 1px solid var(--line); }
+    .hk .entry-foot-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--tap); }
+    .hk .entry-foot-head .section-label { margin: 0; }
+    .hk .entry-center { align-self: center; }
+
+    /* 押せないときは押せない形と理由。入れたら本物のボタンに替わる */
+    .hk .entry-wait { display: none; }
+    .hk .entry-gate--pw:has(.entry-pw-hide:placeholder-shown):has(.entry-pw-show:placeholder-shown) .entry-wait,
+    .hk .entry-gate--tel:has(.entry-tel:placeholder-shown) .entry-wait { display: block; }
+    .hk .entry-gate--pw:has(.entry-pw-hide:placeholder-shown):has(.entry-pw-show:placeholder-shown) .entry-go,
+    .hk .entry-gate--tel:has(.entry-tel:placeholder-shown) .entry-go { display: none; }
+
+    /* 送り直す（押したら「送り直しました」に変わり、もう押せない。同じ知らせを二度見せないよう、上の知らせは読み上げだけ） */
+    .hk .entry-resend { position: relative; }
+    .hk .entry-resend:has(input:focus-visible) { outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300); }
+    .hk .entry-resend .entry-resend-b { display: none; }
+    .hk .entry-resend:has(input:checked) { pointer-events: none; border-color: transparent; color: var(--success); background: transparent; }
+    .hk .entry-resend:has(input:checked) .entry-resend-a { display: none; }
+    .hk .entry-resend:has(input:checked) .entry-resend-b { display: inline-flex; align-items: center; gap: var(--s2); }
+    .hk .entry-resent { display: none; }
+    .hk .entry-sent:has(.entry-resend input:checked) .entry-resent { display: block; }
+
+  </style>
+
+  <header class="grp-head">
+    <h2>入口</h2>
+    <p>ログインと、メールだけで始めてパスワード・はじめの情報まで進む弁当屋の登録</p>
+  </header>
+
+  <div class="phones">
+
+    <!-- 1. ログイン -->
+    <figure class="shot" id="entry-login">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>6:12</span><span>100%</span></div>
+        <div class="screen">
+          <div class="entry-brand">
+            <p class="shopname entry-sub">弁当屋さんの入口</p>
+            <h3 class="entry-logo">昼タス</h3>
+            <div class="entry-photos" aria-hidden="true"><span class="photo photo--karaage"></span><span class="photo photo--sake"></span><span class="photo photo--shoga"></span><span class="photo photo--hoba"></span></div>
+          </div>
+          <div class="content">
+            <div class="entry-form">
+              <div class="field">
+                <label class="label" for="entry-login-mail">メール</label>
+                <input class="input" id="entry-login-mail" type="email" inputmode="email" autocomplete="username" spellcheck="false">
+              </div>
+              <div class="field">
+                <label class="label" for="entry-login-pw" id="entry-login-pw-l">パスワード</label>
+                <div class="entry-pwrow">
+                  <input class="input entry-pw-hide" id="entry-login-pw" type="password" autocomplete="current-password">
+                  <input class="input entry-pw-show" type="text" aria-labelledby="entry-login-pw-l" autocomplete="off" spellcheck="false">
+                  <label class="entry-eye"><input type="checkbox" aria-label="パスワードを見る"><span class="entry-eye-a" aria-hidden="true">見る</span><span class="entry-eye-b" aria-hidden="true">かくす</span></label>
+                </div>
+              </div>
+              <button class="btn btn--fill" type="button">ログイン</button>
+            </div>
+            <button class="btn btn--text entry-center" type="button">パスワードを忘れた</button>
+            <div class="entry-foot entry-push">
+              <p class="section-label">はじめての弁当屋さん</p>
+              <a class="btn btn--outline" href="#entry-signup">弁当屋の登録<svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption>ログイン</figcaption>
+    </figure>
+
+    <!-- 2. お店の登録（入れる前） -->
+    <figure class="shot" id="entry-signup">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>6:13</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar appbar--sub">
+            <a class="back" href="#entry-login"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>ログイン</a>
+            <h1>弁当屋の登録</h1>
+          </header>
+          <div class="content">
+            <div class="entry-step">
+              <span class="entry-step-text"><span class="num">1 / 4</span>メール</span>
+              <span class="meter" aria-hidden="true"><i class="is-on"></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="entry-form">
+              <div class="field entry-live">
+                <label class="label" for="entry-signup-mail">メール</label>
+                <input class="input" id="entry-signup-mail" type="email" inputmode="email" autocomplete="email" spellcheck="false" required placeholder=" ">
+                <p class="error entry-err" role="alert">＊メールの形が違います。@ のあとまで入れてください</p>
+              </div>
+            </div>
+            <a class="btn btn--fill entry-push" href="#entry-sent"><svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg>登録のメールを送る</a>
+          </div>
+        </div>
+      </div>
+      <figcaption>弁当屋の登録（入れる前）</figcaption>
+    </figure>
+
+    <!-- 2b. お店の登録（誤り） -->
+    <figure class="shot" id="entry-signup-error">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>6:13</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar appbar--sub">
+            <a class="back" href="#entry-login"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>ログイン</a>
+            <h1>弁当屋の登録</h1>
+          </header>
+          <div class="content">
+            <div class="entry-step">
+              <span class="entry-step-text"><span class="num">1 / 4</span>メール</span>
+              <span class="meter" aria-hidden="true"><i class="is-on"></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="entry-form">
+              <div class="field">
+                <label class="label" for="entry-signup2-mail">メール</label>
+                <input class="input" id="entry-signup2-mail" type="email" inputmode="email" autocomplete="email" spellcheck="false" required value="ontake-bento@" aria-invalid="true" aria-describedby="entry-signup2-mail-err">
+                <p class="error" id="entry-signup2-mail-err">＊メールの形が違います。@ のあとまで入れてください</p>
+              </div>
+            </div>
+            <a class="btn btn--fill entry-push" href="#entry-sent"><svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg>登録のメールを送る</a>
+          </div>
+        </div>
+      </div>
+      <figcaption>弁当屋の登録（メールの形の誤り）</figcaption>
+    </figure>
+
+    <!-- 3. メールを送った -->
+    <figure class="shot" id="entry-sent">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>6:14</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar appbar--sub">
+            <a class="back" href="#entry-signup"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>弁当屋の登録</a>
+            <h1>メールを送りました</h1>
+          </header>
+          <div class="content entry-sent">
+            <div class="entry-step">
+              <span class="entry-step-text"><span class="num">1 / 4</span>メール</span>
+              <span class="meter" aria-hidden="true"><i class="is-on"></i><i></i><i></i><i></i></span>
+            </div>
+            <ul class="list">
+              <li>
+                <div class="grow">
+                  <span class="meta">送った先</span>
+                  <span class="name entry-addr">ontake-bento@example.jp</span>
+                </div>
+              </li>
+            </ul>
+            <p class="entry-lead">メールのリンクを開いてください</p>
+            <div class="entry-push" role="status" aria-live="polite">
+              <p class="sr entry-resent">もう一度送りました</p>
+            </div>
+            <div class="entry-foot">
+              <div class="entry-foot-head">
+                <p class="section-label">届かないとき</p>
+                <details class="entry-tip entry-tip--up">
+                  <summary class="info" aria-label="届かないときのくわしいこと"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg></summary>
+                  <p class="entry-pop tip-box tip-box--float">迷惑メールのところも見てください</p>
+                </details>
+              </div>
+              <label class="btn btn--outline entry-resend">
+                <input class="sr" type="checkbox">
+                <span class="entry-resend-a">もう一度送る</span>
+                <span class="entry-resend-b"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>送り直しました</span>
+              </label>
+              <a class="btn btn--text entry-center" href="#entry-signup">メールを直す</a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption>メールを送った（「もう一度送る」で知らせ）</figcaption>
+    </figure>
+
+    <!-- 4. 登録を続ける（メールのリンクを開いた先・まだ何も進んでいない） -->
+    <figure class="shot" id="entry-continue">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>6:20</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>登録を続ける</h1><span class="shopname">昼タス</span></header>
+          <div class="content">
+            <div>
+              <p class="section-label">メール</p>
+              <span class="entry-addr">ontake-bento@example.jp</span>
+            </div>
+            <div>
+            <div class="entry-foot-head">
+              <p class="section-label">登録の段</p>
+              <details class="entry-tip">
+                <summary class="info" aria-label="登録の段のくわしいこと"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg></summary>
+                <p class="entry-pop tip-box tip-box--float">下のボタンを押すまで、登録は進みません</p>
+              </details>
+            </div>
+            <ol class="list" aria-label="登録の段">
+              <li>
+                <span class="entry-no num" aria-hidden="true">1</span>
+                <span class="grow name">メールを受け取る</span>
+                <span class="state state--done">済み</span>
+              </li>
+              <li>
+                <span class="entry-no num" aria-hidden="true">2</span>
+                <span class="grow name">パスワード</span>
+                <span class="state state--open">つぎ</span>
+              </li>
+              <li>
+                <span class="entry-no entry-later num" aria-hidden="true">3</span>
+                <span class="grow name entry-later">はじめの情報</span>
+              </li>
+              <li>
+                <span class="entry-no entry-later num" aria-hidden="true">4</span>
+                <span class="grow name entry-later">お店と弁当</span>
+              </li>
+            </ol>
+            </div>
+            <a class="btn btn--fill entry-push" href="#entry-password">登録を続ける<svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+          </div>
+        </div>
+      </div>
+      <figcaption>登録を続ける（リンクを開いただけ・まだ進んでいない）</figcaption>
+    </figure>
+
+    <!-- 4b. パスワードを決める -->
+    <figure class="shot" id="entry-password">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>6:21</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>パスワードを決める</h1><span class="shopname">昼タス</span></header>
+          <div class="content entry-gate entry-gate--pw">
+            <div class="entry-step">
+              <span class="entry-step-text"><span class="num">2 / 4</span>パスワード</span>
+              <span class="meter" aria-hidden="true"><i class="is-on"></i><i class="is-on"></i><i></i><i></i></span>
+            </div>
+            <div class="entry-form">
+              <input class="sr" type="email" autocomplete="username" value="ontake-bento@example.jp" readonly tabindex="-1" aria-hidden="true">
+              <div class="field entry-live">
+                <label class="label" for="entry-pw-new" id="entry-pw-new-l">パスワード</label>
+                <p class="entry-help" id="entry-pw-help">8 文字以上</p>
+                <div class="entry-pwrow">
+                  <input class="input entry-pw-hide" id="entry-pw-new" type="password" autocomplete="new-password" minlength="8" required placeholder=" " aria-describedby="entry-pw-help">
+                  <input class="input entry-pw-show" type="text" aria-labelledby="entry-pw-new-l" aria-describedby="entry-pw-help" autocomplete="off" spellcheck="false" minlength="8" placeholder=" ">
+                  <label class="entry-eye"><input type="checkbox" aria-label="パスワードを見る"><span class="entry-eye-a" aria-hidden="true">見る</span><span class="entry-eye-b" aria-hidden="true">かくす</span></label>
+                </div>
+                <p class="error entry-err" role="alert">＊短すぎます。8 文字以上にしてください</p>
+              </div>
+            </div>
+            <div class="entry-wait entry-push">
+              <button class="btn btn--fill" type="button" aria-disabled="true" aria-describedby="entry-pw-why">決める</button>
+              <p class="btn-note" id="entry-pw-why">パスワードを入れると押せます</p>
+            </div>
+            <a class="btn btn--fill entry-go entry-push" href="#entry-profile">決める</a>
+          </div>
+        </div>
+      </div>
+      <figcaption>パスワードを決める（入れる前は押せない）</figcaption>
+    </figure>
+
+    <!-- 5. はじめの情報 -->
+    <figure class="shot" id="entry-profile">
+      <div class="phone">
+        <div class="status" aria-hidden="true"><span>6:23</span><span>100%</span></div>
+        <div class="screen">
+          <header class="appbar"><h1>はじめの情報</h1><span class="shopname">昼タス</span></header>
+          <div class="content entry-gate entry-gate--tel">
+            <div class="notice" role="status"><svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg><span class="grow">パスワードを決めました</span></div>
+            <div class="entry-step">
+              <span class="entry-step-text"><span class="num">3 / 4</span>はじめの情報</span>
+              <span class="meter" aria-hidden="true"><i class="is-on"></i><i class="is-on"></i><i class="is-on"></i><i></i></span>
+            </div>
+            <div class="entry-form">
+              <div class="field">
+                <label class="label" for="entry-pf-org">店の名前</label>
+                <input class="input" id="entry-pf-org" type="text" autocomplete="organization" required value="おんたけ弁当">
+              </div>
+              <div class="field">
+                <label class="label" for="entry-pf-name">お名前</label>
+                <input class="input" id="entry-pf-name" type="text" autocomplete="name" required value="木曽 はな">
+              </div>
+              <div class="field entry-live">
+                <label class="label" for="entry-pf-tel">電話</label>
+                <input class="input entry-tel" id="entry-pf-tel" type="tel" inputmode="tel" autocomplete="tel" required minlength="10" placeholder=" ">
+                <p class="error entry-err" role="alert">＊電話の番号を、市外局番から入れてください</p>
+              </div>
+            </div>
+            <div class="entry-wait entry-push">
+              <button class="btn btn--fill" type="button" aria-disabled="true" aria-describedby="entry-pf-why">次へ<svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+              <p class="btn-note" id="entry-pf-why">電話を入れると押せます</p>
+            </div>
+            <a class="btn btn--fill entry-go entry-push" href="#g-entry">次へ<svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+          </div>
+        </div>
+      </div>
+      <figcaption>はじめの情報（電話を入れる前は押せない）</figcaption>
+    </figure>
+
+  </div>
+</section>

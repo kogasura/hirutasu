@@ -1,0 +1,51 @@
+<div class="page">
+<header class="top">
+  <h1>昼タス 弁当屋の画面</h1>
+  <p>デジタル庁デザインシステムを骨組みに、町の弁当屋の道具として描き直した見本です。中身は試しのデータで、写真は生成した見本です。</p>
+  <ul class="toc">
+    <li><a href="#sys">決まり</a></li>
+    <li><a href="#g-today">明日の数</a></li>
+    <li><a href="#g-deliver">届け先</a></li>
+    <li><a href="#g-menu">メニュー</a></li>
+    <li><a href="#g-shop">お店</a></li>
+    <li><a href="#g-entry">入口</a></li>
+  </ul>
+</header>
+
+<section id="sys">
+  <div class="grp-head"><h2>決まり</h2><p>骨組みはデジタル庁デザインシステム。昼タスらしさは、キーカラーの緑・掛け紙の帯・料理の写真の 3 つだけです。</p></div>
+  <div class="sys">
+    <div class="card">
+      <h3>色</h3>
+      <ul class="sw">
+        <li><i style="background:#115a36"></i><div><b>杉の緑（キーカラー）</b><span>主な操作・選ばれている印・済んだ状態だけ</span></div></li>
+        <li><i style="background:#f3ead6"></i><div><b>掛け紙</b><span>その日の見出しの帯だけ</span></div></li>
+        <li><i style="background:#1a1a1a"></i><div><b>字</b><span>すべて灰 900。灰色の字は使わない。差は大きさと太さで付ける</span></div></li>
+        <li><i style="background:#f7f6f3"></i><div><b>地</b><span>ほんの少し暖かい白。面は白</span></div></li>
+        <li><i style="background:#ce0000"></i><div><b>誤り・止められている</b><span>DADS の red-900（地の上で 4.5:1 を取る）</span></div></li>
+      </ul>
+      <p class="src">緑・灰・赤の値は @digital-go-jp/design-tokens 2.1.0 から</p>
+    </div>
+    <div class="card">
+      <h3>使い方</h3>
+      <ol class="rules">
+        <li>字は Noto Sans JP の 400 と 700。本文 16〜17px、14px より小さくしない</li>
+        <li>塗りのボタンは 1 画面に 1 つ。高さ 56px、角 8px</li>
+        <li>状態は札にせず、点の形と字で出す。白抜き＝まだ（受付中・準備中・つぎ）、黒＝確定、緑＝済んだ（作ります・作り終えました・届けました・済み）、赤い四角＝止められています</li>
+        <li>見出しは左、店の名前は右。戻るのある画面は、戻るの下に見出し。状態は見出しのすぐ下の行</li>
+        <li>日付は 12/3（木）、時刻は 11:40。掛け紙の帯はその日（その週）の見出しだけ</li>
+        <li>「取り消す」は知らせの右端に字のボタンで置く</li>
+        <li>箱を重ねない。余白と細い線で区切る</li>
+        <li>見せ場は合計の数と料理の写真だけ</li>
+        <li>フォーカスは黒と黄の二重（DADS のまま）</li>
+      </ol>
+    </div>
+    <div class="hk demo" aria-label="部品の見本">
+      <div class="kakegami"><span class="day">12/3（木）</span><span class="when">確定 12:00</span></div>
+      <div class="row"><span class="state state--open">受付中</span><span class="state state--fixed">確定</span><span class="state state--done">作ります</span><span class="state state--alert">止められています</span></div>
+      <button class="btn btn--fill" type="button">この数で作ります</button>
+      <div class="row"><button class="btn btn--outline btn--auto" type="button">弁当を足す</button><label class="toggle"><input type="checkbox" checked aria-label="唐揚げ弁当を出す"><span class="track"></span><span class="on">出す</span><span class="off">休み</span></label></div>
+      <div class="photos"><span class="photo photo--lg photo--karaage" role="img" aria-label="唐揚げ弁当"></span><span class="photo photo--lg photo--sake" role="img" aria-label="焼き鮭弁当"></span><span class="photo photo--lg photo--shoga" role="img" aria-label="生姜焼き弁当"></span><span class="photo photo--lg photo--hoba" role="img" aria-label="朴葉みそ弁当"></span></div>
+    </div>
+  </div>
+</section>
