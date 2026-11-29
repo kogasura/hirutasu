@@ -25,7 +25,7 @@
 
 ### 0-2. 出典の書き方
 
-`略号:行` で書く。Atlas の中のパスは `atlas-workspace` の根からの相対。`ref/` はこの文書と同じフォルダの `ref/`（新しいリポジトリでは `docs/ref/` にそのまま置く）。
+`略号:行` で書く。Atlas の中のパスは `atlas-workspace` の根からの相対。`ref/` はこの文書と同じフォルダの `ref/`（新しいリポジトリでは `docs/handover/ref/` に置いた）。
 
 | 略号 | 場所 |
 |---|---|
@@ -69,7 +69,7 @@
 | 弁当屋（kitchen）のオーナー | 自分で店を登録し、メニューを出す。締めの後に作る数を確かめ、作り、届ける | オーナー 1 人だけ |
 | 運営者 | 届け先（現場）と QR を作り、現場に店を割り当てる。代金を受ける。店を止める | 運営者のアカウント（Q-10） |
 
-- **置き場**: 日本。ユーザーが持つレンタルサーバー（D-19）。全データ機密【決定・Atlas の制約を引き継ぐ】。
+- **置き場**: ユーザーが持つレンタルサーバー（D-19）。Atlas から引き継いだ「日本に置く・全データ機密」（D-18）は D-35 で外した。
 - **トライアル**: 木曽福島（長野県）の現場。当初は 2026-12 初めの予定だった。新しい形ができるまで待つ【決定 2026-11-28】。
 
 ---
@@ -97,7 +97,7 @@
 | D-15 | 2026-11-24・27 | ライトモードだけ（ダークは作らない）（mem `design-light-only.md`） |
 | D-16 | 2026-11-27 | 字は灰色にしない。すべて濃い字。差は大きさと太さで付ける |
 | D-17 | 2026-11-28 | トライアル（木曽福島・当初 2026-12 初め）は新しい形ができるまで待つ |
-| D-18 | Atlas から | 日本に置く（Atlas は東京のリージョン）。全データ機密 |
+| D-18 | Atlas から | （D-35 で外した）日本に置く（Atlas は東京のリージョン）。全データ機密 |
 | D-19 | 2026-11-29 | PHP（Laravel）で作り、ユーザーが持つレンタルサーバーに置く。ユーザーの話では Laravel が動き、PHP は最新の版が使える見込み。サーバーはロリポップ！レンタルサーバー（プランは未確認）。前提はサーバーが §9-2 の条件を満たすこと。Laravel は最新にしたい（いまは 13・14 が出たら上げる・Q-33）。PHP は 8.5 |
 | D-20 | 2026-11-29 | 会社ごとに分ける形ではないので、テナントの仕組みも、DB で区切りを守る仕組み（RLS）も持たない。別の店のデータが見えないようにするのはアプリ層だけで守る（§11-2・Q-26） |
 | D-21 | 2026-11-29 | テストを入れる。静的解析は Larastan、整形は Pint（§16-8） |
@@ -345,7 +345,7 @@ stateDiagram-v2
 | K-11 | 確かめた → 作り終えた → 届けた | 3 段。届けたは届け先ごと。押せるのはその時 1 つだけ。取り消せるのは最後に押したものだけで 2 段階（1 回目で「もう一度押すと取り消します」・4 秒で戻る） | 【引継】H-06・AB:670-674・AB:830-843 |
 | K-12 | 届け先の画面 | 「n か所のうち m か所目」・届ける数・注文（受取番号・品目・数）・申し送り・住所・「届けました」・次へ。呼び名は出さない | 【引継】AB:823・H-09 |
 | K-13 | 道案内 | Google マップの URL だけ。届け先ごとに「ここへの道案内」、作り終えた後に「全部を回る道案内」（4 か所ずつに分ける） | 【引継】H-07・AB:929-944 |
-| K-14 | 発注の知らせ | 締めの後に知らせる。メールを残すかは Q-18 | Q-18 |
+| K-14 | 発注の知らせ | 締めの後にメールで知らせる（受取番号・品目・数）。呼び名は載せない | 【決定 D-25・Q-18】 |
 | K-15 | 月の個数 | 月を切り替えて食数・金額・お弁当の日数。既定は受注がある最新の月 | 【引継】AB:181 |
 | K-16 | 公開を出す・外す | 切り替え。`publishedAt` を立てる・null にする（状態は変えない）。`kitchen_submit` と別の経路。`APPROVED` の店だけが立て直せる（止めた店は出せない）。外したときの注文の扱いは Q-20 | 【おすすめ（未決）】・v4:963・v4:543-545 |
 
@@ -410,7 +410,7 @@ stateDiagram-v2
 | 税額の端数 | 注文 1 件・税率ごとに 1 回・切捨て（`intdiv(gross*r, 100+r)`・問 57）。インボイスに登録した後に出す値 | 【方針 D-28】 |
 | 呼び名 | 任意・20 文字まで・暗号化して保存 | 【決定 D-05】・【引継】GC:24・AB:569 |
 | 呼び名の保持 | お弁当の日から 90 日で消す | 【引継】H-05・GC:26 |
-| 呼び名を出す先 | 店の画面・運営者の一覧には出さない。発注メールに載せるかは Q-18 | 【引継】H-09・AB:616 |
+| 呼び名を出す先 | 店の画面・運営者の一覧・発注メールには出さない | 【引継】H-09・AB:616・メールは【決定 D-25・Q-18】 |
 | 持たない情報 | 注文者の電話・カード情報・IP。メールは昼タスのサーバーに保存しない。ただし決済のときに Stripe の画面でメールとカードを入れてもらい、Stripe と運営の Stripe アカウントに残る（「メールを集めない」とは書かない・U-63）。Webhook の `customer_details` は保存もログもしない | 【引継】AB:603・メールと IP は【方針 D-29・D-30】 |
 | 完了画面のトークンの期限 | お弁当の日から 200 日（承諾の通知を 6 か月、書き換えずに見せる・施行規則 39 条）。過ぎたら NULL にする（S-3） | 【方針 D-29・D-30】 |
 | 記録の保持 | 注文・明細・お弁当の日・発注・届けた記録・監査は、年 Y のお弁当の日の分を Y+8 年の 4 月 1 日まで（§10-5） | 【方針 D-30】 |
@@ -434,8 +434,8 @@ stateDiagram-v2
 
 | 項目 | 要件 | 出典・しるし |
 |---|---|---|
-| 置き場 | データと処理は日本。画面・DB・写真・定期実行はレンタルサーバー 1 台（§9）。Resend は送信リージョン東京。バックアップの写しは AWS S3 東京（§9-14） | 【決定 D-18・D-19】・TS:99・バックアップは【方針 D-31】 |
-| 機密 | 全データ機密。業務メールに機微を載せない（Resend の API 経路の所在が未確認のため・TS:99） | 【決定 D-18】・【引継】TS:99 |
+| 置き場 | 画面・DB・写真・定期実行はレンタルサーバー 1 台（§9）。サーバーのデータセンターの場所は未確認（C-10）。Resend は送信リージョン東京。バックアップの写しは AWS S3 東京（§9-14） | 【決定 D-19】・TS:99・バックアップは【方針 D-31】・D-18（日本に置く）は D-35 で外した |
+| 機密 | 業務メールに機微を載せない（Resend の API 経路の所在が未確認のため・TS:99） | 【引継】TS:99・「全データ機密」（D-18）は D-35 で外した |
 | PII の暗号化 | 呼び名・オーナーの氏名と電話は AES-256-GCM でフィールド暗号化。店の連絡先（公開する法人の情報）は平文 | 【引継】`backend/src/platform/crypto/pii-crypto.ts`・v4:324 |
 | soft delete | PII を持つ行は消さずに `deletedAt` | 【引継】Atlas CLAUDE.md の Critical Rules 2 |
 | 監査 | 全 CUD と、受注・届け先の住所を読む操作を記録する。業務の tx の中で書く経路を持ち、書けなければ業務ごと戻す（締め・注文の出来事）。書けなかったらアラートへ | 【引継】Atlas CLAUDE.md の Critical Rules 3（S-5）・v4:898-899 |
@@ -462,7 +462,7 @@ Atlas の TypeScript のコードは使えない。Atlas から引き継ぐの�
 
 | 層 | 選ぶもの | 版（既定） | 理由・注意 |
 |---|---|---|---|
-| 言語 | PHP。全ファイルに `declare(strict_types=1)` | 8.5【決定 2026-11-29・Q-33】。Laravel 13 は 8.3〜8.5 に対応し、14 は 8.4 以上の見込みなので両方を満たす。ロリポップは 8.5 を選べる（スタンダードは CGI 版、ハイスピード・エンタープライズは LiteSpeed 版。スタンダードのモジュール版は 8.4 だけ） | `composer.json` の `require.php` と `config.platform.php` を同じ版にする。サーバーでは Web と CLI（cron）の PHP を同じ版にする（共用サーバーではパスが違うことがある・§19 U-41） |
+| 言語 | PHP。全ファイルに `declare(strict_types=1)` | 8.5【決定 2026-11-29・Q-33】。Laravel 13 は 8.3〜8.5 に対応し、14 は 8.4 以上の見込みなので両方を満たす。ロリポップは 8.5 を選べる（スタンダードは CGI 版、ハイスピード・エンタープライズは LiteSpeed 版。スタンダードのモジュール版は 8.4 だけ） | `composer.json` の `require.php` と `config.platform.php` を同じ版にする。サーバーでは Web と CLI（cron）の PHP を同じ版にする。ロリポップの SSH の既定の `php` は 8.2 なので、CLI・cron・デプロイでは絶対パスの 8.5（`/usr/local/php/8.5/bin/php`）を呼ぶ（cron 側の版は §19 U-41） |
 | フレームワーク | Laravel | 13（いまの最新・2026-03-17 に出た。PHP 8.3 以上。バグ修正は 2027 年 Q3、セキュリティの修正は 2028-03-17 まで）。14 は 2027 年 Q1 の見込みで、PHP 8.4 以上が要る見込み。出たら上げる【決定 D-19・Q-33】 | 認証・セッション・CSRF・キュー・スケジューラ・暗号・レート制限が揃っている。外のサービスを増やさずに済む |
 | 画面 | Blade（サーバーで HTML を組む）＋ Alpine.js | Alpine は入れるときの最新の 3 系で固定（議論で調べた版は 3.17.5） | 【決定 D-22】SPA にしない。Livewire は今は入れない（§13-3）。見本（`ref/kitchen-mockup/`）が素の HTML と CSS なので、ほぼそのまま Blade に移せる。最初は Node の組み立て（Vite）を使わず、CSS と JS を `public/` に置く。Alpine.js は版を固定した 1 ファイルを `public/js/vendor/` に置く（CDN から読まない）。キャッシュはファイルの更新時刻を URL に付けて外す |
 | 入力の検証 | FormRequest | — | 画面は Blade なので、Atlas の「出力の schema の 3 点整合」は無くなる。JSON を返す所（完了画面の読み直し・数量の残り）は API Resource で形を固定する |
@@ -473,7 +473,7 @@ Atlas の TypeScript のコードは使えない。Atlas から引き継ぐの�
 | メール | Laravel の `resend` の送り手（中は `resend/resend-php`・Resend の API・HTTPS） | 入れるときの最新で固定 | Laravel 13 に最初からある。キーは `services.resend.key`（`RESEND_API_KEY`）。SMTP は使わない（共用サーバーは外向きの 587・465 を閉じていることがある）。送るのはキュー経由（§9-7） |
 | キュー | Laravel のキュー（`database`） | — | 常駐の worker は置けない見込み。cron が 1 分ごとに `queue:work --stop-when-empty` を回す（§9-6） |
 | レート制限 | Laravel の RateLimiter（cache は `database`） | — | Upstash は使わない。値は Atlas から写す（§6-5） |
-| 画像 | GD（JPEG を作り直して EXIF を落とす） | GD の JPEG 対応は未確認（§19 U-39） | 作り直しの筋書きとテストの画像を Atlas から写す（§14） |
+| 画像 | GD（JPEG を作り直して EXIF を落とす） | GD の JPEG 対応はある（2026-11-29 に CLI と Web で確かめた・§9-2 C-2） | 作り直しの筋書きとテストの画像を Atlas から写す（§14） |
 | QR の生成 | `chillerlan/php-qrcode`（SVG で札を刷る） | 入れるときに版とライセンスを確かめる | 運営者の画面だけで使う |
 | PII の暗号 | Laravel の Encrypter を `aes-256-gcm` で、PII 専用の鍵（`PII_ENCRYPTION_KEY`・`APP_KEY` と別）で作る | — | 暗号文の形は Atlas と合わせなくてよい（データを引き継がない・D-10） |
 | トークンのハッシュ | `hash_hmac('sha256', …, PII_INDEX_KEY)`。乱数は `random_bytes` | — | QR・完了画面・写真の URL・登録のリンク |
@@ -482,7 +482,7 @@ Atlas の TypeScript のコードは使えない。Atlas から引き継ぐの�
 | 静的解析 | Larastan（PHPStan） | レベル 9 から始める【おすすめ（未決）】 | Atlas の「`any`・`@ts-ignore` 禁止」に当たる決まり: 無視の注釈（`@phpstan-ignore`）には理由を必須にする |
 | 整形 | Laravel Pint | — | 手で揃えない |
 | E2E | Pest の browser testing（中は Playwright） | Laravel 13 で使えるかは未確認（§19 U-47） | 言語を PHP 1 つにする【決定 D-25・Q-36】 |
-| 手元 | Docker（Laravel Sail＝PHP と MySQL 8.4）。Windows は WSL2 の上 | サーバーと同じ版 | サーバーと違う版で緑にしない |
+| 手元 | 軽い Docker（`compose.yaml`・`docker/`）。入れ物は 2 つ: app（`php:8.5-cli-alpine` に要る拡張を足した物）と db（`mysql:8.4.13`・本番に合わせて `--default-time-zone=+09:00`）。画面は `php artisan serve` で見る。Sail は使わない【決定 D-33】。Windows は WSL2 の上 | サーバーと同じ版 | サーバーと違う版で緑にしない |
 
 持ち込まない: Next.js・React・tRPC・Prisma・Zod・Supabase（DB・Auth）・Vercel・Upstash・Node の道具一式（eslint・prettier・knip・dependency-cruiser・vitest）。
 
@@ -512,10 +512,10 @@ hirutasu/
 
 - `env()` は `config/*.php` の中だけで読む。`config:cache` の後は、それ以外の所で `env()` が null を返す。
 - 時刻: アプリのタイムゾーンは UTC。日時の列は `DATETIME(6)` に UTC で入れる（`TIMESTAMP` は 2038 年で切れる）。お弁当の日は `DATE`（JST の日付）。JST への変換は Domain の 1 か所でする。
-- DB の接続のタイムゾーンも UTC にする（`config/database.php` の mysql に `'timezone' => '+00:00'`）。共用サーバーの MySQL は既定が JST のことがあり、そのままだと `NOW()` が 9 時間ずれる。「期限内か」などの時刻の比べは SQL の `NOW()` を使わず、PHP で決めた時刻を渡す。
+- DB の接続のタイムゾーンも UTC にする（`config/database.php` の mysql に `'timezone' => '+00:00'`・PR #2 で入れる）。ロリポップの MySQL は既定が JST だと確かめた（`time_zone=SYSTEM`・`system_time_zone=JST`・2026-11-29・§9-2 C-6）。だから `+00:00` は欠かせない。これが無いと `NOW()` が 9 時間ずれる。「期限内か」などの時刻の比べは SQL の `NOW()` を使わず、PHP で決めた時刻を渡す。
 - スケジューラも UTC で動く。JST の時刻で回すものは `->timezone('Asia/Tokyo')` を付ける（記録の整理の 03:45・バックアップの 04:15 など）。
 - お金は整数（円）。
-- **サーバーで npm を動かさない**【決定 D-23・2026-11-29】。ロリポップのサーバーでは npm を使えない（ユーザーの確認）。最初は Node の組み立てを持たない（上の画面の行）。後で Vite などを入れるときは、GitHub Actions で `npm ci && npm run build` し、出来た `public/build/` を成果物に入れて送る（§9-4 の 2）。`package-lock.json` で版を固定する。手元では Sail の中で npm を動かしてよい。
+- **サーバーで npm を動かさない**【決定 D-23・2026-11-29】。ロリポップのサーバーでは npm を使えない（ユーザーの確認）。最初は Node の組み立てを持たない（上の画面の行）。後で Vite などを入れるときは、GitHub Actions で `npm ci && npm run build` し、出来た `public/build/` を成果物に入れて送る（§9-4 の 2）。`package-lock.json` で版を固定する。手元の Docker には Node も Vite も入れていない（D-33）。Node を入れるときに、手元の入れ方を決める。
 - パッケージ名（`composer.json` の `name`）は `hirutasu/hirutasu`。Atlas の名前の食い違い（`AUTH_MODE="cognito"` の中身が Supabase など・TS:21）は持ち込まず、中身どおりの名前にする。
 
 ---
@@ -558,27 +558,27 @@ flowchart LR
 
 ### 9-2. レンタルサーバーの条件（M0 の最初に確かめる）
 
-サーバーは **ロリポップ！レンタルサーバーのハイスピードプラン**（ユーザーの話・2026-11-29）。列「ロリポップ」は、2026-11-29 に公式の仕様（https://lolipop.jp/service/server-spec/ ・ https://lolipop.jp/manual/user/cron/ ・ https://lolipop.jp/manual/user/php-setting/ ・ https://lolipop.jp/service/specs/ ）を検索で読んだ値と、利用者の記事の値（「記事」と書いた）。契約の管理画面で確かめ直す。
+サーバーは **ロリポップ！レンタルサーバーのハイスピードプラン**（ユーザーの話・2026-11-29）。列「ロリポップ」は、2026-11-29 にサーバーで実測した値（`docs/ops/server-check.md`）を正にした。実測していない所は、同じ日に公式の仕様（https://lolipop.jp/service/server-spec/ ・ https://lolipop.jp/manual/user/cron/ ・ https://lolipop.jp/manual/user/php-setting/ ・ https://lolipop.jp/service/specs/ ）を検索で読んだ値と、利用者の記事の値（「記事」と書いた）。そこは契約の管理画面で確かめ直す。
 
 **スタンダード以上のプランが要る**。エコノミーとライトは SSH が無く（C-3）、cron は 5 分ごとまで（C-5）。
 
 | # | 条件 | 要る理由 | ロリポップ | 満たさないとき |
 |---|---|---|---|---|
-| C-1 | PHP 8.5。Web と CLI（cron）が同じ版 | Laravel 13・14・D-19 | 8.3〜8.5 を選べる。cron に PHP のファイルを直に登録すると「cron を設定した時点のロリポップ！ドメインの PHP の版」で動く。SSH の PHP は `/usr/local/php/<版>/bin/php` | cron にはシェルのスクリプトを登録し、中で `/usr/local/php/8.5/bin/php` を絶対パスで呼ぶ（§9-6）。心拍に `PHP_VERSION` を残して確かめる |
-| C-2 | PHP の拡張: `pdo_mysql`・`mbstring`・`openssl`・`curl`・`gd`（JPEG）・`intl`・`fileinfo`・`ctype`・`tokenizer`・`xml`・`dom`。CLI で `proc_open` が使える（`disable_functions` に無い） | Laravel・Stripe・写真。スケジューラは全部のタスクを別のプロセスで起こす | 未確認 | `gd` が無いと写真を作り直せない。`proc_open` が無ければ、cron にコマンドを 1 本ずつ直に書く（10 件まで・ステージングを持たないので本番の分だけ・それでも数える）。その形では `withoutOverlapping` が効かないので、コマンドに `Isolatable`（`--isolated`）を付ける |
-| C-3 | SSH で入れる。国外の IP（GitHub Actions）から入れる。Composer が使える | デプロイ・migration・最初の運営者を作るコマンド | SSH はスタンダード以上。国外からの SSH・Composer は未確認 | Composer が無ければ CI で `vendor/` を作って送る。国外から入れなければ、手元の PC から SSH でデプロイする |
-| C-4 | ドキュメントルートを `public/` に向けられる | 向けないと `.env`・`storage/`・`vendor/` が外から読める | 独自ドメインの設定で公開フォルダを選べる（記事） | アプリを公開フォルダの外に置き、公開フォルダには `public/` の中身だけを置く（`index.php` の中のパスを直す）。どちらもできなければ使えない |
-| C-5 | cron が 1 分ごとに打てる。本数の上限 | 締め・片付け・メールの送り出し（§9-6） | スタンダード・ハイスピード・エンタープライズは 1 分ごと・10 件。エコノミー・ライトは 5 分ごと | — |
-| C-6 | MySQL 8.4 以上（保守が続いている版）。接続数の上限。`binlog_format` が ROW か MIXED（または binlog を取っていない）。DB のタイムゾーン | CHECK・生成列。`READ COMMITTED` は行ベースの binlog でしか書き込めない（§9-5）。MySQL 8.0 は 2026-04-30 に保守が切れた | MySQL 8.4。`binlog_format`・タイムゾーンは未確認。M0 で `SELECT @@log_bin, @@binlog_format, @@time_zone` を見る | `binlog_format` が STATEMENT なら注文の書き込みが落ちる。そのときは `REPEATABLE READ` のまま、§12-1 の「tx の中の読みの順」を守る形にする |
-| C-7 | 外向きの HTTPS（`api.stripe.com`・`api.resend.com`・バックアップの S3 の口 `s3.ap-northeast-1.amazonaws.com` の 443）が通る | 決済・返金・メール・バックアップ（§9-14） | 未確認 | Stripe・Resend に通らなければ使えない。S3 に通らなければ、ユーザーの PC から SSH で取りに行き、国内の置き場へ上げる形に替える（§9-14） |
+| C-1 | PHP 8.5。Web と CLI（cron）が同じ版 | Laravel 13・14・D-19 | 一部確かめた（2026-11-29 実測）。8.3〜8.5 を選べる。CLI の `/usr/local/php/8.5/bin/php` も Web（LiteSpeed 版・`PHP_SAPI=litespeed`）も 8.5.13。SSH で素の `php` を打つと 8.2（`~/.bash_profile` が 8.2 を PATH の頭に置いている）。cron に PHP のファイルを直に登録すると「cron を設定した時点のロリポップ！ドメインの PHP の版」で動く。cron 側の版は未確認 | cron・デプロイ・SSH の作業では、素の `php` を使わず `/usr/local/php/8.5/bin/php` を絶対パスで呼ぶ。cron にはシェルのスクリプトを登録し、中で絶対パスで呼ぶ（§9-4・§9-6）。心拍に `PHP_VERSION` を残して確かめる |
+| C-2 | PHP の拡張: `pdo_mysql`・`mbstring`・`openssl`・`curl`・`gd`（JPEG）・`intl`・`fileinfo`・`ctype`・`tokenizer`・`xml`・`dom`。CLI で `proc_open` が使える（`disable_functions` に無い） | Laravel・Stripe・写真。スケジューラは全部のタスクを別のプロセスで起こす | 満たす（2026-11-29 実測）。要る拡張は CLI と Web の両方に全部ある（`gd` は JPEG と PNG）。`proc_open` は使える（`disable_functions` は空） | `gd` が無いと写真を作り直せない。`proc_open` が無ければ、cron にコマンドを 1 本ずつ直に書く（10 件まで・ステージングを持たないので本番の分だけ・それでも数える）。その形では `withoutOverlapping` が効かないので、コマンドに `Isolatable`（`--isolated`）を付ける |
+| C-3 | SSH で入れる。国外の IP（GitHub Actions）から入れる。Composer が使える | デプロイ・migration・最初の運営者を作るコマンド | 一部確かめた（2026-11-29 実測）。SSH は通る。`git`・`rsync`・`tar`・`unzip` がある。`composer` は 8.2 用の物がある（使わない予定）。国外の IP（GitHub Actions）からの SSH は未確認 | サーバーの `composer` は使わず、CI で `vendor/` を作って送る（§9-4 の 2）。国外から入れなければ、手元の PC から SSH でデプロイする |
+| C-4 | ドキュメントルートを `public/` に向けられる | 向けないと `.env`・`storage/`・`vendor/` が外から読める | 要注意（2026-11-29 実測）。公開フォルダは `~/web/` の下にしか置けない（管理画面の「公開フォルダ」は `~/web/` からの相対）。だからアプリは `~/web/hirutasu/` に置き、公開フォルダを `~/web/hirutasu/public` にした（§9-3）。`~/web/` そのものを公開しているドメインがあると、`.env` が外から読める。ユーザーの話では、公開フォルダが空欄（`~/web/` 全体）のドメインは無い。`https://web7.tokyo/hirutasu/` は 404 だった | M0 の終わりに `/.env`・`/storage/`・`/vendor/` が 404 になることを確かめる。`~/web/` 全体を公開するドメインを作らない。読めたら使えない |
+| C-5 | cron が 1 分ごとに打てる。本数の上限 | 締め・片付け・メールの送り出し（§9-6） | スタンダード・ハイスピード・エンタープライズは 1 分ごと・10 件。エコノミー・ライトは 5 分ごと。`crontab` コマンドは無く、cron は管理画面で登録する（2026-11-29 実測）。シェルのスクリプトを登録できるかは未確認（既にある別のスクリプトの形から、使えていた見込み） | — |
+| C-6 | MySQL 8.4 以上（保守が続いている版）。接続数の上限。`binlog_format` が ROW か MIXED（または binlog を取っていない）。DB のタイムゾーン | CHECK・生成列。`READ COMMITTED` は行ベースの binlog でしか書き込めない（§9-5）。MySQL 8.0 は 2026-04-30 に保守が切れた | 満たす（2026-11-29 実測）。MySQL 8.4.13。`log_bin=0`（binlog を取っていない）・`binlog_format=ROW` なので `READ COMMITTED` で書ける。`@@time_zone=SYSTEM`・`system_time_zone=JST` なので、接続のタイムゾーンを `+00:00` にするのは欠かせない（§8）。既定の分離は `REPEATABLE-READ` なので、アプリで `READ COMMITTED` にする（§9-5）。`max_connections=512`・`max_user_connections=200`。本番の DB を作った。DB 名に `-` が入るので、素の SQL や `mysqldump` の引数では名前を必ず囲む | `binlog_format` が STATEMENT なら注文の書き込みが落ちる。そのときは `REPEATABLE READ` のまま、§12-1 の「tx の中の読みの順」を守る形にする |
+| C-7 | 外向きの HTTPS（`api.stripe.com`・`api.resend.com`・バックアップの S3 の口 `s3.ap-northeast-1.amazonaws.com` の 443）が通る | 決済・返金・メール・バックアップ（§9-14） | 満たす（2026-11-29 実測）。`api.stripe.com`・`api.resend.com`・`s3.ap-northeast-1.amazonaws.com` のどれにも、外へ出る 443 が届いた | — |
 | C-8 | 内向き: Stripe の Webhook の POST（国外の IP から）を、WAF と国外のアクセスの制限が止めない（パスで外せる） | 支払いの確定 | WAF（SiteGuard Server Edition）がある。ハイスピードでは WAF のログが見られないので、止められても原因を追いにくい。国外のアクセスの制限があるかは公式で見つけられなかった（未確認） | 止まると支払いが確定しない（定期実行の片付けで拾えるのは期限切れの分だけ）。外形監視も国外から来る |
-| C-9 | 無料の SSL と、HTTP → HTTPS の転送 | 全部の画面・Webhook | 無料 SSL（Let's Encrypt）は全プランにある | Webhook の URL は転送を挟まない URL にする（Stripe は転送を追わない・PE:32） |
-| C-10 | サーバーの置き場が日本 | D-18 | 国内の会社のサービス。データセンターの場所は未確認 | — |
-| C-11 | バックアップ（DB とファイル・何日分・戻し方） | 注文と支払いの記録 | 無料の自動バックアップは中身が非公開。有料のバックアップオプションは月 440 円で、Web と DB を 7 世代。間隔は自分で決める。DB を戻すと全部が上書きされる（https://lolipop.jp/service/specs/backup/ ・ https://lolipop.jp/manual/user/backup-restore/ ）。オプションの対象に `~/hirutasu/` を選べるか・選べる頻度の値は M0 で確かめる | オプションは同じ会社の中の写しなので、会社の外（AWS S3 東京）にも持つ（§9-14・D-31） |
-| C-12 | 長く動く処理の上限（CLI の実行時間・メモリ・プロセスを止める決まり）・`memory_limit`・`upload_max_filesize`・`post_max_size` | 締めの 1 回の時間・写真の 1MB | PHP の設定を変えられるのは CGI 版だけ。ハイスピードの LiteSpeed 版は php.ini を変えられない（変えられる項目にも `memory_limit` は無い）。今の値とプロセスを止める決まりは未確認 | 写真の 1MB より上限が小さければ、ブラウザで縮める大きさ（K-7）で収める |
-| C-13 | サブドメインを足せて、ドキュメントルートと SSL をサブドメインごとに決められる | 本番のドメインがサブドメイン（`hirutasu.web7.tokyo`・D-26） | 未確認 | 足せなければドメインを別に取る |
-| C-14 | Web サーバーの種類と PHP の動かし方・OPcache（`opcache.validate_timestamps`・`revalidate_freq`） | `.htaccess`・返事の後に送る（§9-7）・上書きしたコードが出るか（§9-4） | 契約はハイスピード（2026-11-29）。LiteSpeed 版の PHP。OPcache の設定は未確認 | `validate_timestamps=0` なら上書きしても古いコードが残る。`/health` の版で確かめ、残るなら手順を考え直す |
-| C-15 | DNS の TXT・MX を入れられる | Resend の DKIM・SPF・bounce | 未確認 | ドメインの DNS を別の所（Cloudflare など）に置く |
+| C-9 | 無料の SSL と、HTTP → HTTPS の転送 | 全部の画面・Webhook | 無料 SSL（Let's Encrypt）は全プランにある。`hirutasu.web7.tokyo` で効いた（期限 2027-02-27・2026-11-29 実測）。HTTP → HTTPS の転送はまだ無い（`public/.htaccess` で付ける） | Webhook の URL は転送を挟まない URL にする（Stripe は転送を追わない・PE:32） |
+| C-10 | サーバーの置き場が日本 | 参考（理由だった D-18 は D-35 で外した） | 国内の会社のサービス。データセンターの場所は未確認 | — |
+| C-11 | バックアップ（DB とファイル・何日分・戻し方） | 注文と支払いの記録 | 無料の自動バックアップは中身が非公開。有料のバックアップオプションは月 440 円で、Web と DB を 7 世代。間隔は自分で決める。DB を戻すと全部が上書きされる（https://lolipop.jp/service/specs/backup/ ・ https://lolipop.jp/manual/user/backup-restore/ ）。オプションの対象に `~/web/hirutasu/` を選べるか・選べる頻度の値は M0 で確かめる | オプションは同じ会社の中の写しなので、会社の外（AWS S3 東京）にも持つ（§9-14・D-31） |
+| C-12 | 長く動く処理の上限（CLI の実行時間・メモリ・プロセスを止める決まり）・`memory_limit`・`upload_max_filesize`・`post_max_size` | 締めの 1 回の時間・写真の 1MB | 要注意（2026-11-29 実測）。PHP の設定を変えられるのは CGI 版だけ。ハイスピードの LiteSpeed 版は php.ini を変えられない（変えられる項目にも `memory_limit` は無い）。Web は `memory_limit=256M`・`max_execution_time=120`・`max_input_time=120`・`upload_max_filesize=100M`・`post_max_size=100M`。CLI は `memory_limit=256M`・`max_execution_time=0`。SSH のシェルの `ulimit` は CPU 時間 180 秒・仮想メモリ 1GB・プロセス 300 本・開けるファイル 1024。cron で動くときも同じかは未確認 | 写真の 1MB は収まる。CLI は CPU 時間 180 秒で切られる見込みなので、締め・片付け・バックアップの 1 回の処理はこの中に収める（§9-6） |
+| C-13 | サブドメインを足せて、ドキュメントルートと SSL をサブドメインごとに決められる | 本番のドメインがサブドメイン（`hirutasu.web7.tokyo`・D-26） | 満たす（2026-11-29 実測）。`hirutasu.web7.tokyo` を足せて、公開フォルダを選べた。SSL もサブドメインごとに付けられ、効いた（C-9） | 足せなければドメインを別に取る |
+| C-14 | Web サーバーの種類と PHP の動かし方・OPcache（`opcache.validate_timestamps`・`revalidate_freq`） | `.htaccess`・返事の後に送る（§9-7）・上書きしたコードが出るか（§9-4） | 満たす（2026-11-29 実測）。契約はハイスピード。Web は LiteSpeed・`PHP_SAPI=litespeed`。OPcache は有効で `validate_timestamps=1`・`revalidate_freq=2`（上書きしたコードは 2 秒ほどで出る見込み）。`realpath_cache_ttl=120`。CLI は `opcache.enable_cli=0`。`litespeed_finish_request()` がある（§9-7） | `validate_timestamps=0` なら上書きしても古いコードが残る。`/health` の版で確かめ、残るなら手順を考え直す |
+| C-15 | DNS の TXT・MX を入れられる | Resend の DKIM・SPF・bounce | DNS はムームードメイン（2026-11-29 実測）。TXT・MX を入れられるかは未確認 | ドメインの DNS を別の所（Cloudflare など）に置く |
 | C-16 | 契約の名義（個人か会社か）と、規約が決済を受けるサイトの運営を許すか | 運営が誰か（Q-12）と合わせる。名義はトライアルの間はユーザー個人（D-26・D-27） | 規約は未確認 | 名義を運営に合わせる。名義の表（ロリポップ・親ドメイン・Stripe・Resend・AWS）を docs に持つ |
 
 ### 9-3. 置き方（フォルダ）
@@ -586,12 +586,13 @@ flowchart LR
 ハイスピードではシンボリックリンクが使えない（記事・未確認）。シンボリックリンクで release を付け替える形は、使えても OPcache と PHP の realpath のキャッシュが前の版を覚え続けることがある（共用サーバーでは PHP を再起動できない）。だから **1 つのフォルダを上書きする形** を既定にする【おすすめ（未決）】。
 
 ```
-~/hirutasu/
+~/web/hirutasu/
 ├── app/ … vendor/ …   # 上書きする（public/ はドキュメントルート）
 ├── .env               # 本人が SSH で書く。権限 600。上書きしない
 └── storage/           # 写真・ログ・キャッシュ。上書きしない
 ```
 
+- 公開フォルダは `~/web/hirutasu/public`。ロリポップでは公開フォルダを `~/web/` の下にしか置けない（C-4）。`.env`・`storage/`・`vendor/` は公開フォルダの外だが `~/web/` の下にあるので、M0 の終わりに `/.env`・`/storage/`・`/vendor/` が外から 404 になることを確かめる。
 - このフォルダは本番の 1 つだけ（ステージングを持たない・D-24）。
 - `/health` に版（コミットの短い id）を返させ、上書きの後に新しい版が出ていることを確かめる。
 
@@ -602,12 +603,12 @@ flowchart LR
   1. CI と同じ検査（Pint・Larastan・Pest）を通す。
   2. `composer install --no-dev --optimize-autoloader` で成果物を作る（サーバーに Composer があってもなくても同じ形）。Node の組み立てを入れたら、ここで `npm ci && npm run build` もして `public/build/` を成果物に入れる。サーバーでは composer も npm も動かさない。
   3. デプロイ専用の SSH 鍵で、成果物をサーバーの一時フォルダに送る。
-  4. `php artisan down`。メンテナンスの間はスケジュールも動かない（`evenInMaintenanceMode` を付けない）。`/stripe/webhook` も止める（503 を返す。Stripe が後で送り直す。完了画面の受取番号はその分遅れる）。上書きの途中で、古いファイルと新しいファイルが混ざったコードを動かさないため。
-  5. `php artisan queue:restart` を流し、動いている `artisan` のプロセス（`hirutasu:*`・`queue:work`）が無くなるまで待つ（上限 3 分。待ちきれなければ上書きせずに `php artisan up` して中止する）。
-  6. 一時フォルダから `~/hirutasu/` に上書きする（`.env`・`storage/` は除く）。前の版のファイルで、新しい版に無いものは消す。
-  7. `php artisan migrate --force`。migration があるときは、その前に `php artisan hirutasu:backup --reason=migrate` で dump を 1 本取り、外（§9-14）にも送る（ステージングが無いので、戻す手を残す・D-24）。
+  4. `/usr/local/php/8.5/bin/php artisan down`（SSH の素の `php` は 8.2 なので、`artisan` は全部この絶対パスで呼ぶ・C-1）。メンテナンスの間はスケジュールも動かない（`evenInMaintenanceMode` を付けない）。`/stripe/webhook` も止める（503 を返す。Stripe が後で送り直す。完了画面の受取番号はその分遅れる）。上書きの途中で、古いファイルと新しいファイルが混ざったコードを動かさないため。
+  5. `/usr/local/php/8.5/bin/php artisan queue:restart` を流し、動いている `artisan` のプロセス（`hirutasu:*`・`queue:work`）が無くなるまで待つ（上限 3 分。待ちきれなければ上書きせずに `/usr/local/php/8.5/bin/php artisan up` して中止する）。
+  6. 一時フォルダから `~/web/hirutasu/` に上書きする（`.env`・`storage/` は除く）。前の版のファイルで、新しい版に無いものは消す。
+  7. `/usr/local/php/8.5/bin/php artisan migrate --force`。migration があるときは、その前に `/usr/local/php/8.5/bin/php artisan hirutasu:backup --reason=migrate` で dump を 1 本取り、外（§9-14）にも送る（ステージングが無いので、戻す手を残す・D-24）。
   8. `config:cache`・`route:cache`・`view:cache`。
-  9. `php artisan up`。
+  9. `/usr/local/php/8.5/bin/php artisan up`。
   10. `/health` の版（コミットの短い id）が新しいことを確かめる（OPcache が古いコードを持ち続けていないか・C-14）。
 - 止まるのは 4〜9 の間（待ちを含めて数分の見込み）。締めの直前を避け、人の少ない時間に出す。
 - **migration を当ててからアプリを開ける**（メンテナンスの間は、Webhook も cron も新しいコードと古い DB の組で動かない）。Atlas は DB の migration と Vercel のデプロイが順不同で走った（`db-migrate.yml:22-23`）。
@@ -620,7 +621,7 @@ flowchart LR
 - サーバーの DB（ロリポップの MySQL 8.4）を使う。外の DB（Supabase の Postgres など）に繋がない【決定 D-25・Q-29】。共用サーバーから外の DB への接続は遅く、ポートが閉じていることもある。止まる所を 1 つ増やすことにもなる。
 - サーバーの DB は本番の 1 つだけ（D-24）。手元とテストは Docker の、サーバーと同じ版（MySQL 8.4）。
 - 文字コードは `utf8mb4`。トークンのハッシュの列は照合順序を `ascii_bin` にする（大文字と小文字を区別する）。
-- トランザクションの分離は `READ COMMITTED` にする（`config/database.php` の mysql の `isolation_level`。cron の CLI の接続にも効く）【おすすめ（未決）】。**これは好みではなく、上限を正しく数える条件**: 既定の `REPEATABLE READ` は、tx の中で最初に読んだ時点の写しで数えるので、ロックより前に普通の SELECT があると古い数で判定して上限を越える。あわせて「数えるのは必ずお弁当の日の行を握った後」とする（§12-1）。範囲のロック（gap lock）も減ってデッドロックが起きにくくなる。`READ COMMITTED` は行ベースの binlog でしか書き込めない（C-6）。デッドロックとロック待ちの切れは `DB::transaction($fn, 3)` で 3 回までやり直す。
+- トランザクションの分離は `READ COMMITTED` にする（`config/database.php` の mysql の `isolation_level`。cron の CLI の接続にも効く）【おすすめ（未決）・PR #2 で入れる】。**これは好みではなく、上限を正しく数える条件**: 既定の `REPEATABLE READ` は、tx の中で最初に読んだ時点の写しで数えるので、ロックより前に普通の SELECT があると古い数で判定して上限を越える。あわせて「数えるのは必ずお弁当の日の行を握った後」とする（§12-1）。範囲のロック（gap lock）も減ってデッドロックが起きにくくなる。`READ COMMITTED` は行ベースの binlog でしか書き込めない。サーバーは binlog を取っておらず `binlog_format=ROW` なので書ける（C-6・2026-11-29 実測）。デッドロックとロック待ちの切れは `DB::transaction($fn, 3)` で 3 回までやり直す。
 - DB のユーザーを分けられるなら、アプリ用（読み書きだけ）と migration 用（表を作る）を分ける。共用サーバーは 1 つの DB に 1 ユーザーのことが多い（未確認・§19 U-40）。分けられないときは、アプリ層の守り（§11-2）だけになることを承知する。
 - PHP は要求ごとに繋ぐ（pool を持たない）。Atlas の「決済代行を呼んでいる間に tx を持たない」はそのまま守る（ロックを持ったまま待たない・AB:579）。
 - RLS は無い（§11-2）。
@@ -628,7 +629,7 @@ flowchart LR
 
 ### 9-6. 定期実行（cron）
 
-- ロリポップの cron に登録するのはコマンドの行ではなく、実行するファイルのパス（公式の cron のマニュアル）。`~/hirutasu/cron/schedule.sh`（中身は `cd <絶対パス> && /usr/local/php/8.5/bin/php artisan schedule:run`）を 1 分ごとに登録する。シェルのスクリプトを登録できるかは M0 で確かめる。中身は Laravel のスケジューラ（`routes/console.php`）に書く。スケジューラが子のプロセスを起こすときの PHP の版も、心拍に残した `PHP_VERSION` で確かめる。
+- ロリポップの cron に登録するのはコマンドの行ではなく、実行するファイルのパス（公式の cron のマニュアル）。`~/web/hirutasu/cron/schedule.sh`（中身は `cd <ホームの絶対パス>/web/hirutasu && /usr/local/php/8.5/bin/php artisan schedule:run`）を 1 分ごとに登録する。シェルのスクリプトを登録できるかは M0 で確かめる。中身は Laravel のスケジューラ（`routes/console.php`）に書く。スケジューラが子のプロセスを起こすときの PHP の版も、心拍に残した `PHP_VERSION` で確かめる。
 
 | コマンド（案） | 間隔 | 中身 | Atlas の元 |
 |---|---|---|---|
@@ -641,11 +642,11 @@ flowchart LR
 | お弁当の日の用意 | 決め方次第（Q-02） | S-4 | — |
 
 - 間隔は Atlas の値【引継・VJ】。cron が 1 分ごとに打てれば、締めを 5 分ごとにして遅れを縮めることもできる（決めるのは Q-07 と合わせて）。
-- 各コマンドに `withoutOverlapping(<分>)` を付け、ロックの期限を間隔より短くする（締め・片付け・記録の整理は 14 分。バックアップは 30 分。`queue:work` は 2 分）。既定の期限は 24 時間で、共用サーバーがプロセスを止めるとロックが残り、締めが丸 1 日飛ばされる。止まったときの戻し方（`php artisan schedule:clear-cache`）を手順書に書く。各コマンドの打ち切りの時刻はロックの期限より短くする（片付けは 50 件 × 最悪 20.5 秒で 14 分を越えうるので、件数でなく時刻で打ち切る）。
+- 各コマンドに `withoutOverlapping(<分>)` を付け、ロックの期限を間隔より短くする（締め・片付け・記録の整理は 14 分。バックアップは 30 分。`queue:work` は 2 分）。既定の期限は 24 時間で、共用サーバーがプロセスを止めるとロックが残り、締めが丸 1 日飛ばされる。止まったときの戻し方（`~/web/hirutasu/` で `/usr/local/php/8.5/bin/php artisan schedule:clear-cache`）を手順書に書く。各コマンドの打ち切りの時刻はロックの期限より短くする（片付けは 50 件 × 最悪 20.5 秒で 14 分を越えうるので、件数でなく時刻で打ち切る）。
 - 同じ時刻のタスクは既定で 1 つずつ順に動く。`queue:work` は `runInBackground()` で外に出し、締めを待たせない。
 - スケジューラは artisan を別のプロセスで起こす（`proc_open` が要る・C-2）。使えなければ cron に 1 本ずつ直に書く。
 - HTTP の cron の口と `CRON_SECRET` は持たない。cron は CLI で呼ぶので、外から叩けない。Atlas が設定漏れで 12 日間止まった前例（2026-08-17 発覚・PE:9-11）は、心拍と外形監視で受ける。
-- 各コマンドに打ち切りの時刻の計算を持つ【引継・`backend/src/platform/cron/deadline.ts`】。CLI の実行時間の上限は未確認（C-12）。
+- 各コマンドに打ち切りの時刻の計算を持つ【引継・`backend/src/platform/cron/deadline.ts`】。CLI は `max_execution_time=0` だが、SSH のシェルの `ulimit` は CPU 時間 180 秒・仮想メモリ 1GB・プロセス 300 本（2026-11-29 実測・C-12）。締め・片付け・バックアップの 1 回の処理は、この中に収める。cron で動くときの上限そのものは未確認。
 - 心拍: 各コマンドが成功したら `cron_heartbeats` に時刻を書く【引継・`cron-heartbeat.ts`】。`/health` は心拍の古さを見て、古ければ 503 を返す。中身（どれが古いか）は返さない。外形監視が `/health` を 5 分ごとに見て、503 ならメールを送る（Q-40）。Atlas は普通のリクエストの中で心拍を見たので、人が来ない日は気づくのが遅れた（`cron-heartbeat.ts:18-22`）。
 - Atlas 専用の 2 本（`/api/cron/alerts`・`/api/cron/stale-participation`）は持ち込まない。
 
@@ -655,13 +656,13 @@ flowchart LR
 - API キーは送信だけの権限で、ドメインを絞る（Atlas のキーはアカウント全体の権限で、他のプロジェクトも見えた・DH:37）。
 - 送るもの: 店への発注の知らせ・登録の知らせ（運営者へ）・登録と再設定のメール（kitchen・運営者へ）・運用アラート（§12-2）。
 - 送るのはキュー（`database`）に積み、cron の `queue:work` が送る。登録の返事を先に返す（§11-4）のも、これで満たす。1 通 10 秒で打ち切る【引継・ENV:65】。
-- スタンダード以上なら cron は 1 分ごとに打てる（C-5）。打てないときは `dispatch(...)->afterResponse()` で返事の後に送る。ロリポップの PHP の動かし方（LiteSpeed 版・CGI 版・モジュール版）で効くかは未確認（§19 U-43）。
+- スタンダード以上なら cron は 1 分ごとに打てる（C-5）。打てないときは `dispatch(...)->afterResponse()` で返事の後に送る。サーバーは LiteSpeed 版で `litespeed_finish_request()` があるので、効く見込み。M0 で確かめる（C-14・§19 U-43）。
 - 送れなかったジョブは `failed_jobs` に残る。残ったらアラートを出す。発注の知らせは、キューに任せず §6-4 の柵 6・7 の形（送る前に `UNKNOWN` を書く）を守る。
 
 ### 9-8. Stripe
 
 - 運営の Stripe アカウント 1 つで受ける。Connect は使わない【決定 D-08・引継 H-02】。アカウントの持ち主はユーザー個人（個人事業主）【方針 D-27】。
-- 鍵は制限付き（`rk_live_`・Checkout Sessions と Refunds の書き込み）。本人が SSH で `~/hirutasu/.env` に直接書く。メール・チャット・ファイルで受け取らない【引継・PE:32】。
+- 鍵は制限付き（`rk_live_`・Checkout Sessions と Refunds の書き込み）。本人が SSH で `~/web/hirutasu/.env` に直接書く。メール・チャット・ファイルで受け取らない【引継・PE:32】。
 - 鍵の種類と環境を突き合わせる（公開の後の本番で test 鍵、公開の前の本番と手元で live 鍵を不備にする・§9-10）【引継・AB:604・`stripe-env.ts:59-63`】。
 - Atlas の `STRIPE_TEST_KEY_IN_PRODUCTION`（本番でいつでもテスト鍵を許す）は持たない。テスト鍵を使えるのは、公開の前の本番（`HIRUTASU_LAUNCHED=false`）と手元だけ（§9-10）。Webhook の `livemode` の照合も、そのときの鍵の種類に合わせる（§12）。
 - Webhook の URL は `https://<正のドメイン>/stripe/webhook`。CSRF の検査から外す。転送（301・308）を挟まない URL にする。
@@ -678,7 +679,7 @@ flowchart LR
 | 案 | 良い点 | 気になる点 |
 |---|---|---|
 | A: DB に bytes（Atlas と同じ・1 枚 1MB） | 注文と同じバックアップに入る | dump が大きくなる。共用サーバーの DB の容量の上限に当たりやすい |
-| B: `~/hirutasu/storage/app/menu/`（公開フォルダの外）に置き、配信のコントローラを通す | サーバーのファイルの置き場をそのまま使える。DB が膨らまない | ファイルのバックアップを確かめる（C-11）。書くときは一時ファイル → 名前の付け替えで、半端なファイルを配らない |
+| B: `~/web/hirutasu/storage/app/menu/`（公開フォルダの外）に置き、配信のコントローラを通す | サーバーのファイルの置き場をそのまま使える。DB が膨らまない | ファイルのバックアップを確かめる（C-11）。書くときは一時ファイル → 名前の付け替えで、半端なファイルを配らない |
 
 - B にする【決定 D-25・Q-25】。写真は毎日、まだ送っていない分を外にも送る（§9-14）。ファイル名は `publicKey`（24 バイトの乱数）。公開フォルダに直に置かない（置くと、止めた店の写真を 404 にできない）。
 - 止めた店（`SUSPENDED`）と削除した店の写真は、配信のコントローラで 404 にする。`DRAFT` の店は見せてよい（始める前の店が自分の写真を見る）【おすすめ（未決）・P-12】。
@@ -696,7 +697,7 @@ flowchart LR
   - 試験の注文は消さない。注文に `livemode`（決済を作った鍵の種類）を控え、月の集計と精算（M7）では `livemode=false` を外す。公開のときに表を消す作業を作らない（本番のデータの削除を要らなくする）。試験の現場と QR は公開の前に止める。
 - **公開（M6「販売を始める」）で `HIRUTASU_LAUNCHED=true` にして live 鍵に替える**。替えた後は test 鍵なら起動で止める。`sellers` の今の版に氏名と通知用の住所と電話が無くても起動で止める。`/health` に公開の前か後かを出す。替え方は M6 の手順書に書く。false に戻すのは本番の操作（§16-1）。
 - **公開の後は、本番の前で試す場所が無い**。そのぶん次で補う:
-  - 手元（Sail・MySQL 8.4・Stripe CLI の転送・`php artisan hirutasu:cutoff` を手で叩く）で、変えた流れを端から端まで通してからデプロイする。
+  - 手元（軽い Docker の `compose.yaml`・MySQL 8.4・Stripe CLI の転送・`php artisan hirutasu:cutoff` を手で叩く）で、変えた流れを端から端まで通してからデプロイする。
   - migration のあるデプロイは、その前に `hirutasu:backup --reason=migrate` で dump を取る（§9-4 の 7）。migration は Expand-Contract で書き、前の版のコードに戻せる形を保つ（§16-3）。
   - 締めの直前を避け、人の少ない時間に出す（§9-4）。出した後に、`/health` の版と、変えた画面を本番で 1 回見る。
   - お金の流れ（決済・返金・Webhook）を変えたときは、live 鍵で 1 件注文して取り消す（M6 の通し試験と同じ）。返金しても決済手数料は戻らない（https://docs.stripe.com/refunds ）。live の試験は 1 回あたり数十円の費用（U-60 を閉じた）。
@@ -706,7 +707,7 @@ flowchart LR
 ### 9-11. ドメイン
 
 - 【決定 D-26・2026-11-29】一旦 `hirutasu.web7.tokyo` にする（ユーザーが持つドメインのサブドメイン）。`www` は付けない。`APP_URL`・Webhook・決済の戻り先・メールのリンク・札の QR を、この 1 つで書く。
-- ロリポップでこのサブドメインを足し、ドキュメントルートを `~/hirutasu/public` に向け、無料の SSL を付ける（C-4・C-9・C-13）。
+- ロリポップでこのサブドメインを足し、公開フォルダを `~/web/hirutasu/public` にし、無料の SSL を付けた（2026-11-29・C-4・C-9・C-13）。DNS はムームードメイン（C-15）。HTTP → HTTPS の転送はまだ無い（`public/.htaccess` で付ける・C-9）。
 - 後でドメインを替えることがある（事業譲渡のときは、親のドメインごとは渡せない）。刷った札を生かすため、替えるときは古いドメインを残して、作業員の画面（`/g/...`・G-1〜G-7）の GET と HEAD だけを新しいドメインへ 301 で転送する。POST は 410 を返す。古いドメインの証明書を切らさない【方針 D-27】。Webhook・戻り先は新しいドメインを Stripe に登録し直す（Webhook は転送を挟まない・§9-8）。札の刷り直しはその後に順に行う。
 - 事業譲渡のときは、譲り先が自分のドメインに移り、こちらは決めた期間だけ転送を残すのを既定にする【方針 D-27】。
 - QR と長く使うリンクは、トークンだけで作る。署名付き URL を使わない【方針 D-27】。
@@ -715,8 +716,8 @@ flowchart LR
 
 ### 9-12. 環境変数（`.env`）
 
-- `.env` は `~/hirutasu/.env` に本人が SSH で書く。リポジトリに入れない。権限は 600。公開フォルダの外に置く。
-- 変えたら `php artisan config:cache` をやり直す（キャッシュが古い値を持ち続ける）。
+- `.env` は `~/web/hirutasu/.env` に本人が SSH で書く。リポジトリに入れない。権限は 600。公開フォルダ（`~/web/hirutasu/public`）の外に置く（`~/web/` の下にはあるので、外から 404 になることを確かめる・C-4）。
+- 変えたら `/usr/local/php/8.5/bin/php artisan config:cache` をやり直す（キャッシュが古い値を持ち続ける）。
 - 起動のときに必須の値を確かめ、本番で欠けていれば例外で止める（AppServiceProvider）【引継・ENV:22-79 の考え】。
 - 本番の env の台帳（キーごとに「無いとどう壊れるか」「どう確かめるか」）を新しいリポジトリの docs に 1 か所で持つ【引継・PE:1-49】。持ち主が替わるとき（事業譲渡）の鍵の渡し方も書く【方針 D-27】。
 - 鍵は作った日にパスワードマネージャへ控える（Q-34）。バックアップを開ける鍵も同じ項目に控える（§9-14）。
@@ -760,17 +761,17 @@ Atlas から持ち込まない env: Supabase の全部（`NEXT_PUBLIC_SUPABASE_*
 | 段 | 置き場 | 中身 | 気になる点 |
 |---|---|---|---|
 | 一段目 | ロリポップの有料のバックアップオプション（月 440 円・M5 の前に契約する） | Web と DB・7 世代 | 同じ会社の中の別のサーバー。DB を戻すと全部が上書きされる。契約が止まったときの備えにはならない（C-11） |
-| 二段目 | AWS S3 東京（ap-northeast-1）。代わりの候補はさくらのオブジェクトストレージ。M6 の前に始める（トライアルの間は一段目だけでよい・D-32） | 毎日、暗号化した DB の dump と写真（まだ送っていない `publicKey` の分だけ・差分） | 外へ出る 443 で S3 に届くか（C-7・U-73）。今の料金と契約の相手方（U-75） |
+| 二段目 | AWS S3 東京（ap-northeast-1）。代わりの候補はさくらのオブジェクトストレージ。M6 の前に始める（トライアルの間は一段目だけでよい・D-32） | 毎日、暗号化した DB の dump と写真（まだ送っていない `publicKey` の分だけ・差分） | 今の料金と契約の相手方（U-75）。外へ出る 443 で S3 に届くことは確かめた（2026-11-29・C-7） |
 
 - **コマンド**: `hirutasu:backup`（毎日 04:15・`withoutOverlapping(30)`・心拍 `backup`・§9-6）。`--reason=migrate` で、migration の前の dump も同じ口から取る（§9-4 の 7）。サーバーには最新の 1 本だけを権限 600 で残す。
 - **鍵は書くだけ**: サーバーの鍵は `s3:PutObject` だけを許し、読み・一覧・削除を許さない。オブジェクトの名前に乱数を付け、上書きできないようにする。
 - **長くても 35 日**: バージョン管理を入れ、ライフサイクルで今の版を 34 日、前の版を 1 日で消す。Object Lock は使わない。一覧の権限が無く名前を推し量れなければ、上書きして前の版を消させる手が無いので、Object Lock が無くても消されない。
-- **暗号は公開鍵で掛ける**: サーバーに `gpg` があれば `gpg`、無ければ PHP の `sodium` にする。`sodium` のときは、開けるコマンドも同じリポジトリに持つ。開ける鍵はユーザーのパスワードマネージャだけに置き、`APP_KEY`・`PII_ENCRYPTION_KEY`・`PII_INDEX_KEY` と同じ項目に控える（§9-12）。
+- **暗号は公開鍵で掛ける**: PHP の `sodium` で掛ける（サーバーに `gpg` は無く、`sodium` はある・2026-11-29 実測）。開けるコマンドも同じリポジトリに持つ。開ける鍵はユーザーのパスワードマネージャだけに置き、`APP_KEY`・`PII_ENCRYPTION_KEY`・`PII_INDEX_KEY` と同じ項目に控える（§9-12）。
 - **戻す練習**: M6 の前に 1 回、大きな migration の後、それ以外は半年に 1 回。
 - **失った最大 1 日分**: Stripe の Checkout Session の一覧と `metadata`（`kitchen_id`・`site_id`・`service_date`・§12-1）から拾い直す。上限を越えたら返金するところまで手順書に書く。
 - **告知**: プライバシーに「バックアップからは最長 35 日で消えます」と書く（G-7）。消した呼び名がバックアップに残るのは、長くてもお弁当の日から 125 日。書き方は L-18 で確かめる。
-- **M0 で確かめる**: 外へ出る 443 で `s3.ap-northeast-1.amazonaws.com` に届くか・`mysqldump`・`gpg`・PHP の `sodium` があるか・オプションの対象に `~/hirutasu/` を選べるか、選べる頻度の値は何か・写真の tar が CLI の時間の上限の中で送り切れるか（U-73・U-74・C-12）。
-- **通らないとき**: M0 で外へ出る 443 が S3 に通らなければ、ユーザーの PC から SSH で取りに行き、国内の置き場へ上げる形に替える。GitHub Actions を通す形は採らない（D-18）。
+- **M0 で確かめる**: オプションの対象に `~/web/hirutasu/` を選べるか、選べる頻度の値は何か・写真の tar が CLI の時間の上限（SSH のシェルでは CPU 時間 180 秒）の中で送り切れるか（U-74・C-11・C-12）。外へ出る 443・`mysqldump`・`sodium` は 2026-11-29 に確かめた（`gpg` は無い・U-73・C-7）。
+- **通らないとき**: 外へ出る 443 は S3 に届いた（2026-11-29・C-7）ので、代わりの手（ユーザーの PC から SSH で取りに行き、国内の置き場へ上げる）は要らなくなった。GitHub Actions を通す形を採らない理由だった D-18 は、D-35 で外した。
 
 ---
 
@@ -846,9 +847,9 @@ erDiagram
 - enum の型（MySQL の `ENUM`）を使わない。`VARCHAR` と CHECK にする。値を足すときは CHECK を作り直すだけで済む（`ENUM` は値を足すと表を作り直すことがある）。CHECK を消すのは `ALTER TABLE … DROP CONSTRAINT <名前>`（MySQL 8.0.19 以上）。CHECK を足す・消す DDL が表を作り直すかは未確認なので、大きくなった表では試してから当てる。MySQL 8.4 では外部キーの相手は主キーか一意の索引でなければならない（今の案は一意を置いている）。
 - 部分索引は無い。「消していない行で一意」は、生成列（`IF(deletedAt IS NULL, x, NULL)`）に一意の索引を張って作る（null は重なってよい）。索引の一覧を静的なテストで固める【v4 案・v4:397 の考え】。
 - 大きな表に手を入れるときは、先頭で `SET SESSION lock_wait_timeout = 5` を置き、`ALGORITHM=INPLACE, LOCK=NONE` を使える所では使う【v4 案・v4:1093-1094 の考え】。
-- 本番で表を消すコマンド（`migrate:fresh`・`migrate:reset`・`db:wipe`）を止める: `DB::prohibitDestructiveCommands($this->app->isProduction())`【おすすめ（未決）】。
+- 本番で DB を消す・巻き戻すコマンド（`migrate:fresh`・`migrate:refresh`・`migrate:reset`・`migrate:rollback`・`db:wipe`）を止める: `DB::prohibitDestructiveCommands($this->app->isProduction())`（`app/Providers/AppServiceProvider.php`）【おすすめ（未決）・PR #2 で入れる】。だから本番では `migrate:rollback` も使えない（戻すときは §9-4 のとおり、migration は戻さない）。
 - データを引き継がないので、最初は Laravel の既定の migration ＋ アプリの表の migration を 1 回のデプロイで当ててよい【おすすめ（未決）】。その後は Expand-Contract（§16-3）。
-- 決まっていない所: お弁当の日の単位（Q-01）・上限の持ち主（Q-05）・写真の置き場（Q-25）・監査の表の形（Q-28）・現場の使える期間（Q-24）・MySQL の設定（U-38）。
+- 決まっていない所: 現場の使える期間（Q-24・トライアルで最初に移る前に決める）・作れる DB の数（U-38）。お弁当の日の単位（Q-01）・上限の持ち主（Q-05）・写真の置き場（Q-25）・監査の表の形（Q-28）は D-25 で決まった。MySQL の設定は 2026-11-29 に確かめた（`docs/ops/server-check.md` の C-6）。
 
 ### 10-5. 保持と消去
 
@@ -961,7 +962,7 @@ MySQL に RLS は無い。会社ごとに分ける形でもない（D-20）。At
 
 【決定 D-25・Q-10】。公開の登録の口を作らない。
 
-1. **最初の 1 人**: artisan のコマンド（`php artisan hirutasu:create-operator`）を、本番の操作として承認を得てから本人が SSH で流す。`operators` の行を使えないパスワードで作り、招待の broker（`operator_invites`・期限 72 時間）でパスワードを決めるリンクを送る。監査に 1 行書く。
+1. **最初の 1 人**: artisan のコマンド（`~/web/hirutasu/` で `/usr/local/php/8.5/bin/php artisan hirutasu:create-operator`。SSH の既定の `php` は 8.2 なので、8.5 を絶対パスで呼ぶ）を、本番の操作として承認を得てから本人が SSH で流す。`operators` の行を使えないパスワードで作り、招待の broker（`operator_invites`・期限 72 時間）でパスワードを決めるリンクを送る。監査に 1 行書く。
 2. **2 人目から**: 有効な運営者が画面から招待する。1 と同じく行を作り、招待の broker のリンクを Resend で送る。オーナーと同じメールは招待できない（§4-2）。期限が切れたら招待し直す。
 3. **パスワードを決める**: kitchen と同じく、メールのリンクは `/ops/welcome?token=…&email=…` にし、本人がボタンを押したとき（POST）に確かめ、同じ画面でパスワードを決める（§11-4 の 5）。
 4. **再設定**: `/ops/forgot`。
@@ -1001,7 +1002,7 @@ sequenceDiagram
 - 数えるのは必ずお弁当の日の行を握った後で、`READ COMMITTED` で数える（§9-5）。握る前に普通の SELECT で数えた値を判定に使わない。
 - 期限切れの片付けは、Atlas と同じくお弁当の日をロックせず、`status = PENDING` を条件にした更新で吸収する。EXPIRED にするのは期限から 10 分過ぎた注文（もう数に入っていない）だけなので、ロックせずに書き換えても数は変わらない。条件付きの更新は相手の確定を待ってから評価し直すので、PAID と競って負けた側は影響行数 0 になる。
 - 片付けで「先に決済画面を閉じたら支払い済みだった」注文は、片付けの tx の中で PAID にしない。tx を閉じてから、別の tx で PAID の経路（お弁当の日の行 → 注文の行）を通す。注文の行を握ったままお弁当の日の行を取りにいくと、順が逆になりデッドロックする。
-- **tx の中の読みの順**: 数を動かす経路では、tx の最初の読みをお弁当の日の行の `FOR UPDATE` にする。注文の行を引いて `serviceDayId` を知る必要がある経路（Webhook・片付けの PAID の枝）は、それを **tx の外** で引く。Eloquent の `find`・リレーションの読み込みを含めて、握る前に普通の SELECT を置かない。`READ COMMITTED` なら読みの順で数は狂わないが、`REPEATABLE READ` に戻す（C-6）ときも正しく動くための決まり。順はテストで固定する（§14-4）。
+- **tx の中の読みの順**: 数を動かす経路では、tx の最初の読みをお弁当の日の行の `FOR UPDATE` にする。注文の行を引いて `serviceDayId` を知る必要がある経路（Webhook・片付けの PAID の枝）は、それを **tx の外** で引く。Eloquent の `find`・リレーションの読み込みを含めて、握る前に普通の SELECT を置かない。接続は PR #2 で `READ COMMITTED` にする（C-6・`config/database.php`）。`READ COMMITTED` なら読みの順で数は狂わない。それでもこの決まりは念のための守りとして残す（設定が外れて既定の `REPEATABLE READ` で動いても正しく動く）。順はテストで固定する（§14-4）。
 - 数えるのは「PAID の数量＋期限内で `holdsCapacity` の PENDING の数量」（§6-5）。作成で押さえ枠に入れたときだけ `holdsCapacity=true` を書く（GCS:220）。
 - PAID にするときは、仮押さえの有無に関係なく必ず上限を判定し直す（自分の仮押さえを除いて数える）。既に PAID なら同じ受取番号を返す（冪等）【引継・GCS:245-325・AB:551】。
 - 受取番号は `max(receiptNo)+1` をお弁当の日の行のロックの下で振る【引継・GCS:313-314】。
@@ -1037,14 +1038,14 @@ sequenceDiagram
 
 | 送るもの | 宛先 | 中身 | 出典・しるし |
 |---|---|---|---|
-| 発注の知らせ | 店の `notifyEmail`（CC あり） | 締めの後。件名と本文は Atlas の `composeOrderEmail` の QR の節を写す（受取番号順・`No.<番号> 品目×数` の 1 件 1 行）。番号が店をまたいで重なるなら店名を並べる（Q-06）。呼び名を載せるかは Q-18（載せるなら改行・制御文字を畳み、送る直前に復号し、復号できなければ呼び名なしで載せる）。差出人は運営 | 【引継】`backend/src/apps/bento/order-email.ts:84-92,110-162`・`backend/src/server/bento-guest-order-email.ts:60-68` |
+| 発注の知らせ | 店の `notifyEmail`（CC あり） | 締めの後。件名と本文は Atlas の `composeOrderEmail` の QR の節を写す（受取番号順・`No.<番号> 品目×数` の 1 件 1 行）。番号が店をまたいで重なるなら店名を並べる（Q-06）。呼び名は載せない【決定 D-25・Q-18】。差出人は運営 | 【引継】`backend/src/apps/bento/order-email.ts:84-92,110-162`・`backend/src/server/bento-guest-order-email.ts:60-68` |
 | 登録の知らせ | 運営者（`OPERATOR_NOTIFY_EMAIL`） | 店の名前・日時・id だけ | 【決定 D-09】・v4:942 |
 | 登録・再設定 | kitchen のオーナー | こちらのページのリンク（§11-4） | 【v4 案】v4:736-740 |
 | もう登録がある | 同上 | 「`/kitchen/login` から入る。パスワードを決めていない・忘れたときは `/kitchen/forgot`」 | 【v4 案】v4:735・v4:747 |
 | 運営者の招待・再設定 | 運営者 | こちらのページのリンク（§11-5） | 【おすすめ（未決）】 |
 | 運用アラート | `ALERT_EMAIL` | 定期実行の止まり・送れなかった発注・監査の失敗など | 【引継】ENV:62-63 |
 
-- 業務メールに機微を載せない方針（TS:99）と、呼び名を載せること（Atlas の F-72）は食い違う。Q-18 で決める。
+- 呼び名はメールに載せない【決定 D-25・Q-18】。
 - 登録のメールは、登録の画面で同意のチェックを押した後にだけ送る（K-1）【方針 D-29】。
 - Resend（米国）へ店のメールアドレスを渡す法の根拠は、DPA を結んで相当措置の体制を整えること（個人情報保護法 28 条 1 項・3 項）にする。同意を根拠にしない（CC の宛先の人を覆えず、同意を取り消されると店にメールを送れなくなる）。DPA は M5 の前に結ぶ（L-6・U-67）【方針 D-29】。
 
@@ -1071,7 +1072,7 @@ sequenceDiagram
 | 昼タス 弁当屋の画面（参考） | https://claude.ai/artifact/MGBnmRSZqGnD9D3S2sRTKw | 公開した見本（2026-11-27 更新）。参考。正は手元のファイル |
 | 昼タスの弁当屋の画面（参考） | https://claude.ai/artifact/2Y3ghCwgtnwEUN97yH5cLT | 同上 |
 
-- 見本は Claude のセッションの一時フォルダから 2026-11-28 に `ref/kitchen-mockup/` へ写した（中身は変えていない）。新しいリポジトリでは `docs/ref/kitchen-mockup/` に置く。
+- 見本は Claude のセッションの一時フォルダから 2026-11-28 に `ref/kitchen-mockup/` へ写した（中身は変えていない）。新しいリポジトリでは `docs/handover/ref/kitchen-mockup/` に置いた。
 - **2 つの artifact は参考に格下げした**。持ち主の非公開のページで、アクセス権が要る。手元の `hirutasu-vendor.html` と同じかは確かめていない（§19 U-31）。
 - 見本の `shared.css` は `.hk` の中に閉じた形。新しいリポジトリでは根の `:root` に移し、token と部品の正にする。写真 4 枚は data URI で埋め込んである。
 - 運営者の画面と注文者の画面の見本は無い。kitchen の見本の部品で作る。
@@ -1344,7 +1345,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 ### 16-3. migration
 
 - テストの DB も migration で作る（`RefreshDatabase`）。
-- 本番で表を消すコマンド（`migrate:fresh`・`migrate:reset`・`db:wipe`）を走らせない。`DB::prohibitDestructiveCommands()` で止める（§10-4）。
+- 本番で表を消す・巻き戻すコマンド（`migrate:fresh`・`migrate:refresh`・`migrate:reset`・`migrate:rollback`・`db:wipe`）を走らせない。`DB::prohibitDestructiveCommands($this->app->isProduction())` で止める（PR #2 で `AppServiceProvider` に入れる・§10-4）。本番では `migrate:rollback` も使えない。
 - やり直しで落ちないように書く。MySQL の DDL はトランザクションに入らず、途中で落ちると半端な形が残る（§10-4）。
 - 破壊的な変更は Expand-Contract。追加と削除を 1 本に混ぜない。デプロイは migration を当ててからコードを切り替えるので、migration は前の版のコードでも動く形にする（§9-4）。
 - seed はやり直せる形（`upsert`・`firstOrCreate`）。
@@ -1387,13 +1388,13 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 
 ### 16-8. テスト・静的解析・整形の道具
 
-【決定 D-21・2026-11-29】テストを入れる。静的解析は Larastan、整形は Pint にする。細かい作りは【おすすめ（未決）】。
+【決定 D-21・2026-11-29】テストを入れる。静的解析は Larastan、整形は Pint にする。細かい作りは【おすすめ（未決）】。そのうち、下の表の道具の設定とコマンド（`phpstan.neon`・`pint.json`・`composer` の `test`・`analyse`・`format`・`format:check`・`check`）は【おすすめ（未決）・PR #2 で入れる】（まだマージしていない）。表の CI の列・テストの種類・下の箇条は PR #2 に入っていない。
 
-| 道具 | 使い方 | 手元のコマンド（案） | CI |
+| 道具 | 使い方 | 手元のコマンド（PR #2 の `composer.json`） | CI |
 |---|---|---|---|
-| Pest（テスト・PHPUnit の上） | テストは 4 種類に分ける（下の表）。本番と同じ版の MySQL 8.4 で走らせる。SQLite を使わない | `composer test`（`php artisan test`） | PR ごとに全部を回す（同時実行の量の試験と E2E は夜と手で） |
-| Larastan（PHPStan の Laravel 版） | 設定 `phpstan.neon` をリポジトリに置く。最初から段 9 で始める（新しいリポジトリなので、後から上げるより楽）。baseline（今あるエラーを黙らせる表）は作らない。無視の注釈（`@phpstan-ignore`）には理由を書く | `composer analyse` | 0 errors でなければ通さない |
-| Pint（整形） | 設定 `pint.json` をリポジトリに置く（preset は `laravel`）。手で揃えない | `composer format`（書き換え）／`composer format:check`（`pint --test`） | 差分があれば通さない |
+| Pest（テスト・PHPUnit の上） | テストは 4 種類に分ける（下の表）。本番と同じ版の MySQL 8.4 で走らせる。SQLite を使わない | `composer test`（`php artisan config:clear` の後に `vendor/bin/pest`） | PR ごとに全部を回す（同時実行の量の試験と E2E は夜と手で） |
+| Larastan（PHPStan の Laravel 版） | 設定 `phpstan.neon` をリポジトリに置く。最初から段 9 で始める（新しいリポジトリなので、後から上げるより楽）。baseline（今あるエラーを黙らせる表）は作らない。対象は `app`・`bootstrap/app.php`・`config`・`database`・`routes`・`tests/TestCase.php`（ほかのテストは外す）。無視の注釈（`@phpstan-ignore`）には理由を書く | `composer analyse` | 0 errors でなければ通さない |
+| Pint（整形） | 設定 `pint.json` をリポジトリに置く（preset は `laravel` に `declare_strict_types` を足す）。手で揃えない | `composer format`（書き換え）／`composer format:check`（`pint --test`） | 差分があれば通さない |
 | まとめて | 上の 3 つを順に回す | `composer check` | — |
 
 **テストの種類**
@@ -1405,11 +1406,11 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | Concurrency | `tests/Concurrency/` | ロックの順（§12-1・§14-4） | 実 DB。`DatabaseTruncation`。接続を 2 つ持つ |
 | 静的なガード | `tests/Guard/`・Larastan の独自ルール（`phpstan/rules/`） | scope を外す所・素の SQL を書く所（Larastan の独自ルールが本体・grep は補い・§11-2 の 2）・`$fillable` の Reflection（§11-2 の 7）・route の網羅（§11-1）・層の依存（Pest の `arch()`: `App\Domain` は `Illuminate\Support\Facades\DB` などを使わない） | DB に触らない |
 
-- 割合の数値目標（カバレッジ何 %）は置かない。代わりに、壊したら赤になることを確かめる（ロックを外す・店の条件を外す・状態の判定を逆にする）。Pest の変異テスト（`--mutate`）を Domain と Services に使う【おすすめ（未決）・Pest の版で使えるかは §19 U-54】。
+- 割合の数値目標（カバレッジ何 %）は置かない。代わりに、壊したら赤になることを確かめる（ロックを外す・店の条件を外す・状態の判定を逆にする）。Pest の変異テスト（`--mutate`）を Domain と Services に使う【おすすめ（未決）・PR #2 の Pest v5.3.7 には `pest-plugin-mutate` が入っている。動くかは未確認】。
 - E2E（スマホの画面を通す試験）は Q-36。
 - テストの DB の名前が `_test` で終わらなければ止める（§14-4・P-14）。
 - コミットの前に `composer check` を回す。Claude Code の hook で、`git commit` の前に `composer format:check` と `composer analyse` を回す形にしてもよい（Atlas の `lint-staged` の代わり）。
-- 3 つの道具の版は `composer.lock` で固定する。PHP 8.5 で動く版を選ぶ（§19 U-54）。
+- 3 つの道具の版は `composer.lock` で固定する。PR #2 では Larastan v3.15.0（PHPStan 2.3.7）・Pest v5.3.7・Pint v1.32.3 にした。3 つとも PHP 8.5 で動いた（PR #2 の `composer check`・§19 U-54）。
 
 ---
 
@@ -1471,8 +1472,8 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | Q-28 | 監査の表を 1 つにするか、注文の出来事と店・運営の操作で分けるか | 【決定 D-25】1 つ（`actorType`＋`actorId` null 可）。閲覧も記録する | 決まった |
 | Q-29 | DB をサーバーの MySQL にするか、外の Postgres（Supabase など）に繋ぐか | 【決定 D-25】ロリポップの MySQL 8.4（§9-5）。外の DB は遅く、止まる所が増える | 決まった |
 | Q-30 | ドメイン名・apex か `www` か・「昼タス」の商標と同名サービス | 【決定 D-26・2026-11-29】一旦 `hirutasu.web7.tokyo`（ユーザーの決定）。替えるときの手は §9-11。商標と同名のサービスは未確認のまま（§19） | 決まった |
-| Q-31 | ロリポップのプラン | 【決まった・2026-11-29】ハイスピード。SSH と 1 分ごとの cron が使える。PHP は LiteSpeed 版。M0 の最初に C-1〜C-16 を確かめる。C-4（公開フォルダ）・C-7（外向きの HTTPS）・C-8（WAF と国外のアクセスの制限）は代わりの手が無いので、満たさなければ置き場を考え直す | 決まった |
-| Q-32 | ステージングと手元の DB の用意 | 【決定 D-24・2026-11-29】ステージングを持たない（ユーザーの決定）。公開の前は本番をテスト鍵で動かして試す（§9-10）。手元は Docker（Sail）の、サーバーと同じ版 | 決まった |
+| Q-31 | ロリポップのプラン | 【決まった・2026-11-29】ハイスピード。SSH と 1 分ごとの cron が使える。PHP は LiteSpeed 版。M0 の最初に C-1〜C-16 を確かめる（2026-11-29 の結果は `docs/ops/server-check.md`）。代わりの手が無い 3 つのうち、C-7（外向きの HTTPS）は満たした。C-4（公開フォルダ）は、アプリを `~/web/hirutasu/` に置けば満たす。ただし M0 の終わりに `/.env`・`/storage/`・`/vendor/` が 404 になることを確かめる。残る C-8（WAF と国外のアクセスの制限）を満たさなければ、置き場を考え直す | 決まった |
+| Q-32 | ステージングと手元の DB の用意 | 【決定 D-24・2026-11-29】ステージングを持たない（ユーザーの決定）。公開の前は本番をテスト鍵で動かして試す（§9-10）。手元は軽い Docker（`compose.yaml`・D-33）の、サーバーと同じ版 | 決まった |
 | Q-33 | PHP・Laravel の版 | 【決定 D-19】Laravel は最新にする: いまの最新の 13 で始め、14（2027 年 Q1 の見込み・PHP 8.4 以上）が出たら上げる。PHP は 8.5（ユーザーの決定・2026-11-29。14 の条件も満たす。ロリポップは 8.3〜8.5）。DB は MySQL 8.4。手元・CI・サーバーを同じ版にそろえる | 決まった |
 | Q-34 | PII 鍵の控えの置き場と KMS | 【決定 D-25】作った日にパスワードマネージャへ控える。KMS は後 | 決まった |
 | Q-35 | PayPay を使うか（運営のアカウントで審査が要る） | 【決定 D-25】販売の始めはカードだけ | 決まった |
@@ -1489,7 +1490,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | Q-46 | 締めずに一括返金する（O-19）・手で締める（O-17）ときのロックの順と、自動の締めとの競合 | 【決定 D-25】取消と同じ「お弁当の日の行（`FOR UPDATE`）→ 注文の行」。状態を条件に更新し、自動の締めとぶつかったら後の側が負ける（AB:556 の一括返金の考えに合わせる） | 決まった |
 | Q-47 | 画面の作り: Blade＋Alpine.js／Livewire 4／組み合わせ | 【決定 D-22・2026-11-29】Blade＋Alpine.js で全部の画面を作る。3 案の主張・反論・3 つの観点の判定（体験と速さ・安全と運用・作る速さと保守）で、3 つとも A が勝ち（計 A 25・C 20・B 15）。決め手は、状態を変える操作を全部 route＋FormRequest＋サービスの PRG にすれば §11-1 の網羅の検査が全部の入力を覆うこと、ハイスピードの WAF（ログが見られない）の前を通る経路が 4 種に限られること、作るのが実質 1 人であること。Livewire を足す線と合図は §13-3。記録は `ref/frontend-decision-2026-11-29.md` | 決まった |
 | Q-48 | デプロイの起こし方: main へのマージで自動／手で起こす | 【決定 D-25】手で起こす（`workflow_dispatch`・§9-4）。マージとデプロイを別々に止められる | 決まった |
-| Q-49 | DB とファイルのバックアップを、サーバーの外にも持つか。持つなら置き場 | 【方針 D-31・2026-11-29】二段で持つ（§9-14）。一段目はロリポップのバックアップオプション（月 440 円・Web と DB・7 世代・M5 の前に契約）。二段目は AWS S3 東京へ（M6 の前から）、毎日の暗号化した dump と写真（差分）。鍵は書くだけ・名前に乱数・長くても 35 日・公開鍵で暗号化。戻す練習は M6 の前・大きな migration の後・半年ごと。M0 で S3 への 443 と道具を確かめ（U-73・U-74）、通らなければユーザーの PC から SSH で取りに行く形に替える。確かめる: ロリポップの 4 点（M0 で自分で見る）・L-18（販売を始めた後） | 方針で進める（ロリポップは M0 で確かめる。L-18 は販売を始めた後） |
+| Q-49 | DB とファイルのバックアップを、サーバーの外にも持つか。持つなら置き場 | 【方針 D-31・2026-11-29】二段で持つ（§9-14）。一段目はロリポップのバックアップオプション（月 440 円・Web と DB・7 世代・M5 の前に契約）。二段目は AWS S3 東京へ（M6 の前から）、毎日の暗号化した dump と写真（差分）。鍵は書くだけ・名前に乱数・長くても 35 日・公開鍵で暗号化。戻す練習は M6 の前・大きな migration の後・半年ごと。S3 への 443 は届き、`mysqldump` と `sodium` はある。`gpg` は無いので、暗号は `sodium` で掛ける（2026-11-29 実測・U-73 を閉じた）。バックアップオプションの対象と頻度は U-74 に残す。確かめる: ロリポップの 4 点（M0 で自分で見る）・L-18（販売を始めた後） | 方針で進める（ロリポップは M0 で確かめる。L-18 は販売を始めた後） |
 
 計 49 件（2026-11-29 に Q-47〜Q-49 を足し、Q-10・Q-25〜Q-27・Q-29・Q-31〜Q-33・Q-36・Q-40・Q-46 を PHP の形に書き換えた。Q-26・Q-33 は決まった）。同じ日の後半に 39 件を決め（D-24・D-25）、決まったのは 43 件、残りは 6 件だった。その後、Q-30 を決め（D-26）、残りの 5 件を方針にした（D-27〜D-31）。いまは、決まったのが 44 件、方針で進めて専門家に確かめるのが 5 件、まだ決まっていないのは 0 件。
 
@@ -1504,7 +1505,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | U-03 | メールプリント（F-72 の PDF 添付・#912）が未実装か。docs だけで判断し、コードは見ていない | AB:658 |
 | U-04 | Atlas の本番の今の設定（Upstash・Stripe の env）。触らない決まりのため見ていない | — |
 | U-05 | 閉じた: 返金しても決済手数料は戻らない（https://docs.stripe.com/refunds ・M5 の方針の議論で見た・2026-11-29）。元: Stripe の返金で決済手数料が戻るか | AB:629・§12-1 |
-| U-06 | 契約のプランで選べる PHP の版（Web と CLI）。MySQL は 8.4（ロリポップの仕様） | §9-2 C-1・C-6 |
+| U-06 | 閉じた（2026-11-29）: 契約はハイスピード。PHP は CLI（`/usr/local/php/8.5/bin/php`）も Web（LiteSpeed 版）も 8.5.13。SSH の既定の `php` は 8.2 なので、8.5 は絶対パスで呼ぶ。MySQL は 8.4.13（`docs/ops/server-check.md`）。cron から呼ぶ版は U-41 に残す。元: 契約のプランで選べる PHP の版（Web と CLI）。MySQL は 8.4（ロリポップの仕様） | §9-2 C-1・C-6 |
 | U-07 | stripe 23.0.1 の既定の API の版 | `apiVersion` を書いていない |
 | U-08 | `fflate`・`read-excel-file` の用途 | `frontend/package.json:24,29` |
 | U-09 | Resend の API の経路 `api.resend.com` の所在 | TS:99 |
@@ -1536,23 +1537,23 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | U-35 | 閉じた: 方針 D-30 で決めた（年 Y のお弁当の日の分を Y+8 年の 4 月 1 日まで・§10-5）。税の側の年数は T-7 で確かめる。元: 注文・決済の記録の保持期間の決まり（呼び名の 90 日のほかは見つけていない） | AB:630・Q-41 |
 | U-36 | 取り下げ（D-19 で Supabase・Vercel・Next.js を使わなくなった）。元: 新しい Supabase のプロジェクトの Data API の既定の公開スキーマ（`public` が入るか）と、新しい表・関数の既定の権限 | §9-3・mem `supabase-project-shared.md:13` |
 | U-37 | 取り下げ（D-19 で Supabase・Vercel・Next.js を使わなくなった）。元: Vercel Cron が Preview で動かないこと・Preview の Deployment Protection が外からの POST（Stripe の Webhook）を止めること。Vercel の docs を開いていない | §9-2・VJ:8-29・PE:34 |
-| U-38 | ロリポップの MySQL 8.4 の設定: `binlog_format`（`READ COMMITTED` で書けるか）・既定のタイムゾーン・DB の数・接続数の上限 | §9-2 C-6・§9-5 |
-| U-39 | PHP の拡張（`gd` の JPEG・`intl`・`pdo_mysql` など）と `memory_limit`・`upload_max_filesize`・`post_max_size` | C-2・C-12 |
-| U-40 | DB のユーザーを複数作れるか・権限を絞れるか | §9-5・§11-2 |
-| U-41 | cron の最短の間隔と本数。cron から呼ぶ `php` が Web と同じ版か（共用サーバーではパスが違うことがある） | C-1・C-5・§9-6 |
+| U-38 | ロリポップの MySQL で作れる DB の数。ほかは閉じた（2026-11-29）: 8.4.13・`log_bin=0`・`binlog_format=ROW`（`READ COMMITTED` で書ける）・`time_zone=SYSTEM`（JST）・`max_connections=512`・`max_user_connections=200`（`docs/ops/server-check.md`） | §9-2 C-6・§9-5 |
+| U-39 | 閉じた（2026-11-29）: 要る拡張は CLI と Web の両方に全部ある（`gd` の JPEG・`intl`・`pdo_mysql` を含む）。Web は `memory_limit=256M`・`upload_max_filesize=100M`・`post_max_size=100M`（`docs/ops/server-check.md`）。元: PHP の拡張（`gd` の JPEG・`intl`・`pdo_mysql` など）と `memory_limit`・`upload_max_filesize`・`post_max_size` | C-2・C-12 |
+| U-40 | DB のユーザーを複数作れるか・権限を絞れるか。既定のユーザーは、その DB に ALL の権限を持つ（2026-11-29 実測・`docs/ops/server-check.md`） | §9-5・§11-2 |
+| U-41 | cron の最短の間隔と本数。cron から絶対パス（`/usr/local/php/8.5/bin/php`）で呼んだ `php` が 8.5 で動くか。SSH の既定の `php` は 8.2 で、Web の 8.5 と違うと確かめた。`crontab` は無く、cron は管理画面で登録する（2026-11-29 実測） | C-1・C-5・§9-6 |
 | U-42 | ロリポップの WAF と国外のアクセスの制限が、Stripe の Webhook（国外の IP）・外形監視・GitHub Actions の SSH を止めないか。パスで外せるか。`.htaccess` が効くか | C-3・C-8・§9-8 |
-| U-43 | 返事の後に送る（`afterResponse`）が、ロリポップの PHP の動かし方（LiteSpeed 版・CGI 版・モジュール版）で効くか | C-14・§9-7 |
+| U-43 | 返事の後に送る（`afterResponse`）が、ロリポップで本当に効くか。PHP は LiteSpeed 版で、`litespeed_finish_request()` がある（2026-11-29 実測）ので効く見込み。M0 で試す | C-14・§9-7 |
 | U-44 | サーバーのバックアップの中身と戻し方。オプションの事実は見た（月 440 円・Web と DB の 7 世代・DB の戻しは全部の上書き・§9-2 C-11）。無料の自動バックアップの中身は未確認（U-74） | C-11・Q-49 |
 | U-45 | ハイスピードでシンボリックリンクが使えないか（記事だけで見た）。上書きの形のデプロイ（§9-3）にしたので、使えなくても困らない | §9-3 |
 | U-46 | 契約の名義と、規約が決済を受けるサイトの運営を許すか | C-16・Q-12 |
 | U-47 | Pest の browser testing が Laravel 13 で使えるか | Q-36 |
 | U-48 | 閉じた: Resend の送り手は Laravel 13 に最初からある（中は `resend/resend-php`・キーは `services.resend.key`）。点検で docs「mail」を確かめた | §8・§9-12 |
 | U-49 | 主キーで取る `FOR UPDATE` と、複合の外部キー（相手は `service_days(id, kitchenId)` の一意の索引）の確かめの共有ロックがぶつかるか。§12-1 の形も §14-4 のテスト（`FOR SHARE`）もどちらでも成り立つ。実 DB で確かめて §12-1 の理由 3 を確定させる | §12-1・§14-4 |
-| U-50 | サーバーから外向きの HTTPS（`api.stripe.com`・`api.resend.com`）が通るか | C-7 |
-| U-51 | CLI の PHP で `proc_open` が使えるか（スケジューラが要る） | C-2・§9-6 |
+| U-50 | 閉じた（2026-11-29）: 外へ出る 443 で `api.stripe.com`（404）・`api.resend.com`（200）に届いた（`docs/ops/server-check.md`）。元: サーバーから外向きの HTTPS（`api.stripe.com`・`api.resend.com`）が通るか | C-7 |
+| U-51 | 閉じた（2026-11-29）: CLI の PHP で `proc_open` は使える。`disable_functions` は空（`docs/ops/server-check.md`）。元: CLI の PHP で `proc_open` が使えるか（スケジューラが要る） | C-2・§9-6 |
 | U-52 | 閉じた: 契約はハイスピード（ユーザーの話・2026-11-29） | §9-2・Q-31 |
-| U-53 | ロリポップで共用サーバーがプロセスを止める決まり（CLI の実行時間・メモリ）。cron が終わった後に、裏で動かした子のプロセス（`runInBackground`）が止められないか | C-12・§9-6 |
-| U-54 | PHP 8.5 で、使う道具（Larastan・Pest・Pint・`stripe/stripe-php`・`chillerlan/php-qrcode`）が動くか。入れるときに各々の対応の版を確かめる | §8・Q-33 |
+| U-53 | ロリポップで共用サーバーがプロセスを止める決まりが、cron で動くときにどうなるか（CLI の実行時間・メモリ）。cron が終わった後に、裏で動かした子のプロセス（`runInBackground`）が止められないか。分かった値（2026-11-29 実測）: Web は 120 秒・256M・100M。SSH のシェルの `ulimit` は CPU 時間 180 秒・仮想メモリ 1GB・プロセス 300 本 | C-12・§9-6 |
+| U-54 | PHP 8.5 で、`stripe/stripe-php`・`chillerlan/php-qrcode` が動くか。入れるときに各々の対応の版を確かめる。Larastan・Pest・Pint は PR #2 で 8.5 で動いた（2026-11-29） | §8・Q-33 |
 | U-55 | ハイスピードの WAF を入れたまま通るか: 日本語・URL・`<` `'` `"` を含む form の POST・1MB の JPEG の multipart・完了画面の JSON の GET・Stripe の Webhook。WAF をサブドメイン単位で入れ切りできるか | §13-3・C-8 |
 | U-56 | ロリポップ!アクセラレーター（キャッシュ）が既定で有効か。動的な HTML や Set-Cookie の付いた応答をキャッシュしないか | §13-3 |
 | U-57 | LiteSpeed の上で、静的なファイルが gzip・br で配られ、長くキャッシュされるか | §13-3 |
@@ -1571,8 +1572,8 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | U-70 | ユーザーがすでに課税事業者か、インボイスの登録をしているか。ほかの事業の売上 | §6-5・Q-16 |
 | U-71 | 個人から法人への事業譲渡が 27 条 5 項 2 号に当たるか（L-9） | Q-12 |
 | U-72 | 仕入れの取り決めが定型約款に当たるか（L-16） | Q-12 |
-| U-73 | 外へ出る 443 で S3 東京に届くか。`mysqldump`・`gpg`・`sodium` があるか | §9-2 C-7・§9-14 |
-| U-74 | バックアップオプションで `~/hirutasu/` を対象にできるか・選べる頻度の値。無料の自動バックアップの中身 | §9-2 C-11 |
+| U-73 | 閉じた（2026-11-29）: 外へ出る 443 で S3 東京（`s3.ap-northeast-1.amazonaws.com`）に届いた。`mysqldump` はある。`gpg` は無いので、暗号は PHP の `sodium` で掛ける（`docs/ops/server-check.md`）。元: 外へ出る 443 で S3 東京に届くか。`mysqldump`・`gpg`・`sodium` があるか | §9-2 C-7・§9-14 |
+| U-74 | バックアップオプションで `~/web/hirutasu/` を対象にできるか・選べる頻度の値。無料の自動バックアップの中身 | §9-2 C-11 |
 | U-75 | AWS S3 東京の今の料金と、契約の相手方の会社（国） | §9-14・`/g/privacy` |
 | U-76 | 電子取引の検索の要件が、新しく始めた事業に免除されるか（T-8） | §10-5 |
 | U-77 | 漏えいの報告で、不正アクセスなら件数を問わないこと（規則を開いていない） | 手順書 |
@@ -1583,7 +1584,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | U-82 | 後で作るもの（いつ作るかを決めた）: 一部だけの返金の表（M7 の精算の前）・退会した店の消去（最初の退会から 1 年以内）・`order_tax_totals` と登録番号の表示（登録した日）・複数の Stripe アカウントと異議のイベント（譲渡が決まったとき）・画面の取り決めの版の管理（店が増える M7）・注文の行の消去（2033 年中） | §10-5・§17 |
 | U-83 | トライアルの間の `/g/privacy` で、事業者の氏名と住所を「お求めに応じて遅滞なく回答します」として、個人情報保護法 32 条の公表を満たすか（「本人の知り得る状態」に求めに応じて回答する場合を含む、と読んだ） | §9-10・D-32 |
 
-計 83 件。うち 6 件（U-14〜U-17・U-36・U-37）は D-19 で取り下げ、5 件（U-05・U-35・U-48・U-52・U-60）は閉じた。U-61〜U-82 は公開の前の方針（D-27〜D-31・2026-11-29）で、U-83 は D-32 で足した。
+計 83 件。うち 6 件（U-14〜U-17・U-36・U-37）は D-19 で取り下げ、10 件（U-05・U-06・U-35・U-39・U-48・U-50・U-51・U-52・U-60・U-73）は閉じた。U-61〜U-82 は公開の前の方針（D-27〜D-31・2026-11-29）で、U-83 は D-32 で足した。U-06・U-39・U-50・U-51・U-73 は、サーバーの実測（`docs/ops/server-check.md`・2026-11-29）で閉じた。
 
 ---
 
@@ -1780,4 +1781,26 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 - D-27・D-29・D-31、§3-1 の見出し、§5-2・§6-5・§12-1 の返金の「（トライアル）」、§9-14、§10-5、Q-12・Q-13・Q-16・Q-17・Q-35・Q-41・Q-49、U-82 の時期を M6・M7 に合わせた。U-83 を足した。
 - 専門家に確かめる時期は、M6 の前でよくなった。Stripe への S-1 は、決済の作りに響くので M2 のうちに聞くのを変えない。
 - `ref/m5-decision-2026-11-29.md` の §4 の時期は、M5 を M6 と読み替える（ref の冒頭に書いた）。
+
+### 22-7. 書き換えの記録（2026-11-29・実測と決定 D-33〜D-35 を入れた）
+
+§2-1 に足した D-33〜D-35（ユーザーの決定）と、同じ日にサーバーを SSH で確かめた結果（`docs/ops/server-check.md`）と、PR #2（`feat/laravel-skeleton`）の作りを、本文に入れた。PR #2 はまだマージしていないので、「実装済み」とは書かず「PR #2 で入れる」と書いた。
+
+| 節 | 何を変えたか |
+|---|---|
+| §0-2・§13-1 | 見本の置き場を `docs/handover/ref/` にした（そこに置いてある） |
+| §1・§2-1・§7・§12-2 | D-18 は D-35 で外した。§2-1 の D-18 の行は消さず、頭に「（D-35 で外した）」と書き足した。§1・§7 の置き場と機密から D-18 を外した。§12-2 の呼び名は「メールに載せない（D-25）」とだけ書いた |
+| §8 | 手元の行を D-33 の形（`compose.yaml`・`docker/`・`php artisan serve`）にし、Sail を消した。言語の行（CLI・cron・デプロイは絶対パスの 8.5 を呼ぶ）・画像の行（GD の JPEG はある）・時刻（既定は JST と確かめた。接続の `+00:00` は PR #2 で入れる）を実測に合わせた。npm の決まりからも Sail を消した（手元の Docker には Node も Vite も入れていない） |
+| §9-2 | 前書きで `docs/ops/server-check.md` の実測を正にした。C-1〜C-7・C-9・C-11〜C-15 の「ロリポップ」の列を実測で直した（C-8・C-10・C-16 は未確認のまま）。「満たさないとき」の列は、C-1・C-3・C-4・C-12 を実測に合わせ、代わりの手が要らなくなった C-7 を消した。C-6 に、接続の `+00:00` が欠かせないことを書いた。C-4 は `~/web/hirutasu/` の形と 404 の確かめを書いた。C-10 の理由から D-18 を外した |
+| §9-3・§9-4・§9-6・§9-8・§9-9・§9-11・§9-12・§9-14 | アプリの置き場を `~/web/hirutasu/` にした（公開フォルダを `~/web/` の外に置けない）。§9-4 の artisan は `/usr/local/php/8.5/bin/php` で呼ぶ（SSH の既定の `php` は 8.2）。§9-6 に実行の上限（CPU 時間 180 秒など）を書いた。§9-11 に済んだサブドメインと SSL を書いた。§9-14 は、443 が届いたこと・暗号は `sodium` で掛けること・残る確かめを書いた |
+| §9-5・§10-4・§12-1・§16-3 | `READ COMMITTED` と、本番で止める migrate のコマンド（`migrate:refresh`・`migrate:rollback` も止まる）を、PR #2 で入れる形にした。しるしは【おすすめ（未決）・PR #2 で入れる】にした（ユーザーは決めていない） |
+| §9-7・§9-10・§11-5 | `afterResponse` は効く見込み（LiteSpeed 版）にした。公開の後に通す手元を軽い Docker にした。運営者を作るコマンドを絶対パスの `php` で呼ぶ形にした |
+| §16-8 | 道具の設定とコマンドを PR #2 の形にした（`composer test` の中身・Larastan の対象・Pint の `declare_strict_types`・版は Larastan v3.15.0・Pest v5.3.7・Pint v1.32.3）。CI の列・テストの種類・下の箇条は【おすすめ（未決）】のまま |
+| §18 | Q-31（代わりの手の無い条件で残るのは C-8。C-4 は 404 の確かめが条件）・Q-32（軽い Docker）・Q-49（S3 への 443 は届いた・暗号は `sodium`）を直した |
+| §19 | U-06・U-39・U-50・U-51・U-73 を閉じた。U-38・U-41・U-43・U-53・U-54 は残る所だけにした。U-40・U-41・U-53 に分かった値を書き足した。U-74 の置き場を直した。件数の文を直した |
+
+- ユーザーの決定の行（§2-1）は、D-18 の頭の書き足しのほかは中身を変えていない。今のサーバーの値は §9-2 と `docs/ops/server-check.md` を見る。
+- D-34（リポジトリ 1 本・private・鍵の検出は gitleaks など・CI で Claude に見させる仕組みと Dependabot は入れない）は、本文に書き換える所が無かったので §2-1 にだけある。
+- 確かめられなかったこと（cron 側の PHP の版と上限・国外からの SSH・WAF・TXT と MX・バックアップオプションの対象と頻度・作れる DB の数・DB のユーザーを分けられるか）は「未確認」のまま残した。
+- 同じ古い書き方を直した所: §6-2・§6-5・§12-2 の「Q-18 で決める」（D-25 で決まった）・§10-4 の「決まっていない所」に残っていた D-25 で決まった Q・§16-8 の変異テストが指していた U-54。
 
