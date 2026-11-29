@@ -12,5 +12,6 @@ parameters:
         - config
         - database
         - routes
-    # tests は外す。Pest のテストは閉包の中の $this が走る時に TestCase へ結び付くので、
+        - tests/TestCase.php
+    # tests は TestCase.php（テストの DB を守る仕組み）だけを入れ、ほかは外す。Pest のテストは閉包の中の $this が走る時に TestCase へ結び付くので、
     # PHPStan はその型を知らず、正しいコードでもエラーになる。テストの正しさは Pest を走らせて確かめる。
