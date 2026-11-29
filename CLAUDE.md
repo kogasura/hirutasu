@@ -39,7 +39,6 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 - サーバーでの artisan のコマンド（最初の運営者を作るなど）
 - サーバーの `.env`・cron・ドキュメントルート・サブドメイン・SSL の変更
 - `sellers` の版を足す・Stripe のアカウントの切り替え・旧ドメインの転送
-- PR のマージ（次のデプロイに載るため）
 
 **外に何かを作る操作**。作る前に聞く。
 
@@ -60,7 +59,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 - `git stash` を使わない。未コミットの変更を消す復元（`git checkout -- .`・`git restore .`・`git reset --hard` など）をしない。
 - コミットは Conventional Commits。`type(scope): 説明 (#N)`。説明は日本語。
 - PR は Draft で作る。本文は `## Summary`・`## Changes`・`Closes #N`・`## Test plan` と、Self-Review の 6 項目（横展開の検索と件数・API の形の整合・品質チェックの数値・scope の対応表・「既存のエラー」の証明・挙動の変更）。
-- マージの前に必ずユーザーに聞く。10 ファイル以下かつ 500 行以下は `--squash`、大きければ `--merge`。マージ後はリモートのブランチを消す。
+- push とマージはユーザーに聞かずに進めてよい（ユーザーの決定 2026-11-29）。マージは、独立したレビューで新しい CRITICAL / HIGH が 0 になってから。10 ファイル以下かつ 500 行以下は `--squash`、大きければ `--merge`。マージ後はリモートのブランチを消す。マージはデプロイを起こさない（デプロイは上の「先に承認を得る操作」）。
 - 1 Issue = 1 つの明確なタスク（1〜5 ファイル・100〜300 行が目安）。
 - 変えた行は全部、頼まれた範囲にたどれること。隣のコードを「ついでに」直さない。
 - ファイルは 500 行で分けるか考える。700 行で優先して分ける。1,000 行の物は作らない。
@@ -71,7 +70,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 
 - `main-branch-block.sh`: main の上の commit と push を止める。→ ブランチを作ってから commit する。
 - `destructive-restore-gate.sh`: `git stash`・`git add -A` / `--all` / `.`・未コミットの変更を消す復元を止める。→ ファイルを名指しで足す。消す前にユーザーに聞く。
-- `migration-gate.sh`: `database/migrations/` の下の Edit・Write・MultiEdit を止め、確認点を出す。→ 確認点を見て、ユーザーの承認を得てから Bash で書く。
+- `migration-gate.sh`: `database/migrations/` の下の Edit・Write・MultiEdit を止め、確認点を出す。→ 確認点を読んで守り、Bash で書く（このプロジェクトの migration はユーザーの承認が要らない・ユーザーの決定 2026-11-29。本番に当たるデプロイは別で聞く）。
 - `secret-scan-gate.sh`: commit と push の前に gitleaks（Docker）で秘密を探し、当たれば止める。Docker が動いていなくても止める。→ 秘密を抜く。Docker を起こす。誤検知は `.gitleaks.toml` で外す。
 - 試験: `bash .claude/hooks/test-<名前>.sh`（`test-secret-scan-gate.sh` は Docker が要る）。
 
@@ -119,8 +118,14 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 - 説明文は原則ゼロ。補足は ⓘ。
 - 画面を変えたら、本物の URL をブラウザで開いて目で確かめる。灰色の字の数も数える。
 
+## ドキュメント
+
+- ドキュメント係は `doc-keeper`（`.claude/agents/doc-keeper.md`）。受け持ちは `docs/progress.md`・設計書・`docs/ops/`・README・CLAUDE.md。
+- PR を作る前に `doc-keeper` を呼び、差分に合わせてドキュメントを直させる。直しはコードと同じ PR に入れる。
+- ユーザーが設計を決めたときも `doc-keeper` に設計書を直させる。
+
 ## レビュー
 
 - 自分が実装した PR は毎回、独立したエージェントにレビューさせる。判定を自分で上書きしない。
-- 新しい CRITICAL / HIGH が 0 ならマージを聞いてよい。LOW は記録だけ。
+- 新しい CRITICAL / HIGH が 0 ならマージしてよい。LOW は記録だけ。
 - 横展開は `rg --hidden` で探す（`--hidden` が無いと `.claude/`・`.github/` が外れる）。
