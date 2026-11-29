@@ -6,6 +6,7 @@ namespace App\Http\Requests\Kitchen;
 
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rules\Password;
 
 /**
  * パスワードを決め直す入力（設計書 §11-4 の 7）。受けるのはパスワードだけ。
@@ -25,7 +26,7 @@ final class ResetRequest extends FormRequest
     }
 
     /**
-     * @return array<string, list<string|Closure>>
+     * @return array<string, list<string|Closure|Password>>
      */
     public function rules(): array
     {
@@ -34,10 +35,10 @@ final class ResetRequest extends FormRequest
             'password' => [
                 'required',
                 'string',
-                'min:8',
+                Password::min(12),
                 static function (string $attribute, mixed $value, Closure $fail): void {
                     if (is_string($value) && strlen($value) > self::MAX_BYTES) {
-                        $fail('長すぎます。半角で 72 文字までにしてください');
+                        $fail('パスワードは 72 バイト以内にしてください');
                     }
                 },
             ],
@@ -51,7 +52,7 @@ final class ResetRequest extends FormRequest
     {
         return [
             'password.required' => 'パスワードを入れてください',
-            'password.min' => '短すぎます。8 文字以上にしてください',
+            'password.min' => '短すぎます。12 文字以上にしてください',
             // 長さの文は rules の closure が出す（'password.*' と書くと、その文を上書きする）
             'password.string' => 'パスワードの形が違います',
         ];

@@ -188,7 +188,9 @@ it('正しい token でパスワードを決め、ログインさせずに /kitc
     $this->get('/kitchen/reset')
         ->assertOk()
         ->assertSee('action="'.route('public.kitchen.reset.store').'"', false)
-        ->assertSee('name="password"', false);
+        ->assertSee('name="password"', false)
+        ->assertSee('パスワード（12 文字以上）')
+        ->assertSee('minlength="12"', false);
     expect(json_encode(session()->all()))->not->toContain($link['token']);
 
     $this->post('/kitchen/reset', ['password' => 'new-password-123'])
@@ -216,24 +218,24 @@ it('正しい token でパスワードを決め、ログインさせずに /kitc
     '+ と大文字のメール' => ['Owner+A@hirutasu.example.jp'],
 ]);
 
-it('短いパスワードはパスワードの画面へ戻し、token は使わない', function (): void {
+it('12 字に届かないパスワードはパスワードの画面へ戻し、token は使わない', function (): void {
     ['link' => $link] = kitchenResetIssued($this);
     kitchenResetCheck($this, $link['token'], $link['email']);
     $this->get('/kitchen/reset')->assertOk();
 
-    $this->post('/kitchen/reset', ['password' => 'short'])
+    $this->post('/kitchen/reset', ['password' => 'elevenchars'])
         ->assertRedirect(route('public.kitchen.reset'))
-        ->assertSessionHasErrors(['password' => '短すぎます。8 文字以上にしてください'])
+        ->assertSessionHasErrors(['password' => '短すぎます。12 文字以上にしてください'])
         ->assertSessionMissing('_old_input.password');
 
     expect(DB::table('password_reset_tokens')->count())->toBe(1);
 
     // 戻った画面はパスワードの画面のまま、誤りの文を出す（テストの側で session を読むと次の要求の flash が崩れるので、別に送って追う）
     $this->followingRedirects()
-        ->post('/kitchen/reset', ['password' => 'short'])
+        ->post('/kitchen/reset', ['password' => 'elevenchars'])
         ->assertOk()
         ->assertSee('name="password"', false)
-        ->assertSee('＊短すぎます。8 文字以上にしてください');
+        ->assertSee('＊短すぎます。12 文字以上にしてください');
 });
 
 it('72 バイトを超えるパスワードは、字の数が 72 までの日本語でも断る（bcrypt が先を見ないため）', function (string $password): void {
@@ -244,13 +246,30 @@ it('72 バイトを超えるパスワードは、字の数が 72 までの日本
 
     $this->post('/kitchen/reset', ['password' => $password])
         ->assertRedirect(route('public.kitchen.reset'))
-        ->assertSessionHasErrors(['password' => '長すぎます。半角で 72 文字までにしてください']);
+        ->assertSessionHasErrors(['password' => 'パスワードは 72 バイト以内にしてください']);
 
     expect(DB::table('password_reset_tokens')->count())->toBe(1)
         ->and($account->refresh()->password)->toBe($passwordBefore);
 })->with([
     '日本語 25 字（75 バイト）' => [str_repeat('あ', 25)],
     '半角 73 字' => [str_repeat('a', 73)],
+]);
+
+it('12 字ちょうどと 72 バイトちょうどのパスワードは決められる', function (string $password): void {
+    ['account' => $account, 'link' => $link] = kitchenResetIssued($this);
+    kitchenResetCheck($this, $link['token'], $link['email']);
+    $this->get('/kitchen/reset')->assertOk();
+
+    $this->post('/kitchen/reset', ['password' => $password])
+        ->assertRedirect(route('public.kitchen.login'))
+        ->assertSessionHasNoErrors();
+
+    expect(Hash::check($password, $account->refresh()->password))->toBeTrue()
+        ->and(DB::table('password_reset_tokens')->count())->toBe(0);
+})->with([
+    '半角 12 字' => [str_repeat('a', 12)],
+    '日本語 24 字（72 バイト）' => [str_repeat('あ', 24)],
+    '半角 72 字' => [str_repeat('a', 72)],
 ]);
 
 it('期限切れ・でたらめ・メール違いの token と、止めたアカウントは、同じ文で断る', function (string $case): void {
