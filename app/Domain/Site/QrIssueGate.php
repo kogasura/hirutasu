@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Site;
 
+use App\Domain\Text\JpText;
 use App\Domain\Time\JstDate;
 
 /**
@@ -22,7 +23,7 @@ final class QrIssueGate
 
         $reasons = [];
 
-        if (self::isBlank($in->agreementVersion)) {
+        if (JpText::isBlank($in->agreementVersion ?? '')) {
             $reasons[] = GateReason::AgreementVersion;
         }
 
@@ -30,7 +31,7 @@ final class QrIssueGate
             $reasons[] = GateReason::AgreementSignedAt;
         }
 
-        if (self::isBlank($in->permitNo)) {
+        if (JpText::isBlank($in->permitNo ?? '')) {
             $reasons[] = GateReason::PermitNo;
         }
 
@@ -46,21 +47,5 @@ final class QrIssueGate
         }
 
         return new QrIssueGateResult($reasons);
-    }
-
-    /**
-     * 空白（\s・\p{Z}）と、見えない字（\p{Cf}・\p{Cc}）を落として何も残らなければ空と見る。
-     * UTF-8 として壊れた字（preg_replace が null）も空と見て拒む。
-     * K0 の PR の JpText と同じ規則。後で JpText にまとめる。
-     */
-    private static function isBlank(?string $value): bool
-    {
-        if ($value === null) {
-            return true;
-        }
-
-        $rest = preg_replace('/[\s\p{Z}\p{Cf}\p{Cc}]+/u', '', $value);
-
-        return $rest === null || $rest === '';
     }
 }
