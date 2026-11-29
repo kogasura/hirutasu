@@ -16,6 +16,7 @@
 2. 「Use workflow from」で出すブランチかタグを選ぶ（既定は `main`）。そのコミットを検査して、同じコミットを出す。
 3. 1 つ目の job で CI と同じ検査を回す。通れば 2 つ目の job で成果物を作って当てる。
 4. 最後に `/health` の `revision` が出したコミットと同じかを見る。緑なら終わり。
+   `/health` は `{"status":"ok|stale|down","revision":"<コミットの短い id>","launched":true|false}` を返す。`revision` は成果物の `REVISION` のファイル（`build.sh` が書く）。`status` が `ok` でないと 503（心拍が古い・DB に繋げない）。版が合えば、503 でも警告だけで緑にする。
 5. 変えた画面を本番で 1 回見る（§9-10）。
 
 デプロイは 1 本ずつ。2 本目は前の実行が終わるまで待つ。
@@ -98,7 +99,7 @@ gh variable set DEPLOY_SSH_PORT --body 2222
    ```
 
 3. 上の手順でデプロイを流す。`deploy.sh` は、まだ `artisan` が無ければ、上書き先が空か `.env`・`storage`・`public` だけかを確かめ（ほかの物があれば上書きせずに止まる）、上書きしてから `down` する。最初の migrate はその中で当たる（`.env` の ★ のキーがそろっていないと止まる）。終わったら `/usr/local/php/8.5/bin/php artisan migrate:status` で全部 `Ran` かを見る。
-4. cron の登録は別の PR で書く。
+4. ロリポップの cron に `<ホーム>/web/hirutasu/cron/schedule.sh` を 1 分ごとで登録する（本番の変更・C-5）。登録するまで心拍が進まず、`/health` は 503（`stale`）を返す。
 
 ## 止まったとき
 
@@ -111,7 +112,8 @@ gh variable set DEPLOY_SSH_PORT --body 2222
 | プロセスを確かめられない（`ps` が動かない） | `deploy.sh` が上書きせずに `up` している。サーバーで `ps -u "$(id -u)" -o args=` が動くかを見る |
 | 上書きを始めた後（rsync・キャッシュ・migrate）で落ちた | `deploy.sh` は `up` しない（前と新しいコードが混ざった形や、半端な DB の組で開けない）。下を見る |
 | 初めて置くとき、上書き先に知らない物がある | `DEPLOY_APP_DIR` が合っているかを見る。上書きはしていない |
-| `/health` が 404（警告だけ） | `/health` がまだ無い。版は確かめていないので、変えた画面を見て確かめる |
+| `/health` が 404（警告だけ） | `/health` の無い前のコミット（#8 より前）を出した。版は確かめていないので、変えた画面を見て確かめる |
+| `/health` が 503 で版は合う（警告だけ） | 心拍が古い（`stale`）か DB に繋げない（`down`）。cron の登録と `storage/logs/` のログを見る |
 | `/health` の `revision` が違う | OPcache が古いコードを持っている見込み（C-14）。数秒おいて `curl -sS <APP_URL>/health` を見直す。直らなければ止めて考え直す |
 
 上書きを始めた後で落ちたとき（migrate が落ちたときも）:

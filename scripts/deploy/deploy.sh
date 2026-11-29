@@ -212,7 +212,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # /health の版が、いま当てた REVISION と同じかを確かめる（OPcache が古いコードを持っていないか・C-14）。
-# まだ /health が無い（404）ときは警告だけにする。
+# /health の無い前の版（404）を出したときは警告だけにする。
 check_health() {
     if [ "$dry_run" -eq 1 ]; then
         printf 'curl> %s/health\n' "$url"
@@ -223,7 +223,7 @@ check_health() {
     for ((try = 1; try <= HEALTH_TRIES; try++)); do
         code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 10 "$url/health")" || code="000"
         if [ "$code" = "404" ]; then
-            echo "?? /health がまだありません（404）。版は確かめていません。"
+            echo "?? /health がありません（404・/health の無い前の版）。版は確かめていません。"
             return 0
         fi
         got="$(sed -nE 's/.*"revision"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$body_file" | head -n 1)"

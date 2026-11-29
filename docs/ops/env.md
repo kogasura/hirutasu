@@ -72,15 +72,15 @@ $PHP artisan migrate:status
 | `LOG_CHANNEL` ★ | ログの書き方 | `daily` | 違うと止まる | 同上 |
 | `LOG_DAILY_DAYS` ★ | ログを残す日数（§10-5） | 書かない（既定の `14`） | `14` 以外だと止まる | `$PHP artisan config:show logging.channels.daily.max_files` |
 
-## メール（まだコードが使わない・メールの PR で起動の確かめに足す）
+## メール
 
 | キー | 意味 | 本番の値の形 | 無い・違うと | 確かめ方 |
 |---|---|---|---|---|
-| `MAIL_MAILER` | メールの送り方 | `resend`。Resend の部品はメールの PR で入るので、それまでは `log` | 既定の `log` のままだと、本番でもメールが出ない（気づきにくい） | `$PHP artisan config:show mail.default` |
-| `RESEND_API_KEY`（秘密） | Resend の送信のキー | `re_` で始まる | メールが送れない | `grep -cE '^RESEND_API_KEY=re_.+' .env` |
-| `MAIL_FROM_ADDRESS` | 差出人 | Resend で確かめたドメインのアドレス | 既定の `hello@example.com` で送られる | `$PHP artisan config:show mail.from.address` |
-| `ALERT_EMAIL` | 運用アラートの宛先 | 運営のアドレス | 定期実行の止まり・送れなかった発注に気づけない | `grep -cE '^ALERT_EMAIL=.+' .env` |
-| `OPERATOR_NOTIFY_EMAIL` | 店の登録の知らせの宛先（アラートと別） | 運営のアドレス | 店の登録に気づけない | `grep -cE '^OPERATOR_NOTIFY_EMAIL=.+' .env` |
+| `MAIL_MAILER` ★ | メールの送り方 | `resend` | 違うと止まる | `$PHP artisan config:show mail.default` |
+| `RESEND_API_KEY` ★（秘密） | Resend の送信のキー | `re_` で始まる | 空だと止まる。違う値だとメールが送れない | `grep -cE '^RESEND_API_KEY=re_.+' .env` |
+| `MAIL_FROM_ADDRESS` ★ | 差出人 | Resend で確かめたドメインのアドレス | メールの形でない・例の住所（`example.com` など）だと止まる | `$PHP artisan config:show mail.from.address` |
+| `ALERT_EMAIL` ★ | 運用アラートの宛先 | 運営のアドレス | 同上 | `grep -cE '^ALERT_EMAIL=.+@.+' .env` |
+| `OPERATOR_NOTIFY_EMAIL` ★ | 店の登録の知らせの宛先（アラートと別） | 運営のアドレス | 同上 | `grep -cE '^OPERATOR_NOTIFY_EMAIL=.+@.+' .env` |
 
 ## Stripe（まだコードが使わない・M3 で起動の確かめに足す）
 
