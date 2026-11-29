@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Audit\ActorType;
-use App\Http\Requests\Ops\LinkCheckRequest;
+use App\Http\Controllers\Ops\LinkPage;
 use App\Mail\Ops\InviteMail;
 use App\Models\AuditLog;
 use App\Models\Operator;
@@ -16,7 +16,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
@@ -41,30 +40,8 @@ function opsInvite(string $email = 'ops@hirutasu.example.jp'): array
 
     /** @var InviteMail $mail */
     $mail = $mails[0];
-    parse_str((string) parse_url($mail->inviteUrl, PHP_URL_QUERY), $query);
-    $token = $query['token'] ?? null;
-    $address = $query['email'] ?? null;
-    assert(is_string($token) && is_string($address));
 
-    return ['operator' => $operator, 'url' => $mail->inviteUrl, 'token' => $token, 'email' => $address];
-}
-
-/**
- * リンクを開いて（GET）から、token と email を POST する。
- *
- * @param  array{url: string, token: string, email: string}  $link
- * @param  array<string, string>  $extra
- */
-function opsWelcomePost(string $path, array $link, array $extra = []): TestResponse
-{
-    test()->get($link['url'])->assertOk();
-
-    return test()->post($path, [
-        '_token' => session()->token(),
-        'token' => $link['token'],
-        'email' => $link['email'],
-        ...$extra,
-    ]);
+    return ['operator' => $operator, ...opsLinkFromUrl($mail->inviteUrl)];
 }
 
 /** パスワードを決めたときの監査の行の数 */
@@ -91,7 +68,7 @@ it('リンクを開いた（GET）だけでは token を使わず、ボタンだ
 it('ボタン（POST）で token を確かめ、パスワードの欄を出す。確かめても token は使わない', function (): void {
     $link = opsInvite();
 
-    opsWelcomePost('/ops/welcome/check', $link)
+    opsLinkPost('/ops/welcome/check', $link)
         ->assertOk()
         ->assertSee('name="password"', false)
         ->assertSee('action="'.route('public.ops.welcome.store').'"', false)
@@ -104,7 +81,7 @@ it('ボタン（POST）で token を確かめ、パスワードの欄を出す�
 it('だめな token・違うメール・再設定の表の token は、確かめで「使えません」を出す（:dataset）', function (Closure $tamper): void {
     $link = $tamper(opsInvite());
 
-    opsWelcomePost('/ops/welcome/check', $link)
+    opsLinkPost('/ops/welcome/check', $link)
         ->assertOk()
         ->assertSee('このリンクは使えません')
         ->assertDontSee('name="password"', false);
@@ -128,7 +105,7 @@ it('パスワードを決めると password_set_at が立ち、監査に 1 行�
     $operator = $link['operator'];
     $this->freezeTime();
 
-    opsWelcomePost('/ops/welcome', $link, ['password' => 'first-password'])
+    opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])
         ->assertRedirect(route('public.ops.login'))
         ->assertSessionHas('notice.text', 'パスワードを決めました');
 
@@ -161,16 +138,16 @@ it('パスワードを決めると password_set_at が立ち、監査に 1 行�
 it('同じ token は 2 回使えない', function (): void {
     $link = opsInvite();
 
-    opsWelcomePost('/ops/welcome', $link, ['password' => 'first-password'])->assertRedirect(route('public.ops.login'));
+    opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])->assertRedirect(route('public.ops.login'));
 
-    opsWelcomePost('/ops/welcome', $link, ['password' => 'second-password'])
+    opsLinkPost('/ops/welcome', $link, ['password' => 'second-password'])
         ->assertRedirect(route('public.ops.welcome', ['token' => $link['token'], 'email' => $link['email']]))
-        ->assertSessionHasErrors(['token' => LinkCheckRequest::INVALID]);
+        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
 
     expect(Hash::check('first-password', $link['operator']->refresh()->password))->toBeTrue()
         ->and(opsPasswordSetLogs())->toBe(1);
 
-    opsWelcomePost('/ops/welcome/check', $link)->assertOk()->assertSee('このリンクは使えません');
+    opsLinkPost('/ops/welcome/check', $link)->assertOk()->assertSee('このリンクは使えません');
 });
 
 it('token が残っていても、もうパスワードを決めた人は決め直せない（同時に 2 回押したときの後の側）', function (): void {
@@ -179,8 +156,8 @@ it('token が残っていても、もうパスワードを決めた人は決め�
     $link['operator']->forceFill(['password_set_at' => now()])->save();
     $before = $link['operator']->refresh()->password;
 
-    opsWelcomePost('/ops/welcome', $link, ['password' => 'second-password'])
-        ->assertSessionHasErrors(['token' => LinkCheckRequest::INVALID]);
+    opsLinkPost('/ops/welcome', $link, ['password' => 'second-password'])
+        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
 
     expect($link['operator']->refresh()->password)->toBe($before)
         ->and(opsPasswordSetLogs())->toBe(0);
@@ -190,10 +167,10 @@ it('72 時間を過ぎた招待は、確かめも決めるのも断る', functio
     $link = opsInvite();
     $this->travel(72 * 60 + 1)->minutes();
 
-    opsWelcomePost('/ops/welcome/check', $link)->assertOk()->assertSee('このリンクは使えません');
+    opsLinkPost('/ops/welcome/check', $link)->assertOk()->assertSee('このリンクは使えません');
 
-    opsWelcomePost('/ops/welcome', $link, ['password' => 'first-password'])
-        ->assertSessionHasErrors(['token' => LinkCheckRequest::INVALID]);
+    opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])
+        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
 
     expect($link['operator']->refresh()->password_set_at)->toBeNull()
         ->and(opsPasswordSetLogs())->toBe(0);
@@ -203,9 +180,20 @@ it('72 時間の内なら決められる', function (): void {
     $link = opsInvite();
     $this->travel(72 * 60 - 1)->minutes();
 
-    opsWelcomePost('/ops/welcome', $link, ['password' => 'first-password'])->assertRedirect(route('public.ops.login'));
+    opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])->assertRedirect(route('public.ops.login'));
 
     expect($link['operator']->refresh()->password_set_at)->not->toBeNull();
+});
+
+it('無いメールでは、パスワードのハッシュを作らずに断る', function (): void {
+    $link = [...opsInvite(), 'email' => 'nobody@hirutasu.example.jp'];
+    Hash::spy();
+
+    opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])
+        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
+
+    Hash::shouldNotHaveReceived('make');
+    expect(opsPasswordSetLogs())->toBe(0);
 });
 
 it('止めた人は、確かめも決めるのも断り、状態の列を書かない', function (): void {
@@ -214,10 +202,10 @@ it('止めた人は、確かめも決めるのも断り、状態の列を書か�
     StateWrites::run(fn () => $operator->forceFill(['disabled_at' => CarbonImmutable::parse('2026-11-30 01:00:00', 'UTC')])->save());
     $before = $operator->refresh()->password;
 
-    opsWelcomePost('/ops/welcome/check', $link)->assertOk()->assertSee('このリンクは使えません');
+    opsLinkPost('/ops/welcome/check', $link)->assertOk()->assertSee('このリンクは使えません');
 
-    opsWelcomePost('/ops/welcome', $link, ['password' => 'first-password'])
-        ->assertSessionHasErrors(['token' => LinkCheckRequest::INVALID]);
+    opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])
+        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
 
     $row = $operator->refresh();
     expect($row->password_set_at)->toBeNull()
@@ -229,9 +217,11 @@ it('止めた人は、確かめも決めるのも断り、状態の列を書か�
 it('パスワードが短いと、token を残したままパスワードの欄に誤りを出す', function (): void {
     $link = opsInvite();
 
-    // 戻り先はリンクを開いた画面（前の GET）
-    opsWelcomePost('/ops/welcome', $link, ['password' => 'short'])
-        ->assertRedirectContains('/ops/welcome?');
+    // パスワードの欄は、確かめ（POST /ops/welcome/check）の返事の画面にある。
+    // ブラウザはその URL を Referer に付けるが、戻り先はリンクを開いた画面
+    $this->withHeader('Referer', url('/ops/welcome/check'));
+    opsLinkPost('/ops/welcome', $link, ['password' => 'short'])
+        ->assertRedirect(route('public.ops.welcome', ['token' => $link['token'], 'email' => $link['email']]));
 
     expect($link['operator']->refresh()->password_set_at)->toBeNull()
         ->and(DB::table('operator_invites')->count())->toBe(1)
@@ -253,7 +243,7 @@ it('監査を書けなければ、パスワードも token も元のまま', fun
     });
 
     $this->withoutExceptionHandling();
-    expect(fn () => opsWelcomePost('/ops/welcome', $link, ['password' => 'first-password']))
+    expect(fn () => opsLinkPost('/ops/welcome', $link, ['password' => 'first-password']))
         ->toThrow(RuntimeException::class, '監査を書けませんでした。');
 
     $row = $link['operator']->refresh();
