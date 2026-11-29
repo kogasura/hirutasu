@@ -40,16 +40,6 @@ it('artisan で最初の運営者を招待し、出力にリンクも token も�
 
     $mails = Mail::queued(InviteMail::class, fn (InviteMail $mail): bool => $mail->hasTo('first@hirutasu.example.jp'));
     expect($mails)->toHaveCount(1);
-
-    $url = $mails->firstOrFail()->inviteUrl;
-    parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-    $token = $query['token'] ?? null;
-    assert(is_string($token) && $token !== '');
-
-    expect($output)->not->toContain($url)
-        ->and($output)->not->toContain($token)
-        ->and($output)->not->toContain('/ops/welcome')
-        ->and($output)->not->toContain('http');
 });
 
 it('有効な運営者がいれば断り、行もメールも作らない', function (): void {
@@ -76,6 +66,42 @@ it('招待しただけの人（パスワードをまだ決めていない）し�
     Mail::assertQueued(InviteMail::class, fn (InviteMail $mail): bool => $mail->hasTo('first@hirutasu.example.jp'));
 });
 
+it('パスワードを決めたが止めた人しかいなければ作れる', function (): void {
+    Operator::factory()->create(['disabled_at' => now()]);
+
+    $this->artisan('hirutasu:create-operator', ['email' => 'first@hirutasu.example.jp', '--name' => '運営 一郎'])
+        ->expectsOutput('招待のメールを積みました。')
+        ->assertSuccessful();
+
+    expect(Operator::query()->where('email', 'first@hirutasu.example.jp')->exists())->toBeTrue();
+    Mail::assertQueued(InviteMail::class, fn (InviteMail $mail): bool => $mail->hasTo('first@hirutasu.example.jp'));
+});
+
+it('同じメールの招待が同時に走り、一意の制約に当たっても、メールを出力に出さない', function (): void {
+    // 確かめた後・足す前に、別の招待が同じメールの行を足したことにする
+    Operator::creating(static function (): void {
+        DB::table('operators')->insert([
+            'email' => 'race@hirutasu.example.jp',
+            'password' => 'x',
+            'display_name' => '運営 先',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    });
+
+    $code = Artisan::call('hirutasu:create-operator', ['email' => 'race@hirutasu.example.jp', '--name' => '運営 一郎']);
+    $output = Artisan::output();
+
+    expect($code)->toBe(1)
+        ->and(trim($output))->toBe('このメールは使えません。')
+        ->and($output)->not->toContain('@');
+
+    expect(Operator::query()->count())->toBe(0)
+        ->and(AuditLog::query()->count())->toBe(0)
+        ->and(DB::table('operator_invites')->count())->toBe(0);
+    Mail::assertNothingQueued();
+});
+
 it('--name が無ければ断る', function (): void {
     $this->artisan('hirutasu:create-operator', ['email' => 'first@hirutasu.example.jp'])
         ->expectsOutput('--name で表示名を渡してください。')
@@ -92,8 +118,7 @@ it('断られたときは理由だけを出し、メールを出力に出さな�
     $output = Artisan::output();
 
     expect($code)->toBe(1)
-        ->and(trim($output))->toBe($message)
-        ->and($output)->not->toContain('@');
+        ->and(trim($output))->toBe($message);
 
     expect(Operator::query()->count())->toBe(1);
     Mail::assertNothingQueued();

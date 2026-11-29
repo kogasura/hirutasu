@@ -11,6 +11,7 @@ use App\Models\KitchenAccount;
 use App\Models\Operator;
 use App\Services\Audit\AuditLogger;
 use Illuminate\Auth\Passwords\PasswordBroker;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
@@ -31,9 +32,6 @@ final class OperatorInvitation
     /** パスワードを決める画面。route はまだ無いので字で組む */
     private const string WELCOME_PATH = '/ops/welcome';
 
-    /** メールの列の長さ（operators.email） */
-    private const int EMAIL_MAX = 254;
-
     /** 表示名の長さ（operators.display_name） */
     private const int DISPLAY_NAME_MAX = 50;
 
@@ -52,33 +50,39 @@ final class OperatorInvitation
         $email = self::normalizeEmail($email);
         $displayName = self::normalizeDisplayName($displayName);
 
-        $operator = DB::transaction(function () use ($email, $displayName, $invitedBy): Operator {
-            // 同じメールで 2 つのロールを作らない（設計書 §4-2）
-            if (Operator::emailTaken($email) || KitchenAccount::emailTaken($email)) {
-                throw new InvitationRefused;
-            }
+        try {
+            $operator = DB::transaction(function () use ($email, $displayName, $invitedBy): Operator {
+                // 同じメールで 2 つのロールを作らない（設計書 §4-2）
+                if (Operator::emailTaken($email) || KitchenAccount::emailTaken($email)) {
+                    throw new InvitationRefused;
+                }
 
-            $operator = new Operator;
-            // 誰にも知らせない乱数。cast がハッシュにするので、このパスワードでは入れない
-            $operator->forceFill([
-                'email' => $email,
-                'password' => Str::random(64),
-                'display_name' => $displayName,
-            ]);
-            $operator->save();
+                $operator = new Operator;
+                // 誰にも知らせない乱数。cast がハッシュにするので、このパスワードでは入れない
+                $operator->forceFill([
+                    'email' => $email,
+                    'password' => Str::random(64),
+                    'display_name' => $displayName,
+                ]);
+                $operator->save();
 
-            // メールは metadata に書かない
-            $this->audit->write(
-                ActorType::Operator,
-                $invitedBy?->id,
-                'operator.invited',
-                'operator',
-                $operator->id,
-                ['detail' => ['via' => $invitedBy === null ? 'artisan' : 'screen']],
-            );
+                // メールは metadata に書かない
+                $this->audit->write(
+                    ActorType::Operator,
+                    $invitedBy?->id,
+                    'operator.invited',
+                    'operator',
+                    $operator->id,
+                    ['detail' => ['via' => $invitedBy === null ? 'artisan' : 'screen']],
+                );
 
-            return $operator;
-        });
+                return $operator;
+            });
+        } catch (UniqueConstraintViolationException) {
+            // 同じメールの招待が同時に走ると、後の側は一意の制約に当たる。
+            // 元の例外の文には SQL の値（メール）が入るので、previous に渡さない。
+            throw new InvitationRefused;
+        }
 
         $this->sendInvite($operator);
 
@@ -132,9 +136,9 @@ final class OperatorInvitation
     {
         $email = strtolower(JpText::trim($email));
 
+        // 254 字（operators.email の長さ）を超えるものは filter_var が断る
         if (
-            strlen($email) > self::EMAIL_MAX
-            || preg_match('/\A[\x21-\x7E]+\z/', $email) !== 1
+            preg_match('/\A[\x21-\x7E]+\z/', $email) !== 1
             || filter_var($email, FILTER_VALIDATE_EMAIL) === false
         ) {
             throw new InvalidArgumentException('メールの形が違います。');

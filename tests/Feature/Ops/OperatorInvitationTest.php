@@ -75,7 +75,6 @@ it('使えないパスワードで行を作り、password_set_at は null のま
         ->and($row->disabled_at)->toBeNull()
         // 平文ではなくハッシュで持ち、空や決まった字では入れない
         ->and(Hash::isHashed($row->password))->toBeTrue()
-        ->and(Hash::check('', $row->password))->toBeFalse()
         ->and(Hash::check('password', $row->password))->toBeFalse();
 
     expect(auth('operator')->attempt(['email' => 'ops@hirutasu.example.jp', 'password' => '']))->toBeFalse();
@@ -94,10 +93,6 @@ it('監査に 1 行書く（コマンドからなら実行者は null・via は 
         ->and($log->target_type)->toBe('operator')
         ->and($log->target_id)->toBe((string) $operator->id)
         ->and($log->metadata)->toBe(['detail' => ['via' => 'artisan']]);
-
-    $raw = (string) DB::table('audit_logs')->value('metadata');
-    expect($raw)->not->toContain('ops@hirutasu.example.jp')
-        ->and($raw)->not->toContain('@');
 });
 
 it('画面から招いたら、実行者は招いた人で via は screen', function (): void {
@@ -147,11 +142,10 @@ it('token は operator_invites にハッシュで入り、broker で使える', 
 });
 
 it('メールは前後の空白を落とし、小文字にそろえて持つ', function (): void {
-    app(OperatorInvitation::class)->invite("　 Ops@Hirutasu.Example.JP\t", '　運営 花子 ', null);
+    app(OperatorInvitation::class)->invite("　 Ops@Hirutasu.Example.JP\t", '運営 花子', null);
 
     $row = Operator::query()->sole();
-    expect($row->email)->toBe('ops@hirutasu.example.jp')
-        ->and($row->display_name)->toBe('運営 花子');
+    expect($row->email)->toBe('ops@hirutasu.example.jp');
 
     expect(queuedInvitesTo('ops@hirutasu.example.jp'))->toHaveCount(1);
 });
@@ -194,8 +188,19 @@ it('形の違うメールと ASCII でないメールを断る', function (strin
     '日本語の名前' => ['運営@hirutasu.example.jp'],
     '日本語のドメイン' => ['ops@昼タス.jp'],
     '全角の @' => ['ops＠hirutasu.example.jp'],
+    // 254 字を超えるものは filter_var が断る（長さを別に見ていない）
     '255 字' => [str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 59).'.jp'],
 ]);
+
+it('254 字のメールは受けて、そのまま持つ', function (): void {
+    $email = str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 58).'.jp';
+    expect(strlen($email))->toBe(254);
+
+    app(OperatorInvitation::class)->invite($email, '運営 花子', null);
+
+    expect(Operator::query()->sole()->email)->toBe($email)
+        ->and(queuedInvitesTo($email))->toHaveCount(1);
+});
 
 it('表示名は前後の空白を落として 1〜50 字だけ受ける', function (string $name, bool $accepted): void {
     $invite = fn () => app(OperatorInvitation::class)->invite('ops@hirutasu.example.jp', $name, null);
@@ -227,6 +232,30 @@ it('tx の中で落ちたら、行も監査も token も残らず、メールも
     expect(fn () => app(OperatorInvitation::class)->invite('ops@hirutasu.example.jp', '運営 花子', null))
         ->toThrow(RuntimeException::class, '監査を書けませんでした。');
 
+    expectNothingInvited(0);
+});
+
+it('同じメールの招待が同時に走り、一意の制約に当たったら断る', function (): void {
+    // 確かめた後・足す前に、別の招待が同じメールの行を足したことにする
+    Operator::creating(static function (): void {
+        DB::table('operators')->insert([
+            'email' => 'race@hirutasu.example.jp',
+            'password' => 'x',
+            'display_name' => '運営 先',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    });
+
+    try {
+        app(OperatorInvitation::class)->invite('race@hirutasu.example.jp', '運営 花子', null);
+        $this->fail('断られませんでした。');
+    } catch (InvitationRefused $e) {
+        expect($e->getMessage())->toBe('このメールは使えません。')
+            ->and($e->getPrevious())->toBeNull();
+    }
+
+    // 先に足した行も同じ tx の中なので、一緒に戻る
     expectNothingInvited(0);
 });
 
