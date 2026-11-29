@@ -166,6 +166,8 @@ describe('作る', function (): void {
     })->with([
         ['0', 0],
         ['10000', 10000],
+        '全角の数字' => ['１５０', 150],
+        '全角の数字と全角の空白' => ['　１００００　', 10000],
     ]);
 
     it('入力が違えば断り、行も監査も作らない', function (string $field, mixed $value): void {
@@ -192,7 +194,22 @@ describe('作る', function (): void {
         '現場名が 101 字' => ['name', str_repeat('あ', 101)],
         '申し送りが 1001 字' => ['delivery_note', str_repeat('あ', 1001)],
         '現場名が配列' => ['name', ['a']],
+        '現場名に NUL' => ['name', "丸の内\0の現場"],
+        '現場名に改行' => ['name', "丸の内\nの現場"],
+        '現場名に行の区切り（U+2028）' => ['name', "丸の内\u{2028}の現場"],
+        '現場名に段の区切り（U+2029）' => ['name', "丸の内\u{2029}の現場"],
+        '現場名に向きを変える字（U+202E）' => ['name', "丸の内\u{202E}の現場"],
+        '現場名に向きを変える字（U+2066）' => ['name', "丸の内\u{2066}の現場"],
+        '加算額が全角の字' => ['markup', '１五０'],
     ]);
+
+    it('現場名の ZWJ（U+200D）は通す', function (): void {
+        $this->post('/ops/sites', sitesInput(['name' => "現場\u{1F468}\u{200D}\u{1F527}"]))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        expect(Site::query()->sole()->name)->toBe("現場\u{1F468}\u{200D}\u{1F527}");
+    });
 
     it('真偽値を JSON で送っても断り、行も監査も作らない', function (string $field): void {
         $this->postJson('/ops/sites', sitesInput([$field => true]))
