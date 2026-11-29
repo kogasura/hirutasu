@@ -54,4 +54,11 @@ final class ForbiddenCalls
         $user?->newQueryWithoutScopes();
         collect([1])->toBase();
     }
+
+    public function callables(): void
+    {
+        DB::table(...);
+        $this->connection->select(...);
+        User::query()->toBase(...);
+    }
 }

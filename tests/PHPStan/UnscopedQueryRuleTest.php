@@ -50,6 +50,10 @@ final class UnscopedQueryRuleTest extends LarastanRuleTestCase
             ['scope を外す newQueryWithoutScope は、決まった所でしか使えません。', 53, self::TIP],
             // nullsafe の呼び出し
             ['scope を外す newQueryWithoutScopes は、決まった所でしか使えません。', 54, self::TIP],
+            // first-class callable
+            ['DB の facade の table は、決まった所でしか使えません。', 60, self::TIP],
+            ['DB の接続（Illuminate\Database\ConnectionInterface）の select は、決まった所でしか使えません。', 61, self::TIP],
+            ['scope を外す toBase は、決まった所でしか使えません。', 62, self::TIP],
         ]);
     }
 
@@ -64,25 +68,17 @@ final class UnscopedQueryRuleTest extends LarastanRuleTestCase
         ]);
     }
 
-    public function test_今のコードの心拍は属性で許される(): void
-    {
-        $this->analyse([__DIR__.'/../../app/Support/Heartbeat.php'], []);
-    }
-
-    public function test_属性を_services_と_support_の外に付けるとエラー(): void
+    public function test_属性を_services_と_support_の外に付けても許さない(): void
     {
         $this->analyse([__DIR__.'/data/unscoped-access-misplaced.php'], [
-            ['UnscopedAccess を付けてよいのは、App\Services と App\Support のクラスだけです。', 13],
             ['DB の facade の table は、決まった所でしか使えません。', 18, self::TIP],
         ]);
     }
 
-    public function test_reason_が空でエラー(): void
+    public function test_reason_が空の属性では許さない(): void
     {
         $this->analyse([__DIR__.'/data/unscoped-access-empty-reason.php'], [
-            ['UnscopedAccess の reason に、外してよい理由を書いてください。', 13],
             ['DB の facade の table は、決まった所でしか使えません。', 18, self::TIP],
-            ['UnscopedAccess の reason に、外してよい理由を書いてください。', 25],
             ['DB の facade の table は、決まった所でしか使えません。', 30, self::TIP],
         ]);
     }

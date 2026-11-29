@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Hirutasu\PHPStan;
 
 use PhpParser\Node;
+use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
-use PhpParser\Node\Stmt\ClassLike;
 use PHPStan\Analyser\Scope;
+use PHPStan\Node\MethodCallableNode;
+use PHPStan\Node\StaticMethodCallableNode;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Rules\IdentifierRuleError;
@@ -22,12 +24,13 @@ use PHPStan\Type\Type;
  * scope を外すこと・DB の facade・素の SQL を、決まった所の外で使うとエラーにする（設計書 §11-2 の 2）。
  * 決まった所は、属性 UnscopedAccess を付けた App\Services と App\Support のクラス。
  * 型で見るので、別名・app('db')・注入でもすり抜けない。
+ * 属性を付けた所と reason の検査は UnscopedAccessAttributeRule が受け持つ。
  *
- * @implements Rule<Node>
+ * @implements Rule<Expr>
  */
 final class UnscopedQueryRule implements Rule
 {
-    public const string ATTRIBUTE = 'App\Support\Database\UnscopedAccess';
+    private const string ATTRIBUTE = 'App\Support\Database\UnscopedAccess';
 
     /** 属性を付けてよい名前空間 */
     private const array ALLOWED_NAMESPACES = ['App\Services\\', 'App\Support\\'];
@@ -40,7 +43,6 @@ final class UnscopedQueryRule implements Rule
     /** メソッドを呼ぶだけでエラーにする型 */
     private const array CONNECTION_CLASSES = [
         'Illuminate\Database\ConnectionInterface',
-        'Illuminate\Database\Connection',
         'Illuminate\Database\DatabaseManager',
     ];
 
@@ -57,43 +59,34 @@ final class UnscopedQueryRule implements Rule
     /** scope を外すメソッドを持つ型（Eloquent の Builder・Relation・モデル） */
     private const array ELOQUENT_CLASSES = [
         'Illuminate\Contracts\Database\Eloquent\Builder',
-        'Illuminate\Database\Eloquent\Builder',
-        'Illuminate\Database\Eloquent\Relations\Relation',
         'Illuminate\Database\Eloquent\Model',
     ];
 
     public function __construct(private readonly ReflectionProvider $reflectionProvider) {}
 
+    /**
+     * 呼び出しと、first-class callable（DB::table(...) など）の両方を受けるため Expr にする。
+     */
     public function getNodeType(): string
     {
-        return Node::class;
+        return Expr::class;
     }
 
     public function processNode(Node $node, Scope $scope): array
     {
-        if ($node instanceof ClassLike) {
-            $name = $node->namespacedName?->toString();
+        $call = self::callOf($node);
 
-            return $name !== null && $this->reflectionProvider->hasClass($name)
-                ? self::checkAttribute($this->reflectionProvider->getClass($name))
-                : [];
-        }
-
-        if (! $node instanceof MethodCall && ! $node instanceof StaticCall) {
+        if ($call === null || self::isAllowedScope($scope)) {
             return [];
         }
 
-        if (self::isAllowedScope($scope)) {
-            return [];
-        }
-
-        $method = $node->name instanceof Identifier ? $node->name->toString() : null;
-        $classes = $node instanceof StaticCall
-            ? self::staticCallClasses($node, $scope, $this->reflectionProvider)
-            : $scope->getType($node->var)->getObjectClassReflections();
+        $method = $call->name instanceof Identifier ? $call->name->toString() : null;
+        $classes = $call instanceof StaticCall
+            ? self::staticCallClasses($call, $scope, $this->reflectionProvider)
+            : $scope->getType($call->var)->getObjectClassReflections();
 
         foreach ($classes as $class) {
-            $message = self::violation($node instanceof StaticCall, $class, $method);
+            $message = self::violation($call instanceof StaticCall, $class, $method);
 
             if ($message !== null) {
                 return [
@@ -106,6 +99,19 @@ final class UnscopedQueryRule implements Rule
         }
 
         return [];
+    }
+
+    /**
+     * メソッドの呼び出しなら、その節を返す。first-class callable は元の呼び出しを取り出す。
+     */
+    public static function callOf(Node $node): MethodCall|StaticCall|null
+    {
+        // @phpstan-ignore phpstanApi.instanceofAssumption, phpstanApi.instanceofAssumption (Rule の受ける節の型は 1 つだけ。呼び出しと callable の節を 1 つのルールで見るため instanceof で分ける)
+        if ($node instanceof MethodCallableNode || $node instanceof StaticMethodCallableNode) {
+            $node = $node->getOriginalNode();
+        }
+
+        return $node instanceof MethodCall || $node instanceof StaticCall ? $node : null;
     }
 
     /**
@@ -133,7 +139,7 @@ final class UnscopedQueryRule implements Rule
      *
      * @return list<IdentifierRuleError>
      */
-    private static function checkAttribute(ClassReflection $class): array
+    public static function checkAttribute(ClassReflection $class): array
     {
         $errors = [];
 
@@ -194,7 +200,7 @@ final class UnscopedQueryRule implements Rule
      *
      * @return list<ClassReflection>
      */
-    private static function staticCallClasses(StaticCall $node, Scope $scope, ReflectionProvider $reflectionProvider): array
+    public static function staticCallClasses(StaticCall $node, Scope $scope, ReflectionProvider $reflectionProvider): array
     {
         if ($node->class instanceof Name) {
             $name = $scope->resolveName($node->class);

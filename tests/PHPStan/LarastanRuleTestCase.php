@@ -18,14 +18,27 @@ use PHPStan\Testing\RuleTestCase;
 abstract class LarastanRuleTestCase extends RuleTestCase
 {
     /**
-     * PHPStan の入れ物は、作るときにエラーの受け手を張る。試験の外で先に作り、試験が受け手を残したと見なされないようにする。
+     * PHPStan の入れ物は、作るときにエラーと例外の受け手を張り、外さない。試験の外で先に作り、張られた受け手を作る前に戻す。
+     * 残すと、あとに走る Laravel の試験が受け手を全部外し、PHPUnit が試験を risky と見なす。
+     * 入れ物はとっておかれ、2 つめのクラスでは何も張られないので、数ではなく前の値と比べて外す。
      * Laravel を起こしたときと同じく、全体の別名 DB も張る（composer analyse では Larastan が Laravel を起こして張る）。
      */
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();
 
+        $errorHandler = get_error_handler();
+        $exceptionHandler = get_exception_handler();
+
         self::getContainer();
+
+        while (! in_array(get_error_handler(), [$errorHandler, null], true)) {
+            restore_error_handler();
+        }
+
+        while (! in_array(get_exception_handler(), [$exceptionHandler, null], true)) {
+            restore_exception_handler();
+        }
 
         if (! class_exists('DB', false)) {
             class_alias(DB::class, 'DB');

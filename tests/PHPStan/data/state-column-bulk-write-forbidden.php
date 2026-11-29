@@ -35,4 +35,12 @@ final class BulkWrites
         $kitchen->update(['status' => 'APPROVED']);
         StatefulKitchen::query()->where('id', 1)->first();
     }
+
+    public function more(?PlainSite $site): void
+    {
+        // first-class callable
+        StatefulKitchen::query()->update(...);
+        // nullsafe の鎖の後ろ
+        $site?->kitchens()->update(['status' => 'APPROVED']);
+    }
 }

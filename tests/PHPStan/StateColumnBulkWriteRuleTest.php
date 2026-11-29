@@ -44,6 +44,10 @@ final class StateColumnBulkWriteRuleTest extends LarastanRuleTestCase
             29 => 'update',
             // Relation
             30 => 'update',
+            // first-class callable
+            42 => 'update',
+            // nullsafe の鎖の後ろ
+            44 => 'update',
         ];
 
         foreach ($methods as $line => $method) {
@@ -51,7 +55,6 @@ final class StateColumnBulkWriteRuleTest extends LarastanRuleTestCase
         }
 
         $this->analyse([
-            __DIR__.'/data/state-column-bulk-write.php',
             __DIR__.'/data/state-column-bulk-write-forbidden.php',
         ], $expected);
     }
@@ -59,7 +62,6 @@ final class StateColumnBulkWriteRuleTest extends LarastanRuleTestCase
     public function test_属性の付いたクラスでは出ない(): void
     {
         $this->analyse([
-            __DIR__.'/data/state-column-bulk-write.php',
             __DIR__.'/data/state-column-bulk-write-allowed.php',
         ], []);
     }

@@ -41,4 +41,5 @@ parameters:
 
 rules:
     - Hirutasu\PHPStan\UnscopedQueryRule
+    - Hirutasu\PHPStan\UnscopedAccessAttributeRule
     - Hirutasu\PHPStan\StateColumnBulkWriteRule
