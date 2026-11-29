@@ -18,7 +18,7 @@ use LogicException;
  *
  * @phpstan-require-extends Model
  */
-trait BelongsToKitchen // @phpstan-ignore trait.unused (まだどのモデルも使っていない。最初に使うモデルの PR でこの印を消す。消し忘れは PHPStan が知らせる)
+trait BelongsToKitchen
 {
     public static function bootBelongsToKitchen(): void
     {

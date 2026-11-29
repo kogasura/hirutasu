@@ -370,11 +370,19 @@ it('token_hash は大文字と小文字を分けて比べ、同じ値は断る',
 */
 
 it('6 本の migration は 2 回流しても落ちない', function (array $files): void {
-    // site_qrs が kitchens を指すので、先に外して最後に戻す
-    $siteQrs = SchemaAssertions::loadMigration('2026_12_03_000002_create_site_qrs_table.php');
+    // kitchens を指す表は、先に外して最後に戻す（外すのは後の物から。menu_item_images と daily_menus は menu_items を指す）
+    $dependents = array_map(SchemaAssertions::loadMigration(...), [
+        '2026_12_04_000004_create_kitchen_closures_table.php',
+        '2026_12_04_000003_create_daily_menus_table.php',
+        '2026_12_04_000002_create_menu_item_images_table.php',
+        '2026_12_04_000001_create_menu_items_table.php',
+        '2026_12_03_000002_create_site_qrs_table.php',
+    ]);
 
     try {
-        $siteQrs->down();
+        foreach ($dependents as $dependent) {
+            $dependent->down();
+        }
 
         foreach (array_reverse($files, true) as $file => $table) {
             SchemaAssertions::loadMigration($file)->down();
@@ -396,7 +404,9 @@ it('6 本の migration は 2 回流しても落ちない', function (array $file
         foreach (array_keys($files) as $file) {
             SchemaAssertions::loadMigration($file)->up();
         }
-        $siteQrs->up();
+        foreach (array_reverse($dependents) as $dependent) {
+            $dependent->up();
+        }
     }
 })->with('auth migrations');
 
