@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Site;
 
-use DateTimeImmutable;
+use App\Domain\Time\JstDate;
 
 /**
  * QR を出す前の関門（設計書 §6-1 O-2・O-21・§2 D-27・D-39）。
@@ -36,7 +36,8 @@ final class QrIssueGate
 
         if ($in->permitExpiresOn === null) {
             $reasons[] = GateReason::PermitExpiresOn;
-        } elseif (self::day($in->permitExpiresOn) < self::day($in->today)) {
+        } elseif (JstDate::dateOf($in->permitExpiresOn) < JstDate::dateOf($in->today)) {
+            // Y-m-d の字は辞書の順で比べてよい。
             $reasons[] = GateReason::PermitExpired;
         }
 
@@ -47,15 +48,19 @@ final class QrIssueGate
         return new QrIssueGateResult($reasons);
     }
 
-    /** 無い字と、空白（全角を含む）だけの字は空と見る。 */
+    /**
+     * 空白（\s・\p{Z}）と、見えない字（\p{Cf}・\p{Cc}）を落として何も残らなければ空と見る。
+     * UTF-8 として壊れた字（preg_replace が null）も空と見て拒む。
+     * K0 の PR の JpText と同じ規則。後で JpText にまとめる。
+     */
     private static function isBlank(?string $value): bool
     {
-        return $value === null || preg_replace('/\s+/u', '', $value) === '';
-    }
+        if ($value === null) {
+            return true;
+        }
 
-    /** 日の単位の比べ口。Y-m-d の字は辞書の順で比べてよい。 */
-    private static function day(DateTimeImmutable $date): string
-    {
-        return $date->format('Y-m-d');
+        $rest = preg_replace('/[\s\p{Z}\p{Cf}\p{Cc}]+/u', '', $value);
+
+        return $rest === null || $rest === '';
     }
 }
