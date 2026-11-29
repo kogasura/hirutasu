@@ -37,5 +37,8 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- テストだけの決まった PII の鍵。秘密ではない（'a' と 'b' を 32 個ずつ並べた物の base64）。本番では使わない -->
+        <env name="PII_ENCRYPTION_KEY" value="YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE="/>
+        <env name="PII_INDEX_KEY" value="YmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmI="/>
     </php>
 </phpunit>
