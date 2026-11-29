@@ -16,7 +16,8 @@ final class SecurityHeaders
 {
     /**
      * 返事が持っていなければ付けるヘッダ。
-     * CSP の script-src は、Alpine を入れる M1 で決める。
+     * CSP: 読むのは自分の所の物だけ。インラインの script と style 属性は動かさない（Alpine は CSP 版）。
+     * form の送り先は自分の所と Stripe の決済画面だけ（決済へは 303 で移る。ブラウザによっては form-action が移った先にも効く）。
      *
      * @var array<string, string>
      */
@@ -24,7 +25,9 @@ final class SecurityHeaders
         'X-Content-Type-Options' => 'nosniff',
         'X-Frame-Options' => 'DENY',
         'Referrer-Policy' => 'same-origin',
-        'Content-Security-Policy' => "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+        'Content-Security-Policy' => "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            ."font-src 'self'; connect-src 'self'; form-action 'self' https://checkout.stripe.com; "
+            ."frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
         'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
     ];
 

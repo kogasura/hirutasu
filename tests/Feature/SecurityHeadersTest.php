@@ -7,6 +7,13 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 
 /**
+ * 全部の返事に付ける CSP。インラインの script と style 属性を動かさず、form の送り先は自分と Stripe の決済画面だけ。
+ */
+const EXPECTED_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    ."font-src 'self'; connect-src 'self'; form-action 'self' https://checkout.stripe.com; "
+    ."frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+
+/**
  * 守りのヘッダが付いていることを確かめる（HSTS と Cache-Control は別に見る）。
  */
 function assertSecurityHeaders(TestResponse $response): void
@@ -16,13 +23,8 @@ function assertSecurityHeaders(TestResponse $response): void
         ->assertHeader('X-Frame-Options', 'DENY')
         ->assertHeader('Referrer-Policy', 'same-origin')
         ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+        ->assertHeader('Content-Security-Policy', EXPECTED_CSP)
         ->assertHeaderMissing('X-Powered-By');
-
-    $csp = (string) $response->headers->get('Content-Security-Policy');
-    expect($csp)
-        ->toContain("frame-ancestors 'none'")
-        ->toContain("base-uri 'self'")
-        ->toContain("object-src 'none'");
 }
 
 /**
@@ -58,6 +60,36 @@ it('500 の返事にも守りのヘッダが付き、残させない', function 
 
     assertSecurityHeaders($response);
     assertNoStore($response);
+});
+
+it('CSP は自分の所の物だけを読み、インラインを動かさず、form は自分と Stripe の決済画面にだけ送れる', function (): void {
+    $csp = (string) $this->get('/')->assertStatus(200)->headers->get('Content-Security-Policy');
+
+    /** @var array<string, string> $directives */
+    $directives = collect(explode(';', $csp))
+        ->map(fn (string $part): string => trim($part))
+        ->filter()
+        ->mapWithKeys(function (string $part): array {
+            [$name, $value] = array_pad(explode(' ', $part, 2), 2, '');
+
+            return [$name => $value];
+        })
+        ->all();
+
+    expect($directives)->toBe([
+        'default-src' => "'self'",
+        'script-src' => "'self'",
+        'style-src' => "'self'",
+        'img-src' => "'self' data:",
+        'font-src' => "'self'",
+        'connect-src' => "'self'",
+        'form-action' => "'self' https://checkout.stripe.com",
+        'frame-ancestors' => "'none'",
+        'base-uri' => "'self'",
+        'object-src' => "'none'",
+    ])
+        ->and($csp)->not->toContain('unsafe-inline')
+        ->and($csp)->not->toContain('unsafe-eval');
 });
 
 it('自分で public を付けた返事の Cache-Control はそのまま残る', function (): void {
