@@ -9,7 +9,7 @@ use Illuminate\Mail\Mailables\Envelope;
 
 /**
  * 運用アラートのメール（宛先は ALERT_EMAIL）。text だけで送る。
- * 件名と本文に PII（呼び名・電話・メール）・IP・鍵・トークンを入れない。
+ * 件名と本文に PII（氏名・電話・メール）・IP・鍵・トークンを入れない。
  * キューの表（jobs・failed_jobs）には暗号にして積む（QueuedMailable）。
  */
 final class AlertMail extends QueuedMailable

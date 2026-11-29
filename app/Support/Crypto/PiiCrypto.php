@@ -8,7 +8,7 @@ use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Encryption\Encrypter;
 
 /**
- * PII（呼び名・オーナーの氏名と電話）の暗号（AES-256-GCM）。
+ * PII（オーナーの氏名と電話）の暗号（AES-256-GCM）。
  * 鍵は PII 専用（PII_ENCRYPTION_KEY・APP_KEY と別）。
  * 同じ平文でも、暗号文は毎回違う（IV が毎回違う）。
  */

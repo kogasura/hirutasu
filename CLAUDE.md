@@ -83,7 +83,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 - お金は整数（円）。
 - トランザクションの分離は `READ COMMITTED`。決済代行（Stripe）を呼んでいる間にトランザクションを持たない。
 - 店の持ち物は店の文脈で絞って引く（`BelongsToKitchen`）。店の id を入力で受けない。別の店のデータを守るのはアプリ層だけ（RLS は無い・D-20）。
-- PII（呼び名・オーナーの氏名と電話）は `PII_ENCRYPTION_KEY` で暗号化する。PII を持つ行は消さずに soft delete。監査の `metadata` に PII と IP を書かない。
+- PII（オーナーの氏名と電話）は `PII_ENCRYPTION_KEY` で暗号化する。PII を持つ行は消さずに soft delete。監査の `metadata` に PII と IP を書かない。
 - `App\Domain` は純粋なクラス。DB や Facade を使わない。トランザクションとロックは `App\Services` だけ。
 - **サーバーで composer も npm も動かさない**（D-23）。成果物は CI で作る。
 - 持ち込まない: Next.js・React・tRPC・Prisma・Zod・Supabase・Vercel・Upstash・Node の道具一式。
