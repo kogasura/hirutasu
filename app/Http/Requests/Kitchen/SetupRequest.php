@@ -24,8 +24,8 @@ final class SetupRequest extends FormRequest
     /** 改行と制御文字（行と段落の区切りの字も改行とみなす） */
     private const string NO_CONTROL = '/[\p{Cc}\p{Zl}\p{Zp}]/u';
 
-    /** 落とす前後の空白を見る項目 */
-    private const array TRIMMED = ['name', 'notify_email', 'owner_name', 'owner_phone'];
+    /** 電話の形が違うとき・空のときの字 */
+    private const string PHONE_MESSAGE = '電話の番号を、市外局番から入れてください';
 
     public function authorize(): bool
     {
@@ -51,25 +51,17 @@ final class SetupRequest extends FormRequest
      */
     public function messages(): array
     {
-        $email = '宛先のメールの形が違います';
-        $phone = '電話の番号を、市外局番から入れてください';
-
+        // 「属性.規則」のキーが無い規則は、属性だけのキーの字になる
         return [
-            'name.required' => '店の名前を入れてください',
-            'name.string' => '店の名前を入れてください',
+            'name' => '店の名前を入れてください',
             'name.max' => '店の名前は 50 字までにしてください',
             'name.not_regex' => '店の名前に改行は入れられません',
+            'notify_email' => '宛先のメールの形が違います',
             'notify_email.required' => '宛先のメールを入れてください',
-            'notify_email.string' => $email,
-            'notify_email.max' => $email,
-            'notify_email.regex' => $email,
-            'notify_email.email' => $email,
-            'owner_name.required' => 'お名前を入れてください',
-            'owner_name.string' => 'お名前を入れてください',
+            'owner_name' => 'お名前を入れてください',
             'owner_name.max' => 'お名前は 50 字までにしてください',
             'owner_name.not_regex' => 'お名前に改行は入れられません',
-            'owner_phone.required' => $phone,
-            'owner_phone.string' => $phone,
+            'owner_phone' => self::PHONE_MESSAGE,
         ];
     }
 
@@ -100,7 +92,7 @@ final class SetupRequest extends FormRequest
     {
         $trimmed = [];
 
-        foreach (self::TRIMMED as $key) {
+        foreach (array_keys($this->rules()) as $key) {
             $value = $this->input($key);
 
             if (is_string($value)) {
@@ -129,7 +121,7 @@ final class SetupRequest extends FormRequest
             ));
 
             if (in_array(ReadinessItem::Phone, $result->missing, true)) {
-                $fail('電話の番号を、市外局番から入れてください');
+                $fail(self::PHONE_MESSAGE);
             }
         };
     }

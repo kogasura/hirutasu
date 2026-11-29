@@ -6,6 +6,7 @@ use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
@@ -19,6 +20,14 @@ function homeTestOwner(): KitchenAccount
     $kitchen = Kitchen::factory()->create(['name' => 'おんたけ弁当']);
 
     return KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
+}
+
+/**
+ * 200 の応答の HTML を読む。
+ */
+function homeTestDom(TestResponse $response): HTMLDocument
+{
+    return HTMLDocument::createFromString((string) $response->assertStatus(200)->getContent(), LIBXML_NOERROR);
 }
 
 it('ログインしていないと /kitchen/login へ戻す', function (): void {
@@ -51,12 +60,8 @@ it('はじめの情報が済んでいなければ、/kitchen/setup への帯を�
         $owner->forceFill([$missing => null])->save();
     }
 
-    $html = (string) $this->actingAs($owner->refresh(), 'kitchen')->get('/kitchen')
-        ->assertStatus(200)
-        ->assertSee('はじめの情報がまだです')
-        ->getContent();
-
-    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+    $dom = homeTestDom($this->actingAs($owner->refresh(), 'kitchen')->get('/kitchen')
+        ->assertSee('はじめの情報がまだです'));
     $link = $dom->querySelector('[data-setup-band] a');
 
     expect($link?->getAttribute('href'))->toBe(route('kitchen.setup'))
@@ -64,12 +69,8 @@ it('はじめの情報が済んでいなければ、/kitchen/setup への帯を�
 })->with(['name', 'owner_name', 'owner_phone']);
 
 it('下のナビの 1 番目はホームで、ホームにいる印が付く', function (): void {
-    $html = (string) $this->actingAs(homeTestOwner(), 'kitchen')->get('/kitchen')->assertStatus(200)->getContent();
-
-    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-    $links = $dom->querySelectorAll('nav.tabbar a');
-
-    expect($links->length)->toBeGreaterThanOrEqual(1);
+    $links = homeTestDom($this->actingAs(homeTestOwner(), 'kitchen')->get('/kitchen'))
+        ->querySelectorAll('nav.tabbar a');
 
     $first = $links->item(0);
     expect(trim((string) $first?->textContent))->toBe('ホーム')
@@ -83,10 +84,8 @@ it('下のナビの 1 番目はホームで、ホームにいる印が付く', f
 });
 
 it('はじめの情報の画面でも下のナビを出し、ホームにいる印は付けない', function (): void {
-    $html = (string) $this->actingAs(homeTestOwner(), 'kitchen')->get('/kitchen/setup')->assertStatus(200)->getContent();
-
-    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-    $first = $dom->querySelector('nav.tabbar a');
+    $first = homeTestDom($this->actingAs(homeTestOwner(), 'kitchen')->get('/kitchen/setup'))
+        ->querySelector('nav.tabbar a');
 
     expect(trim((string) $first?->textContent))->toBe('ホーム')
         ->and($first?->hasAttribute('aria-current'))->toBeFalse();

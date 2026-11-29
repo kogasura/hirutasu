@@ -44,6 +44,14 @@ function setupInput(array $over = []): array
 }
 
 /**
+ * 255 字の宛先（kitchens.notify_email の長さより 1 字長い）。
+ */
+function setupEmail255(): string
+{
+    return str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 59).'.jp';
+}
+
+/**
  * kitchens と kitchen_accounts の行を、DB の生の値で返す（比べる用）。
  *
  * @return array{kitchen: array<string, mixed>, account: array<string, mixed>}
@@ -94,10 +102,11 @@ it('保存すると、店の名前と宛先を kitchens に、氏名と電話を
 
     // 列には暗号文だけが入り、平文は入らない
     $raw = setupRows($this->kitchen, $this->owner)['account'];
+    $rawJson = json_encode($raw, JSON_UNESCAPED_UNICODE);
     expect(PiiCrypto::appearsEncrypted($raw['owner_name_enc']))->toBeTrue()
         ->and(PiiCrypto::appearsEncrypted($raw['owner_phone_enc']))->toBeTrue()
-        ->and(json_encode($raw, JSON_UNESCAPED_UNICODE))->not->toContain('木曽')
-        ->and(json_encode($raw, JSON_UNESCAPED_UNICODE))->not->toContain('090-1234-5678');
+        ->and($rawJson)->not->toContain('木曽')
+        ->and($rawJson)->not->toContain('090-1234-5678');
 
     // 読むと戻る
     $owner = KitchenAccount::query()->findOrFail($this->owner->id);
@@ -134,13 +143,14 @@ it('前後の空白（全角の空白も）を落として保存する', functio
         ->and($owner->owner_phone)->toBe('0264-12-3456');
 });
 
-it('境目の値（50 字・10 桁と 11 桁の電話）は通す', function (array $over): void {
+it('境目の値（50 字・254 字の宛先・10 桁と 11 桁の電話）は通す', function (array $over): void {
     $this->actingAs($this->owner, 'kitchen')->post('/kitchen/setup', setupInput($over))
         ->assertRedirect(route('kitchen.home'))
         ->assertSessionHasNoErrors();
 })->with([
     '店の名前が 50 字' => [['name' => str_repeat('弁', 50)]],
     'お名前が 50 字' => [['owner_name' => str_repeat('名', 50)]],
+    '宛先が 254 字' => [['notify_email' => str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 58).'.jp']],
     '電話が 10 桁' => [['owner_phone' => '0312345678']],
     '電話が 11 桁' => [['owner_phone' => '09012345678']],
 ]);
@@ -190,7 +200,8 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
     '宛先に全角の字' => [['notify_email' => 'ｏｒｄｅｒ@example.jp'], 'notify_email'],
     '宛先に日本語のドメイン' => [['notify_email' => 'order@弁当.jp'], 'notify_email'],
     '宛先の中に空白' => [['notify_email' => 'or der@example.jp'], 'notify_email'],
-    '宛先が 255 字' => [['notify_email' => str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 59).'.jp'], 'notify_email'],
+    // 255 字は max:254 でも email:filter でも落ちる。どちらで落ちたかは見ない
+    '宛先が 255 字' => fn (): array => [['notify_email' => setupEmail255()], 'notify_email'],
     'お名前が空' => [['owner_name' => ''], 'owner_name'],
     'お名前が 51 字' => [['owner_name' => str_repeat('名', 51)], 'owner_name'],
     'お名前に改行' => [['owner_name' => "木曽\nはな"], 'owner_name'],
@@ -206,36 +217,28 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
 ]);
 
 it('宛先の 255 字の例は本当に 255 字', function (): void {
-    $email = str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 59).'.jp';
-
-    expect(strlen($email))->toBe(255);
+    expect(strlen(setupEmail255()))->toBe(255);
 });
 
-it('ほかの店とオーナーの行は変わらない', function (): void {
-    $otherKitchen = Kitchen::factory()->create(['name' => 'ほかの弁当', 'notify_email' => 'other@example.jp']);
-    $otherOwner = KitchenAccount::factory()->create(['kitchen_id' => $otherKitchen->id]);
-    $before = setupRows($otherKitchen, $otherOwner);
-
-    $this->actingAs($this->owner, 'kitchen')->post('/kitchen/setup', setupInput())
-        ->assertRedirect(route('kitchen.home'));
-
-    expect(setupRows($otherKitchen, $otherOwner))->toBe($before);
-});
-
-it('店の id を送っても無視し、ログインの店に書く', function (string $key): void {
+it('店の id を送っても無視し、ログインの店に書く。ほかの店とオーナーの行は変わらない', function (?string $key): void {
     $otherKitchen = Kitchen::factory()->create(['name' => 'ほかの弁当', 'notify_email' => 'other@example.jp']);
     $otherOwner = KitchenAccount::factory()->create(['kitchen_id' => $otherKitchen->id]);
     $before = setupRows($otherKitchen, $otherOwner);
 
     $this->actingAs($this->owner, 'kitchen')
-        ->post('/kitchen/setup', setupInput([$key => $otherKitchen->id]))
+        ->post('/kitchen/setup', $key === null ? setupInput() : setupInput([$key => $otherKitchen->id]))
         ->assertRedirect(route('kitchen.home'));
 
     expect(setupRows($otherKitchen, $otherOwner))->toBe($before)
         ->and(Kitchen::query()->findOrFail($this->kitchen->id)->name)->toBe('おんたけ弁当')
         ->and(KitchenAccount::query()->findOrFail($this->owner->id)->kitchen_id)->toBe($this->kitchen->id)
         ->and(AuditLog::query()->sole()->target_id)->toBe((string) $this->kitchen->id);
-})->with(['kitchen_id', 'kitchenId', 'id']);
+})->with([
+    '店の id を送らない' => [null],
+    'kitchen_id' => ['kitchen_id'],
+    'kitchenId' => ['kitchenId'],
+    'id' => ['id'],
+]);
 
 it('FormRequest の規則に店の id が無い', function (): void {
     expect(array_keys((new SetupRequest)->rules()))->toBe(['name', 'notify_email', 'owner_name', 'owner_phone']);
