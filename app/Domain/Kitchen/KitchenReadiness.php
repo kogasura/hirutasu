@@ -12,25 +12,18 @@ final class KitchenReadiness
 {
     public function check(KitchenReadinessInput $in): ReadinessResult
     {
-        $missing = [];
+        $ok = [
+            ReadinessItem::Name->name => self::trim($in->name) !== '',
+            ReadinessItem::Phone->name => self::isPhone($in->phone),
+            ReadinessItem::NotifyEmail->name => filter_var(self::trim($in->notifyEmail), FILTER_VALIDATE_EMAIL) !== false,
+            ReadinessItem::MenuItem->name => $in->menuItemCount >= 1,
+        ];
 
-        if (self::trim($in->name) === '') {
-            $missing[] = ReadinessItem::Name;
-        }
-
-        if (! self::isPhone($in->phone)) {
-            $missing[] = ReadinessItem::Phone;
-        }
-
-        if (filter_var(self::trim($in->notifyEmail), FILTER_VALIDATE_EMAIL) === false) {
-            $missing[] = ReadinessItem::NotifyEmail;
-        }
-
-        if ($in->menuItemCount < 1) {
-            $missing[] = ReadinessItem::MenuItem;
-        }
-
-        return new ReadinessResult($missing);
+        // 並びは ReadinessItem の宣言の順（画面の「そろえるもの」の順）。
+        return new ReadinessResult(array_values(array_filter(
+            ReadinessItem::cases(),
+            fn (ReadinessItem $item): bool => ! $ok[$item->name],
+        )));
     }
 
     /**
@@ -38,11 +31,7 @@ final class KitchenReadiness
      */
     private static function isPhone(?string $phone): bool
     {
-        if ($phone === null) {
-            return false;
-        }
-
-        $phone = self::trim($phone);
+        $phone = self::trim($phone ?? '');
 
         if (preg_match('/\A[0-9-]+\z/', $phone) !== 1) {
             return false;
@@ -54,10 +43,10 @@ final class KitchenReadiness
     }
 
     /**
-     * 前後の空白（全角の空白を含む）を落とす。
+     * 前後の空白を落とす。/u の \s は全角の空白も含む。
      */
     private static function trim(string $value): string
     {
-        return (string) preg_replace('/\A[\s\x{3000}]+|[\s\x{3000}]+\z/u', '', $value);
+        return (string) preg_replace('/\A\s+|\s+\z/u', '', $value);
     }
 }
