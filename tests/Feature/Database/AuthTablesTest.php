@@ -25,6 +25,9 @@ dataset('auth migrations', [
     ]],
 ]);
 
+// kitchens に後から列と CHECK を足す migration。表の写しの鍵にしないので、データセットの外に置く
+const KITCHEN_PROFILE_COLUMNS_MIGRATION = '2026_12_02_000001_add_profile_columns_to_kitchens_table.php';
+
 beforeEach(function (): void {
     $this->kitchen = [
         'notify_email' => 'owner@example.jp',
@@ -51,7 +54,8 @@ beforeEach(function (): void {
 });
 
 it('kitchens の列・索引・CHECK は決めた形', function (): void {
-    expect(SchemaAssertions::columnTypes('kitchens'))->toBe([
+    // この migration が作る列だけを比べる。後から足した列は KitchenColumnsTest が見る
+    $columns = [
         'id' => 'bigint unsigned not null',
         'name' => 'varchar(100) not null',
         'status' => 'varchar(20) not null',
@@ -62,7 +66,8 @@ it('kitchens の列・索引・CHECK は決めた形', function (): void {
         'deleted_at' => 'datetime(6) null',
         'created_at' => 'datetime(6) not null',
         'updated_at' => 'datetime(6) not null',
-    ]);
+    ];
+    expect(array_intersect_key(SchemaAssertions::columnTypes('kitchens'), $columns))->toBe($columns);
 
     // 大文字と小文字・後ろの空白を CHECK が見分ける照合
     $collations = collect(Schema::getColumns('kitchens'))
@@ -88,6 +93,8 @@ it('kitchens の列・索引・CHECK は決めた形', function (): void {
     expect(SchemaAssertions::checkConstraints('kitchens'))->toBe([
         'kitchens_approved_status_check',
         'kitchens_approved_via_check',
+        'kitchens_business_weekdays_check',
+        'kitchens_prefecture_check',
         'kitchens_published_status_check',
         'kitchens_status_check',
         'kitchens_suspended_check',
@@ -424,14 +431,15 @@ it('migration は、途中で落ちて索引・外部キー・CHECK が無い表
         expect(SchemaAssertions::checkConstraints('kitchens'))->toBe([])
             ->and(Schema::getForeignKeys('kitchen_accounts'))->toBe([]);
 
-        foreach (array_keys($files) as $file) {
+        // kitchens の CHECK の一部は、後から列を足した migration が持つので、それも流し直す
+        foreach ([...array_keys($files), KITCHEN_PROFILE_COLUMNS_MIGRATION] as $file) {
             SchemaAssertions::loadMigration($file)->up();
         }
 
         expect(array_map(SchemaAssertions::snapshot(...), $files))->toBe($before);
     } finally {
         // 途中で落ちても、後のテストのために表を元の形に戻す（up は何度流しても落ちない）
-        foreach (array_keys($files) as $file) {
+        foreach ([...array_keys($files), KITCHEN_PROFILE_COLUMNS_MIGRATION] as $file) {
             SchemaAssertions::loadMigration($file)->up();
         }
     }
