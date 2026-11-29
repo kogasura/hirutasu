@@ -1,0 +1,17 @@
+# Larastan（PHPStan に Laravel の型を教える拡張）の設定。
+# baseline は作らない。エラーは無視せずにコードを直す。
+# どうしても無視するときは、その行に @phpstan-ignore と理由を書く。
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 9
+    paths:
+        - app
+        - bootstrap/app.php
+        - config
+        - database
+        - routes
+        - tests/TestCase.php
+    # tests は TestCase.php（テストの DB を守る仕組み）だけを入れ、ほかは外す。Pest のテストは閉包の中の $this が走る時に TestCase へ結び付くので、
+    # PHPStan はその型を知らず、正しいコードでもエラーになる。テストの正しさは Pest を走らせて確かめる。
