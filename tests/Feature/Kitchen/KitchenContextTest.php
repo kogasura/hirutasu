@@ -44,6 +44,24 @@ final class KitchenContextTestItem extends Model
 }
 
 /**
+ * KitchenContextTestItem と同じ表で、kitchen_id を cast しない。渡した値がそのまま creating に届く。
+ *
+ * @property int $id
+ * @property int|string $kitchen_id
+ * @property string $name
+ */
+final class KitchenContextTestRawItem extends Model
+{
+    use BelongsToKitchen;
+
+    protected $table = 'kitchen_context_test_items';
+
+    protected $guarded = [];
+
+    public $timestamps = false;
+}
+
+/**
  * キューで動かすテストのジョブ。account を渡すと文脈を張り、渡さないと文脈があるかを記録する。
  */
 final class KitchenContextTestJob implements ShouldQueue
@@ -61,7 +79,7 @@ final class KitchenContextTestJob implements ShouldQueue
             $context->set(KitchenAccount::query()->findOrFail($this->accountId));
         }
 
-        self::$seen[] = ['label' => $this->label, 'has' => app(KitchenContext::class)->has()];
+        self::$seen[] = ['label' => $this->label, 'has' => $context->has()];
     }
 }
 
@@ -106,7 +124,8 @@ beforeEach(function (): void {
     $this->itemA = kitchenContextInsertItem($this->ownerA->kitchen_id, '店 A の品');
     $this->itemB = kitchenContextInsertItem($this->ownerB->kitchen_id, '店 B の品');
 
-    $kitchenRoutes = function (): void {
+    // オーナーの組の仮の route（本物と同じ middleware の組）
+    Route::middleware(['web', 'auth:kitchen', 'kitchen.context'])->group(function (): void {
         Route::get('/kitchen/__test/items', fn () => response()->json(
             KitchenContextTestItem::query()->orderBy('id')->pluck('name')->all(),
         ));
@@ -117,10 +136,13 @@ beforeEach(function (): void {
             'has' => $context->has(),
             'id' => $context->id(),
         ]));
-    };
+    });
 
-    // オーナーの組の仮の route（本物と同じ middleware の組）
-    Route::middleware(['web', 'auth:kitchen', 'kitchen.context'])->group($kitchenRoutes);
+    // 書く順を逆にした route（優先の並びで auth:kitchen が先に動くかを見る）
+    Route::middleware(['web', 'kitchen.context', 'auth:kitchen'])->get('/kitchen/__test/reversed/context', fn (KitchenContext $context) => response()->json([
+        'has' => $context->has(),
+        'id' => $context->id(),
+    ]));
 
     // 文脈を張らない route（別の要求で文脈が残らないかを見る）
     Route::middleware('web')->get('/__test/context', fn () => response()->json([
@@ -129,10 +151,6 @@ beforeEach(function (): void {
 
     Route::middleware(['web', 'auth:operator'])->get('/ops/__test/home', fn () => 'ok');
     Route::middleware(['web', 'auth:kitchen'])->get('/opsx/__test/home', fn () => 'ok');
-});
-
-afterEach(function (): void {
-    DB::statement('DROP TEMPORARY TABLE IF EXISTS kitchen_context_test_items');
 });
 
 describe('KitchenContext', function (): void {
@@ -185,8 +203,6 @@ describe('BelongsToKitchen', function (): void {
         'find' => fn () => KitchenContextTestItem::query()->find(1),
         'count' => fn () => KitchenContextTestItem::query()->count(),
         'exists' => fn () => KitchenContextTestItem::query()->exists(),
-        'update' => fn () => KitchenContextTestItem::query()->update(['name' => '書き換え']),
-        'delete' => fn () => KitchenContextTestItem::query()->delete(),
     ]);
 
     it('文脈が無いまま問い合わせても、行は書き換わらず消えない', function (): void {
@@ -222,28 +238,35 @@ describe('BelongsToKitchen', function (): void {
         expect(DB::table('kitchen_context_test_items')->where('id', $item->id)->value('kitchen_id'))->toBe($this->ownerA->kitchen_id);
     });
 
-    it('文脈と同じ店の id を渡して作れる（整数でも数字の文字列でも）', function (Closure $id): void {
+    // cast ありのモデルは getAttribute が先に int にする。cast なしのモデルで、文字列のまま届く値も確かめる
+    it('文脈と同じ店の id を渡して作れる（整数でも数字の文字列でも）', function (string $model, Closure $id): void {
         app(KitchenContext::class)->set($this->ownerA);
 
-        $item = KitchenContextTestItem::query()->create(['name' => '新しい品', 'kitchen_id' => $id($this->ownerA->kitchen_id)]);
+        $item = $model::query()->create(['name' => '新しい品', 'kitchen_id' => $id($this->ownerA->kitchen_id)]);
 
         expect(DB::table('kitchen_context_test_items')->where('id', $item->id)->value('kitchen_id'))->toBe($this->ownerA->kitchen_id);
     })->with([
-        '整数' => fn (int $id): int => $id,
-        '数字の文字列' => fn (int $id): string => (string) $id,
+        '整数' => [KitchenContextTestItem::class, fn (int $id): int => $id],
+        '数字の文字列' => [KitchenContextTestItem::class, fn (int $id): string => (string) $id],
+        '整数（cast なし）' => [KitchenContextTestRawItem::class, fn (int $id): int => $id],
+        '数字の文字列（cast なし）' => [KitchenContextTestRawItem::class, fn (int $id): string => (string) $id],
     ]);
 
-    it('文脈と違う店の id で作ると LogicException で、行はできない', function (Closure $id): void {
+    it('文脈と違う店の id や、数字だけでない id で作ると LogicException で、行はできない', function (string $model, Closure $id): void {
         app(KitchenContext::class)->set($this->ownerA);
 
-        expect(fn () => KitchenContextTestItem::query()->create(['name' => '紛れ込み', 'kitchen_id' => $id($this->ownerB->kitchen_id)]))
+        expect(fn () => $model::query()->create(['name' => '紛れ込み', 'kitchen_id' => $id($this->ownerA->kitchen_id, $this->ownerB->kitchen_id)]))
             ->toThrow(LogicException::class, '文脈と違う店の行は作れません。');
 
         expect(DB::table('kitchen_context_test_items')->where('name', '紛れ込み')->exists())->toBeFalse();
     })->with([
-        '別の店の id' => fn (int $id): int => $id,
-        '別の店の id の文字列' => fn (int $id): string => (string) $id,
-        '数字の後ろに字' => fn (int $id): string => $id.'x',
+        '別の店の id' => [KitchenContextTestItem::class, fn (int $own, int $other): int => $other],
+        '別の店の id の文字列' => [KitchenContextTestItem::class, fn (int $own, int $other): string => (string) $other],
+        '数字の後ろに字' => [KitchenContextTestItem::class, fn (int $own, int $other): string => $other.'x'],
+        '別の店の id（cast なし）' => [KitchenContextTestRawItem::class, fn (int $own, int $other): int => $other],
+        '別の店の id の文字列（cast なし）' => [KitchenContextTestRawItem::class, fn (int $own, int $other): string => (string) $other],
+        '数字の後ろに字（cast なし）' => [KitchenContextTestRawItem::class, fn (int $own, int $other): string => $other.'x'],
+        '文脈と同じ id の後ろに字（cast なし）' => [KitchenContextTestRawItem::class, fn (int $own, int $other): string => $own.'x'],
     ]);
 
     it('文脈が無く kitchen_id も無いと、作るときに LogicException で、行はできない', function (): void {
@@ -355,6 +378,20 @@ describe('SetKitchenContext', function (): void {
             ->assertSessionMissing($key);
     });
 
+    it('middleware を書く順が逆でも、auth:kitchen の後に文脈が張られる', function (): void {
+        $this->actingAs($this->ownerA, 'kitchen')
+            ->get('/kitchen/__test/reversed/context')
+            ->assertOk()
+            ->assertExactJson(['has' => true, 'id' => $this->ownerA->kitchen_id]);
+    });
+
+    it('middleware を書く順が逆でも、ログインしていない人は /kitchen/login へ行き、セッションは消されない', function (): void {
+        $this->withSession(['kept' => 'x'])
+            ->get('/kitchen/__test/reversed/context')
+            ->assertRedirect('/kitchen/login')
+            ->assertSessionHas('kept', 'x');
+    });
+
     it('ログインしていない人は、/kitchen は /kitchen/login へ、/ops は /ops/login へ', function (string $path, string $login): void {
         $this->get($path)->assertRedirect($login);
     })->with([
@@ -410,7 +447,7 @@ describe('文脈が残らない', function (): void {
         dispatch(new KitchenContextTestJob('次のジョブ'));
         dispatch(new KitchenContextTestJob('別の店で張るジョブ', $this->ownerB->id));
 
-        $this->artisan('queue:work', ['--stop-when-empty' => true])->assertSuccessful();
+        $this->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0])->assertSuccessful();
 
         expect(KitchenContextTestJob::$seen)->toBe([
             ['label' => '張るジョブ', 'has' => true],

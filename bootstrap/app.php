@@ -43,7 +43,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         // 店の文脈は、ログインの確かめ（auth）の後、route のモデルの解決（SubstituteBindings）の前に張る（設計書 §11-2 の 1）。
-        // 先に解決すると、別の店の行を文脈の絞りなしで引いてしまう。
+        // 先に解決すると、文脈が無いまま店の持ち物を引き、KitchenContextMissing で落ちる（別の店の行の id に 404 を返せない）。
         $middleware->appendToPriorityList(AuthenticatesRequests::class, SetKitchenContext::class);
 
         // ログインしていない人の戻り先。/ops の組は運営者の、ほかは店のオーナーのログインへ。
