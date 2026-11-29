@@ -18,7 +18,7 @@ return [
         'passwords' => 'kitchen_accounts',
     ],
 
-    // Laravel は guards・providers・passwords に本体の既定（web・users）を混ぜる。null で上書きして、users の表で入る道を消す
+    // web の guard と users の provider・broker は Laravel が既定として足すが、使わない（null で上書きして消す）
     'guards' => [
         'web' => null,
 

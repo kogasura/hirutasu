@@ -27,6 +27,26 @@ final class PiiCrypto
     }
 
     /**
+     * このクラスが作る暗号文の形か（Laravel の Encrypter の payload に、GCM の tag があるもの）。
+     * 形だけを見る。鍵で戻せるかは見ない。
+     */
+    public static function appearsEncrypted(mixed $value): bool
+    {
+        if (! is_string($value) || ! Encrypter::appearsEncrypted($value)) {
+            return false;
+        }
+
+        $payload = json_decode((string) base64_decode($value, true), true);
+
+        return is_array($payload)
+            && is_string($payload['iv'])
+            && is_string($payload['value'])
+            && is_string($payload['mac'])
+            && is_string($payload['tag'] ?? null)
+            && $payload['tag'] !== '';
+    }
+
+    /**
      * @throws PiiDecryptFailed
      */
     public function decrypt(#[\SensitiveParameter] string $ciphertext): string

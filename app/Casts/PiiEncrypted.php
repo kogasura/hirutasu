@@ -13,15 +13,15 @@ use LogicException;
 
 /**
  * PII を暗号文の列に置く cast（設計書 §7）。暗号は App\Support\Crypto\PiiCrypto に任せる。
- * 引数に暗号文の列の名前を渡すと、別の名前で読み書きできる（例: 'owner_name' => PiiEncrypted::class.':owner_name_enc'）。
- * 引数が無ければ、cast を付けた列そのものに暗号文を置く。
+ * 別名に付け、引数に暗号文の列の名前を渡す（例: 'owner_name' => PiiEncrypted::class.':owner_name_enc'）。暗号文の列そのものには付けない。
  * null は null のまま置く。暗号を戻せないときは PiiDecryptFailed をそのまま出す。
+ * 暗号文の列を読んでいない（select に無い）ときは、null と取り違えないように LogicException を出す。
  *
  * @implements CastsAttributes<string|null, mixed>
  */
 final class PiiEncrypted implements CastsAttributes
 {
-    public function __construct(private readonly ?string $column = null) {}
+    public function __construct(private readonly string $column) {}
 
     /**
      * @param  array<string, mixed>  $attributes
@@ -30,7 +30,11 @@ final class PiiEncrypted implements CastsAttributes
      */
     public function get(Model $model, string $key, mixed $value, array $attributes): ?string
     {
-        $stored = $attributes[$this->column ?? $key] ?? null;
+        if (! array_key_exists($this->column, $attributes)) {
+            throw new LogicException("PII の暗号文の列（{$this->column}）を読んでいません。");
+        }
+
+        $stored = $attributes[$this->column];
 
         if ($stored === null) {
             return null;
@@ -49,16 +53,14 @@ final class PiiEncrypted implements CastsAttributes
      */
     public function set(Model $model, string $key, mixed $value, array $attributes): array
     {
-        $column = $this->column ?? $key;
-
         if ($value === null) {
-            return [$column => null];
+            return [$this->column => null];
         }
 
         if (! is_string($value)) {
             throw new InvalidArgumentException('PII は文字列か null で渡してください。');
         }
 
-        return [$column => app(PiiCrypto::class)->encrypt($value)];
+        return [$this->column => app(PiiCrypto::class)->encrypt($value)];
     }
 }
