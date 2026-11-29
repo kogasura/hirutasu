@@ -8,9 +8,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Kitchen;
 use App\Models\Operator;
 use App\Services\Ops\KitchenDirectory;
+use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\View\View;
-use Illuminate\Http\Request;
-use LogicException;
 
 /**
  * 運営者の店の一覧・詳細・オーナーの連絡先（設計書 §13-2・§6-1 O-16）。
@@ -32,14 +31,8 @@ final class KitchenController extends Controller
     /**
      * 連絡先は、この POST の返事の詳細の画面にだけ出す（PRG にしない。session に PII を置かない）。
      */
-    public function ownerContact(Request $request, Kitchen $kitchen): View
+    public function ownerContact(#[CurrentUser('operator')] Operator $operator, Kitchen $kitchen): View
     {
-        $operator = $request->user('operator');
-
-        if (! $operator instanceof Operator) {
-            throw new LogicException('運営者の組の route で、運営者がいません。');
-        }
-
         $contact = $this->directory->revealOwnerContact($operator, $kitchen);
 
         return view('ops.kitchens.show', ['kitchen' => $kitchen, 'contact' => $contact]);

@@ -9,7 +9,7 @@
 @use('App\Services\Ops\KitchenDirectory')
 
 @php
-    $shopName = $kitchen->name !== '' ? $kitchen->name : '店名なし';
+    $shopName = KitchenDirectory::displayName($kitchen);
     $address = ($kitchen->prefecture !== null ? Prefecture::name($kitchen->prefecture) : '').($kitchen->address ?? '');
 @endphp
 

@@ -24,15 +24,6 @@ final class KitchenDirectory
     /** 一覧の 1 ページの数 */
     public const int PER_PAGE = 50;
 
-    /** 状態の字（vendor-screens の「店の状態」と同じ字） */
-    private const array STATUS_LABELS = [
-        'DRAFT' => '準備中',
-        'PENDING_REVIEW' => '確認待ち',
-        'APPROVED' => '公開できる',
-        'REJECTED' => '差し戻し',
-        'SUSPENDED' => '止めている',
-    ];
-
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
@@ -48,9 +39,26 @@ final class KitchenDirectory
             ->simplePaginate(self::PER_PAGE);
     }
 
+    /**
+     * 状態の字（vendor-screens の「店の状態」と同じ字）。
+     */
     public static function statusLabel(KitchenStatus $status): string
     {
-        return self::STATUS_LABELS[$status->value];
+        return match ($status) {
+            KitchenStatus::Draft => '準備中',
+            KitchenStatus::PendingReview => '確認待ち',
+            KitchenStatus::Approved => '公開できる',
+            KitchenStatus::Rejected => '差し戻し',
+            KitchenStatus::Suspended => '止めている',
+        };
+    }
+
+    /**
+     * 画面に出す店名。名前が空なら「店名なし」。
+     */
+    public static function displayName(Kitchen $kitchen): string
+    {
+        return $kitchen->name !== '' ? $kitchen->name : '店名なし';
     }
 
     /**
@@ -110,7 +118,6 @@ final class KitchenDirectory
             // 1 店に有効なログインは 1 つ。止めたログインも連絡先は持つので引く
             $account = KitchenAccount::query()
                 ->where('kitchen_id', $kitchen->id)
-                ->orderBy('id')
                 ->first();
 
             return [
