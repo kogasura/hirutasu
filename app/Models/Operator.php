@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Domain\Text\JpText;
+use App\Models\Concerns\GuardsStateColumns;
+use App\Models\Concerns\StoresDatesInUtc;
+use App\Models\Contracts\HasStateColumns;
 use Carbon\CarbonImmutable;
 use Database\Factories\OperatorFactory;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
@@ -15,6 +19,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  * 運営者（設計書 §10-3・§11-5）。guard は operator。
  * 招待の行は使えないパスワードで作り、パスワードを決めたときに password_set_at を立てる。
  * 一括で埋められる列は無い（disabled_at も）。書くのは Service から forceFill で行う。
+ * 状態の列（stateColumns）は StateWrites::run の中でしか書き換えられない（§11-2 の 7）。
  *
  * @property int $id
  * @property string $email
@@ -27,11 +32,14 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
+#[UseEloquentBuilder(StateGuardedBuilder::class)]
 #[Hidden(['password', 'remember_token'])]
-class Operator extends Authenticatable
+class Operator extends Authenticatable implements HasStateColumns
 {
+    use GuardsStateColumns;
+
     /** @use HasFactory<OperatorFactory> */
-    use HasFactory;
+    use HasFactory, StoresDatesInUtc;
 
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';
@@ -44,6 +52,11 @@ class Operator extends Authenticatable
     public static function emailTaken(string $email): bool
     {
         return static::query()->where('email', JpText::trim($email))->exists();
+    }
+
+    public function stateColumns(): array
+    {
+        return ['disabled_at'];
     }
 
     /**

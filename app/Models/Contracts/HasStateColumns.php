@@ -12,7 +12,7 @@ namespace App\Models\Contracts;
 interface HasStateColumns
 {
     /**
-     * 決まった所でしか書き換えない列の名前。
+     * 決まった所でしか書き換えない列の名前（小文字の列名）。
      *
      * @return list<string>
      */

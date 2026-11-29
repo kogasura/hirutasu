@@ -6,10 +6,14 @@ namespace App\Models;
 
 use App\Casts\PiiEncrypted;
 use App\Domain\Text\JpText;
+use App\Models\Concerns\GuardsStateColumns;
+use App\Models\Concerns\StoresDatesInUtc;
+use App\Models\Contracts\HasStateColumns;
 use App\Support\Crypto\PiiCrypto;
 use Carbon\CarbonImmutable;
 use Database\Factories\KitchenAccountFactory;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -23,6 +27,7 @@ use LogicException;
  * 生成列（active_kitchen_key・active_email_key）は DB が決める。読むだけで書かない。
  * 生成列は refresh() の後だけ正しい。判定に使わない。
  * 一括で埋められる列は無い（kitchen_id・disabled_at・deleted_at も）。書くのは Service から forceFill で行う。
+ * 状態の列（stateColumns）は StateWrites::run の中でしか書き換えられない（§11-2 の 7）。
  *
  * @property int $id
  * @property int $kitchen_id
@@ -44,11 +49,14 @@ use LogicException;
  * @property-read string|null $active_email_key
  * @property-read Kitchen|null $kitchen
  */
+#[UseEloquentBuilder(StateGuardedBuilder::class)]
 #[Hidden(['password', 'remember_token', 'owner_name_enc', 'owner_phone_enc'])]
-class KitchenAccount extends Authenticatable
+class KitchenAccount extends Authenticatable implements HasStateColumns
 {
+    use GuardsStateColumns;
+
     /** @use HasFactory<KitchenAccountFactory> */
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, StoresDatesInUtc;
 
     /** DB が決める列。保存の前に外す */
     private const array GENERATED_COLUMNS = ['active_kitchen_key', 'active_email_key'];
@@ -66,6 +74,11 @@ class KitchenAccount extends Authenticatable
     public static function emailTaken(string $email): bool
     {
         return static::query()->where('email', JpText::trim($email))->exists();
+    }
+
+    public function stateColumns(): array
+    {
+        return ['kitchen_id', 'disabled_at', 'deleted_at'];
     }
 
     /**

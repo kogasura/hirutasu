@@ -6,6 +6,7 @@ namespace Database\Factories;
 
 use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
+use Database\Factories\Concerns\StoresWithStateWrites;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -15,6 +16,8 @@ use Illuminate\Database\Eloquent\Factories\Factory;
  */
 class KitchenFactory extends Factory
 {
+    use StoresWithStateWrites;
+
     /**
      * @return array<string, mixed>
      */

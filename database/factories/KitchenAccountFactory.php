@@ -6,6 +6,7 @@ namespace Database\Factories;
 
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
+use Database\Factories\Concerns\StoresWithStateWrites;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -15,6 +16,8 @@ use Illuminate\Support\Str;
  */
 class KitchenAccountFactory extends Factory
 {
+    use StoresWithStateWrites;
+
     /** 何度もハッシュを作らないように、1 度だけ作って使い回す */
     protected static ?string $password;
 
