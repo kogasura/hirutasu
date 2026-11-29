@@ -1,0 +1,131 @@
+/*
+ * 昼タスの画面の動き。Alpine.data() の登録だけを置く（設計書 §13-3）。
+ * x-data には名前だけを書く。属性には式を書かず、ここの名前だけを書く（CSP 版の Alpine で動かす）。
+ * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」だけ。
+ * このファイルは Alpine の本体より先に読む（alpine:init の登録が先に要る）。
+ */
+document.addEventListener('alpine:init', () => {
+    const CONFIRM_MS = 4000;
+
+    /*
+     * <x-action-form>: 押した瞬間に「送っています」にする。送っている間の 2 回目は止める。
+     * 送っている間は押せない（灰）の形にせず、塗りのまま aria-busy と btn--busy を付ける。
+     * 送るボタンの字は form の data-submit-label、送っている間の字は data-busy-label から取る。
+     */
+    Alpine.data('actionForm', () => ({
+        busy: false,
+        // <x-toggle-form> の予備の送るボタンを、JS が動くときだけ x-show で隠すための値（常に false）
+        fallback: false,
+        idleLabel: '',
+        busyLabel: '',
+
+        init() {
+            this.idleLabel = this.$el.dataset.submitLabel ?? '';
+            this.busyLabel = this.$el.dataset.busyLabel ?? '';
+            // 戻るで戻ったとき（bfcache）は押せる形に戻す。初めの読み込みの pageshow（persisted が false）では戻さない
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted) {
+                    this.busy = false;
+                }
+            });
+        },
+
+        get submitText() {
+            return this.busy ? this.busyLabel : this.idleLabel;
+        },
+
+        get busyClass() {
+            return this.busy ? 'btn--busy' : '';
+        },
+
+        submit(event) {
+            if (this.busy) {
+                event.preventDefault();
+                return;
+            }
+            this.busy = true;
+        },
+
+        // <x-toggle-form>: 切り替えたらその場で送る（submit の事件を通すので、二重の止めも効く）
+        autosave(event) {
+            const form = event.target.form;
+            if (!form) {
+                return;
+            }
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit();
+                return;
+            }
+            // requestSubmit の無いブラウザ（iOS 15 など）: 隠した予備の送るボタンを押す（submit の事件も通る）
+            form.querySelector('[data-submit-fallback]')?.click();
+        },
+    }));
+
+    /*
+     * <x-action-form> の知らせ: PRG の後のページで読み上げられるように、読み込んだときに知らせへフォーカスを移す。
+     */
+    Alpine.data('flashNotice', () => ({
+        init() {
+            this.$el.focus();
+        },
+    }));
+
+    /*
+     * <x-confirm-twice>: 1 回目は送らずに字を替え、枠を太くし（btn--armed）、role="status" で読み上げる。
+     * 4 秒のうちにもう一度押したら送る。4 秒で元に戻る（K-11）。
+     * 字は data-label と data-confirm から取る。外の <x-action-form> の busy・busyLabel・busyClass を読む。
+     */
+    Alpine.data('confirmTwice', () => ({
+        armed: false,
+        timer: null,
+        label: '',
+        confirmLabel: '',
+
+        init() {
+            this.label = this.$el.dataset.label ?? '';
+            this.confirmLabel = this.$el.dataset.confirm ?? '';
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted) {
+                    this.disarm();
+                }
+            });
+        },
+
+        get text() {
+            if (this.busy) {
+                return this.busyLabel;
+            }
+            return this.armed ? this.confirmLabel : this.label;
+        },
+
+        get stateClass() {
+            if (this.busy) {
+                return this.busyClass;
+            }
+            return this.armed ? 'btn--armed' : '';
+        },
+
+        get announce() {
+            return this.armed ? this.confirmLabel : '';
+        },
+
+        press(event) {
+            if (this.armed) {
+                // 2 回目: 止めずに送る
+                this.disarm();
+                return;
+            }
+            event.preventDefault();
+            this.armed = true;
+            this.timer = window.setTimeout(() => {
+                this.disarm();
+            }, CONFIRM_MS);
+        },
+
+        disarm() {
+            window.clearTimeout(this.timer);
+            this.timer = null;
+            this.armed = false;
+        },
+    }));
+});
