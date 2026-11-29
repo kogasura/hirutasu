@@ -18,17 +18,17 @@ PHP・composer・artisan のコマンドは、必ず入れ物の中で叩く。
 docker compose build
 docker compose up -d --wait db
 
-# 2. 中身を入れる（初回だけ）
-docker compose run --rm app composer install
-cp .env.example .env
-docker compose run --rm app php artisan key:generate
-docker compose run --rm app php artisan migrate
+# 2. 中身を入れる（初回だけ。composer install・.env の用意・key:generate・migrate）
+docker compose run --rm app composer setup
 
 # 3. 画面を起こす（http://127.0.0.1:8000）
 docker compose up -d
 ```
 
 `.env` はコミットしない。
+
+`hirutasu_test` が無いと言われたら、`docker compose down -v` で DB の volume を消してから、もう一度起こす（手元の DB の中身は消える）。
+テストの DB は、DB の volume を最初に作るときにしか作られないため。
 
 ## 確かめ
 

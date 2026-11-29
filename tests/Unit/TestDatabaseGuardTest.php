@@ -7,9 +7,7 @@ use Tests\TestCase;
 // 判定の関数だけを確かめる。アプリも DB も起こさない（本物の DB に触らない）。
 
 it('DB 名が _test で終われば止めない', function (string $database): void {
-    TestCase::ensureTestDatabase($database);
-
-    expect(true)->toBeTrue();
+    expect(fn () => TestCase::ensureTestDatabase($database))->not->toThrow(RuntimeException::class);
 })->with([
     'hirutasu_test',
     'x_test',

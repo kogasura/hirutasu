@@ -20,15 +20,6 @@ function destructiveCommandIsProhibited(string $command): bool
     return (bool) $property->getValue();
 }
 
-/**
- * アプリを本番の扱いにして、AppServiceProvider の boot をもう一度流す。
- */
-function bootAppServiceProviderAsProduction(): void
-{
-    app()->instance('env', 'production');
-    (new AppServiceProvider(app()))->boot();
-}
-
 afterEach(function (): void {
     // 静的な旗が次のテストに残らないように戻す
     DB::prohibitDestructiveCommands(false);
@@ -37,6 +28,23 @@ afterEach(function (): void {
 it('テストは MySQL の hirutasu_test で走る', function (): void {
     expect(DB::connection()->getDriverName())->toBe('mysql');
     expect(DB::scalar('SELECT DATABASE()'))->toBe('hirutasu_test');
+});
+
+it('DB_URL で _test でない DB を指すと、アプリを起こした所で止まる', function (): void {
+    // DB_URL があると、Laravel は DB_DATABASE ではなく URL の DB 名でつなぐ
+    $before = $_SERVER['DB_URL'] ?? null;
+    $_SERVER['DB_URL'] = 'mysql://hirutasu:hirutasu@db:3306/hirutasu';
+
+    try {
+        expect(fn () => $this->createApplication())
+            ->toThrow(RuntimeException::class, 'テストの DB 名が _test で終わっていません（hirutasu）');
+    } finally {
+        if ($before === null) {
+            unset($_SERVER['DB_URL']);
+        } else {
+            $_SERVER['DB_URL'] = $before;
+        }
+    }
 });
 
 it('接続のタイムゾーンは +00:00 で、サーバーの既定が +09:00 でも UTC で動く', function (): void {
@@ -66,19 +74,13 @@ it('本番でないときは DB を消すコマンドを止めない', function 
     }
 });
 
-it('本番では DB を消すコマンドの旗が立つ', function (): void {
-    bootAppServiceProviderAsProduction();
-
-    foreach ([WipeCommand::class, FreshCommand::class, ResetCommand::class, RefreshCommand::class, RollbackCommand::class] as $command) {
-        expect(destructiveCommandIsProhibited($command))->toBeTrue();
-    }
-});
-
 it('本番では :command が止まる', function (string $command): void {
-    bootAppServiceProviderAsProduction();
+    // アプリを本番の扱いにして、AppServiceProvider の boot をもう一度流す
+    app()->instance('env', 'production');
+    (new AppServiceProvider(app()))->boot();
 
     // --force を付けない。止める仕組みが壊れていても、本番の確認の問いで止まり、DB は消えない
     $this->artisan($command)
         ->expectsOutputToContain('This command is prohibited from running in this environment.')
         ->assertFailed();
-})->with(['db:wipe', 'migrate:fresh', 'migrate:reset']);
+})->with(['db:wipe', 'migrate:fresh', 'migrate:reset', 'migrate:refresh', 'migrate:rollback']);

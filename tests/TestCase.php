@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests;
 
-use Illuminate\Contracts\Config\Repository;
+use Illuminate\Database\DatabaseManager;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use RuntimeException;
@@ -15,19 +15,18 @@ abstract class TestCase extends BaseTestCase
      * アプリを起こした直後に、テストの DB 名を確かめる。
      * setUp の中で RefreshDatabase などのトレイトが動くより前に呼ばれるので、
      * ここで止めれば、手元や本番の DB を消すことはない。
+     * config の値ではなく、DB_URL を読み込んだ後の実際につなぐ DB 名で確かめる
+     * （DB_URL があると、Laravel はそちらの DB 名でつなぐため）。
+     * この時点では PDO はまだつながないので、DB には触らない。
      */
     public function createApplication(): Application
     {
         $app = parent::createApplication();
 
-        /** @var Repository $config */
-        $config = $app->make('config');
-        $default = $config->get('database.default');
-        $database = is_string($default)
-            ? $config->get("database.connections.{$default}.database")
-            : null;
+        /** @var DatabaseManager $db */
+        $db = $app->make('db');
 
-        self::ensureTestDatabase($database);
+        self::ensureTestDatabase($db->connection()->getDatabaseName());
 
         return $app;
     }
@@ -45,7 +44,7 @@ abstract class TestCase extends BaseTestCase
 
         throw new RuntimeException(
             "テストの DB 名が _test で終わっていません（{$shown}）。手元や本番の DB を消さないように止めました。"
-            .' phpunit.xml の DB_DATABASE と、config:cache が残っていないかを確かめてください。'
+            .' phpunit.xml の DB_DATABASE と、DB_URL が入っていないか、config:cache が残っていないかを確かめてください。'
         );
     }
 }

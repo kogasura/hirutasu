@@ -3,10 +3,7 @@
     "name": "hirutasu/hirutasu",
     "type": "project",
     "description": "昼タス: 工事の現場の QR から弁当を前払いで注文するサービス",
-    "keywords": [
-        "laravel",
-        "framework"
-    ],
+    "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {
         "php": "^8.5",
