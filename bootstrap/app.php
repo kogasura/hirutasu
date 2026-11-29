@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Http\Middleware\FailClosedThrottleRequests;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SetKitchenContext;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -33,7 +35,21 @@ return Application::configure(basePath: dirname(__DIR__))
         );
 
         // throttle は、回数を数えられないとき 503 で断る形に替える（fail-closed・config/hirutasu.php の rate_limits）。
-        $middleware->alias(['throttle' => FailClosedThrottleRequests::class]);
+        // kitchen.context は、オーナーの組の route で店の文脈を張る（設計書 §11-1）。auth:kitchen と組で付ける。
+        // alias は呼ぶたびに前の分を上書きするので、1 回にまとめる。
+        $middleware->alias([
+            'throttle' => FailClosedThrottleRequests::class,
+            'kitchen.context' => SetKitchenContext::class,
+        ]);
+
+        // 店の文脈は、ログインの確かめ（auth）の後、route のモデルの解決（SubstituteBindings）の前に張る（設計書 §11-2 の 1）。
+        // 先に解決すると、別の店の行を文脈の絞りなしで引いてしまう。
+        $middleware->appendToPriorityList(AuthenticatesRequests::class, SetKitchenContext::class);
+
+        // ログインしていない人の戻り先。/ops の組は運営者の、ほかは店のオーナーのログインへ。
+        $middleware->redirectGuestsTo(
+            static fn (Request $request): string => $request->is('ops', 'ops/*') ? '/ops/login' : '/kitchen/login',
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
