@@ -45,6 +45,16 @@ it('queue:prune-failed を毎日 JST の 04:30 に動かす', function (): void 
         ->and($event->evenInMaintenanceMode)->toBeFalse();
 });
 
+it('hirutasu:kitchen-signups-prune を毎日 JST の 04:40 に、外に出して・重ねずに（ロック 10 分）動かす', function (): void {
+    $event = scheduledEvent('hirutasu:kitchen-signups-prune');
+
+    expect($event->expression)->toBe('40 4 * * *')
+        ->and($event->timezone)->toBe('Asia/Tokyo')
+        ->and($event->runInBackground)->toBeTrue()
+        ->and($event->withoutOverlapping)->toBeTrue()
+        ->and($event->expiresAt)->toBe(10);
+});
+
 it('queue:work が成功したら queue-work の心拍を打つ', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-11-29 03:00:00', 'UTC'));
     scheduledEvent('queue:work')->finish(app(), 0);

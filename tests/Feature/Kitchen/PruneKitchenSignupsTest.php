@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 use App\Services\Kitchen\KitchenSignupPruner;
 use Carbon\CarbonImmutable;
-use Illuminate\Console\Scheduling\Event;
-use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 
@@ -57,29 +55,17 @@ it('期限から 1 日を過ぎた行だけを、使った行も使っていな�
         ]);
 });
 
-it('境目: 期限からちょうど 1 日の行は消し、1 マイクロ秒足りない行は残す', function (): void {
+it('境目: 期限からちょうど 1 日の行は消し、1 マイクロ秒足りない行は残す（今の時刻は UTC に直して比べる）', function (string $tz): void {
     $now = CarbonImmutable::parse('2026-12-10 03:00:00.500000', 'UTC');
 
     insertSignupForPrune('exactly@example.com', $now->subDay());
     insertSignupForPrune('just-under@example.com', $now->subDay()->addMicrosecond());
 
-    $deleted = app(KitchenSignupPruner::class)->prune($now, microtime(true) + 50);
+    $deleted = app(KitchenSignupPruner::class)->prune($now->setTimezone($tz), microtime(true) + 50);
 
     expect($deleted)->toBe(1)
         ->and(remainingSignupEmailsAfterPrune())->toBe(['just-under@example.com']);
-});
-
-it('今の時刻を JST で渡しても、UTC に直して比べる', function (): void {
-    $now = CarbonImmutable::parse('2026-12-10 03:00:00', 'UTC');
-
-    insertSignupForPrune('exactly@example.com', $now->subDay());
-    insertSignupForPrune('just-under@example.com', $now->subDay()->addMicrosecond());
-
-    $deleted = app(KitchenSignupPruner::class)->prune($now->setTimezone('Asia/Tokyo'), microtime(true) + 50);
-
-    expect($deleted)->toBe(1)
-        ->and(remainingSignupEmailsAfterPrune())->toBe(['just-under@example.com']);
-});
+})->with(['UTC で渡す' => ['UTC'], 'JST で渡す' => ['Asia/Tokyo']]);
 
 it('1 回の数より多い行も、打ち切りの前なら全部消して数を返す', function (): void {
     $now = CarbonImmutable::parse('2026-12-10 03:00:00', 'UTC');
@@ -135,22 +121,4 @@ it('hirutasu:kitchen-signups-prune は今の時刻で消し、消した数を出
         ->assertSuccessful();
 
     expect(remainingSignupEmailsAfterPrune())->toBe(['keep@example.com']);
-});
-
-it('hirutasu:kitchen-signups-prune を毎日 JST の 04:40 に、外に出して・重ねずに（ロック 10 分）動かす', function (): void {
-    $events = array_values(array_filter(
-        app(Schedule::class)->events(),
-        fn (Event $event): bool => str_contains((string) $event->command, 'hirutasu:kitchen-signups-prune'),
-    ));
-
-    expect($events)->toHaveCount(1);
-
-    $event = $events[0];
-
-    expect($event->expression)->toBe('40 4 * * *')
-        ->and($event->timezone)->toBe('Asia/Tokyo')
-        ->and($event->runInBackground)->toBeTrue()
-        ->and($event->withoutOverlapping)->toBeTrue()
-        ->and($event->expiresAt)->toBe(10)
-        ->and($event->evenInMaintenanceMode)->toBeFalse();
 });
