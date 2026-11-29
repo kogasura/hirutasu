@@ -100,7 +100,7 @@ final class JpHolidays
     /**
      * 表の最後の祝日の日（'Y-m-d'）。
      *
-     * 最後の祝日の日を返すだけ。受け持つのは、表の最後の年の 12 月末まで。
+     * 引ける範囲は年の単位で、最後の年の 12-31 まで。
      * 表示できる月かどうかの判定には使わない（inMonth の例外で判定する）。
      */
     public static function coveredUntil(): string
