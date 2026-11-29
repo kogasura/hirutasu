@@ -6,7 +6,8 @@ namespace App\Http\Requests\Ops;
 
 /**
  * メールのリンクからパスワードを決める（招待・再設定・設計書 §11-5 の 3・4）。
- * 通らなければ、リンクを開いた画面（前の GET）に戻す。パスワードの誤りなら、入れる欄を出し直す。
+ * 通らなければ、リンクを開いた画面（GET）に戻す（戻り先は LinkCheckRequest が route で決める）。
+ * パスワードの誤りなら、入れる欄を出し直す。
  */
 final class SetPasswordRequest extends LinkCheckRequest
 {

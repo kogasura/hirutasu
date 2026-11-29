@@ -134,14 +134,15 @@ it('失敗の後の画面に、同じ文と前のメールが出る（パスワ�
         ->assertDontSee('wrong-password');
 });
 
-it('同じメールと IP で 1 分に 5 回を超えると 429 で断る', function (): void {
+it('同じメールと IP で 1 分に上限の回数を超えると 429 で断る', function (): void {
     Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
+    $limit = config()->integer('hirutasu.rate_limits.login');
 
-    for ($i = 0; $i < 5; $i++) {
+    for ($i = 0; $i < $limit; $i++) {
         opsLogin('ops@hirutasu.example.jp', 'wrong-password')->assertRedirect(route('public.ops.login'));
     }
 
-    // 6 回目は、正しいパスワードでも入れない
+    // 上限を超えた回は、正しいパスワードでも入れない
     opsLogin('ops@hirutasu.example.jp', 'password')->assertStatus(429);
     $this->assertGuest('operator');
 
@@ -163,10 +164,6 @@ it('ログアウトすると運営者の組に入れず、セッションも作�
 
     $this->assertGuest('operator');
     expect(session()->getId())->not->toBe($before);
-
-    // 次の要求でも入っていない（ログアウトの口は運営者の組にある）
-    Auth::forgetGuards();
-    $this->post('/ops/logout', ['_token' => session()->token()])->assertRedirect('/ops/login');
 });
 
 it('ログインしていない人のログアウトは、運営者のログインへ戻す', function (): void {

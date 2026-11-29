@@ -2,11 +2,12 @@
 
 declare(strict_types=1);
 
-use App\Http\Requests\Ops\LinkCheckRequest;
+use App\Http\Controllers\Ops\LinkPage;
 use App\Mail\Ops\PasswordResetMail;
 use App\Models\Operator;
 use App\Support\StateWrites;
 use Illuminate\Auth\Passwords\PasswordBroker;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -45,30 +46,8 @@ function opsResetLinkTo(string $email): array
 
     /** @var PasswordResetMail $mail */
     $mail = $mails[0];
-    parse_str((string) parse_url($mail->resetUrl, PHP_URL_QUERY), $query);
-    $token = $query['token'] ?? null;
-    $address = $query['email'] ?? null;
-    assert(is_string($token) && is_string($address));
 
-    return ['url' => $mail->resetUrl, 'token' => $token, 'email' => $address];
-}
-
-/**
- * リンクを開いて（GET）から、token と email を POST する。
- *
- * @param  array{url: string, token: string, email: string}  $link
- * @param  array<string, string>  $extra
- */
-function opsResetPost(string $path, array $link, array $extra = []): TestResponse
-{
-    test()->get($link['url'])->assertOk();
-
-    return test()->post($path, [
-        '_token' => session()->token(),
-        'token' => $link['token'],
-        'email' => $link['email'],
-        ...$extra,
-    ]);
+    return opsLinkFromUrl($mail->resetUrl);
 }
 
 it('再設定の画面は、メールの欄と送るボタンだけ', function (): void {
@@ -134,8 +113,10 @@ it('メールの形が違えば、送らずに欄に出す', function (): void {
     Mail::assertNothingQueued();
 });
 
-it('同じメールの再設定は 1 時間に 3 回を超えると 429 で断る', function (): void {
-    for ($i = 0; $i < 3; $i++) {
+it('同じメールの再設定は 1 時間に上限の回数を超えると 429 で断る', function (): void {
+    $limit = config()->integer('hirutasu.rate_limits.password_email');
+
+    for ($i = 0; $i < $limit; $i++) {
         opsForgot('nobody@hirutasu.example.jp')->assertRedirect(route('public.ops.forgot'));
     }
 
@@ -157,7 +138,7 @@ it('リンクを開いた（GET）だけでは token を使わず、ボタンだ
     $this->get($link['url'])->assertOk();
     expect(DB::table('operator_password_reset_tokens')->count())->toBe(1);
 
-    opsResetPost('/ops/reset/check', $link)
+    opsLinkPost('/ops/reset/check', $link)
         ->assertOk()
         ->assertSee('name="password"', false)
         ->assertSee('action="'.route('public.ops.reset.store').'"', false);
@@ -183,7 +164,7 @@ it('だめな token・違うメールは、確かめのボタンで「使えま�
     opsForgot('ops@hirutasu.example.jp');
     $link = $tamper(opsResetLinkTo('ops@hirutasu.example.jp'));
 
-    opsResetPost('/ops/reset/check', $link)
+    opsLinkPost('/ops/reset/check', $link)
         ->assertOk()
         ->assertSee('このリンクは使えません')
         ->assertDontSee('name="password"', false);
@@ -197,8 +178,9 @@ it('token か email の欠けた確かめは、リンクの画面に戻して「
     opsForgot('ops@hirutasu.example.jp');
     $link = opsResetLinkTo('ops@hirutasu.example.jp');
 
-    opsResetPost('/ops/reset/check', [...$link, $missing => ''])
-        ->assertRedirectContains('/ops/reset?');
+    // 戻り先はリンクの画面。欠けた方は query に付けない
+    opsLinkPost('/ops/reset/check', [...$link, $missing => ''])
+        ->assertRedirect(route('public.ops.reset', array_diff_key(['token' => $link['token'], 'email' => $link['email']], [$missing => true])));
 
     $this->get($link['url'])
         ->assertOk()
@@ -212,7 +194,7 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
     opsForgot('ops@hirutasu.example.jp');
     $link = opsResetLinkTo('ops@hirutasu.example.jp');
 
-    opsResetPost('/ops/reset', $link, ['password' => 'new-password-1'])
+    opsLinkPost('/ops/reset', $link, ['password' => 'new-password-1'])
         ->assertRedirect(route('public.ops.login'))
         ->assertSessionHas('notice.text', 'パスワードを決めました');
 
@@ -237,39 +219,25 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
     $this->assertAuthenticatedAs($operator, 'operator');
 });
 
-it('同じ token は 2 回使えない', function (): void {
-    $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
-    opsForgot('ops@hirutasu.example.jp');
-    $link = opsResetLinkTo('ops@hirutasu.example.jp');
-
-    opsResetPost('/ops/reset', $link, ['password' => 'new-password-1'])->assertRedirect(route('public.ops.login'));
-
-    opsResetPost('/ops/reset', $link, ['password' => 'new-password-2'])
-        ->assertRedirect(route('public.ops.reset', ['token' => $link['token'], 'email' => $link['email']]));
-
-    expect(Hash::check('new-password-1', $operator->refresh()->password))->toBeTrue();
-
-    // 戻った画面は「使えません」
-    $this->get(route('public.ops.reset', ['token' => $link['token'], 'email' => $link['email']]))
-        ->assertOk()
-        ->assertSee('このリンクは使えません')
-        ->assertDontSee('name="password"', false);
-});
-
-it('だめな token・期限の切れた token・止めた人では決め直せない（:dataset）', function (Closure $spoil): void {
+it('だめな token・使った token・期限の切れた token・止めた人では決め直せない（:dataset）', function (Closure $spoil): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
     opsForgot('ops@hirutasu.example.jp');
     $link = $spoil(opsResetLinkTo('ops@hirutasu.example.jp'), $operator);
     $before = $operator->refresh()->password;
 
-    opsResetPost('/ops/reset', $link, ['password' => 'new-password-1'])
+    opsLinkPost('/ops/reset', $link, ['password' => 'new-password-2'])
         ->assertRedirect(route('public.ops.reset', ['token' => $link['token'], 'email' => $link['email']]))
-        ->assertSessionHasErrors(['token' => LinkCheckRequest::INVALID]);
+        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
 
     $this->assertGuest('operator');
     expect($operator->refresh()->password)->toBe($before);
 })->with([
     '違う token' => [fn (array $link): array => [...$link, 'token' => str_repeat('0', 64)]],
+    '1 回使った token' => [function (array $link): array {
+        opsLinkPost('/ops/reset', $link, ['password' => 'new-password-1'])->assertRedirect(route('public.ops.login'));
+
+        return $link;
+    }],
     '60 分を過ぎた' => [function (array $link): array {
         test()->travel(61)->minutes();
 
@@ -291,12 +259,32 @@ it('再設定の token があっても、招待しただけの人は再設定で
     $token = $broker->createToken($operator);
     $link = ['url' => route('public.ops.reset', ['token' => $token, 'email' => $operator->email]), 'token' => $token, 'email' => $operator->email];
 
-    opsResetPost('/ops/reset', $link, ['password' => 'new-password-1'])
-        ->assertSessionHasErrors(['token' => LinkCheckRequest::INVALID]);
+    opsLinkPost('/ops/reset', $link, ['password' => 'new-password-1'])
+        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
 
     $row = $operator->refresh();
     expect($row->password)->toBe($before)
         ->and($row->password_set_at)->toBeNull();
+});
+
+it('同じ token を同時に 2 回送ったとき、後の側は鍵を待つ間に token が消えていれば上書きしない', function (): void {
+    $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
+    opsForgot('ops@hirutasu.example.jp');
+    $link = opsResetLinkTo('ops@hirutasu.example.jp');
+    $before = $operator->refresh()->password;
+
+    // 運営者の行の鍵を取った直後に、先の側が使い終えて token を消した形にする
+    DB::listen(static function (QueryExecuted $query): void {
+        if (str_contains($query->sql, 'from `operators`') && str_contains($query->sql, 'for update')) {
+            DB::table('operator_password_reset_tokens')->delete();
+        }
+    });
+
+    opsLinkPost('/ops/reset', $link, ['password' => 'new-password-2'])
+        ->assertRedirect(route('public.ops.reset', ['token' => $link['token'], 'email' => $link['email']]))
+        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
+
+    expect($operator->refresh()->password)->toBe($before);
 });
 
 it('パスワードが短いと、token を残したままパスワードの欄に誤りを出す', function (): void {
@@ -305,9 +293,11 @@ it('パスワードが短いと、token を残したままパスワードの欄�
     $link = opsResetLinkTo('ops@hirutasu.example.jp');
     $before = $operator->refresh()->password;
 
-    // 戻り先はリンクを開いた画面（前の GET）
-    opsResetPost('/ops/reset', $link, ['password' => 'short'])
-        ->assertRedirectContains('/ops/reset?');
+    // パスワードの欄は、確かめ（POST /ops/reset/check）の返事の画面にある。
+    // ブラウザはその URL を Referer に付けるが、戻り先はリンクを開いた画面
+    $this->withHeader('Referer', url('/ops/reset/check'));
+    opsLinkPost('/ops/reset', $link, ['password' => 'short'])
+        ->assertRedirect(route('public.ops.reset', ['token' => $link['token'], 'email' => $link['email']]));
 
     expect($operator->refresh()->password)->toBe($before)
         ->and(DB::table('operator_password_reset_tokens')->count())->toBe(1);
