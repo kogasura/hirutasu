@@ -12,7 +12,7 @@ use RuntimeException;
 /**
  * 本番で起動するときに、設定がそろっているかを確かめる。
  * env() は使わず、config の値で見る。問題は env のキー名と理由だけで書き、値は出さない。
- * Resend・Stripe・ALERT_EMAIL・OPERATOR_NOTIFY_EMAIL は、最初のデプロイの時点で鍵が無いので今は見ない（メールの PR と M3 で足す）。
+ * Stripe は、最初のデプロイの時点で鍵が無いので今は見ない（M3 で足す）。
  */
 final class ProductionEnvCheck
 {
@@ -31,6 +31,27 @@ final class ProductionEnvCheck
         'cache.default' => ['CACHE_STORE', 'database'],
         'queue.default' => ['QUEUE_CONNECTION', 'database'],
         'logging.default' => ['LOG_CHANNEL', 'daily'],
+        'mail.default' => ['MAIL_MAILER', 'resend'],
+    ];
+
+    /**
+     * 空であってはならない物。config のキー => env のキー名。
+     *
+     * @var array<string, string>
+     */
+    private const array REQUIRED = [
+        'services.resend.key' => 'RESEND_API_KEY',
+        'mail.from.address' => 'MAIL_FROM_ADDRESS',
+    ];
+
+    /**
+     * メールアドレスの形でなければならない物。config のキー => env のキー名。
+     *
+     * @var array<string, string>
+     */
+    private const array EMAILS = [
+        'hirutasu.alert_email' => 'ALERT_EMAIL',
+        'hirutasu.operator_notify_email' => 'OPERATOR_NOTIFY_EMAIL',
     ];
 
     private const int LOG_DAILY_DAYS = 14;
@@ -68,6 +89,20 @@ final class ProductionEnvCheck
             if ($config->get($configKey) !== $expected) {
                 $shown = is_bool($expected) ? var_export($expected, true) : $expected; // true は 'true' と出す
                 $problems[] = "{$env} を {$shown} にしてください。";
+            }
+        }
+
+        foreach (self::REQUIRED as $configKey => $env) {
+            $value = $config->get($configKey);
+            if (! is_string($value) || $value === '') {
+                $problems[] = "{$env} が空です。";
+            }
+        }
+
+        foreach (self::EMAILS as $configKey => $env) {
+            $value = $config->get($configKey);
+            if (! is_string($value) || filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+                $problems[] = "{$env} をメールアドレスの形で書いてください。";
             }
         }
 

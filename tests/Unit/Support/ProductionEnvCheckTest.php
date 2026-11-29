@@ -63,6 +63,18 @@ it(':dataset なら、その 1 件だけが問題に出る', function (array $ov
     'HIRUTASU_LAUNCHED が文字列' => [['hirutasu.launched' => 'yes'], 'HIRUTASU_LAUNCHED'],
     'HIRUTASU_LAUNCHED が空文字' => [['hirutasu.launched' => ''], 'HIRUTASU_LAUNCHED'],
     'HIRUTASU_LAUNCHED が 1' => [['hirutasu.launched' => 1], 'HIRUTASU_LAUNCHED'],
+    'MAIL_MAILER が log' => [['mail.default' => 'log'], 'MAIL_MAILER'],
+    'MAIL_MAILER が無い' => [['mail.default' => null], 'MAIL_MAILER'],
+    'RESEND_API_KEY が空' => [['services.resend.key' => ''], 'RESEND_API_KEY'],
+    'RESEND_API_KEY が無い' => [['services.resend.key' => null], 'RESEND_API_KEY'],
+    'MAIL_FROM_ADDRESS が空' => [['mail.from.address' => ''], 'MAIL_FROM_ADDRESS'],
+    'MAIL_FROM_ADDRESS が無い' => [['mail.from.address' => null], 'MAIL_FROM_ADDRESS'],
+    'ALERT_EMAIL が無い' => [['hirutasu.alert_email' => null], 'ALERT_EMAIL'],
+    'ALERT_EMAIL が空' => [['hirutasu.alert_email' => ''], 'ALERT_EMAIL'],
+    'ALERT_EMAIL がメールの形でない' => [['hirutasu.alert_email' => 'alert.example.jp'], 'ALERT_EMAIL'],
+    'OPERATOR_NOTIFY_EMAIL が無い' => [['hirutasu.operator_notify_email' => null], 'OPERATOR_NOTIFY_EMAIL'],
+    'OPERATOR_NOTIFY_EMAIL が空' => [['hirutasu.operator_notify_email' => ''], 'OPERATOR_NOTIFY_EMAIL'],
+    'OPERATOR_NOTIFY_EMAIL がメールの形でない' => [['hirutasu.operator_notify_email' => 'operator@'], 'OPERATOR_NOTIFY_EMAIL'],
 ]);
 
 it('問題が 2 つ以上あれば、assertReady の例外 1 回に全部が入る', function (): void {
@@ -90,6 +102,8 @@ it('例外のメッセージに、鍵・APP_KEY・URL の値が入らない', fu
     $url = 'http://secret-host.example.jp';
     $domain = 'secret-domain.example.jp';
     $cookie = 'secret_cookie_name';
+    $resendKey = 'secret-resend-key-'.bin2hex(random_bytes(8));
+    $alertEmail = 'secret-alert-address';
 
     $config = productionConfig([
         'app.key' => $appKey,
@@ -98,6 +112,9 @@ it('例外のメッセージに、鍵・APP_KEY・URL の値が入らない', fu
         'hirutasu.pii.index_key' => $indexKey,
         'session.domain' => $domain,
         'session.cookie' => $cookie,
+        'mail.default' => 'log',
+        'services.resend.key' => $resendKey,
+        'hirutasu.alert_email' => $alertEmail,
     ]);
 
     try {
@@ -110,7 +127,9 @@ it('例外のメッセージに、鍵・APP_KEY・URL の値が入らない', fu
         expect($message)->toContain('PII_ENCRYPTION_KEY');
         expect($message)->toContain('SESSION_DOMAIN');
         expect($message)->toContain('SESSION_COOKIE');
-        foreach ([$appKey, $badPiiKey, $indexKey, $url, 'secret-host', $domain, $cookie] as $secret) {
+        expect($message)->toContain('MAIL_MAILER');
+        expect($message)->toContain('ALERT_EMAIL');
+        foreach ([$appKey, $badPiiKey, $indexKey, $url, 'secret-host', $domain, $cookie, $resendKey, $alertEmail] as $secret) {
             expect($message)->not->toContain($secret);
         }
     }
