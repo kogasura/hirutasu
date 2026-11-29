@@ -57,6 +57,10 @@ jobs:
       - name: デプロイのスクリプトの試験
         run: bash tests/deploy/test-deploy.sh
 
+      # 出さない窓（締切の前後 30 分）の待ち。sleep は偽物に差し替える
+      - name: デプロイの窓の試験
+        run: bash tests/deploy/test-deploy-window.sh
+
       # runner に shellcheck が無ければ、版を固定した入れ物で回す
       - name: デプロイのスクリプトの静的検査（shellcheck）
         run: |
