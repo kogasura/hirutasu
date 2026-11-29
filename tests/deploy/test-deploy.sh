@@ -5,6 +5,7 @@
 # 偽物の ssh は、受けたコマンドを記録して 0 を返す（FAKE_SSH_FAIL に当たるコマンドだけ FAKE_SSH_RC で落ちる。
 # FAKE_SSH_FAIL_NTH を渡すと、当たる N 回目から落ちる）。
 # storage/framework/down があるかの問いには、FAKE_SSH_DOWN=1 のときだけ 0（もう down）を返す。
+# storage/framework/deploying（上書きの途中の印）があるかの問いには、FAKE_SSH_DEPLOYING=1 のときだけ 0 を返す。
 # FAKE_SSH_EXEC に当たるコマンドは、手元の bash で本当に流す（待ちと初回の守りの中身を確かめるため）。
 # 偽物の ps は FAKE_PS_OUT を出す。FAKE_PS_FAIL_FROM を渡すと、その回から非 0 で落ちる。
 #
@@ -42,6 +43,9 @@ if [ -n "${FAKE_SSH_EXEC:-}" ] && [[ "$cmd" == *"$FAKE_SSH_EXEC"* ]]; then
     exit
 fi
 if [[ "$cmd" == "test -f "*"/storage/framework/down'" ]] && [ "${FAKE_SSH_DOWN:-0}" != 1 ]; then
+    exit 1
+fi
+if [[ "$cmd" == "test -f "*"/storage/framework/deploying'" ]] && [ "${FAKE_SSH_DEPLOYING:-0}" != 1 ]; then
     exit 1
 fi
 exit 0
@@ -107,7 +111,7 @@ set_env() {
     export DEPLOY_APP_DIR=/home/u/web/hirutasu
     export DEPLOY_PHP=/usr/local/php/8.5/bin/php
     export APP_URL=https://hirutasu.example.test
-    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_DOWN FAKE_SSH_EXEC FAKE_PS_OUT FAKE_PS_FAIL_FROM FAKE_CURL_BODY FAKE_CURL_CODE
+    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_PS_OUT FAKE_PS_FAIL_FROM FAKE_CURL_BODY FAKE_CURL_CODE
 }
 
 # run_deploy <引数…>: 出力を $OUT、終了コードを $RC に入れる。ssh の記録は毎回空にする
@@ -189,6 +193,7 @@ steps=(
     "artisan config:cache"
     "artisan queue:restart"
     "ps -u"
+    ">'/home/u/web/hirutasu/storage/framework/deploying'"
     "rsync -a --delete"
     "rm -f '/home/u/web/hirutasu'/bootstrap/cache/*.php"
     "artisan config:cache"
@@ -196,6 +201,7 @@ steps=(
     "artisan route:cache"
     "artisan view:cache"
     "artisan up"
+    "rm -f '/home/u/web/hirutasu/storage/framework/deploying'"
     "curl> https://hirutasu.example.test/health"
 )
 prev=0
@@ -242,6 +248,15 @@ args="$(head -n 1 "$SSH_ARGS_LOG")"
 for want in "-p 2222" "BatchMode=yes" "StrictHostKeyChecking=yes" "deploy-user@ssh.example.test"; do
     if grep -qF -- "$want" <<<"$args"; then ok; else ng "ssh の引数に $want が無い" "$args"; fi
 done
+
+# 印を上書きの直前に書き、up の後に消す
+log="$(cat "$SSH_LOG")"
+OUT="$log"
+n_mark="$(line_of ">'/home/u/web/hirutasu/storage/framework/deploying'")"
+n_rsync="$(line_of "rsync -a")"
+n_up="$(line_of "artisan up")"
+n_unmark="$(line_of "rm -f '/home/u/web/hirutasu/storage/framework/deploying'")"
+if [ "$n_mark" -gt 0 ] && [ "$n_rsync" -eq $((n_mark + 1)) ] && [ "$n_unmark" -gt "$n_up" ] && [ "$n_up" -gt "$n_rsync" ]; then ok; else ng "印を上書きの直前に書いていない・up の後に消していない" "$log"; fi
 
 # 鍵と known_hosts のファイルを渡したとき（鍵の中身は出力に出さない・パスだけを渡す）
 echo SECRET-KEY-BODY >"$TMP/key"
@@ -294,7 +309,7 @@ fail_at "ps -u"
 if [ "$RC" -ne 0 ] && did_up && ! grep -qF "rsync" "$SSH_LOG"; then ok; else ng "待ちきれないとき、上書きせずに up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 
 # 上書きの前の段で落ちたら up して非 0。一時フォルダも消す
-for step in "bootstrap/cache/config.php" "artisan config:cache" "artisan queue:restart"; do
+for step in "bootstrap/cache/config.php" "artisan config:cache" "artisan queue:restart" "storage/framework' && printf"; do
     fail_at "$step"
     if [ "$RC" -ne 0 ] && did_up && ! grep -qF "rsync" "$SSH_LOG"; then ok; else ng "上書きの前の「$step」で落ちたのに up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
     if release_removed; then ok; else ng "「$step」で落ちたとき、一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
@@ -354,6 +369,41 @@ if [ "$RC" -eq 0 ] && grep -qF "artisan up" "$SSH_LOG"; then ok; else ng "前か
 fail_at "storage/framework/down" 255
 if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "down かを確かめられないのに先へ進んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 
+# ── 上書きの途中の印 ───────────────────────────────────────────────
+mark_rm="rm -f '/home/u/web/hirutasu/storage/framework/deploying'"
+mark_write=">'/home/u/web/hirutasu/storage/framework/deploying'"
+# 印が無い回で上書きの前に落ちたら、印を書かずに up する
+fail_at "artisan queue:restart"
+if [ "$RC" -ne 0 ] && did_up && ! grep -qF "$mark_write" "$SSH_LOG"; then ok; else ng "印が無い回で上書きの前に落ちたのに、印を書いた・up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+# 印がある回は、上書きの前（送る・down・設定・待ち・印を書く）で落ちても up しない。手順を出す。
+# 印があって down のファイルが無い形（初めて置く途中で止まった次の回）もこれで見る
+for step in "tar -xzf -" "artisan down" "artisan config:cache" "artisan queue:restart" "ps -u" "$mark_write"; do
+    set_env
+    export FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="$step"
+    run_deploy "$ART"
+    if [ "$RC" -ne 0 ] && ! did_up && ! grep -qF "rsync" "$SSH_LOG" && ! grep -qF "$mark_rm" "$SSH_LOG" \
+        && grep -qF "上書きの途中で止まっていました" <<<"$OUT" && grep -qF "migrate:status" <<<"$OUT" && release_removed; then ok; else ng "印があるのに「$step」で落ちて up した・印を消した・手順を出していない（rc=$RC）" "$OUT"; fi
+done
+# 印がある回で上書きの後に落ちても、up せず印を残す
+set_env
+export FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="artisan migrate --force"
+run_deploy "$ART"
+if [ "$RC" -ne 0 ] && ! did_up && ! grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "印がある回で migrate が落ちて up した・印を消した（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+# 印があっても、上書きから最後まで通れば up して印を消す
+set_env
+export FAKE_SSH_DEPLOYING=1 FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+run_deploy "$ART"
+log="$(cat "$SSH_LOG")"
+if [ "$RC" -eq 0 ] && did_up && grep -qF "rsync -a" <<<"$log" && [ "$(grep -nF "$mark_rm" <<<"$log" | cut -d: -f1)" -gt "$(grep -nE "artisan up$" <<<"$log" | cut -d: -f1)" ]; then ok; else ng "印があるとき、最後まで通っても up しない・印を消さない（rc=$RC）" "$OUT"; fi
+# 上書きの後で落ちたら、印は消さない
+fail_at "rsync -a"
+if [ "$RC" -ne 0 ] && grep -qF "$mark_write" "$SSH_LOG" && ! grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "上書きで落ちたのに印を消した・書いていない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+# 印を消せなければ非 0（開けてはいる）
+fail_at "$mark_rm"
+if [ "$RC" -ne 0 ] && did_up && grep -qF "手で消してください" <<<"$OUT"; then ok; else ng "印を消せないのに 0 で抜けた（rc=$RC）" "$OUT"; fi
+# 印かを確かめる SSH が通らなければ、送る前に止める
+fail_at "storage/framework/deploying'" 255
+if [ "$RC" -ne 0 ] && ! grep -qF "tar -xzf -" "$SSH_LOG" && ! grep -qF "' artisan " "$SSH_LOG"; then ok; else ng "印かを確かめられないのに先へ進んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 # down の前（送る段）で落ちたら、down も up もしない
 fail_at "tar -xzf -"
 if [ "$RC" -ne 0 ] && ! grep -qF "' artisan " "$SSH_LOG"; then ok; else ng "送る段で落ちたのに artisan を呼んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi

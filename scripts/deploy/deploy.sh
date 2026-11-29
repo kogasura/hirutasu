@@ -19,13 +19,16 @@
 # 手順:
 #   成果物を一時フォルダに送る → down → config:cache（今の .env を読み直す）
 #   → queue:restart と待ち（最大 3 分・プロセスを確かめられなければ止める）
-#   → 上書き（.env と storage/ は除く）→ bootstrap/cache を消す → config:cache
-#   → migrate → route:cache・view:cache → up → /health の版を確かめる
+#   → 印を書く → 上書き（.env と storage/ は除く）→ bootstrap/cache を消す → config:cache
+#   → migrate → route:cache・view:cache → up → 印を消す → /health の版を確かめる
 # 初めて置くとき（artisan が無いとき）は、上書き先が空か .env・storage・public だけかを確かめ、
 # 上書きの後に down する。
 # 上書きの前（送る・待ち・queue:restart）で落ちたら、down のままなら up して非 0 で抜ける。
 # 上書きを始めた後で落ちたとき・流す前からメンテナンスだったときは up しない
 # （前と新しいコードが混ざった形や、新しいコードと半端な DB の組で開けない）。
+# 上書きの直前に印（storage/framework/deploying）を書き、up まで済んだら消す。
+# 始めに印があれば、前の回が上書きの途中で止まったと見て、どこで落ちても up しない
+# （初めて置く途中で止まると down のファイルが無いので、down の有無だけでは分からない）。
 # どこで落ちても、一時フォルダは消す。
 
 set -euo pipefail
@@ -102,6 +105,8 @@ fi
 
 app="${DEPLOY_APP_DIR%/}"
 release="${app}-release-${revision}"
+# 上書きの途中かの印。storage/ は上書きで消えない
+marker="$app/storage/framework/deploying"
 php="$DEPLOY_PHP"
 url="${APP_URL%/}"
 target="${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}"
@@ -154,6 +159,8 @@ artisan() {
 
 is_down=0
 was_down=0
+# 始めに印があったら 1。どこで落ちても up しない
+interrupted=0
 migrating=0
 # 上書き（rsync）を始めたら 1。ここから先で落ちたら up しない
 overwriting=0
@@ -175,6 +182,9 @@ on_exit() {
         elif [ "$overwriting" -eq 1 ]; then
             head="上書きを始めた後で落ちました。"
             why="前と新しいコードが混ざっているか、新しいコードと途中の DB の組の見込みがあり、自動では開けません。"
+        elif [ "$interrupted" -eq 1 ]; then
+            head="前の回が上書きの途中で止まっていました（印 $marker があります）。"
+            why="コードが前と新しいもので混ざっている見込みがあり、自動では開けません。"
         elif [ "$is_down" -eq 1 ] && [ "$was_down" -eq 1 ]; then
             head="流す前からメンテナンスでした（前の回が途中で落ちた見込み）。"
             why="新しいコードと途中の DB の組で開けないためです。"
@@ -183,7 +193,7 @@ on_exit() {
             if [ "$is_down" -eq 1 ]; then
                 echo "!! ${head}メンテナンスのまま（503）にしてあります。" >&2
             else
-                echo "!! ${head}まだメンテナンスに入っていません（初めて置く途中）。" >&2
+                echo "!! ${head}まだメンテナンスに入っていません。" >&2
             fi
             cat >&2 <<EOF
    $why
@@ -192,6 +202,7 @@ on_exit() {
       cd '$app' && '$php' artisan config:cache を流す。
    2. cd '$app' && '$php' artisan migrate:status で、どこまで当たったかを見る。
    3. 直した版でこのスクリプトをもう一度流す。migrate:rollback は本番では止めてあり、使えない。
+      印 $marker は、上書きから up まで通ると消える（手で消さない）。
    開けてよいと決めたときだけ、手で cd '$app' && '$php' artisan up を打つ。
 EOF
         elif [ "$is_down" -eq 1 ]; then
@@ -283,6 +294,22 @@ case "$rc" in
         ;;
 esac
 
+# 前の回が上書きの途中で止まっていないか（印があるか）。--dry-run では「無い」として進める
+rc=0
+remote "test -f '$marker'" || rc=$?
+[ "$dry_run" -eq 0 ] || rc=1
+case "$rc" in
+    0)
+        interrupted=1
+        echo "?? 前の回が上書きの途中で止まっています（印 $marker）。上書きからやり直し、途中で落ちても up しません。"
+        ;;
+    1) ;;
+    *)
+        echo "!! SSH で入れませんでした（終了コード $rc）。" >&2
+        exit 1
+        ;;
+esac
+
 say "3. 成果物を一時フォルダ $release に送ります。"
 release_made=1
 remote_in "rm -rf '$release' && mkdir -p '$release' && tar -xzf - -C '$release' && test -f '$release/REVISION'" <"$artifact"
@@ -336,6 +363,8 @@ else
 fi
 
 say "6. 上書きします（.env と storage/ は除く・消さない）。"
+# 上書きの途中で落ちても、次の回が分かるように先に印を書く
+remote "mkdir -p '$app/storage/framework' && printf '%s\\n' '$revision' >'$marker'"
 overwriting=1
 remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' '$release/' '$app/'"
 
@@ -361,6 +390,13 @@ say "9. メンテナンスを解きます。"
 artisan up
 is_down=0
 overwriting=0
+interrupted=0
+
+say "上書きの印を消します。"
+if ! remote "rm -f '$marker'"; then
+    echo "!! 印 $marker を消せませんでした。開けてはいますが、手で消してください（残すと次の回は落ちても up しません）。" >&2
+    exit 1
+fi
 
 remote "rm -rf '$release'"
 release_made=0
