@@ -28,14 +28,18 @@ parameters:
         -
             identifier: hirutasu.unscopedQuery
             path: tests/*
-        # 期限の切れた cache の行を消すコマンド（hirutasu:cache-prune）。cache の表は店の持ち物ではない。数を 1 に固める
+        # 期限の切れた cache の行を消すコマンド（hirutasu:cache-prune）。cache の表は店の持ち物ではない。
+        # 外す呼び出しを文と数で 1 つに固める（鎖の後ろの where・delete は、ルールが鎖の頭の 1 つにまとめる）
         -
             identifier: hirutasu.unscopedQuery
+            rawMessage: 'DB の facade の table は、決まった所でしか使えません。'
             path: routes/console.php
             count: 1
-        # 本番で DB を消すコマンドを止める設定（DB::prohibitDestructiveCommands）。DB には触らない
+        # 本番で DB を消すコマンドを止める設定（DB::prohibitDestructiveCommands）。DB には触らない。
+        # どこでも呼べる facade のメソッドには足さない（ほかの所から false で呼んで、止めを外せてしまうため）
         -
             identifier: hirutasu.unscopedQuery
+            rawMessage: 'DB の facade の prohibitDestructiveCommands は、決まった所でしか使えません。'
             path: app/Providers/AppServiceProvider.php
             count: 1
 

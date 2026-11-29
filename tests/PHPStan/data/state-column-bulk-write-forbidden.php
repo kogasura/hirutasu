@@ -43,4 +43,29 @@ final class BulkWrites
         // nullsafe の鎖の後ろ
         $site?->kitchens()->update(['status' => 'APPROVED']);
     }
+
+    public function instances(StatefulKitchen $kitchen, PlainSite $site, string $name): void
+    {
+        $site->kitchens()->rawUpdate(['status' => 'APPROVED']);
+        // モデルの実体の increment・decrement は saving を通らない
+        $kitchen->increment('quota');
+        $kitchen->incrementQuietly('quota');
+        $kitchen->incrementEach(['quota' => 1]);
+        $kitchen->incrementEachQuietly(['quota' => 1]);
+        $kitchen->decrement('quota');
+        $kitchen->decrementQuietly('quota');
+        $kitchen->decrementEach(['quota' => 1]);
+        $kitchen->decrementEachQuietly(['quota' => 1]);
+        // モデルの実体から Builder へ流れる insert
+        $kitchen->insert([]);
+        // 定数の文字列で決める名前
+        $method = 'update';
+        StatefulKitchen::query()->$method(['status' => 'APPROVED']);
+
+        // ここから下はエラーにしない
+        $site->increment('quota');
+        $kitchen->touch();
+        // 決められない名前は UnscopedQueryRule が止める
+        StatefulKitchen::query()->$name();
+    }
 }

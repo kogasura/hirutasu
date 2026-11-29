@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\RuleData;
 
+use App\Models\RuleData\PlainSite;
 use App\Models\User;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\DB as Database;
 
@@ -60,5 +64,71 @@ final class ForbiddenCalls
         DB::table(...);
         $this->connection->select(...);
         User::query()->toBase(...);
+    }
+
+    public function moreScopes(User $user, PlainSite $site): void
+    {
+        User::query()->withoutGlobalScopesExcept(['kitchen']);
+        $user->newModelQuery();
+        $user->newQueryForRestoration([1]);
+        $site->kitchens()->rawUpdate(['name' => 'x']);
+        User::fromQuery('select 1');
+        User::query()->fromQuery('select 1');
+    }
+
+    public function queryBuilder(Builder $query): void
+    {
+        $query->where('id', 1);
+        // 鎖は頭の 1 つだけ出す
+        $query->where('id', 1)->limit(1)->delete();
+        DB::table('users')->where('id', 1)->get();
+        User::query()->toBase()->update(['name' => 'x']);
+        new Builder($this->connection);
+        new Expression('1');
+        // Eloquent の Builder の where などは Eloquent の型なので出ない
+        User::query()->where('id', 1)->limit(1)->get();
+    }
+
+    public function dynamicNames(User $user, string $name): void
+    {
+        $method = 'toBase';
+        User::query()->$method();
+        $static = 'withoutGlobalScopes';
+        User::$static();
+        $either = $name === '' ? 'where' : 'getQuery';
+        User::query()->$either('id');
+        // 定数の文字列で、止めない名前なら出ない
+        $where = 'where';
+        User::query()->$where('id', 1);
+        // 決められない名前は、Eloquent・接続の型の受け手なら出す
+        User::query()->$name();
+        $user->$name();
+        User::$name();
+        $this->connection->$name();
+        DB::$name();
+        // ほかの型の受け手なら出ない
+        collect([1])->$name();
+    }
+
+    public function classStrings(): void
+    {
+        $facade = DB::class;
+        $facade::table('users');
+        $model = User::class;
+        $model::withoutGlobalScopes();
+    }
+}
+
+/**
+ * モデルの中の self:: と static:: も見る（final にすると Pint が static:: を self:: に直すので、final にしない）。
+ */
+class SelfCallingModel extends Model
+{
+    public function scopes(): void
+    {
+        self::withoutGlobalScopes();
+        static::withoutGlobalScope('kitchen');
+        static::query()->toBase();
+        $this->newModelQuery();
     }
 }

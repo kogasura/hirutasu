@@ -48,21 +48,44 @@ final class StateColumnBulkWriteRuleTest extends LarastanRuleTestCase
             42 => 'update',
             // nullsafe の鎖の後ろ
             44 => 'update',
+            49 => 'rawUpdate',
+            // 定数の文字列で決める名前
+            63 => 'update',
         ];
 
         foreach ($methods as $line => $method) {
             $expected[] = ['状態の列を持つ '.self::MODEL." は、Builder の {$method} で一括に書き換えられません。", $line, self::TIP];
         }
 
+        // モデルの実体の increment・decrement と、Builder へ流れる insert
+        $instanceMethods = [
+            51 => 'increment',
+            52 => 'incrementQuietly',
+            53 => 'incrementEach',
+            54 => 'incrementEachQuietly',
+            55 => 'decrement',
+            56 => 'decrementQuietly',
+            57 => 'decrementEach',
+            58 => 'decrementEachQuietly',
+            60 => 'insert',
+        ];
+
+        foreach ($instanceMethods as $line => $method) {
+            $expected[] = ['状態の列を持つ '.self::MODEL." は、モデルの {$method} で書き換えられません（saving を通りません）。", $line, self::TIP];
+        }
+
+        usort($expected, static fn (array $a, array $b): int => $a[1] <=> $b[1]);
+
         $this->analyse([
             __DIR__.'/data/state-column-bulk-write-forbidden.php',
         ], $expected);
     }
 
-    public function test_属性の付いたクラスでは出ない(): void
+    public function test_属性の付いた_services_と_support_のクラスでは出ない(): void
     {
         $this->analyse([
             __DIR__.'/data/state-column-bulk-write-allowed.php',
+            __DIR__.'/data/state-column-bulk-write-support.php',
         ], []);
     }
 }
