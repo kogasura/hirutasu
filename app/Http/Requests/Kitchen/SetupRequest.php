@@ -21,8 +21,11 @@ final class SetupRequest extends FormRequest
     /** 店の名前とオーナーの氏名の長さ */
     private const int NAME_MAX = 50;
 
-    /** 改行と制御文字（行と段落の区切りの字も改行とみなす） */
-    private const string NO_CONTROL = '/[\p{Cc}\p{Zl}\p{Zp}]/u';
+    /**
+     * 改行と制御文字（行と段落の区切りの字も改行とみなす）と、字の向きを変える字（U+202A〜U+202E・U+2066〜U+2069）。
+     * 絵文字をつなぐ ZWJ（U+200D）は通す。1 行の名前の共通の決まり。
+     */
+    private const string NO_CONTROL = '/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
 
     /** 電話の形が違うとき・空のときの字 */
     private const string PHONE_MESSAGE = '電話の番号を、市外局番から入れてください';

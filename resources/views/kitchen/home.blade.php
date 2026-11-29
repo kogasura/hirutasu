@@ -8,7 +8,7 @@
 
 @section('title', 'ホーム')
 @section('heading', 'ホーム')
-@if ($shopName !== '')
+@if ($shopName !== null)
     @section('shopname', $shopName)
 @endif
 

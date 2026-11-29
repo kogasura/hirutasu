@@ -83,10 +83,19 @@ it('下のナビの 1 番目はホームで、ホームにいる印が付く', f
     }
 });
 
-it('はじめの情報の画面でも下のナビを出し、ホームにいる印は付けない', function (): void {
-    $first = homeTestDom($this->actingAs(homeTestOwner(), 'kitchen')->get('/kitchen/setup'))
-        ->querySelector('nav.tabbar a');
+it('はじめの情報の画面には下のナビを出さない（登録の流れの途中）', function (): void {
+    $dom = homeTestDom($this->actingAs(homeTestOwner(), 'kitchen')->get('/kitchen/setup')
+        ->assertSee('<h1>はじめの情報</h1>', false));
 
-    expect(trim((string) $first?->textContent))->toBe('ホーム')
-        ->and($first?->hasAttribute('aria-current'))->toBeFalse();
+    expect($dom->querySelector('nav.tabbar'))->toBeNull();
+});
+
+it('店の名前が空白だけなら、appbar に店の名前の添え字を出さない', function (): void {
+    $owner = homeTestOwner();
+    $owner->kitchen?->forceFill(['name' => '　'])->save();
+
+    $dom = homeTestDom($this->actingAs($owner->refresh(), 'kitchen')->get('/kitchen')
+        ->assertSee('はじめの情報がまだです'));
+
+    expect($dom->querySelector('.shopname'))->toBeNull();
 });

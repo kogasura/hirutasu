@@ -26,7 +26,8 @@ final class HomeController extends Controller
             && $account->owner_phone_enc !== null;
 
         return view('kitchen.home', [
-            'shopName' => $kitchen->name,
+            // 帯と同じ JpText::isBlank で決める（空白だけの名前は出さない）
+            'shopName' => JpText::isBlank($kitchen->name) ? null : $kitchen->name,
             'setupDone' => $setupDone,
         ]);
     }

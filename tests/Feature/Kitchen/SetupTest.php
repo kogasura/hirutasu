@@ -153,6 +153,11 @@ it('境目の値（50 字・254 字の宛先・10 桁と 11 桁の電話）は�
     '宛先が 254 字' => [['notify_email' => str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 58).'.jp']],
     '電話が 10 桁' => [['owner_phone' => '0312345678']],
     '電話が 11 桁' => [['owner_phone' => '09012345678']],
+    // 絵文字をつなぐ ZWJ（U+200D）は通す
+    '店の名前に ZWJ' => [['name' => "おんたけ\u{1F468}\u{200D}\u{1F373}弁当"]],
+    'お名前に ZWJ' => [['owner_name' => "木曽\u{1F469}\u{200D}\u{1F373}はな"]],
+    // 向きを変える字の範囲のすぐ外は通す
+    '店の名前に狭い空白（U+202F）' => [['name' => "おんたけ\u{202F}弁当"]],
 ]);
 
 it('保存すると監査に 1 行書き、metadata に PII を書かない', function (): void {
@@ -194,6 +199,10 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
     '店の名前に CR' => [['name' => "おんたけ\r弁当"], 'name'],
     '店の名前にタブ' => [['name' => "おんたけ\t弁当"], 'name'],
     '店の名前に行の区切りの字' => [['name' => "おんたけ\u{2028}弁当"], 'name'],
+    '店の名前に向きを変える字（U+202A）' => [['name' => "おんたけ\u{202A}弁当"], 'name'],
+    '店の名前に向きを変える字（U+202E）' => [['name' => "おんたけ\u{202E}弁当"], 'name'],
+    '店の名前に向きを変える字（U+2066）' => [['name' => "おんたけ\u{2066}弁当"], 'name'],
+    '店の名前に向きを変える字（U+2069）' => [['name' => "おんたけ\u{2069}弁当"], 'name'],
     '宛先が空' => [['notify_email' => ''], 'notify_email'],
     '宛先に @ が無い' => [['notify_email' => 'order.example.jp'], 'notify_email'],
     '宛先に @ の後が無い' => [['notify_email' => 'order@'], 'notify_email'],
@@ -205,6 +214,7 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
     'お名前が空' => [['owner_name' => ''], 'owner_name'],
     'お名前が 51 字' => [['owner_name' => str_repeat('名', 51)], 'owner_name'],
     'お名前に改行' => [['owner_name' => "木曽\nはな"], 'owner_name'],
+    'お名前に向きを変える字（U+202E）' => [['owner_name' => "木曽\u{202E}はな"], 'owner_name'],
     '電話が空' => [['owner_phone' => ''], 'owner_phone'],
     '電話が 0 で始まらない' => [['owner_phone' => '9012345678'], 'owner_phone'],
     '電話が 9 桁' => [['owner_phone' => '012345678'], 'owner_phone'],
