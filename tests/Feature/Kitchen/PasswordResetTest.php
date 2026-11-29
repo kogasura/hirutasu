@@ -58,14 +58,26 @@ function kitchenResetLinkTo(string $email): array
 }
 
 /**
+ * オーナーを作り、再設定のメールを頼んで、積まれたリンクを取り出す。
+ *
+ * @return array{account: KitchenAccount, link: array{url: string, token: string, email: string}}
+ */
+function kitchenResetIssued(TestCase $test, string $email = 'owner@hirutasu.example.jp'): array
+{
+    $account = KitchenAccount::factory()->create(['email' => $email]);
+    kitchenResetForgot($test, $email);
+
+    return ['account' => $account, 'link' => kitchenResetLinkTo($email)];
+}
+
+/**
  * リンクを開き、ボタンを押して確かめるところまで進める。
  *
  * @return TestResponse 確かめた POST の返事
  */
 function kitchenResetCheck(TestCase $test, string $token, string $email): TestResponse
 {
-    $query = http_build_query(['token' => $token, 'email' => $email], '', '&', PHP_QUERY_RFC3986);
-    $test->get('/kitchen/reset?'.$query)->assertOk();
+    $test->get(route('public.kitchen.reset', ['token' => $token, 'email' => $email]))->assertOk();
 
     return $test->post('/kitchen/reset/check', ['token' => $token, 'email' => $email]);
 }
@@ -113,26 +125,20 @@ it('いるときだけ PasswordResetMail を積み、URL に token と email が
         ->and(Hash::check($link['token'], (string) $row->token))->toBeTrue();
 });
 
-it('いないメールには何も積まず、token も作らない', function (): void {
-    kitchenResetForgot($this, 'nobody@hirutasu.example.jp');
-
-    Mail::assertNothingQueued();
-    expect(DB::table('password_reset_tokens')->count())->toBe(0);
-});
-
-it('止めたアカウントと消したアカウントには、同じ返事でメールを積まない', function (Closure $disable): void {
+it('いない・止めた・消したアカウントには、同じ返事でメールを積まず、token も作らない', function (string $email, Closure $prepare): void {
     $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
-    $disable($account);
+    $prepare($account);
 
-    kitchenResetForgot($this, 'owner@hirutasu.example.jp')
+    kitchenResetForgot($this, $email)
         ->assertRedirect(route('public.kitchen.forgot'))
         ->assertSessionHas('kitchen_forgot_sent', true);
 
     Mail::assertNothingQueued();
     expect(DB::table('password_reset_tokens')->count())->toBe(0);
 })->with([
-    '止めた' => [fn (KitchenAccount $account) => StateWrites::run(fn () => $account->forceFill(['disabled_at' => now()])->save())],
-    '消した' => [fn (KitchenAccount $account) => StateWrites::run(fn () => $account->delete())],
+    'いない' => ['nobody@hirutasu.example.jp', fn () => null],
+    '止めた' => ['owner@hirutasu.example.jp', fn (KitchenAccount $account) => kitchenDisable($account)],
+    '消した' => ['owner@hirutasu.example.jp', fn (KitchenAccount $account) => StateWrites::run(fn () => $account->delete())],
 ]);
 
 it('形の違うメールは、形の誤りで戻す', function (string $email): void {
@@ -149,13 +155,14 @@ it('形の違うメールは、形の誤りで戻す', function (string $email):
 ]);
 
 it('リンクを開いただけ（GET）では token を使わず、ボタンだけを出す', function (): void {
-    $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
-    kitchenResetForgot($this, 'owner@hirutasu.example.jp');
-    $link = kitchenResetLinkTo('owner@hirutasu.example.jp');
+    ['account' => $account, 'link' => $link] = kitchenResetIssued($this);
 
+    // ボタンの form は、リンクの token とメールを hidden で送る
     $this->get($link['url'])
         ->assertOk()
         ->assertSee('action="'.route('public.kitchen.reset.check').'"', false)
+        ->assertSee('name="token" value="'.e($link['token']).'"', false)
+        ->assertSee('name="email" value="'.e($link['email']).'"', false)
         ->assertSee('パスワードを決める')
         ->assertDontSee('name="password"', false);
 
@@ -168,11 +175,12 @@ it('リンクを開いただけ（GET）では token を使わず、ボタンだ
     expect($broker->tokenExists($account, $link['token']))->toBeTrue();
 });
 
-it('正しい token でパスワードを決め、ログインさせずに /kitchen/login へ戻し、新しいパスワードで入れる', function (): void {
-    $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+it('正しい token でパスワードを決め、ログインさせずに /kitchen/login へ戻し、新しいパスワードで入れる', function (string $email): void {
+    ['account' => $account, 'link' => $link] = kitchenResetIssued($this, $email);
     $rememberBefore = $account->remember_token;
-    kitchenResetForgot($this, 'owner@hirutasu.example.jp');
-    $link = kitchenResetLinkTo('owner@hirutasu.example.jp');
+
+    // リンクのメールは元のメールのまま（+ が空白に化けない）
+    expect($link['email'])->toBe($email);
 
     kitchenResetCheck($this, $link['token'], $link['email'])->assertRedirect(route('public.kitchen.reset'));
 
@@ -200,15 +208,16 @@ it('正しい token でパスワードを決め、ログインさせずに /kitc
     // ログインの画面に知らせが出て、新しいパスワードで入れる
     $this->get('/kitchen/login')->assertOk()->assertSee('パスワードを決めました');
     Auth::forgetGuards();
-    $this->post('/kitchen/login', ['email' => 'owner@hirutasu.example.jp', 'password' => 'new-password-123'])
+    $this->post('/kitchen/login', ['email' => $email, 'password' => 'new-password-123'])
         ->assertRedirect('/kitchen');
     $this->assertAuthenticatedAs($account, 'kitchen');
-});
+})->with([
+    'ふつうのメール' => ['owner@hirutasu.example.jp'],
+    '+ と大文字のメール' => ['Owner+A@hirutasu.example.jp'],
+]);
 
 it('短いパスワードはパスワードの画面へ戻し、token は使わない', function (): void {
-    KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
-    kitchenResetForgot($this, 'owner@hirutasu.example.jp');
-    $link = kitchenResetLinkTo('owner@hirutasu.example.jp');
+    ['link' => $link] = kitchenResetIssued($this);
     kitchenResetCheck($this, $link['token'], $link['email']);
     $this->get('/kitchen/reset')->assertOk();
 
@@ -227,14 +236,29 @@ it('短いパスワードはパスワードの画面へ戻し、token は使わ�
         ->assertSee('＊短すぎます。8 文字以上にしてください');
 });
 
-it('期限切れ・でたらめ・メール違いの token は、同じ文で断る', function (string $case): void {
-    $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+it('72 バイトを超えるパスワードは、字の数が 72 までの日本語でも断る（bcrypt が先を見ないため）', function (string $password): void {
+    ['account' => $account, 'link' => $link] = kitchenResetIssued($this);
     $passwordBefore = $account->password;
-    kitchenResetForgot($this, 'owner@hirutasu.example.jp');
-    $link = kitchenResetLinkTo('owner@hirutasu.example.jp');
+    kitchenResetCheck($this, $link['token'], $link['email']);
+    $this->get('/kitchen/reset')->assertOk();
+
+    $this->post('/kitchen/reset', ['password' => $password])
+        ->assertRedirect(route('public.kitchen.reset'))
+        ->assertSessionHasErrors(['password' => '長すぎます。半角で 72 文字までにしてください']);
+
+    expect(DB::table('password_reset_tokens')->count())->toBe(1)
+        ->and($account->refresh()->password)->toBe($passwordBefore);
+})->with([
+    '日本語 25 字（75 バイト）' => [str_repeat('あ', 25)],
+    '半角 73 字' => [str_repeat('a', 73)],
+]);
+
+it('期限切れ・でたらめ・メール違いの token と、止めたアカウントは、同じ文で断る', function (string $case): void {
+    ['account' => $account, 'link' => $link] = kitchenResetIssued($this);
+    $passwordBefore = $account->password;
 
     [$token, $email] = match ($case) {
-        'expired' => [$link['token'], $link['email']],
+        'expired', 'disabled' => [$link['token'], $link['email']],
         'random' => [str_repeat('a', 64), $link['email']],
         'other' => [$link['token'], 'nobody@hirutasu.example.jp'],
     };
@@ -242,6 +266,10 @@ it('期限切れ・でたらめ・メール違いの token は、同じ文で断
     if ($case === 'expired') {
         // 期限は 60 分（config/auth.php）
         $this->travel(61)->minutes();
+    }
+
+    if ($case === 'disabled') {
+        kitchenDisable($account);
     }
 
     kitchenResetCheck($this, $token, $email)
@@ -257,12 +285,10 @@ it('期限切れ・でたらめ・メール違いの token は、同じ文で断
         ->assertSessionHas('kitchen_reset_refused', KITCHEN_RESET_REFUSED);
 
     expect($account->refresh()->password)->toBe($passwordBefore);
-})->with(['期限切れ' => ['expired'], 'でたらめ' => ['random'], 'メール違い' => ['other']]);
+})->with(['期限切れ' => ['expired'], 'でたらめ' => ['random'], 'メール違い' => ['other'], '止めた' => ['disabled']]);
 
 it('一度使った token は、もう確かめられない', function (): void {
-    KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
-    kitchenResetForgot($this, 'owner@hirutasu.example.jp');
-    $link = kitchenResetLinkTo('owner@hirutasu.example.jp');
+    ['link' => $link] = kitchenResetIssued($this);
 
     kitchenResetCheck($this, $link['token'], $link['email']);
     $this->post('/kitchen/reset', ['password' => 'new-password-123'])->assertRedirect(route('public.kitchen.login'));
@@ -277,31 +303,17 @@ it('一度使った token は、もう確かめられない', function (): void 
 });
 
 it('確かめた後に止めたアカウントは、パスワードを決められない', function (): void {
-    $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+    ['account' => $account, 'link' => $link] = kitchenResetIssued($this);
     $passwordBefore = $account->password;
-    kitchenResetForgot($this, 'owner@hirutasu.example.jp');
-    $link = kitchenResetLinkTo('owner@hirutasu.example.jp');
     kitchenResetCheck($this, $link['token'], $link['email'])->assertRedirect(route('public.kitchen.reset'));
 
-    StateWrites::run(fn () => $account->forceFill(['disabled_at' => now()])->save());
+    kitchenDisable($account);
 
     $this->post('/kitchen/reset', ['password' => 'new-password-123'])
         ->assertRedirect(route('public.kitchen.forgot'))
         ->assertSessionHas('kitchen_reset_refused', KITCHEN_RESET_REFUSED);
 
     expect($account->refresh()->password)->toBe($passwordBefore);
-});
-
-it('止めたアカウントは、token があっても確かめられない', function (): void {
-    $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
-    kitchenResetForgot($this, 'owner@hirutasu.example.jp');
-    $link = kitchenResetLinkTo('owner@hirutasu.example.jp');
-
-    StateWrites::run(fn () => $account->forceFill(['disabled_at' => now()])->save());
-
-    kitchenResetCheck($this, $link['token'], $link['email'])
-        ->assertRedirect(route('public.kitchen.forgot'))
-        ->assertSessionHas('kitchen_reset_refused', KITCHEN_RESET_REFUSED);
 });
 
 it('リンクの無い GET と、形の違う確かめは、同じ文で断る', function (): void {

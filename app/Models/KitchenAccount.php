@@ -66,9 +66,6 @@ class KitchenAccount extends Authenticatable implements HasStateColumns
     /** PII の暗号文の列。null か暗号文だけを置く */
     private const array ENCRYPTED_COLUMNS = ['owner_name_enc', 'owner_phone_enc'];
 
-    /** 再設定のリンクの開く先。route は routes/public/kitchen-auth.php */
-    private const string RESET_PATH = '/kitchen/reset';
-
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';
 
@@ -90,14 +87,7 @@ class KitchenAccount extends Authenticatable implements HasStateColumns
      */
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
     {
-        $url = url(self::RESET_PATH).'?'.http_build_query(
-            ['token' => $token, 'email' => $this->email],
-            '',
-            '&',
-            PHP_QUERY_RFC3986,
-        );
-
-        Mail::to($this->email)->queue(new PasswordResetMail($url));
+        Mail::to($this->email)->queue(new PasswordResetMail(route('public.kitchen.reset', ['token' => $token, 'email' => $this->email])));
     }
 
     public function stateColumns(): array

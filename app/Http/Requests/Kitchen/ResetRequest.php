@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Kitchen;
 
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -12,6 +13,9 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 final class ResetRequest extends FormRequest
 {
+    /** bcrypt が見る長さ（バイト）。日本語は 1 字が 3 バイト */
+    private const int MAX_BYTES = 72;
+
     /** 誤りのときに戻す画面（パスワードの画面） */
     protected $redirectRoute = 'public.kitchen.reset';
 
@@ -21,13 +25,22 @@ final class ResetRequest extends FormRequest
     }
 
     /**
-     * @return array<string, list<string>>
+     * @return array<string, list<string|Closure>>
      */
     public function rules(): array
     {
-        // bcrypt は 72 バイトの先を見ないので、それより長いものは断る
+        // bcrypt は 72 バイトの先を見ないので、それより長いものは断る（max は字の数で数えるので、バイトで数える）
         return [
-            'password' => ['required', 'string', 'min:8', 'max:72'],
+            'password' => [
+                'required',
+                'string',
+                'min:8',
+                static function (string $attribute, mixed $value, Closure $fail): void {
+                    if (is_string($value) && strlen($value) > self::MAX_BYTES) {
+                        $fail('長すぎます。半角で 72 文字までにしてください');
+                    }
+                },
+            ],
         ];
     }
 
@@ -39,8 +52,8 @@ final class ResetRequest extends FormRequest
         return [
             'password.required' => 'パスワードを入れてください',
             'password.min' => '短すぎます。8 文字以上にしてください',
-            'password.max' => '長すぎます。72 文字までにしてください',
-            'password.*' => 'パスワードの形が違います',
+            // 長さの文は rules の closure が出す（'password.*' と書くと、その文を上書きする）
+            'password.string' => 'パスワードの形が違います',
         ];
     }
 

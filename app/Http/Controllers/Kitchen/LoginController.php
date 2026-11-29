@@ -23,9 +23,6 @@ final class LoginController extends Controller
     /** ログインの後に開く画面。route はまだ無いので字で書く */
     private const string HOME_PATH = '/kitchen';
 
-    /** 入れないときの文 */
-    private const string FAILED = 'メールかパスワードが違います';
-
     public function create(): View|RedirectResponse
     {
         if (Auth::guard('kitchen')->check()) {
@@ -44,7 +41,7 @@ final class LoginController extends Controller
 
         if (! $guard->attempt($credentials, $request->remember())) {
             return redirect()->route('public.kitchen.login')
-                ->withErrors(['email' => self::FAILED])
+                ->withErrors(['email' => LoginRequest::FAILED])
                 ->withInput($request->only('email', 'remember'));
         }
 

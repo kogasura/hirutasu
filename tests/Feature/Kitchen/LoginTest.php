@@ -133,7 +133,7 @@ it('止めたアカウントと消したアカウントは、正しいパスワ�
     $this->assertGuest('kitchen');
     expect(KitchenAccount::withTrashed()->findOrFail($account->id)->last_login_at)->toBeNull();
 })->with([
-    '止めた' => [fn (KitchenAccount $account) => StateWrites::run(fn () => $account->forceFill(['disabled_at' => now()])->save())],
+    '止めた' => [fn (KitchenAccount $account) => kitchenDisable($account)],
     '消した' => [fn (KitchenAccount $account) => StateWrites::run(fn () => $account->delete())],
 ]);
 

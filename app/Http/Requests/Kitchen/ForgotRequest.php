@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Kitchen;
 
-use App\Domain\Text\JpText;
+use App\Http\Requests\Kitchen\Concerns\TrimsEmail;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -13,6 +13,8 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 final class ForgotRequest extends FormRequest
 {
+    use TrimsEmail;
+
     /** 誤りのときに戻す画面 */
     protected $redirectRoute = 'public.kitchen.forgot';
 
@@ -41,19 +43,5 @@ final class ForgotRequest extends FormRequest
             'email.required' => 'メールを入れてください',
             'email.*' => 'メールの形が違います。@ のあとまで入れてください',
         ];
-    }
-
-    public function email(): string
-    {
-        return $this->string('email')->toString();
-    }
-
-    protected function prepareForValidation(): void
-    {
-        $email = $this->input('email');
-
-        if (is_string($email)) {
-            $this->merge(['email' => JpText::trim($email)]);
-        }
     }
 }

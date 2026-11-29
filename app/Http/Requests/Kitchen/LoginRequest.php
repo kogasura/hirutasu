@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Kitchen;
 
-use App\Domain\Text\JpText;
+use App\Http\Requests\Kitchen\Concerns\TrimsEmail;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -13,6 +13,11 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 final class LoginRequest extends FormRequest
 {
+    use TrimsEmail;
+
+    /** 入れないときの文（形の誤りも、パスワード違いも同じ） */
+    public const string FAILED = 'メールかパスワードが違います';
+
     /** 誤りのときに戻す画面 */
     protected $redirectRoute = 'public.kitchen.login';
 
@@ -40,16 +45,11 @@ final class LoginRequest extends FormRequest
     {
         return [
             'email.required' => 'メールを入れてください',
-            'email.*' => 'メールかパスワードが違います',
+            'email.*' => self::FAILED,
             'password.required' => 'パスワードを入れてください',
-            'password.*' => 'メールかパスワードが違います',
+            'password.*' => self::FAILED,
             'remember.*' => 'ログインしたままの選び方が違います',
         ];
-    }
-
-    public function email(): string
-    {
-        return $this->string('email')->toString();
     }
 
     public function password(): string
@@ -60,14 +60,5 @@ final class LoginRequest extends FormRequest
     public function remember(): bool
     {
         return $this->boolean('remember');
-    }
-
-    protected function prepareForValidation(): void
-    {
-        $email = $this->input('email');
-
-        if (is_string($email)) {
-            $this->merge(['email' => JpText::trim($email)]);
-        }
     }
 }
