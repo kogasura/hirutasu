@@ -2,5 +2,26 @@
     弁当屋（kitchen）の画面の骨。見本 g-*.html の appbar の形。骨は layouts.guest と同じなので、それを使う。
     @section('title')・@section('heading') の見出し・@section('shopname') の店の名前・@section('content') の中身。
     戻るのある画面は @section('back_url') と @section('back_label') を足す（戻るの下に見出し）。
+
+    下のナビ（見本の 3 列の tabbar・D-41）は、オーナーの組の route（kitchen.*）でだけ出す。1 番目はホーム。
+    ほかの行き先は route があるときだけ出す（無い route へのリンクを置かない）。
 --}}
 @extends('layouts.guest')
+
+@section('body')
+    @parent
+    @if (request()->routeIs('kitchen.*'))
+        @php
+            $tabs = array_filter([
+                ['route' => 'kitchen.home', 'label' => 'ホーム', 'icon' => 'i-today'],
+                ['route' => 'kitchen.menu', 'label' => 'メニュー', 'icon' => 'i-menu'],
+                ['route' => 'kitchen.shop', 'label' => 'お店', 'icon' => 'i-store'],
+            ], fn (array $tab): bool => \Illuminate\Support\Facades\Route::has($tab['route']));
+        @endphp
+        <nav class="tabbar" aria-label="弁当屋のナビ">
+            @foreach ($tabs as $tab)
+                <a href="{{ route($tab['route']) }}" @if (request()->routeIs($tab['route'], $tab['route'].'.*')) aria-current="page" @endif><svg class="ico" aria-hidden="true"><use href="#{{ $tab['icon'] }}"/></svg>{{ $tab['label'] }}</a>
+            @endforeach
+        </nav>
+    @endif
+@endsection
