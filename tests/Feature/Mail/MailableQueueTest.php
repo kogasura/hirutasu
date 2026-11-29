@@ -52,7 +52,7 @@ it('キューのジョブは 3 回まで試し、60 秒あけ、10 秒で打ち�
 
     expect($job->tries)->toBe(3);
     expect($job->backoff())->toBe(60);
-    expect($job->timeout)->toBe(10);
+    expect($job->timeout)->toBe(15);
 });
 
 it('キューの表に、宛先と本文を平文で積まない', function (): void {

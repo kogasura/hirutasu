@@ -159,7 +159,7 @@ final class ProductionEnvCheck
             return true;
         }
 
-        foreach (['.example', '.test', '.invalid', '.localhost', '.example.com', '.example.jp'] as $suffix) {
+        foreach (['.example', '.test', '.invalid', '.localhost', '.example.com', '.example.net', '.example.org', '.example.jp'] as $suffix) {
             if (str_ends_with($domain, $suffix)) {
                 return true;
             }

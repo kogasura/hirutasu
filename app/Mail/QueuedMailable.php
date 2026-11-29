@@ -34,11 +34,11 @@ abstract class QueuedMailable extends Mailable implements ShouldBeEncrypted, Sho
     public $backoff = 60;
 
     /**
-     * 1 通を 10 秒で打ち切る。
-     * Laravel の resend の送り手は HTTP の打ち切りを設定で渡せない（中で素の Guzzle を作る）ので、
-     * ジョブの打ち切りで止める。ジョブの打ち切りは、worker の PHP に pcntl があるときだけ効く。
+     * ジョブの打ち切り（二重の守り）。1 通 10 秒の打ち切りは HTTP の側（ResendClientFactory）で掛ける。
+     * ジョブの打ち切りは、worker の PHP に pcntl があるときだけ効く。HTTP より長くして、
+     * 先に HTTP の例外を起こし、backoff の道で試し直させる。
      *
      * @var int
      */
-    public $timeout = 10;
+    public $timeout = 15;
 }

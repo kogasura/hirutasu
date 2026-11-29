@@ -34,3 +34,10 @@ it('resend の送り手は、10 秒で打ち切る Guzzle を使う', function (
     expect($config['timeout'])->toBe(ResendClientFactory::TIMEOUT_SECONDS)
         ->and($config['connect_timeout'])->toBe(ResendClientFactory::CONNECT_TIMEOUT_SECONDS);
 });
+
+it('Resend の鍵が空なら、黙って送り手を作らずに止める', function (): void {
+    config(['services.resend.key' => '']);
+
+    expect(fn () => Mail::mailer('resend')->getSymfonyTransport())
+        ->toThrow(InvalidArgumentException::class, 'RESEND_API_KEY が空です。');
+});
