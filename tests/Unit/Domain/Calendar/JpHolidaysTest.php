@@ -6,31 +6,21 @@ use App\Domain\Calendar\JpHolidays;
 
 // 祝日の表を確かめる。元の jp-holidays.ts の表は 35 件（2026-01-01 から 2027-11-23 まで）。
 
-it('表の祝日は、元の表と同じ 35 件', function (): void {
-    $all = [];
+it('表の祝日は、2026 年が 18 件、2027 年が 17 件（元の表と同じ 35 件）', function (): void {
+    $byYear = [];
     foreach ([2026, 2027] as $year) {
+        $byYear[$year] = [];
         foreach (range(1, 12) as $month) {
-            $all += JpHolidays::inMonth($year, $month);
+            $byYear[$year] += JpHolidays::inMonth($year, $month);
         }
     }
 
-    expect($all)->toHaveCount(35);
+    expect($byYear[2026])->toHaveCount(18);
+    expect($byYear[2027])->toHaveCount(17);
+
+    $all = $byYear[2026] + $byYear[2027];
     expect(array_key_first($all))->toBe('2026-01-01');
     expect(array_key_last($all))->toBe('2027-11-23');
-});
-
-it('年ごとの件数は 2026 年が 18 件、2027 年が 17 件', function (): void {
-    $count = static function (int $year): int {
-        $n = 0;
-        foreach (range(1, 12) as $month) {
-            $n += count(JpHolidays::inMonth($year, $month));
-        }
-
-        return $n;
-    };
-
-    expect($count(2026))->toBe(18);
-    expect($count(2027))->toBe(17);
 });
 
 it(':dataset は祝日で、名前も元の表と同じ', function (string $date, string $name): void {

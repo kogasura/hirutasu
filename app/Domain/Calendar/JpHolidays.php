@@ -57,12 +57,6 @@ final class JpHolidays
         '2027-11-23' => '勤労感謝の日',
     ];
 
-    /** 表が持つ最初の年。 */
-    private const FIRST_YEAR = 2026;
-
-    /** 表が持つ最後の年。翌年の分を足したら、ここも 1 つ進める。 */
-    private const LAST_YEAR = 2027;
-
     /**
      * その月の祝日を、日付の順に返す。土日に当たる祝日も入れる。
      *
@@ -75,14 +69,12 @@ final class JpHolidays
         self::assertCovered($year, $month);
 
         $prefix = sprintf('%04d-%02d-', $year, $month);
-        $holidays = array_filter(
+
+        return array_filter(
             self::HOLIDAYS,
             static fn (string $date): bool => str_starts_with($date, $prefix),
             ARRAY_FILTER_USE_KEY,
         );
-        ksort($holidays);
-
-        return $holidays;
     }
 
     /**
@@ -107,6 +99,9 @@ final class JpHolidays
 
     /**
      * 表の最後の祝日の日（'Y-m-d'）。
+     *
+     * 最後の祝日の日を返すだけ。受け持つのは、表の最後の年の 12 月末まで。
+     * 表示できる月かどうかの判定には使わない（inMonth の例外で判定する）。
      */
     public static function coveredUntil(): string
     {
@@ -122,9 +117,13 @@ final class JpHolidays
             throw new OutOfRangeException("月は 1 から 12 です: {$month}");
         }
 
-        if ($year < self::FIRST_YEAR || $year > self::LAST_YEAR) {
+        // 年の範囲は表の最初と最後の日から出す。表は日付の順に並べてある。
+        $firstYear = (int) substr(array_key_first(self::HOLIDAYS), 0, 4);
+        $lastYear = (int) substr(array_key_last(self::HOLIDAYS), 0, 4);
+
+        if ($year < $firstYear || $year > $lastYear) {
             throw new OutOfRangeException(
-                "祝日の表に {$year} 年はありません。表は ".self::FIRST_YEAR.' 年から '.self::LAST_YEAR.' 年までです。'
+                "祝日の表に {$year} 年はありません。表は {$firstYear} 年から {$lastYear} 年までです。"
             );
         }
     }
