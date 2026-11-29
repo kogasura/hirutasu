@@ -14,6 +14,7 @@ use LogicException;
  * 張るのはオーナーの組の middleware（SetKitchenContext）だけ。店の id を入力から取らない。
  *
  * #[Scoped] で登録する。キューの worker はジョブの前ごとに作り直す。
+ * sync の接続でも、ジョブは文脈の無い状態から始まる（KitchenContextInJobs）。
  * 要求の終わりには SetKitchenContext が捨てる（同じアプリで次の要求を受けても残さない）。
  */
 #[Scoped]

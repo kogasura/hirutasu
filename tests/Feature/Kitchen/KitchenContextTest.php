@@ -15,6 +15,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
@@ -62,7 +63,8 @@ final class KitchenContextTestRawItem extends Model
 }
 
 /**
- * キューで動かすテストのジョブ。account を渡すと文脈を張り、渡さないと文脈があるかを記録する。
+ * キューで動かすテストのジョブ。文脈があるかを記録する。account を渡すと、先に文脈を張る。
+ * fail なら、記録した後に落ちる。
  */
 final class KitchenContextTestJob implements ShouldQueue
 {
@@ -71,7 +73,7 @@ final class KitchenContextTestJob implements ShouldQueue
     /** @var list<array{label: string, has: bool}> */
     public static array $seen = [];
 
-    public function __construct(public string $label, public ?int $accountId = null) {}
+    public function __construct(public string $label, public ?int $accountId = null, public bool $fail = false) {}
 
     public function handle(KitchenContext $context): void
     {
@@ -80,6 +82,10 @@ final class KitchenContextTestJob implements ShouldQueue
         }
 
         self::$seen[] = ['label' => $this->label, 'has' => $context->has()];
+
+        if ($this->fail) {
+            throw new RuntimeException('テストのジョブが落ちました。');
+        }
     }
 }
 
@@ -136,6 +142,25 @@ beforeEach(function (): void {
             'has' => $context->has(),
             'id' => $context->id(),
         ]));
+        // 要求の中で sync のジョブを動かし、その後の文脈を返す。account を渡すと、ジョブの中でその店の文脈を張る
+        Route::get('/kitchen/__test/jobs', function (Request $request) {
+            $account = $request->query('account');
+            $job = new KitchenContextTestJob('要求の中のジョブ', is_string($account) ? (int) $account : null);
+
+            if ($request->query('via') === 'dispatch') {
+                dispatch($job);
+            } else {
+                dispatch_sync($job);
+            }
+
+            $context = app(KitchenContext::class);
+
+            return response()->json(['has' => $context->has(), 'id' => $context->id()]);
+        });
+        // 流す形の返事。本体は middleware を抜けた後に動く
+        Route::get('/kitchen/__test/stream', fn () => response()->stream(function (): void {
+            echo json_encode(['has' => app(KitchenContext::class)->has()]);
+        }));
     });
 
     // 書く順を逆にした route（優先の並びで auth:kitchen が先に動くかを見る）
@@ -266,6 +291,7 @@ describe('BelongsToKitchen', function (): void {
         '別の店の id（cast なし）' => [KitchenContextTestRawItem::class, fn (int $own, int $other): int => $other],
         '別の店の id の文字列（cast なし）' => [KitchenContextTestRawItem::class, fn (int $own, int $other): string => (string) $other],
         '数字の後ろに字（cast なし）' => [KitchenContextTestRawItem::class, fn (int $own, int $other): string => $other.'x'],
+        '文脈と同じ id の後ろに字' => [KitchenContextTestItem::class, fn (int $own, int $other): string => $own.'x'],
         '文脈と同じ id の後ろに字（cast なし）' => [KitchenContextTestRawItem::class, fn (int $own, int $other): string => $own.'x'],
     ]);
 
@@ -437,6 +463,53 @@ describe('文脈が残らない', function (): void {
             ->get('/kitchen/__test/context')
             ->assertOk()
             ->assertExactJson(['has' => true, 'id' => $this->ownerB->kitchen_id]);
+    });
+
+    it('流す形の返事の本体では、文脈が無い（店の持ち物は先に引いておく）', function (): void {
+        $response = $this->actingAs($this->ownerA, 'kitchen')
+            ->get('/kitchen/__test/stream')
+            ->assertOk();
+
+        expect($response->streamedContent())->toBe('{"has":false}');
+    });
+
+    it('要求の中の sync のジョブは、文脈の無い状態から始まり、終わると要求の文脈に戻る', function (string $via): void {
+        config(['queue.default' => 'sync']);
+        KitchenContextTestJob::$seen = [];
+
+        $this->actingAs($this->ownerA, 'kitchen')
+            ->get("/kitchen/__test/jobs?via={$via}")
+            ->assertOk()
+            ->assertExactJson(['has' => true, 'id' => $this->ownerA->kitchen_id]);
+
+        expect(KitchenContextTestJob::$seen)->toBe([['label' => '要求の中のジョブ', 'has' => false]]);
+        expect(app(KitchenContext::class)->has())->toBeFalse();
+    })->with([
+        'dispatchSync' => 'sync',
+        'sync の接続に dispatch' => 'dispatch',
+    ]);
+
+    it('要求の中の sync のジョブで別の店の文脈を張っても、要求の文脈は変わらない', function (): void {
+        KitchenContextTestJob::$seen = [];
+
+        $this->actingAs($this->ownerA, 'kitchen')
+            ->get("/kitchen/__test/jobs?account={$this->ownerB->id}")
+            ->assertOk()
+            ->assertExactJson(['has' => true, 'id' => $this->ownerA->kitchen_id]);
+
+        expect(KitchenContextTestJob::$seen)->toBe([['label' => '要求の中のジョブ', 'has' => true]]);
+        expect(DB::table('failed_jobs')->count())->toBe(0);
+    });
+
+    it('sync のジョブが落ちても、ジョブの中の文脈は残らず、前の文脈に戻る', function (): void {
+        KitchenContextTestJob::$seen = [];
+        app(KitchenContext::class)->set($this->ownerA);
+
+        expect(fn () => dispatch_sync(new KitchenContextTestJob('落ちるジョブ', $this->ownerB->id, fail: true)))
+            ->toThrow(RuntimeException::class, 'テストのジョブが落ちました。');
+
+        expect(KitchenContextTestJob::$seen)->toBe([['label' => '落ちるジョブ', 'has' => true]]);
+        expect(app(KitchenContext::class)->id())->toBe($this->ownerA->kitchen_id);
     });
 
     it('キューの worker で、前のジョブの文脈が次のジョブに残らない', function (): void {
