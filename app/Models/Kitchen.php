@@ -36,9 +36,6 @@ class Kitchen extends Model
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';
 
-    /** 状態の列は後の PR で守る。それまでも一括では埋めない */
-    protected $fillable = [];
-
     /**
      * @return array<string, string>
      */

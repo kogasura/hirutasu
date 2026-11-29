@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Models\KitchenAccount;
 use App\Models\Operator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -14,18 +13,21 @@ use Illuminate\Support\Facades\Route;
 
 uses(RefreshDatabase::class);
 
-/**
- * 2 つの guard で、誰がログインしているかを返す仮の route。
- */
-function guardsTestRoute(): void
-{
-    Route::middleware('web')->get('/__test/who', fn () => response()->json([
-        'kitchen' => Auth::guard('kitchen')->id(),
-        'operator' => Auth::guard('operator')->id(),
-    ]));
-}
+// [モデル, guard, ログインした id から期待する JSON を作る]
+$whoIsLoggedIn = [
+    'オーナー' => [KitchenAccount::class, 'kitchen', fn (int $id): array => ['kitchen' => $id, 'operator' => null]],
+    '運営者' => [Operator::class, 'operator', fn (int $id): array => ['kitchen' => null, 'operator' => $id]],
+];
 
-describe('guard', function (): void {
+describe('guard', function () use ($whoIsLoggedIn): void {
+    beforeEach(function (): void {
+        // 2 つの guard で、誰がログインしているかを返す仮の route
+        Route::middleware('web')->get('/__test/who', fn () => response()->json([
+            'kitchen' => Auth::guard('kitchen')->id(),
+            'operator' => Auth::guard('operator')->id(),
+        ]));
+    });
+
     it('既定の guard は kitchen', function (): void {
         expect(config('auth.defaults.guard'))->toBe('kitchen');
         expect(Auth::guard())->toBe(Auth::guard('kitchen'));
@@ -35,25 +37,34 @@ describe('guard', function (): void {
         expect(config('auth.providers.operators'))->toBe(['driver' => 'eloquent', 'model' => Operator::class]);
     });
 
-    it('オーナーで入っても、operator の guard はログインしていない', function (): void {
-        guardsTestRoute();
-        $owner = KitchenAccount::factory()->create();
+    it('本体の既定の web の guard と users の provider・broker は使えない', function (): void {
+        expect(array_keys(array_filter(config('auth.guards'))))->toBe(['kitchen', 'operator']);
+        expect(array_keys(array_filter(config('auth.providers'))))->toBe(['kitchen_accounts', 'operators']);
+        expect(array_keys(array_filter(config('auth.passwords'))))->toBe(['kitchen_accounts', 'operators', 'operator_invites']);
 
-        $this->actingAs($owner, 'kitchen')
-            ->get('/__test/who')
-            ->assertOk()
-            ->assertExactJson(['kitchen' => $owner->id, 'operator' => null]);
+        expect(fn () => Auth::guard('web'))->toThrow(InvalidArgumentException::class, 'Auth guard [web] is not defined.');
+        expect(fn () => Password::broker('users'))->toThrow(InvalidArgumentException::class);
     });
 
-    it('運営者で入っても、kitchen の guard はログインしていない', function (): void {
-        guardsTestRoute();
-        $operator = Operator::factory()->create();
+    it('片方の guard で入っても、もう片方はログインしていない', function (string $model, string $guard, Closure $expected): void {
+        /** @var KitchenAccount|Operator $user */
+        $user = $model::factory()->create();
 
-        $this->actingAs($operator, 'operator')
+        $this->actingAs($user, $guard)
             ->get('/__test/who')
             ->assertOk()
-            ->assertExactJson(['kitchen' => null, 'operator' => $operator->id]);
-    });
+            ->assertExactJson($expected($user->id));
+    })->with($whoIsLoggedIn);
+
+    it('セッションの片方の guard の鍵だけで、その guard にだけ入る', function (string $model, string $guard, Closure $expected): void {
+        /** @var KitchenAccount|Operator $user */
+        $user = $model::factory()->create();
+
+        $this->withSession([Auth::guard($guard)->getName() => $user->id])
+            ->get('/__test/who')
+            ->assertOk()
+            ->assertExactJson($expected($user->id));
+    })->with($whoIsLoggedIn);
 
     it('2 つの guard のセッションの鍵は違い、片方のログインはもう片方の鍵に入らない', function (): void {
         $owner = KitchenAccount::factory()->create();
@@ -86,26 +97,19 @@ describe('guard', function (): void {
 });
 
 describe('パスワード', function (): void {
-    it('オーナーのパスワードはハッシュで置き、そのパスワードで確かめられる', function (): void {
-        $owner = KitchenAccount::factory()->create(['email' => 'owner@example.jp', 'password' => 'correct-horse-1']);
+    it('パスワードはハッシュで置き、そのパスワードで確かめられる', function (string $model, string $table, string $guard): void {
+        /** @var KitchenAccount|Operator $user */
+        $user = $model::factory()->create(['email' => 'user@example.jp', 'password' => 'correct-horse-1']);
 
-        $stored = DB::table('kitchen_accounts')->where('id', $owner->id)->value('password');
+        $stored = DB::table($table)->where('id', $user->id)->value('password');
 
-        expect($stored)->not->toBe('correct-horse-1');
         expect(Hash::check('correct-horse-1', $stored))->toBeTrue();
-        expect(Auth::guard('kitchen')->validate(['email' => 'owner@example.jp', 'password' => 'correct-horse-1']))->toBeTrue();
-        expect(Auth::guard('kitchen')->validate(['email' => 'owner@example.jp', 'password' => 'wrong-horse-1']))->toBeFalse();
-    });
-
-    it('運営者のパスワードはハッシュで置き、そのパスワードで確かめられる', function (): void {
-        $operator = Operator::factory()->create(['email' => 'ops@example.jp', 'password' => 'correct-horse-2']);
-
-        $stored = DB::table('operators')->where('id', $operator->id)->value('password');
-
-        expect($stored)->not->toBe('correct-horse-2');
-        expect(Hash::check('correct-horse-2', $stored))->toBeTrue();
-        expect(Auth::guard('operator')->validate(['email' => 'ops@example.jp', 'password' => 'correct-horse-2']))->toBeTrue();
-    });
+        expect(Auth::guard($guard)->validate(['email' => 'user@example.jp', 'password' => 'correct-horse-1']))->toBeTrue();
+        expect(Auth::guard($guard)->validate(['email' => 'user@example.jp', 'password' => 'wrong-horse-1']))->toBeFalse();
+    })->with([
+        'オーナー' => [KitchenAccount::class, 'kitchen_accounts', 'kitchen'],
+        '運営者' => [Operator::class, 'operators', 'operator'],
+    ]);
 
     it('オーナーの guard は運営者の表を見ない（逆も同じ）', function (): void {
         Operator::factory()->create(['email' => 'ops@example.jp', 'password' => 'correct-horse-2']);
@@ -117,29 +121,23 @@ describe('パスワード', function (): void {
 });
 
 describe('emailTaken', function (): void {
-    it('オーナーのメールを、大小と前後の空白を見ずに見つける', function (string $input): void {
-        KitchenAccount::factory()->create(['email' => 'Owner@Example.jp']);
+    it('メールを、大小と前後の空白を見ずに見つけ、相手のロールでは見つけない', function (string $model, string $other, string $input): void {
+        /** @var class-string<KitchenAccount|Operator> $model */
+        /** @var class-string<KitchenAccount|Operator> $other */
+        $model::factory()->create(['email' => 'Taken@Example.jp']);
 
-        expect(KitchenAccount::emailTaken($input))->toBeTrue();
-        expect(Operator::emailTaken($input))->toBeFalse();
+        expect($model::emailTaken($input))->toBeTrue();
+        expect($other::emailTaken($input))->toBeFalse();
     })->with([
-        'そのまま' => 'Owner@Example.jp',
-        '小文字' => 'owner@example.jp',
-        '大文字' => 'OWNER@EXAMPLE.JP',
-        '前後の半角の空白' => '  owner@example.jp ',
-        '前後の全角の空白' => "\u{3000}owner@example.jp\u{3000}",
-        'ゼロ幅の字と改行' => "\u{200B}owner@example.jp\n",
-    ]);
-
-    it('運営者のメールを、大小と前後の空白を見ずに見つける', function (string $input): void {
-        Operator::factory()->create(['email' => 'Ops@Example.jp']);
-
-        expect(Operator::emailTaken($input))->toBeTrue();
-        expect(KitchenAccount::emailTaken($input))->toBeFalse();
-    })->with([
-        '小文字' => 'ops@example.jp',
-        '大文字' => 'OPS@EXAMPLE.JP',
-        '前後の空白' => "\t ops@example.jp\u{3000}",
+        'オーナー' => [KitchenAccount::class, Operator::class],
+        '運営者' => [Operator::class, KitchenAccount::class],
+    ])->with([
+        'そのまま' => 'Taken@Example.jp',
+        '小文字' => 'taken@example.jp',
+        '大文字' => 'TAKEN@EXAMPLE.JP',
+        '前後の半角の空白' => "\t taken@example.jp ",
+        '前後の全角の空白' => "\u{3000}taken@example.jp\u{3000}",
+        'ゼロ幅の字と改行' => "\u{200B}taken@example.jp\n",
     ]);
 
     it('soft delete したオーナーは数えない', function (): void {
@@ -173,8 +171,7 @@ describe('emailTaken', function (): void {
 describe('パスワードの broker', function (): void {
     it('3 つの broker は決めた表・期限で設定してある', function (): void {
         expect(config('auth.defaults.passwords'))->toBe('kitchen_accounts');
-        // Laravel は本体の既定（users の broker）を混ぜるので、決めた 3 つだけを見る
-        expect(Arr::only(config('auth.passwords'), ['kitchen_accounts', 'operators', 'operator_invites']))->toBe([
+        expect(array_filter(config('auth.passwords')))->toBe([
             'kitchen_accounts' => [
                 'provider' => 'kitchen_accounts',
                 'table' => 'password_reset_tokens',

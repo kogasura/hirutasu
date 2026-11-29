@@ -18,7 +18,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  * 店のオーナーのログイン（設計書 §10-3・§11-4）。guard は kitchen。1 ログインに店は 1 つ。
  * 氏名と電話は暗号文の列（owner_name_enc・owner_phone_enc）に置き、モデルの上では owner_name・owner_phone で読み書きする。
  * 生成列（active_kitchen_key・active_email_key）は DB が決める。読むだけで書かない。
- * 一括で埋められる列は無い。書くのは Service から forceFill で行う。
+ * 生成列は refresh() の後だけ正しい。判定に使わない。
+ * 一括で埋められる列は無い（kitchen_id・disabled_at・deleted_at も）。書くのは Service から forceFill で行う。
  *
  * @property int $id
  * @property int $kitchen_id
@@ -36,7 +37,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  * @property CarbonImmutable $updated_at
  * @property-read int|null $active_kitchen_key
  * @property-read string|null $active_email_key
- * @property-read Kitchen $kitchen
+ * @property-read Kitchen|null $kitchen
  */
 #[Hidden(['password', 'remember_token', 'owner_name_enc', 'owner_phone_enc'])]
 class KitchenAccount extends Authenticatable
@@ -50,18 +51,13 @@ class KitchenAccount extends Authenticatable
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';
 
-    /** kitchen_id・disabled_at・deleted_at を一括で埋めさせない（設計書 §10-3） */
-    protected $fillable = [];
-
     /**
      * 消していないオーナーに、このメールがあるか（同じメールで 2 つのロールを作らない・設計書 §4-2）。
-     * 大文字と小文字を区別しない。前後の空白は JpText::trim で落とす。
+     * 大小は列の照合順序（utf8mb4_unicode_ci）で区別しない。前後の空白は JpText::trim で落とす。
      */
     public static function emailTaken(string $email): bool
     {
-        return static::query()
-            ->whereRaw('LOWER(email) = ?', [mb_strtolower(JpText::trim($email))])
-            ->exists();
+        return static::query()->where('email', JpText::trim($email))->exists();
     }
 
     /**

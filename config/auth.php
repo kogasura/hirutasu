@@ -18,7 +18,10 @@ return [
         'passwords' => 'kitchen_accounts',
     ],
 
+    // Laravel は guards・providers・passwords に本体の既定（web・users）を混ぜる。null で上書きして、users の表で入る道を消す
     'guards' => [
+        'web' => null,
+
         'kitchen' => [
             'driver' => 'session',
             'provider' => 'kitchen_accounts',
@@ -31,6 +34,8 @@ return [
     ],
 
     'providers' => [
+        'users' => null,
+
         'kitchen_accounts' => [
             'driver' => 'eloquent',
             'model' => KitchenAccount::class,
@@ -47,6 +52,8 @@ return [
     | 運営者の招待は、再設定と別の broker にする（期限 72 時間・設計書 §10-3）。
     */
     'passwords' => [
+        'users' => null,
+
         'kitchen_accounts' => [
             'provider' => 'kitchen_accounts',
             'table' => 'password_reset_tokens',
@@ -68,6 +75,17 @@ return [
             'throttle' => 60,
         ],
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Password Confirmation Timeout
+    |--------------------------------------------------------------------------
+    |
+    | Here you may define the number of seconds before a password confirmation
+    | window expires and users are asked to re-enter their password via the
+    | confirmation screen. By default, the timeout lasts for three hours.
+    |
+    */
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 

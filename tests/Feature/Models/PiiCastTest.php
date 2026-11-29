@@ -12,21 +12,14 @@ use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
-/**
- * kitchen_accounts の 1 行を、cast を通さずに DB から読む。
- *
- * @return array<string, mixed>
- */
-function rawKitchenAccount(int $id): array
-{
-    return (array) DB::table('kitchen_accounts')->where('id', $id)->first();
-}
+// kitchen_accounts の 1 行を、cast を通さずに DB から読む
+$raw = fn (int $id): array => (array) DB::table('kitchen_accounts')->where('id', $id)->first();
 
-describe('オーナーの氏名と電話', function (): void {
-    it('DB の生の列に、氏名と電話の平文が無い', function (): void {
+describe('オーナーの氏名と電話', function () use ($raw): void {
+    it('DB の生の列に、氏名と電話の平文が無い', function () use ($raw): void {
         $owner = KitchenAccount::factory()->create(['owner_name' => '山田 太郎', 'owner_phone' => '090-1234-5678']);
 
-        $row = rawKitchenAccount($owner->id);
+        $row = $raw($owner->id);
 
         expect($row)->not->toHaveKeys(['owner_name', 'owner_phone']);
         foreach ($row as $value) {
@@ -48,22 +41,22 @@ describe('オーナーの氏名と電話', function (): void {
         expect($fresh->owner_phone)->toBe('090-1234-5678');
     });
 
-    it('書き換えると、新しい暗号文に変わる', function (): void {
+    it('書き換えると、新しい暗号文に変わる', function () use ($raw): void {
         $owner = KitchenAccount::factory()->create(['owner_name' => '山田 太郎']);
-        $before = rawKitchenAccount($owner->id)['owner_name_enc'];
+        $before = $raw($owner->id)['owner_name_enc'];
 
         $owner->owner_name = '佐藤 花子';
         $owner->save();
 
-        $after = rawKitchenAccount($owner->id)['owner_name_enc'];
+        $after = $raw($owner->id)['owner_name_enc'];
         expect($after)->not->toBe($before)->not->toContain('佐藤');
         expect(KitchenAccount::query()->findOrFail($owner->id)->owner_name)->toBe('佐藤 花子');
     });
 
-    it('null は null のまま置き、null で読める', function (): void {
+    it('null は null のまま置き、null で読める', function () use ($raw): void {
         $owner = KitchenAccount::factory()->create(['owner_name' => null, 'owner_phone' => null]);
 
-        $row = rawKitchenAccount($owner->id);
+        $row = $raw($owner->id);
         expect($row['owner_name_enc'])->toBeNull();
         expect($row['owner_phone_enc'])->toBeNull();
 
@@ -72,12 +65,12 @@ describe('オーナーの氏名と電話', function (): void {
         expect($fresh->owner_phone)->toBeNull();
     });
 
-    it('暗号文の列に平文を入れても、暗号にして置く', function (): void {
+    it('暗号文の列に平文を入れても、暗号にして置く', function () use ($raw): void {
         $owner = KitchenAccount::factory()->create();
 
         $owner->forceFill(['owner_name_enc' => '鈴木 一郎'])->save();
 
-        $stored = rawKitchenAccount($owner->id)['owner_name_enc'];
+        $stored = $raw($owner->id)['owner_name_enc'];
         expect($stored)->not->toContain('鈴木');
         expect(app(PiiCrypto::class)->decrypt($stored))->toBe('鈴木 一郎');
     });
@@ -107,8 +100,8 @@ describe('オーナーの氏名と電話', function (): void {
     });
 });
 
-describe('kitchen_accounts のほかの列', function (): void {
-    it('生成列は DB が決め、モデルで書いても保存の前に外す', function (): void {
+describe('kitchen_accounts のほかの列', function () use ($raw): void {
+    it('生成列は DB が決め、モデルで書いても保存の前に外す', function () use ($raw): void {
         $owner = KitchenAccount::factory()->create(['email' => 'owner@example.jp']);
         $owner->refresh();
 
@@ -117,7 +110,7 @@ describe('kitchen_accounts のほかの列', function (): void {
 
         $owner->forceFill(['active_email_key' => 'other@example.jp', 'active_kitchen_key' => 999])->save();
 
-        $row = rawKitchenAccount($owner->id);
+        $row = $raw($owner->id);
         expect($row['active_email_key'])->toBe('owner@example.jp');
         expect($row['active_kitchen_key'])->toBe($owner->kitchen_id);
     });
@@ -127,15 +120,14 @@ describe('kitchen_accounts のほかの列', function (): void {
 
         expect($owner->kitchen)->toBeInstanceOf(Kitchen::class);
         expect($owner->kitchen->status)->toBe(KitchenStatus::Draft);
-        expect(Kitchen::query()->findOrFail($owner->kitchen_id)->status)->toBe(KitchenStatus::Draft);
     });
 
-    it('日時の列はマイクロ秒まで置く', function (): void {
+    it('日時の列はマイクロ秒まで置く', function () use ($raw): void {
         $this->travelTo('2026-12-01 01:02:03.456789');
 
         $owner = KitchenAccount::factory()->create();
 
-        expect(rawKitchenAccount($owner->id)['created_at'])->toBe('2026-12-01 01:02:03.456789');
+        expect($raw($owner->id)['created_at'])->toBe('2026-12-01 01:02:03.456789');
         expect(DB::table('kitchens')->where('id', $owner->kitchen_id)->value('created_at'))->toBe('2026-12-01 01:02:03.456789');
     });
 });

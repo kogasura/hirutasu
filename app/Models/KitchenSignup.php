@@ -30,8 +30,6 @@ class KitchenSignup extends Model
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';
 
-    protected $fillable = [];
-
     /**
      * @return array<string, string>
      */
