@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * 登録のリンク（設計書 §10-3・§11-4）。登録で 1 行。使ったら used_at を立てる。
+ * token_hash は App\Support\Crypto\Tokens::hash で作った値。トークンそのものは置かない。
+ * 書き換えないので updated_at を持たない。一括で埋められる列は無い。
+ *
+ * @property int $id
+ * @property string $email
+ * @property string $token_hash
+ * @property string $consent_version
+ * @property CarbonImmutable $consent_at
+ * @property CarbonImmutable $expires_at
+ * @property CarbonImmutable|null $used_at
+ * @property CarbonImmutable $created_at
+ */
+#[Hidden(['token_hash'])]
+class KitchenSignup extends Model
+{
+    public const UPDATED_AT = null;
+
+    /** DATETIME(6) に書く形（マイクロ秒まで残す） */
+    protected $dateFormat = 'Y-m-d H:i:s.u';
+
+    protected $fillable = [];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'consent_at' => 'immutable_datetime',
+            'expires_at' => 'immutable_datetime',
+            'used_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+        ];
+    }
+}
