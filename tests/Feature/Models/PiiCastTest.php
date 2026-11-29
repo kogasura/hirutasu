@@ -7,6 +7,7 @@ use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Support\Crypto\PiiCrypto;
 use App\Support\Crypto\PiiDecryptFailed;
+use App\Support\StateWrites;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 
@@ -84,7 +85,8 @@ describe('オーナーの氏名と電話', function () use ($raw): void {
         $owner = KitchenAccount::factory()->make();
         $owner->forceFill(['owner_phone_enc' => '090-9999-0000']);
 
-        expect(fn () => $owner->save())->toThrow(LogicException::class, 'owner_phone_enc に暗号文でない値は置けません。');
+        // 新しい行は kitchen_id（状態の列）も書くので、印を立てて保存する
+        expect(fn () => StateWrites::run(fn () => $owner->save()))->toThrow(LogicException::class, 'owner_phone_enc に暗号文でない値は置けません。');
         expect(DB::table('kitchen_accounts')->count())->toBe(0);
     });
 
@@ -107,7 +109,7 @@ describe('オーナーの氏名と電話', function () use ($raw): void {
         expect(PiiCrypto::appearsEncrypted($owner->owner_name_enc))->toBeTrue();
         expect($owner->owner_name_enc)->not->toContain('鈴木');
 
-        $owner->save();
+        StateWrites::run(fn () => $owner->save());
         $fresh = KitchenAccount::query()->findOrFail($owner->id);
 
         expect($fresh->owner_name_enc)->toBe($raw($owner->id)['owner_name_enc']);

@@ -11,6 +11,7 @@ use App\Support\Mail\ResendClientFactory;
 use App\Support\ProductionEnvCheck;
 use App\Support\RateLimits;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Mail\Transport\ResendTransport;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -68,6 +69,9 @@ class AppServiceProvider extends ServiceProvider
         // 本番では DB を消す・巻き戻すコマンドを止める
         // （db:wipe・migrate:fresh・migrate:refresh・migrate:reset・migrate:rollback）。
         DB::prohibitDestructiveCommands($this->app->isProduction());
+
+        // 埋められない属性を fill に渡したら、黙って捨てずに例外にする（本番でも・設計書 §11-2 の 7）。
+        Model::preventSilentlyDiscardingAttributes();
 
         RateLimits::define();
 

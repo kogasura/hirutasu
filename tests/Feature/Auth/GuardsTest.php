@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\KitchenAccount;
 use App\Models\Operator;
+use App\Support\StateWrites;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -141,14 +142,16 @@ describe('emailTaken', function (): void {
     ]);
 
     it('soft delete したオーナーは数えない', function (): void {
-        KitchenAccount::factory()->create(['email' => 'gone@example.jp'])->delete();
+        $owner = KitchenAccount::factory()->create(['email' => 'gone@example.jp']);
+        StateWrites::run(fn () => $owner->delete());
 
         expect(KitchenAccount::withTrashed()->where('email', 'gone@example.jp')->exists())->toBeTrue();
         expect(KitchenAccount::emailTaken('gone@example.jp'))->toBeFalse();
     });
 
     it('止めた運営者は数える', function (): void {
-        Operator::factory()->create(['email' => 'off@example.jp'])->forceFill(['disabled_at' => now()])->save();
+        $operator = Operator::factory()->create(['email' => 'off@example.jp']);
+        StateWrites::run(fn () => $operator->forceFill(['disabled_at' => now()])->save());
 
         expect(Operator::emailTaken('off@example.jp'))->toBeTrue();
     });

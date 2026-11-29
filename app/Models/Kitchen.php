@@ -6,16 +6,20 @@ namespace App\Models;
 
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
+use App\Models\Concerns\GuardsStateColumns;
+use App\Models\Contracts\HasStateColumns;
 use Carbon\CarbonImmutable;
 use Database\Factories\KitchenFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder;
 
 /**
- * 店（設計書 §10-3・§5-3）。いまは認証に要る列だけを持つ。残りの列は後の PR で足す。
+ * 店（設計書 §10-3・§5-3・§6-2 K-3・K-7・K-9・§6-1 O-21）。
  * 行はオーナーがパスワードを決めたときに DRAFT で作る（§11-4）。
  * 一括で埋められる列は無い。書くのは Service から forceFill で行う。
+ * 状態の列（stateColumns）は StateWrites::run の中でしか書き換えられない（§11-2 の 7）。
  *
  * @property int $id
  * @property string $name
@@ -24,17 +28,52 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property CarbonImmutable|null $published_at
  * @property CarbonImmutable|null $suspended_at
  * @property string $notify_email
+ * @property int|null $prefecture
+ * @property string|null $address
+ * @property string|null $phone
+ * @property string|null $hours
+ * @property string|null $closed_days_text
+ * @property string|null $intro
+ * @property list<string>|null $notify_emails_cc
+ * @property int $business_weekdays
+ * @property int $image_quota
+ * @property string|null $permit_no
+ * @property CarbonImmutable|null $permit_expires_on
+ * @property string|null $agreement_version
+ * @property CarbonImmutable|null $agreement_signed_at
+ * @property CarbonImmutable|null $insurance_confirmed_at
  * @property CarbonImmutable|null $deleted_at
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
-class Kitchen extends Model
+class Kitchen extends Model implements HasStateColumns
 {
+    use GuardsStateColumns;
+
     /** @use HasFactory<KitchenFactory> */
     use HasFactory, SoftDeletes;
 
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';
+
+    public function stateColumns(): array
+    {
+        return ['status', 'approved_via', 'published_at', 'suspended_at', 'image_quota', 'deleted_at'];
+    }
+
+    /**
+     * 状態の列の一括の書き換えを、StateWrites::run の外で止める。
+     *
+     * @param  Builder  $query
+     * @return StateGuardedBuilder<self>
+     */
+    public function newEloquentBuilder($query): StateGuardedBuilder
+    {
+        /** @var StateGuardedBuilder<self> $builder */
+        $builder = new StateGuardedBuilder($query);
+
+        return $builder;
+    }
 
     /**
      * @return array<string, string>
@@ -46,6 +85,13 @@ class Kitchen extends Model
             'approved_via' => ApprovedVia::class,
             'published_at' => 'immutable_datetime',
             'suspended_at' => 'immutable_datetime',
+            'prefecture' => 'integer',
+            'notify_emails_cc' => 'array',
+            'business_weekdays' => 'integer',
+            'image_quota' => 'integer',
+            'permit_expires_on' => 'immutable_date',
+            'agreement_signed_at' => 'immutable_date',
+            'insurance_confirmed_at' => 'immutable_date',
             'deleted_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',

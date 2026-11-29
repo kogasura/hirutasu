@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Domain\Text\JpText;
+use App\Models\Concerns\GuardsStateColumns;
+use App\Models\Contracts\HasStateColumns;
 use Carbon\CarbonImmutable;
 use Database\Factories\OperatorFactory;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
 /**
  * 運営者（設計書 §10-3・§11-5）。guard は operator。
  * 招待の行は使えないパスワードで作り、パスワードを決めたときに password_set_at を立てる。
  * 一括で埋められる列は無い（disabled_at も）。書くのは Service から forceFill で行う。
+ * 状態の列（stateColumns）は StateWrites::run の中でしか書き換えられない（§11-2 の 7）。
  *
  * @property int $id
  * @property string $email
@@ -28,8 +32,10 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  * @property CarbonImmutable $updated_at
  */
 #[Hidden(['password', 'remember_token'])]
-class Operator extends Authenticatable
+class Operator extends Authenticatable implements HasStateColumns
 {
+    use GuardsStateColumns;
+
     /** @use HasFactory<OperatorFactory> */
     use HasFactory;
 
@@ -44,6 +50,25 @@ class Operator extends Authenticatable
     public static function emailTaken(string $email): bool
     {
         return static::query()->where('email', JpText::trim($email))->exists();
+    }
+
+    public function stateColumns(): array
+    {
+        return ['disabled_at'];
+    }
+
+    /**
+     * 状態の列の一括の書き換えを、StateWrites::run の外で止める。
+     *
+     * @param  Builder  $query
+     * @return StateGuardedBuilder<self>
+     */
+    public function newEloquentBuilder($query): StateGuardedBuilder
+    {
+        /** @var StateGuardedBuilder<self> $builder */
+        $builder = new StateGuardedBuilder($query);
+
+        return $builder;
     }
 
     /**

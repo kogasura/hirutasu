@@ -6,7 +6,9 @@ namespace Database\Factories;
 
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
+use App\Support\StateWrites;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -33,5 +35,15 @@ class KitchenAccountFactory extends Factory
             'consent_version' => '2026-12-01',
             'consent_at' => now(),
         ];
+    }
+
+    /**
+     * 状態の列（StateWrites）を書く印を立てて保存する。テストの道具なので、決まった所の外でも作れるようにする。
+     *
+     * @param  Collection<int, KitchenAccount>  $results
+     */
+    protected function store(Collection $results): void
+    {
+        StateWrites::run(fn () => parent::store($results));
     }
 }
