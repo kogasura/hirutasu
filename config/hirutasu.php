@@ -5,6 +5,40 @@ declare(strict_types=1);
 return [
 
     /*
+    | レート制限（1 分あたりの回数・設計書 §6-5）。名前は route の throttle:<名前> に書く。
+    | 名前の定義（キーの作り方）は AppServiceProvider の boot。値は Atlas の policies.ts から写した。
+    | トークンのキーは Tokens::hash の HMAC にしてから数える（生のトークンを cache に置かない）。
+    | 全部の名前を fail-closed にする: cache（database）に数えを書けないときは 503 で断る
+    | （App\Http\Middleware\FailClosedThrottleRequests）。cache が書けないときは DB が落ちていて、
+    | 通しても注文も写真も出せない。数えずに通すより、決済代行と DB を守るほうを取る。
+    */
+    'rate_limits' => [
+        // QR トークンごと（menu・create）。現場の全員が同じ QR を使う。
+        // 30 人が同じ 1 分に 5 回ずつ（150 回）の 8 倍にし、第三者の連打で全員が止まらないようにする。
+        'guest_qr' => 1200,
+
+        // 完了画面のトークン（注文 1 件）ごと（status・cancel）。
+        // 決済から戻った後の自動の読み直し（2 秒おきに 1 分で 30 回）を下回らない天井。
+        'guest_order' => 120,
+
+        // ログインしていない要求の IP ごと。ログインした要求には掛けない（user で数える）。
+        'anon_ip' => 300,
+
+        // ログインした要求のユーザーごと。同じ回線（NAT の後ろ）の人どうしで上限を取り合わない。
+        'user' => 600,
+
+        // 写真の配信の IP ごと。1 画面 50 品目を同じ 1 分に 10 人が開く（500 回）を上回る天井。
+        // 写真の数えは anon_ip と別なので、写真を読んでも注文の上限を食わない。
+        'menu_image_ip' => 600,
+
+        // 写真 1 枚（publicKey のハッシュ）ごと。写真を上げ直した直後に現場の 30 人が開く分の 2 倍。
+        'menu_image_key' => 60,
+
+        // 写真の配信の全体で 1 つ。DB から読む量の上限はこれで決まる（1 枚 1MB まで × 300 回＝300MB/分まで）。
+        'menu_image_global' => 300,
+    ],
+
+    /*
     | PII（呼び名・オーナーの氏名と電話）の暗号と、トークンのハッシュの鍵。
     | どちらも base64 の 32 byte。APP_KEY とも、互いとも別の値にする。
     | 鍵は App\Support\Crypto\PiiKeys が確かめる。
@@ -19,5 +53,12 @@ return [
     | 生の値のまま持つ（未設定は null）。本番の起動で bool かを確かめる。
     */
     'launched' => env('HIRUTASU_LAUNCHED'),
+
+    /*
+    | 運用アラートの宛先（App\Support\Alert）と、店の登録の知らせの宛先（設計書 §12-2）。
+    | 2 つは分ける。本番の起動でメールの形かを確かめる。
+    */
+    'alert_email' => env('ALERT_EMAIL'),
+    'operator_notify_email' => env('OPERATOR_NOTIFY_EMAIL'),
 
 ];

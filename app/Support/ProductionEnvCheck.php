@@ -12,7 +12,7 @@ use RuntimeException;
 /**
  * 本番で起動するときに、設定がそろっているかを確かめる。
  * env() は使わず、config の値で見る。問題は env のキー名と理由だけで書き、値は出さない。
- * Resend・Stripe・ALERT_EMAIL・OPERATOR_NOTIFY_EMAIL は、最初のデプロイの時点で鍵が無いので今は見ない（メールの PR と M3 で足す）。
+ * Stripe は、最初のデプロイの時点で鍵が無いので今は見ない（M3 で足す）。
  */
 final class ProductionEnvCheck
 {
@@ -31,6 +31,27 @@ final class ProductionEnvCheck
         'cache.default' => ['CACHE_STORE', 'database'],
         'queue.default' => ['QUEUE_CONNECTION', 'database'],
         'logging.default' => ['LOG_CHANNEL', 'daily'],
+        'mail.default' => ['MAIL_MAILER', 'resend'],
+    ];
+
+    /**
+     * 空であってはならない物。config のキー => env のキー名。
+     *
+     * @var array<string, string>
+     */
+    private const array REQUIRED = [
+        'services.resend.key' => 'RESEND_API_KEY',
+    ];
+
+    /**
+     * メールアドレスの形でなければならない物。config のキー => env のキー名。
+     *
+     * @var array<string, string>
+     */
+    private const array EMAILS = [
+        'mail.from.address' => 'MAIL_FROM_ADDRESS',
+        'hirutasu.alert_email' => 'ALERT_EMAIL',
+        'hirutasu.operator_notify_email' => 'OPERATOR_NOTIFY_EMAIL',
     ];
 
     private const int LOG_DAILY_DAYS = 14;
@@ -71,6 +92,23 @@ final class ProductionEnvCheck
             }
         }
 
+        foreach (self::REQUIRED as $configKey => $env) {
+            $value = $config->get($configKey);
+            if (! is_string($value) || $value === '') {
+                $problems[] = "{$env} が空です。";
+            }
+        }
+
+        foreach (self::EMAILS as $configKey => $env) {
+            $value = $config->get($configKey);
+            if (! is_string($value) || filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+                $problems[] = "{$env} をメールアドレスの形で書いてください。";
+            } elseif (self::isExampleDomain($value)) {
+                // .env.example の hello@example.com を写したままだと、Resend が断って全部のメールが落ちる。
+                $problems[] = "{$env} が例の住所（example.com など）のままです。";
+            }
+        }
+
         // __Host- の cookie は Domain を付けられない。
         $domain = $config->get('session.domain');
         if ($domain !== null && $domain !== '') {
@@ -108,5 +146,25 @@ final class ProductionEnvCheck
             '本番の設定が足りないので起動を止めました（'.count($problems).' 件）。'
             .PHP_EOL.'- '.implode(PHP_EOL.'- ', $problems)
         );
+    }
+
+    /**
+     * 例示や試験のためのドメイン（RFC 2606・RFC 6761）か。
+     */
+    private static function isExampleDomain(string $email): bool
+    {
+        $domain = strtolower(substr($email, (int) strrpos($email, '@') + 1));
+
+        if (in_array($domain, ['example.com', 'example.net', 'example.org', 'example.jp', 'localhost'], true)) {
+            return true;
+        }
+
+        foreach (['.example', '.test', '.invalid', '.localhost', '.example.com', '.example.net', '.example.org', '.example.jp'] as $suffix) {
+            if (str_ends_with($domain, $suffix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

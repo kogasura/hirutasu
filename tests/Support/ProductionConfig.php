@@ -33,6 +33,11 @@ final class ProductionConfig
             'logging.default' => 'daily',
             'logging.channels.daily.max_files' => 14,
             'hirutasu.launched' => false,
+            'mail.default' => 'resend',
+            'services.resend.key' => 'resend-test-key-not-secret',
+            'mail.from.address' => 'noreply@hirutasu.web7.tokyo',
+            'hirutasu.alert_email' => 'alert@hirutasu.web7.tokyo',
+            'hirutasu.operator_notify_email' => 'operator@hirutasu.web7.tokyo',
         ];
     }
 }
