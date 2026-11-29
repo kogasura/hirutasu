@@ -70,7 +70,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 
 - `main-branch-block.sh`: main の上の commit と push を止める。→ ブランチを作ってから commit する。
 - `destructive-restore-gate.sh`: `git stash`・`git add -A` / `--all` / `.`・未コミットの変更を消す復元を止める。→ ファイルを名指しで足す。消す前にユーザーに聞く。
-- `migration-gate.sh`: `database/migrations/` の下の Edit・Write・MultiEdit を止め、確認点を出す。→ 確認点を見て、ユーザーの承認を得てから Bash で書く。
+- `migration-gate.sh`: `database/migrations/` の下の Edit・Write・MultiEdit を止め、確認点を出す。→ 確認点を読んで守り、Bash で書く（このプロジェクトの migration はユーザーの承認が要らない・ユーザーの決定 2026-11-29。本番に当たるデプロイは別で聞く）。
 - `secret-scan-gate.sh`: commit と push の前に gitleaks（Docker）で秘密を探し、当たれば止める。Docker が動いていなくても止める。→ 秘密を抜く。Docker を起こす。誤検知は `.gitleaks.toml` で外す。
 - 試験: `bash .claude/hooks/test-<名前>.sh`（`test-secret-scan-gate.sh` は Docker が要る）。
 
