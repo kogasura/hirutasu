@@ -292,3 +292,40 @@ describe('埋められない属性', function (): void {
         expect(fn () => $model->fill(['name' => 'a', 'unknown' => 'b']))->toThrow(MassAssignmentException::class, 'unknown');
     });
 });
+
+describe('オーナーと運営者の、モデルの update・increment・touch', function () use ($raw): void {
+    it(':dataset のモデルの update は状態の列を一括代入では受けず、run の外なら断り、中では書ける', function (Closure $make, string $table, string $column) use ($raw): void {
+        $model = $make();
+        $before = $raw($table, $model->id);
+
+        expect(fn () => $model->update([$column => '2026-12-01 00:00:00']))->toThrow(MassAssignmentException::class);
+        expect(fn () => Model::unguarded(fn () => $model->update([$column => '2026-12-01 00:00:00'])))
+            ->toThrow(LogicException::class, "状態の列（{$column}）");
+        expect($raw($table, $model->id))->toBe($before);
+
+        StateWrites::run(fn () => Model::unguarded(fn () => $model->update([$column => CarbonImmutable::parse('2026-12-02 00:00:00')])));
+        expect($raw($table, $model->id)[$column])->toBe('2026-12-02 00:00:00.000000');
+    })->with([
+        'KitchenAccount' => [fn () => KitchenAccount::factory()->create(), 'kitchen_accounts', 'disabled_at'],
+        'Operator' => [fn () => Operator::factory()->create(), 'operators', 'disabled_at'],
+    ]);
+
+    it(':dataset のクエリビルダーの increment・touch は、run の外なら列によらず断る', function (Closure $make, string $table, string $class, string $column) use ($raw): void {
+        $model = $make();
+        $before = $raw($table, $model->id);
+        $name = class_basename($class);
+
+        expect(fn () => $class::query()->whereKey($model->id)->increment($column))
+            ->toThrow(LogicException::class, "状態の列を持つ {$name} は、決まった所の外で increment できません。");
+        expect(fn () => $class::query()->whereKey($model->id)->touch())
+            ->toThrow(LogicException::class, "状態の列を持つ {$name} は、決まった所の外で touch できません。");
+        expect($raw($table, $model->id))->toBe($before);
+
+        $this->travel(1)->minutes();
+        StateWrites::run(fn () => $class::query()->whereKey($model->id)->touch());
+        expect($raw($table, $model->id)['updated_at'])->not->toBe($before['updated_at']);
+    })->with([
+        'KitchenAccount' => [fn () => KitchenAccount::factory()->create(), 'kitchen_accounts', KitchenAccount::class, 'kitchen_id'],
+        'Operator' => [fn () => Operator::factory()->create(), 'operators', Operator::class, 'id'],
+    ]);
+});
