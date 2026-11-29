@@ -21,7 +21,7 @@
             'checkAction' => route('public.ops.welcome.check'),
             'storeAction' => route('public.ops.welcome.store'),
             'checkLabel' => '招待を受ける',
-            'passwordLabel' => 'パスワード（8 文字以上）',
+            'passwordLabel' => 'パスワード（12 文字以上）',
         ])
     @endif
 @endsection

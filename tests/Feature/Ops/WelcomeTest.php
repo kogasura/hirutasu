@@ -156,6 +156,12 @@ it('token が残っていても、もうパスワードを決めた人は決め�
     $link['operator']->forceFill(['password_set_at' => now()])->save();
     $before = $link['operator']->refresh()->password;
 
+    // 確かめの画面も、パスワードの欄を出さずに断る
+    opsLinkPost('/ops/welcome/check', $link)
+        ->assertOk()
+        ->assertSee('このリンクは使えません')
+        ->assertDontSee('name="password"', false);
+
     opsLinkPost('/ops/welcome', $link, ['password' => 'second-password'])
         ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
 
@@ -231,8 +237,37 @@ it('パスワードが短いと、token を残したままパスワードの欄�
     $this->get($link['url'])
         ->assertOk()
         ->assertSee('name="password"', false)
-        ->assertSee('短すぎます。8 文字以上にしてください。');
+        ->assertSee('短すぎます。12 文字以上にしてください。');
 });
+
+it('パスワードの長さは 12 文字から 72 バイトまで（bcrypt は 72 バイトより後ろを見ない）', function (string $password, ?string $error): void {
+    $link = opsInvite();
+    $before = $link['operator']->refresh()->password;
+
+    $response = opsLinkPost('/ops/welcome', $link, ['password' => $password]);
+
+    if ($error === null) {
+        $response->assertRedirect(route('public.ops.login'))->assertSessionHasNoErrors();
+        expect(Hash::check($password, $link['operator']->refresh()->password))->toBeTrue()
+            ->and(opsPasswordSetLogs())->toBe(1);
+
+        return;
+    }
+
+    $response->assertSessionHasErrors(['password' => $error]);
+    expect($link['operator']->refresh()->password)->toBe($before)
+        ->and($link['operator']->password_set_at)->toBeNull()
+        ->and(DB::table('operator_invites')->count())->toBe(1)
+        ->and(opsPasswordSetLogs())->toBe(0);
+})->with([
+    '半角 11 字' => [str_repeat('a', 11), '短すぎます。12 文字以上にしてください。'],
+    '半角 12 字' => [str_repeat('a', 12), null],
+    '半角 72 字' => [str_repeat('a', 72), null],
+    '半角 73 字' => [str_repeat('a', 73), 'パスワードは 72 バイト以内にしてください'],
+    '日本語 24 字（72 バイト）' => [str_repeat('あ', 24), null],
+    '日本語 25 字（75 バイト）' => [str_repeat('あ', 25), 'パスワードは 72 バイト以内にしてください'],
+    '日本語 30 字（90 バイト・字の数は 72 より少ない）' => [str_repeat('あ', 30), 'パスワードは 72 バイト以内にしてください'],
+]);
 
 it('監査を書けなければ、パスワードも token も元のまま', function (): void {
     $link = opsInvite();

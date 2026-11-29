@@ -49,10 +49,14 @@ final class OperatorPasswordSetup
         ];
     }
 
-    /** 招待のリンク（token と email）が今使えるか。token は使わない */
+    /** 招待のリンク（token と email）が今使えるか。もうパスワードを決めた人には使えない。token は使わない */
     public function inviteLinkValid(string $email, #[SensitiveParameter] string $token): bool
     {
-        return self::linkValid(self::INVITE_BROKER, ['email' => $email], $token);
+        return self::linkValid(self::INVITE_BROKER, [
+            'email' => $email,
+            /** @param Builder<Operator> $query */
+            static fn (Builder $query): Builder => $query->whereNull('password_set_at'),
+        ], $token);
     }
 
     /** 再設定のリンク（token と email）が今使えるか。token は使わない */

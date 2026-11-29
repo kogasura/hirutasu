@@ -18,7 +18,7 @@
             'checkAction' => route('public.ops.reset.check'),
             'storeAction' => route('public.ops.reset.store'),
             'checkLabel' => 'パスワードを決め直す',
-            'passwordLabel' => '新しいパスワード（8 文字以上）',
+            'passwordLabel' => '新しいパスワード（12 文字以上）',
         ])
     @endif
 @endsection
