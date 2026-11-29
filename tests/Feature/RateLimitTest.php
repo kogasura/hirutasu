@@ -258,7 +258,7 @@ it(':dataset は大小と前後の空白の違うメールを同じに数える'
 
     $this->post($url, ['email' => 'owner@example.jp'])->assertOk();
     $this->post($url, ['email' => $variant])->assertStatus(429);
-})->with(['login'])->with([
+})->with(['login', 'signup_email', 'password_email'])->with([
     '大文字' => 'OWNER@EXAMPLE.JP',
     '大小の混ざり' => 'Owner@Example.Jp',
     '前後の半角の空白' => "\t owner@example.jp ",
