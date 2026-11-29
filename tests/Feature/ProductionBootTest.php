@@ -44,7 +44,7 @@ it('.env の無い所の package:discover では、production の扱いでも bo
     expect($this->app->isProduction())->toBeTrue();
 });
 
-it('production の扱いで package:discover でない artisan のコマンドなら、boot で止まる', function (): void {
+it('production の扱いで、飛ばす一覧に無いコマンド（migrate）なら boot で止まる', function (): void {
     config(['app.debug' => true]);
     $this->app['env'] = 'production';
     $argvBefore = $_SERVER['argv'];
@@ -72,3 +72,13 @@ it('production の扱いでも、立て直しのコマンドでは boot で止�
 
     expect($this->app->isProduction())->toBeTrue();
 })->with(['up', 'down', 'config:clear', 'config:cache', 'cache:clear', 'optimize:clear', 'about']);
+
+it('本番で止めるときは、デバッグ画面を出さないように app.debug を切る', function (): void {
+    config(ProductionConfig::ready());
+    config(['app.debug' => true]);
+    $this->app['env'] = 'production';
+
+    expect(fn () => (new AppServiceProvider($this->app))->boot())
+        ->toThrow(RuntimeException::class, 'APP_DEBUG');
+    expect(config('app.debug'))->toBeFalse();
+});

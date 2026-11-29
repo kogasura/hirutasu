@@ -11,6 +11,7 @@ use App\Support\ProductionEnvCheck;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
+use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -50,7 +51,14 @@ class AppServiceProvider extends ServiceProvider
         // 本番だけ、設定がそろっていなければ起動を止める（手元とテストでは見ない）。
         // 飛ばすコマンドは UNCHECKED_COMMANDS。
         if ($this->app->isProduction() && ! $this->app->runningConsoleCommand(self::UNCHECKED_COMMANDS)) {
-            ProductionEnvCheck::assertReady($this->app->make('config'));
+            try {
+                ProductionEnvCheck::assertReady($this->app->make('config'));
+            } catch (RuntimeException $e) {
+                // APP_DEBUG=true のまま止めると、全部の要求にデバッグ画面（中の作り）が出る。止める前に切る。
+                $this->app->make('config')->set('app.debug', false);
+
+                throw $e;
+            }
         }
 
         // 本番では DB を消す・巻き戻すコマンドを止める
