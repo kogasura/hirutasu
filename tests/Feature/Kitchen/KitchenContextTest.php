@@ -11,6 +11,7 @@ use App\Models\Operator;
 use App\Models\Scopes\KitchenScope;
 use App\Support\Kitchen\KitchenContext;
 use App\Support\Kitchen\KitchenContextMissing;
+use App\Support\StateWrites;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Queue\Queueable;
@@ -97,11 +98,11 @@ function kitchenContextOwner(bool $suspended = false): KitchenAccount
     $kitchen = Kitchen::factory()->create();
 
     if ($suspended) {
-        $kitchen->forceFill([
+        StateWrites::run(fn () => $kitchen->forceFill([
             'status' => KitchenStatus::Suspended,
             'approved_via' => ApprovedVia::Auto,
             'suspended_at' => now(),
-        ])->save();
+        ])->save());
     }
 
     return KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
@@ -211,7 +212,7 @@ describe('KitchenContext', function (): void {
     });
 
     it('店を消したアカウントでは張れない', function (): void {
-        $this->ownerA->kitchen?->delete();
+        StateWrites::run(fn () => $this->ownerA->kitchen?->delete());
         $account = KitchenAccount::query()->findOrFail($this->ownerA->id);
 
         expect(fn () => app(KitchenContext::class)->set($account))
@@ -373,35 +374,38 @@ describe('SetKitchenContext', function (): void {
         expect(app(KitchenContext::class)->has())->toBeFalse();
     })->with([
         '止めたアカウント' => function (KitchenAccount $account): KitchenAccount {
-            $account->forceFill(['disabled_at' => now()])->save();
+            StateWrites::run(fn () => $account->forceFill(['disabled_at' => now()])->save());
 
             return $account;
         },
         '消したアカウント' => function (KitchenAccount $account): KitchenAccount {
-            $account->delete();
+            StateWrites::run(fn () => $account->delete());
 
             return $account;
         },
         '消した店（読み直したアカウント）' => function (KitchenAccount $account): KitchenAccount {
-            Kitchen::query()->findOrFail($account->kitchen_id)->delete();
+            StateWrites::run(fn () => Kitchen::query()->findOrFail($account->kitchen_id)->delete());
 
             return KitchenAccount::query()->findOrFail($account->id);
         },
         '消した店（店を読み込み済みのアカウント）' => function (KitchenAccount $account): KitchenAccount {
-            $account->kitchen?->delete();
+            StateWrites::run(fn () => $account->kitchen?->delete());
 
             return $account;
         },
     ]);
 
     it('止めたアカウントはセッションから入っても、ログアウトして /kitchen/login へ', function (): void {
-        $this->ownerA->forceFill(['disabled_at' => now()])->save();
+        StateWrites::run(fn () => $this->ownerA->forceFill(['disabled_at' => now()])->save());
         $key = auth()->guard('kitchen')->getName();
 
+        // 止めたアカウントは、ログインの provider（ActiveEloquentUserProvider）がもう引かない。
+        // そのため auth:kitchen がゲストとして /kitchen/login へ送り、この middleware までは来ない。
+        // セッションに残った id は provider が断るので使えず、次のログインでセッションごと作り直される。
         $this->withSession([$key => $this->ownerA->id])
             ->get('/kitchen/__test/items')
-            ->assertRedirect('/kitchen/login')
-            ->assertSessionMissing($key);
+            ->assertRedirect('/kitchen/login');
+        $this->assertGuest('kitchen');
     });
 
     it('middleware を書く順が逆でも、auth:kitchen の後に文脈が張られる', function (): void {
