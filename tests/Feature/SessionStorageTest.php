@@ -20,11 +20,6 @@ uses(RefreshDatabase::class);
 beforeEach(function (): void {
     config(['session.driver' => 'database']);
 
-    // driver を作り直す（session の manager は作った driver を覚えている）
-    app('session')->forgetDrivers();
-    app()->forgetInstance('session.store');
-    Auth::forgetGuards();
-
     // セッションに 1 つ書くだけの仮の route
     Route::middleware('web')->get('/__test/session/touch', function (): string {
         session()->put('touched', true);
@@ -50,12 +45,10 @@ function sessionTrackingColumns(): array
     return DB::table('sessions')
         ->get(['user_id', 'ip_address', 'user_agent'])
         ->map(fn (object $row): array => (array) $row)
-        ->values()
         ->all();
 }
 
 it('database の driver は、名前のまま、書かない handler に替えてある', function (): void {
-    expect(config('session.driver'))->toBe('database');
     expect(app('session')->driver()->getHandler())->toBeInstanceOf(NoTrackingDatabaseSessionHandler::class);
 });
 

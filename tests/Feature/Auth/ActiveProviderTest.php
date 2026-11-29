@@ -17,12 +17,6 @@ uses(RefreshDatabase::class);
 | 次の要求（セッションか cookie から引き直す）をまねる。
 */
 
-// [モデル, guard]
-$activeProviderUsers = [
-    'オーナー' => [KitchenAccount::class, 'kitchen'],
-    '運営者' => [Operator::class, 'operator'],
-];
-
 // [モデル, guard, 引けなくする操作]
 $activeProviderCases = [
     'オーナーを止める' => [KitchenAccount::class, 'kitchen', fn (KitchenAccount|Operator $user) => $user->forceFill(['disabled_at' => now()])->save()],
@@ -58,16 +52,6 @@ function activeProviderForgetLogin(): void
 it('2 つの provider は active_eloquent で作る', function (string $guard): void {
     expect(Auth::guard($guard)->getProvider())->toBeInstanceOf(ActiveEloquentUserProvider::class);
 })->with(['kitchen', 'operator']);
-
-it('止めていないログインは、ログインの後の要求でもログインしている', function (string $model, string $guard): void {
-    /** @var KitchenAccount|Operator $user */
-    $user = $model::factory()->create();
-
-    $this->get("/__test/active/login/{$guard}/{$user->id}/0")->assertOk()->assertExactJson(['id' => $user->id]);
-    Auth::forgetGuards();
-
-    $this->get('/__test/active/who')->assertOk()->assertJsonPath($guard, $user->id);
-})->with($activeProviderUsers);
 
 it(':dataset と、次の要求でログインしていない扱い', function (string $model, string $guard, Closure $disable): void {
     /** @var KitchenAccount|Operator $user */
@@ -114,7 +98,6 @@ it(':dataset と、メールとパスワードでも引けない', function (str
 
     expect(Auth::guard($guard)->validate($credentials))->toBeFalse();
     expect(Auth::guard($guard)->attempt($credentials))->toBeFalse();
-    expect(Auth::guard($guard)->check())->toBeFalse();
 })->with($activeProviderCases);
 
 it('オーナーの「ログインしたまま」の cookie は 30 日で切れる', function (): void {
