@@ -143,6 +143,7 @@ it('daily_menus の列・索引・外部キーは決めた形で、service_date 
     ]);
 
     expect(SchemaAssertions::indexes('daily_menus'))->toBe([
+        'daily_menus_kitchen_id_service_date_index' => [['kitchen_id', 'service_date'], false],
         'daily_menus_menu_item_id_kitchen_id_foreign' => [['menu_item_id', 'kitchen_id'], false],
         'daily_menus_menu_item_id_service_date_unique' => [['menu_item_id', 'service_date'], true],
         'primary' => [['id'], true],
@@ -370,6 +371,7 @@ it('migration は、途中で落ちて索引・外部キー・CHECK が無い表
         Schema::table('daily_menus', function ($table): void {
             $table->dropIndex('daily_menus_menu_item_id_kitchen_id_foreign');
             $table->dropUnique('daily_menus_menu_item_id_service_date_unique');
+            $table->dropIndex('daily_menus_kitchen_id_service_date_index');
         });
         Schema::table('kitchen_closures', function ($table): void {
             $table->dropUnique('kitchen_closures_kitchen_id_date_unique');

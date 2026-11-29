@@ -15,6 +15,7 @@ use App\Support\Kitchen\KitchenContextMissing;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 uses(RefreshDatabase::class);
 
@@ -40,6 +41,12 @@ beforeEach(function (): void {
     $this->closureA = KitchenClosure::factory()->create(['kitchen_id' => $this->kitchenA->id]);
     $this->closureB = KitchenClosure::factory()->create(['kitchen_id' => $this->kitchenB->id]);
 });
+
+// JST の日付の列を持つモデルと、日付のほかに書く値（beforeEach の後に作る）
+dataset('jst date columns', [
+    'DailyMenu の service_date' => [DailyMenu::class, 'service_date', fn (): array => ['menu_item_id' => $this->slotA->id, 'name' => '生姜焼き弁当']],
+    'KitchenClosure の date' => [KitchenClosure::class, 'date', fn (): array => []],
+]);
 
 // モデルと、店 A の行（beforeEach で作った物の名前）
 dataset('menu models', [
@@ -134,6 +141,28 @@ describe('店 A の文脈で', function (): void {
             ->and(JstDate::dateOf(KitchenClosure::query()->findOrFail($closure->id)->date))->toBe('2026-12-10');
     });
 
+    it(':dataset の日付は、UTC の時刻なら JST の日付にし、Y-m-d の字ならそのまま書く', function (string $class, string $column, array $row): void {
+        // UTC の 2026-12-10 15:00 は JST では次の日（2026-12-11 00:00）
+        $fromInstant = new $class;
+        $fromInstant->forceFill([...$row, $column => CarbonImmutable::parse('2026-12-10 15:00:00', 'UTC')])->save();
+        $fromString = new $class;
+        $fromString->forceFill([...$row, $column => '2026-12-10'])->save();
+
+        expect(DB::table($fromInstant->getTable())->where('id', $fromInstant->id)->value($column))->toBe('2026-12-11')
+            ->and(DB::table($fromString->getTable())->where('id', $fromString->id)->value($column))->toBe('2026-12-10');
+    })->with('jst date columns');
+
+    it('日替わりの枠を soft delete すると、日替わりの品名から枠を引くと null', function (): void {
+        MenuItem::query()->findOrFail($this->slotA->id)->delete();
+
+        expect(DailyMenu::query()->findOrFail($this->dailyA->id)->menuItem)->toBeNull();
+    });
+
+    it('写真と日替わりの品名から、品目を引ける', function (): void {
+        expect(MenuItemImage::query()->findOrFail($this->imageA->id)->menuItem?->id)->toBe($this->itemA->id)
+            ->and(DailyMenu::query()->findOrFail($this->dailyA->id)->menuItem?->id)->toBe($this->slotA->id);
+    });
+
     it('品目の日時の列は UTC で書く', function (): void {
         $item = MenuItem::query()->findOrFail($this->itemA->id);
         $item->forceFill(['deleted_at' => CarbonImmutable::parse('2026-12-10 00:00:00.123456', 'Asia/Tokyo')])->save();
@@ -141,6 +170,30 @@ describe('店 A の文脈で', function (): void {
         expect(DB::table('menu_items')->where('id', $item->id)->value('deleted_at'))->toBe('2026-12-09 15:00:00.123456');
     });
 });
+
+it('品目は作った直後から、既定の飲食料品・日替わりでない・休みでない・並びの 0 を持つ', function (): void {
+    $item = new MenuItem;
+
+    expect($item->tax_category)->toBe(TaxCategory::Reduced)
+        ->and($item->is_daily)->toBeFalse()
+        ->and($item->is_resting)->toBeFalse()
+        ->and($item->sort_order)->toBe(0);
+});
+
+it(':dataset の日付は、Y-m-d の字と時刻のほかを断る', function (string $class, string $column, mixed $value): void {
+    expect(fn () => (new $class)->forceFill([$column => $value]))->toThrow(InvalidArgumentException::class);
+})->with([
+    'DailyMenu の service_date' => [DailyMenu::class, 'service_date'],
+    'KitchenClosure の date' => [KitchenClosure::class, 'date'],
+])->with([
+    '月が 1 桁' => '2026-1-10',
+    '区切りが /' => '2026/12/10',
+    '無い日' => '2026-02-30',
+    '時刻つきの字' => '2026-12-10 00:00:00',
+    '空の字' => '',
+    '数' => 20261210,
+    'null' => null,
+]);
 
 it('写真の public_key は配列と JSON に出さない', function (): void {
     expect($this->imageA->public_key)->toBeString()

@@ -49,6 +49,18 @@ class MenuItem extends Model
     protected $fillable = [];
 
     /**
+     * 列の既定（DB の既定と同じ）。作った直後のインスタンスも null にしない。
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'tax_category' => 'REDUCED',
+        'is_daily' => false,
+        'is_resting' => false,
+        'sort_order' => 0,
+    ];
+
+    /**
      * 1 品目 1 枚の写真。
      *
      * @return HasOne<MenuItemImage, $this>
