@@ -16,13 +16,14 @@ final class UnscopedAccessAttributeRuleTest extends LarastanRuleTestCase
 {
     protected function getRule(): Rule
     {
-        return new UnscopedAccessAttributeRule;
+        return new UnscopedAccessAttributeRule(self::createReflectionProvider());
     }
 
     public function test_属性を_services_と_support_の外に付けるとエラー(): void
     {
         $this->analyse([__DIR__.'/data/unscoped-access-misplaced.php'], [
             ['UnscopedAccess を付けてよいのは、App\Services と App\Support のクラスだけです。', 13],
+            ['UnscopedAccess を付けてよいのは、App\Services と App\Support のクラスだけです。', 25],
         ]);
     }
 
@@ -31,6 +32,7 @@ final class UnscopedAccessAttributeRuleTest extends LarastanRuleTestCase
         $this->analyse([__DIR__.'/data/unscoped-access-empty-reason.php'], [
             ['UnscopedAccess の reason に、外してよい理由を書いてください。', 13],
             ['UnscopedAccess の reason に、外してよい理由を書いてください。', 25],
+            ['UnscopedAccess の reason に、外してよい理由を書いてください。', 37],
         ]);
     }
 

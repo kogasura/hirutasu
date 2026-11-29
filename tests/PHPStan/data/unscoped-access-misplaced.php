@@ -18,3 +18,15 @@ final class MisplacedAttribute
         DB::table('users');
     }
 }
+
+/**
+ * trait に付けた属性も同じく見る。
+ */
+#[UnscopedAccess(reason: '試験の見本。')]
+trait MisplacedAttributeTrait
+{
+    public function runInTrait(): void
+    {
+        DB::table('users');
+    }
+}

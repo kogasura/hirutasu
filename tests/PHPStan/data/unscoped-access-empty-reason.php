@@ -30,3 +30,15 @@ final class BlankReason
         DB::table('users');
     }
 }
+
+/**
+ * trait に付けた空の reason も同じく見る。
+ */
+#[UnscopedAccess(reason: '')]
+trait EmptyReasonTrait
+{
+    public function runInTrait(): void
+    {
+        DB::table('users');
+    }
+}
