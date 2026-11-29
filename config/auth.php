@@ -22,27 +22,31 @@ return [
     'guards' => [
         'web' => null,
 
+        // オーナーは「ログインしたまま」を使う。remember は、その cookie の期限（分）。30 日（60 × 24 × 30）
         'kitchen' => [
             'driver' => 'session',
             'provider' => 'kitchen_accounts',
+            'remember' => 43200,
         ],
 
+        // 運営者は「ログインしたまま」を使わない（ログインの画面に出さない）。だから remember を書かない
         'operator' => [
             'driver' => 'session',
             'provider' => 'operators',
         ],
     ],
 
+    // active_eloquent は、止めたログイン（disabled_at）と消したログインを引かない（App\Providers\AuthServiceProvider）
     'providers' => [
         'users' => null,
 
         'kitchen_accounts' => [
-            'driver' => 'eloquent',
+            'driver' => 'active_eloquent',
             'model' => KitchenAccount::class,
         ],
 
         'operators' => [
-            'driver' => 'eloquent',
+            'driver' => 'active_eloquent',
             'model' => Operator::class,
         ],
     ],

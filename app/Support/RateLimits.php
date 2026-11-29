@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Domain\Text\JpText;
 use App\Support\Crypto\Tokens;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Cache\RateLimiting\Unlimited;
@@ -16,9 +17,13 @@ use RuntimeException;
  * レート制限の名前を決める（route に throttle:<名前> で付ける）。
  * 回数は config/hirutasu.php の rate_limits。超えたら 429。
  * トークンは route の引数 {token} から取り、Tokens::hash の HMAC にしてから数える。
+ * メールは入力の email から取り、前後の空白を落として小文字にし、Tokens::hash の HMAC にしてから数える。
  */
 final class RateLimits
 {
+    /** ログインを見分ける guard（先に見る順） */
+    private const array GUARDS = ['kitchen', 'operator'];
+
     public static function define(): void
     {
         // QR トークンごと（menu・create）
@@ -29,19 +34,18 @@ final class RateLimits
         RateLimiter::for('guest_order', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('guest_order'))
             ->by(self::tokenKey($request)));
 
-        // ログインしていない要求の IP ごと。ログインした要求は数えない（user が数える）
-        RateLimiter::for('anon_ip', fn (Request $request): Limit|Unlimited => $request->user() !== null
+        // どちらの guard にもログインしていない要求の IP ごと。ログインした要求は数えない（user が数える）
+        RateLimiter::for('anon_ip', fn (Request $request): Limit|Unlimited => self::userKey($request) !== null
             ? Limit::none()
             : Limit::perMinute(self::rateLimit('anon_ip'))->by((string) $request->ip()));
 
-        // ログインした要求のユーザーごと。ログインしていない要求は数えない（anon_ip が数える）
-        // M1 で guard（kitchen・operator）を足したら、guard ごとに分けて数える形に直す
+        // ログインした要求の guard とユーザーごと。ログインしていない要求は数えない（anon_ip が数える）
         RateLimiter::for('user', function (Request $request): Limit|Unlimited {
-            $user = $request->user();
+            $key = self::userKey($request);
 
-            return $user === null
+            return $key === null
                 ? Limit::none()
-                : Limit::perMinute(self::rateLimit('user'))->by(self::userKey($user));
+                : Limit::perMinute(self::rateLimit('user'))->by($key);
         });
 
         // 写真の配信の IP ごと
@@ -54,10 +58,33 @@ final class RateLimits
 
         // 写真の配信の全体で 1 つ（キーは名前だけ）
         RateLimiter::for('menu_image_global', fn (): Limit => Limit::perMinute(self::rateLimit('menu_image_global')));
+
+        // ログイン（オーナー・運営者）のメールと IP の組ごと
+        RateLimiter::for('login', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('login'))
+            ->by(self::emailKey($request).'|'.$request->ip()));
+
+        // 登録の IP ごと（1 時間）
+        RateLimiter::for('signup_ip', fn (Request $request): Limit => Limit::perHour(self::rateLimit('signup_ip'))
+            ->by((string) $request->ip()));
+
+        // 登録のメールごと（1 時間）
+        RateLimiter::for('signup_email', fn (Request $request): Limit => Limit::perHour(self::rateLimit('signup_email'))
+            ->by(self::emailKey($request)));
+
+        // 登録の全体で 1 つ（1 時間・キーは名前だけ）
+        RateLimiter::for('signup_global', fn (): Limit => Limit::perHour(self::rateLimit('signup_global')));
+
+        // パスワードの再設定のメールごと（1 時間）
+        RateLimiter::for('password_email', fn (Request $request): Limit => Limit::perHour(self::rateLimit('password_email'))
+            ->by(self::emailKey($request)));
+
+        // パスワードの再設定の IP ごと（1 時間）
+        RateLimiter::for('password_ip', fn (Request $request): Limit => Limit::perHour(self::rateLimit('password_ip'))
+            ->by((string) $request->ip()));
     }
 
     /**
-     * 1 分あたりの回数。要求のたびに config から読む。
+     * その名前の回数（1 分か 1 時間あたり）。要求のたびに config から読む。
      */
     private static function rateLimit(string $name): int
     {
@@ -79,9 +106,36 @@ final class RateLimits
     }
 
     /**
-     * ログインした人のキー。違う種類のログイン（モデル）で id が重なっても混ぜない。
+     * 入力の email の HMAC。生のメールを cache に置かない。
+     * 前後の空白を JpText::trim で落とし、小文字にしてから作る（大小と空白の違いで数えを分けない）。
+     * email が無い・文字列でないときは空のメールとして数える（そういう要求どうしで 1 つの数えを分ける）。
      */
-    private static function userKey(Authenticatable $user): string
+    private static function emailKey(Request $request): string
+    {
+        $email = $request->input('email');
+        $normalized = is_string($email) ? mb_strtolower(JpText::trim($email), 'UTF-8') : '';
+
+        return app(Tokens::class)->hash($normalized);
+    }
+
+    /**
+     * ログインした人のキー（guard の名前と id）。どちらの guard にもログインしていなければ null。
+     * オーナーと運営者で id が重なっても混ぜない。
+     */
+    private static function userKey(Request $request): ?string
+    {
+        foreach (self::GUARDS as $guard) {
+            $user = $request->user($guard);
+
+            if ($user instanceof Authenticatable) {
+                return $guard.'|'.self::userId($user);
+            }
+        }
+
+        return null;
+    }
+
+    private static function userId(Authenticatable $user): string
     {
         $id = $user->getAuthIdentifier();
 
@@ -89,6 +143,6 @@ final class RateLimits
             throw new RuntimeException('ログインした人の id が取れません。');
         }
 
-        return $user::class.'|'.$id;
+        return (string) $id;
     }
 }

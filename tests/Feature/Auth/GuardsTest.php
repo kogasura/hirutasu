@@ -31,10 +31,10 @@ describe('guard', function () use ($whoIsLoggedIn): void {
     it('既定の guard は kitchen', function (): void {
         expect(config('auth.defaults.guard'))->toBe('kitchen');
         expect(Auth::guard())->toBe(Auth::guard('kitchen'));
-        expect(config('auth.guards.kitchen'))->toBe(['driver' => 'session', 'provider' => 'kitchen_accounts']);
+        expect(config('auth.guards.kitchen'))->toBe(['driver' => 'session', 'provider' => 'kitchen_accounts', 'remember' => 43200]);
         expect(config('auth.guards.operator'))->toBe(['driver' => 'session', 'provider' => 'operators']);
-        expect(config('auth.providers.kitchen_accounts'))->toBe(['driver' => 'eloquent', 'model' => KitchenAccount::class]);
-        expect(config('auth.providers.operators'))->toBe(['driver' => 'eloquent', 'model' => Operator::class]);
+        expect(config('auth.providers.kitchen_accounts'))->toBe(['driver' => 'active_eloquent', 'model' => KitchenAccount::class]);
+        expect(config('auth.providers.operators'))->toBe(['driver' => 'active_eloquent', 'model' => Operator::class]);
     });
 
     it('本体の既定の web の guard と users の provider・broker は使えない', function (): void {

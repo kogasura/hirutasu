@@ -5,9 +5,10 @@ declare(strict_types=1);
 return [
 
     /*
-    | レート制限（1 分あたりの回数・設計書 §6-5）。名前は route の throttle:<名前> に書く。
+    | レート制限（1 分あたりの回数・設計書 §6-5。登録と再設定は 1 時間あたり・§11-4）。名前は route の throttle:<名前> に書く。
     | 名前の定義（キーの作り方）は AppServiceProvider の boot。値は Atlas の policies.ts から写した。
-    | トークンのキーは Tokens::hash の HMAC にしてから数える（生のトークンを cache に置かない）。
+    | トークンとメールのキーは Tokens::hash の HMAC にしてから数える（生の値を cache に置かない）。
+    | メールは前後の空白を落として小文字にしてから HMAC にする。入力に無ければ空のメールとして数える。
     | 全部の名前を fail-closed にする: cache（database）に数えを書けないときは 503 で断る
     | （App\Http\Middleware\FailClosedThrottleRequests）。cache が書けないときは DB が落ちていて、
     | 通しても注文も写真も出せない。数えずに通すより、決済代行と DB を守るほうを取る。
@@ -36,6 +37,24 @@ return [
 
         // 写真の配信の全体で 1 つ。DB から読む量の上限はこれで決まる（1 枚 1MB まで × 300 回＝300MB/分まで）。
         'menu_image_global' => 300,
+
+        // ログイン（オーナー・運営者）のメールの HMAC と IP の組ごと。1 分に 5 回。
+        'login' => 5,
+
+        // 登録の IP ごと。1 時間に 10 回。
+        'signup_ip' => 10,
+
+        // 登録のメールの HMAC ごと。1 時間に 3 回。
+        'signup_email' => 3,
+
+        // 登録の全体で 1 つ。1 時間に 200 回。
+        'signup_global' => 200,
+
+        // パスワードの再設定のメールの HMAC ごと。1 時間に 3 回。
+        'password_email' => 3,
+
+        // パスワードの再設定の IP ごと。1 時間に 10 回。
+        'password_ip' => 10,
     ],
 
     /*
