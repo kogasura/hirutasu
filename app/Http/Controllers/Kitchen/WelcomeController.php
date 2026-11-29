@@ -59,14 +59,17 @@ final class WelcomeController extends Controller
             return self::refused();
         }
 
+        // login がセッションの id を作り直す
         Auth::guard('kitchen')->login($account);
-        $request->session()->regenerate();
 
         return redirect(self::SETUP_PATH);
     }
 
-    private static function refused(): Response
+    /**
+     * 一律の「このリンクは使えません」の画面。断りの画面はここだけで作る。
+     */
+    public static function refused(): Response
     {
-        return response()->view('kitchen.welcome', ['token' => '', 'refused' => true]);
+        return response()->view('kitchen.welcome', ['refused' => true]);
     }
 }

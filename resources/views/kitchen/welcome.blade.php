@@ -1,6 +1,6 @@
 {{--
     登録を続ける（設計書 §11-4 の 5・見本 hirutasu-vendor.html の entry-continue）。
-    $token: メールのリンクの token（確かめていない）。ボタンの POST に hidden で渡す。
+    $token: メールのリンクの token（確かめていない）。ボタンの POST に hidden で渡す。$refused が false のときだけ。
     $refused: 使えないリンクのとき true。期限切れか使用済みかを分けずに、同じ画面を出す。
 --}}
 @extends('layouts.kitchen')

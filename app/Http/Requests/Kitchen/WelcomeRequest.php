@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Kitchen;
 
+use App\Http\Controllers\Kitchen\WelcomeController;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
-use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\Rules\Password;
 
@@ -41,7 +41,8 @@ final class WelcomeRequest extends FormRequest
         ];
 
         if ($this->routeIs(self::PASSWORD_ROUTE)) {
-            $rules['password'] = ['required', 'string', Password::min(self::PASSWORD_MIN), 'confirmed'];
+            // 制御文字（NUL など）はハッシュを作れないので断る
+            $rules['password'] = ['required', 'string', Password::min(self::PASSWORD_MIN), 'not_regex:/[\x00-\x1F\x7F]/', 'confirmed'];
         }
 
         return $rules;
@@ -56,6 +57,7 @@ final class WelcomeRequest extends FormRequest
             'password.required' => 'パスワードを入れてください',
             'password.string' => 'パスワードを入れてください',
             'password.min' => '短すぎます。'.self::PASSWORD_MIN.' 文字以上にしてください',
+            'password.not_regex' => '使えない字が入っています',
             'password.confirmed' => '2 つのパスワードが合いません',
         ];
     }
@@ -73,11 +75,11 @@ final class WelcomeRequest extends FormRequest
     protected function failedValidation(Validator $validator): never
     {
         if ($validator->errors()->has('token')) {
-            throw new HttpResponseException(response()->view('kitchen.welcome', ['token' => '', 'refused' => true]));
+            throw new HttpResponseException(WelcomeController::refused());
         }
 
         // x-field は共有の $errors から引くので、検証のエラーを共有に置き換える
-        view()->share('errors', (new ViewErrorBag)->put('default', new MessageBag($validator->errors()->getMessages())));
+        view()->share('errors', (new ViewErrorBag)->put('default', $validator->errors()));
 
         throw new HttpResponseException(
             response()->view('kitchen.welcome-password', ['token' => $this->signupToken()], 422),

@@ -82,13 +82,13 @@ function expectWelcomeRefused(TestResponse $response): void
 }
 
 /**
- * 行が何も増えていないことを確かめる（店・ログイン・監査）。
+ * 店・ログイン・監査の行の数を確かめる。引数を省くと、何も増えていないことを確かめる。
  */
-function expectNothingOnboarded(int $kitchens = 0, int $accounts = 0): void
+function expectRowCounts(int $kitchens = 0, int $accounts = 0, int $audits = 0): void
 {
     expect(Kitchen::query()->count())->toBe($kitchens)
         ->and(KitchenAccount::query()->count())->toBe($accounts)
-        ->and(AuditLog::query()->count())->toBe(0);
+        ->and(AuditLog::query()->count())->toBe($audits);
 }
 
 describe('GET /kitchen/welcome', function (): void {
@@ -103,9 +103,8 @@ describe('GET /kitchen/welcome', function (): void {
             ->assertSee('name="token" value="'.$token.'"', false)
             ->assertDontSee('name="password"', false);
 
-        expect(welcomeSignupRow()->getAttributes())->toBe($before)
-            ->and(welcomeSignupRow()->used_at)->toBeNull();
-        expectNothingOnboarded();
+        expect(welcomeSignupRow()->getAttributes())->toBe($before);
+        expectRowCounts();
     });
 
     it('使えない token でも、開いただけでは断らない（同じボタンを出す）', function (): void {
@@ -139,7 +138,7 @@ describe('POST /kitchen/welcome（リンクを確かめる）', function (): voi
             ->assertSee('name="password_confirmation"', false);
 
         expect(welcomeSignupRow()->used_at)->toBeNull();
-        expectNothingOnboarded();
+        expectRowCounts();
     });
 
     it('期限切れ・使用済み・でたらめ・空は、同じ断りの画面になる', function (): void {
@@ -156,22 +155,18 @@ describe('POST /kitchen/welcome（リンクを確かめる）', function (): voi
 
         // 期限切れか使用済みかを出し分けない
         expect(array_unique($contents))->toHaveCount(1);
-        expectNothingOnboarded();
+        expectRowCounts();
     });
 
     it('期限ちょうどの token は使えない', function (): void {
         $now = CarbonImmutable::parse('2026-12-10 03:00:00.000000', 'UTC');
-        CarbonImmutable::setTestNow($now);
+        $this->travelTo($now);
 
-        try {
-            $token = welcomeSignup(expiresAt: $now);
-            expectWelcomeRefused($this->post('/kitchen/welcome', ['token' => $token]));
+        $token = welcomeSignup(expiresAt: $now);
+        expectWelcomeRefused($this->post('/kitchen/welcome', ['token' => $token]));
 
-            $justBefore = welcomeSignup('before@example.jp', $now->addMicrosecond());
-            $this->post('/kitchen/welcome', ['token' => $justBefore])->assertOk()->assertSee('name="password"', false);
-        } finally {
-            CarbonImmutable::setTestNow();
-        }
+        $justBefore = welcomeSignup('before@example.jp', $now->addMicrosecond());
+        $this->post('/kitchen/welcome', ['token' => $justBefore])->assertOk()->assertSee('name="password"', false);
     });
 });
 
@@ -205,7 +200,6 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
             ->and($log->target_id)->toBe((string) $kitchen->id)
             ->and($log->metadata)->toBeNull();
 
-        expect(Auth::guard('kitchen')->id())->toBe($account->id);
         $this->assertAuthenticatedAs($account, 'kitchen');
     });
 
@@ -218,13 +212,8 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
         expect($before)->not->toBe('');
 
         // 同じセッションの cookie を持って決める
-        $response = $this->withCookie($cookie, $before)
-            ->post('/kitchen/welcome/password', [
-                'token' => $token,
-                'password' => WELCOME_PASSWORD,
-                'password_confirmation' => WELCOME_PASSWORD,
-            ])
-            ->assertRedirect('/kitchen/setup');
+        $this->withCookie($cookie, $before);
+        $response = postWelcomePassword($this, $token)->assertRedirect('/kitchen/setup');
 
         $after = (string) $response->getCookie($cookie)?->getValue();
         expect($after)->not->toBe('')
@@ -239,9 +228,7 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
         expectWelcomeRefused(postWelcomePassword($this, $token, 'another-password-1'));
         expectWelcomeRefused($this->post('/kitchen/welcome', ['token' => $token]));
 
-        expect(Kitchen::query()->count())->toBe(1)
-            ->and(KitchenAccount::query()->count())->toBe(1)
-            ->and(AuditLog::query()->count())->toBe(1);
+        expectRowCounts(1, 1, 1);
         $this->assertGuest('kitchen');
     });
 
@@ -252,7 +239,7 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
 
         expectWelcomeRefused(postWelcomePassword($this, $token));
 
-        expectNothingOnboarded();
+        expectRowCounts();
         $this->assertGuest('kitchen');
     })->with(['期限切れ' => ['expired'], 'でたらめ' => ['random']]);
 
@@ -262,7 +249,7 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
 
         expectWelcomeRefused(postWelcomePassword($this, $token));
 
-        expectNothingOnboarded(kitchens: 1, accounts: 1);
+        expectRowCounts(kitchens: 1, accounts: 1);
         expect(KitchenAccount::query()->sole()->id)->toBe($existing->id)
             ->and(welcomeSignupRow()->used_at)->toBeNull();
         $this->assertGuest('kitchen');
@@ -274,7 +261,7 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
 
         expectWelcomeRefused(postWelcomePassword($this, $token));
 
-        expectNothingOnboarded();
+        expectRowCounts();
         expect(welcomeSignupRow()->used_at)->toBeNull();
     });
 
@@ -295,25 +282,30 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
 
         expect($raced)->toBeTrue();
         // tx ごと戻るので、店も・割り込んだ行も・監査も残らない
-        expectNothingOnboarded();
+        expectRowCounts();
         expect(welcomeSignupRow()->used_at)->toBeNull();
         $this->assertGuest('kitchen');
     });
 
-    it('パスワードが短い（11 字）と、同じ token のままパスワードの画面にエラーを出す', function (): void {
+    it('パスワードがだめなら、同じ token のままパスワードの画面にエラーを出し、行は増えない', function (string $password, string $confirmation, string $message): void {
         $token = welcomeSignup();
 
-        postWelcomePassword($this, $token, 'abcdefghijk')
+        postWelcomePassword($this, $token, $password, $confirmation)
             ->assertStatus(422)
             ->assertSee('パスワードを決める')
             ->assertSee('name="token" value="'.$token.'"', false)
-            ->assertSee('＊短すぎます。12 文字以上にしてください')
+            ->assertSee('＊'.$message)
             ->assertSee('aria-invalid="true"', false);
 
-        expectNothingOnboarded();
+        expectRowCounts();
         expect(welcomeSignupRow()->used_at)->toBeNull();
         $this->assertGuest('kitchen');
-    });
+    })->with([
+        '短い（11 字）' => ['abcdefghijk', 'abcdefghijk', '短すぎます。12 文字以上にしてください'],
+        '確認が合わない' => [WELCOME_PASSWORD, WELCOME_PASSWORD.'x', '2 つのパスワードが合いません'],
+        'パスワードが無い' => ['', '', 'パスワードを入れてください'],
+        'NUL を含む' => ["abcdefghijk\0l", "abcdefghijk\0l", '使えない字が入っています'],
+    ]);
 
     it('短くて確認も合わないときは、短さのエラーを出す', function (): void {
         $token = welcomeSignup();
@@ -323,29 +315,7 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
             ->assertSee('＊短すぎます。12 文字以上にしてください')
             ->assertDontSee('＊2 つのパスワードが合いません');
 
-        expectNothingOnboarded();
-    });
-
-    it('確認が合わないと、パスワードの画面にエラーを出す', function (): void {
-        $token = welcomeSignup();
-
-        postWelcomePassword($this, $token, WELCOME_PASSWORD, WELCOME_PASSWORD.'x')
-            ->assertStatus(422)
-            ->assertSee('name="token" value="'.$token.'"', false)
-            ->assertSee('＊2 つのパスワードが合いません');
-
-        expectNothingOnboarded();
-        expect(welcomeSignupRow()->used_at)->toBeNull();
-    });
-
-    it('パスワードが無いと、パスワードの画面にエラーを出す', function (): void {
-        $token = welcomeSignup();
-
-        $this->post('/kitchen/welcome/password', ['token' => $token])
-            ->assertStatus(422)
-            ->assertSee('＊パスワードを入れてください');
-
-        expectNothingOnboarded();
+        expectRowCounts();
     });
 
     it('token が無いと、パスワードの画面ではなく断りの画面になる', function (): void {
@@ -356,7 +326,7 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
             'password_confirmation' => WELCOME_PASSWORD,
         ]));
 
-        expectNothingOnboarded();
+        expectRowCounts();
     });
 });
 
@@ -372,7 +342,7 @@ describe('守り', function (): void {
             'password_confirmation' => WELCOME_PASSWORD,
         ])->assertStatus(419);
 
-        expectNothingOnboarded();
+        expectRowCounts();
         expect(welcomeSignupRow()->used_at)->toBeNull();
     })->with(['/kitchen/welcome', '/kitchen/welcome/password']);
 

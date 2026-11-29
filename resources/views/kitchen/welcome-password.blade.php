@@ -3,6 +3,7 @@
     $token: 確かめた token（まだ使っていない）。決める POST に hidden で渡す。
     エラーは x-field が $errors から出す（App\Http\Requests\Kitchen\WelcomeRequest）。
 --}}
+@use('App\Http\Requests\Kitchen\WelcomeRequest')
 @extends('layouts.kitchen')
 
 @section('title', 'パスワードを決める')
@@ -16,7 +17,7 @@
     </div>
     <x-action-form :action="route('public.kitchen.welcome.password')" submit="決める" class="content">
         <input type="hidden" name="token" value="{{ $token }}">
-        <x-field name="password" type="password" :label="'パスワード（'.\App\Http\Requests\Kitchen\WelcomeRequest::PASSWORD_MIN.' 文字以上）'" required autocomplete="new-password" :minlength="\App\Http\Requests\Kitchen\WelcomeRequest::PASSWORD_MIN" />
-        <x-field name="password_confirmation" type="password" label="もう一度" required autocomplete="new-password" :minlength="\App\Http\Requests\Kitchen\WelcomeRequest::PASSWORD_MIN" />
+        <x-field name="password" type="password" :label="'パスワード（'.WelcomeRequest::PASSWORD_MIN.' 文字以上）'" required autocomplete="new-password" :minlength="WelcomeRequest::PASSWORD_MIN" />
+        <x-field name="password_confirmation" type="password" label="もう一度" required autocomplete="new-password" :minlength="WelcomeRequest::PASSWORD_MIN" />
     </x-action-form>
 @endsection
