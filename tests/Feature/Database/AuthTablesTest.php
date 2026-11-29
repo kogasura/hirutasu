@@ -10,17 +10,19 @@ use Tests\Support\SchemaAssertions;
 
 uses(RefreshDatabase::class);
 
-beforeEach(function (): void {
-    // 流す順。消すときは逆の順（kitchen_accounts が kitchens を指す）
-    $this->migrations = [
+// 流す順（migration のファイル => 表）。消すときは逆の順（kitchen_accounts が kitchens を指す）
+dataset('auth migrations', [
+    '6 本' => [[
         '2026_12_01_000001_create_kitchens_table.php' => 'kitchens',
         '2026_12_01_000002_create_kitchen_accounts_table.php' => 'kitchen_accounts',
         '2026_12_01_000003_create_kitchen_signups_table.php' => 'kitchen_signups',
         '2026_12_01_000004_create_operators_table.php' => 'operators',
         '2026_12_01_000005_create_operator_invites_table.php' => 'operator_invites',
         '2026_12_01_000006_create_operator_password_reset_tokens_table.php' => 'operator_password_reset_tokens',
-    ];
+    ]],
+]);
 
+beforeEach(function (): void {
     $this->kitchen = [
         'notify_email' => 'owner@example.jp',
         'created_at' => '2026-12-01 00:00:00.000000',
@@ -33,6 +35,15 @@ beforeEach(function (): void {
         'consent_at' => '2026-12-01 00:00:00.000000',
         'created_at' => '2026-12-01 00:00:00.000000',
         'updated_at' => '2026-12-01 00:00:00.000000',
+    ];
+
+    $this->signup = [
+        'email' => 'owner@example.jp',
+        'token_hash' => str_repeat('a', 64),
+        'consent_version' => '2026-12-01',
+        'consent_at' => '2026-12-01 00:00:00.000000',
+        'expires_at' => '2026-12-02 00:00:00.000000',
+        'created_at' => '2026-12-01 00:00:00.000000',
     ];
 });
 
@@ -56,13 +67,9 @@ it('kitchens の列・索引・CHECK は決めた形', function (): void {
     expect($row?->name)->toBe('')
         ->and($row?->status)->toBe('DRAFT');
 
-    $indexes = collect(Schema::getIndexes('kitchens'))
-        ->mapWithKeys(fn (array $index): array => [$index['name'] => $index['columns']])
-        ->all();
-
-    expect($indexes)->toBe([
-        'kitchens_status_index' => ['status'],
-        'primary' => ['id'],
+    expect(SchemaAssertions::indexes('kitchens'))->toBe([
+        'kitchens_status_index' => [['status'], false],
+        'primary' => [['id'], true],
     ]);
 
     expect(SchemaAssertions::checkConstraints('kitchens'))->toBe([
@@ -104,11 +111,7 @@ it('kitchen_accounts の列・索引・外部キーは決めた形', function ()
         'active_email_key' => 'stored',
     ]);
 
-    $indexes = collect(Schema::getIndexes('kitchen_accounts'))
-        ->mapWithKeys(fn (array $index): array => [$index['name'] => [$index['columns'], $index['unique']]])
-        ->all();
-
-    expect($indexes)->toBe([
+    expect(SchemaAssertions::indexes('kitchen_accounts'))->toBe([
         'kitchen_accounts_active_email_key_unique' => [['active_email_key'], true],
         'kitchen_accounts_active_kitchen_key_unique' => [['active_kitchen_key'], true],
         'kitchen_accounts_email_index' => [['email'], false],
@@ -144,11 +147,7 @@ it('kitchen_signups の列・索引・CHECK は決めた形で、updated_at を�
     $tokenHash = collect(Schema::getColumns('kitchen_signups'))->firstWhere('name', 'token_hash');
     expect($tokenHash['collation'] ?? null)->toBe('ascii_bin');
 
-    $indexes = collect(Schema::getIndexes('kitchen_signups'))
-        ->mapWithKeys(fn (array $index): array => [$index['name'] => [$index['columns'], $index['unique']]])
-        ->all();
-
-    expect($indexes)->toBe([
+    expect(SchemaAssertions::indexes('kitchen_signups'))->toBe([
         'kitchen_signups_email_index' => [['email'], false],
         'kitchen_signups_expires_at_index' => [['expires_at'], false],
         'kitchen_signups_token_hash_unique' => [['token_hash'], true],
@@ -172,11 +171,7 @@ it('operators の列・索引は決めた形で、email が一意', function ():
         'updated_at' => 'datetime(6) not null',
     ]);
 
-    $indexes = collect(Schema::getIndexes('operators'))
-        ->mapWithKeys(fn (array $index): array => [$index['name'] => [$index['columns'], $index['unique']]])
-        ->all();
-
-    expect($indexes)->toBe([
+    expect(SchemaAssertions::indexes('operators'))->toBe([
         'operators_email_unique' => [['email'], true],
         'primary' => [['id'], true],
     ]);
@@ -244,14 +239,7 @@ it('kitchens の CHECK は書き換えでも効く（DRAFT のまま公開にで
 });
 
 it('kitchen_signups の CHECK は期限が作った時刻より後の行だけを通す', function (string $expiresAt, bool $accepted): void {
-    $insert = fn () => DB::table('kitchen_signups')->insert([
-        'email' => 'owner@example.jp',
-        'token_hash' => str_repeat('a', 64),
-        'consent_version' => '2026-12-01',
-        'consent_at' => '2026-12-01 00:00:00.000000',
-        'expires_at' => $expiresAt,
-        'created_at' => '2026-12-01 00:00:00.000000',
-    ]);
+    $insert = fn () => DB::table('kitchen_signups')->insert([...$this->signup, 'expires_at' => $expiresAt]);
 
     if ($accepted) {
         $insert();
@@ -312,7 +300,9 @@ it('soft delete した行を戻すと、有効な行と重なるので断る', f
 });
 
 it('kitchen_accounts は無い店を指せず、オーナーのいる店は消せない', function (): void {
-    expect(fn () => DB::table('kitchen_accounts')->insert([...$this->account, 'kitchen_id' => 999999, 'email' => 'owner@example.jp']))
+    $missingKitchenId = (int) DB::table('kitchens')->max('id') + 1;
+
+    expect(fn () => DB::table('kitchen_accounts')->insert([...$this->account, 'kitchen_id' => $missingKitchenId, 'email' => 'owner@example.jp']))
         ->toThrow(QueryException::class, 'kitchen_accounts_kitchen_id_foreign');
 
     $kitchenId = DB::table('kitchens')->insertGetId($this->kitchen);
@@ -323,21 +313,13 @@ it('kitchen_accounts は無い店を指せず、オーナーのいる店は消�
 });
 
 it('token_hash は大文字と小文字を分けて比べ、同じ値は断る', function (): void {
-    $row = [
-        'email' => 'owner@example.jp',
-        'consent_version' => '2026-12-01',
-        'consent_at' => '2026-12-01 00:00:00.000000',
-        'expires_at' => '2026-12-02 00:00:00.000000',
-        'created_at' => '2026-12-01 00:00:00.000000',
-    ];
-
-    DB::table('kitchen_signups')->insert([...$row, 'token_hash' => str_repeat('a', 64)]);
-    DB::table('kitchen_signups')->insert([...$row, 'token_hash' => str_repeat('A', 64)]);
+    DB::table('kitchen_signups')->insert($this->signup);
+    DB::table('kitchen_signups')->insert([...$this->signup, 'token_hash' => str_repeat('A', 64)]);
 
     expect(DB::table('kitchen_signups')->where('token_hash', str_repeat('a', 64))->count())->toBe(1)
         ->and(DB::table('kitchen_signups')->where('token_hash', str_repeat('A', 64))->count())->toBe(1);
 
-    expect(fn () => DB::table('kitchen_signups')->insert([...$row, 'token_hash' => str_repeat('a', 64)]))
+    expect(fn () => DB::table('kitchen_signups')->insert($this->signup))
         ->toThrow(QueryException::class, 'kitchen_signups_token_hash_unique');
 });
 
@@ -346,10 +328,7 @@ it('token_hash は大文字と小文字を分けて比べ、同じ値は断る',
 | 各テストは表を元の形に戻して終える。
 */
 
-it('6 本の migration は 2 回流しても落ちない', function (): void {
-    /** @var array<string, string> $files */
-    $files = $this->migrations;
-
+it('6 本の migration は 2 回流しても落ちない', function (array $files): void {
     try {
         foreach (array_reverse($files, true) as $file => $table) {
             SchemaAssertions::loadMigration($file)->down();
@@ -372,11 +351,9 @@ it('6 本の migration は 2 回流しても落ちない', function (): void {
             SchemaAssertions::loadMigration($file)->up();
         }
     }
-});
+})->with('auth migrations');
 
-it('migration は、途中で落ちて索引・外部キー・CHECK が無い表に、やり直しで足す', function (): void {
-    /** @var array<string, string> $files */
-    $files = $this->migrations;
+it('migration は、途中で落ちて索引・外部キー・CHECK が無い表に、やり直しで足す', function (array $files): void {
     $before = array_map(SchemaAssertions::snapshot(...), $files);
 
     try {
@@ -417,4 +394,4 @@ it('migration は、途中で落ちて索引・外部キー・CHECK が無い表
             SchemaAssertions::loadMigration($file)->up();
         }
     }
-});
+})->with('auth migrations');

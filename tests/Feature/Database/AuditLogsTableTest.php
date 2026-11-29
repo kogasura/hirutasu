@@ -77,15 +77,11 @@ it('migration は 2 回流しても落ちない', function (string $file, string
         expect(Schema::hasTable($table))->toBeFalse();
 
         $migration->up();
-        $columns = SchemaAssertions::columnTypes($table);
-        $indexes = Schema::getIndexes($table);
-        $checks = SchemaAssertions::checkConstraints($table);
+        $before = SchemaAssertions::snapshot($table);
 
         $migration->up();
 
-        expect(SchemaAssertions::columnTypes($table))->toBe($columns)
-            ->and(Schema::getIndexes($table))->toBe($indexes)
-            ->and(SchemaAssertions::checkConstraints($table))->toBe($checks);
+        expect(SchemaAssertions::snapshot($table))->toBe($before);
     } finally {
         // 途中で落ちても、後のテストのために表を元の形に戻す（up は何度流しても落ちない）
         $migration->up();

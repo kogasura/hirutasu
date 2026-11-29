@@ -58,6 +58,22 @@ final class SchemaAssertions
     }
 
     /**
+     * 表の索引の一覧（名前 => [列, 一意か]）。
+     *
+     * @return array<string, array{list<string>, bool}>
+     */
+    public static function indexes(string $table): array
+    {
+        $indexes = [];
+
+        foreach (Schema::getIndexes($table) as $index) {
+            $indexes[$index['name']] = [$index['columns'], $index['unique']];
+        }
+
+        return $indexes;
+    }
+
+    /**
      * 表の形の写し（列・索引・外部キー・CHECK）。やり直しの前と後を比べる。
      *
      * @return array<string, mixed>
