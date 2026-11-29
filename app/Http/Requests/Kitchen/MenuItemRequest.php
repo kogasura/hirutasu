@@ -34,9 +34,9 @@ final class MenuItemRequest extends FormRequest
             // 改行・タブなどの制御文字は断る（1 行の品名にする）
             'name' => ['required', 'string', 'max:'.self::NAME_MAX, 'not_regex:/\p{Cc}/u'],
             // 符号・小数・空白を通さないように、数字だけかを先に見る
-            'unit_price' => ['required', 'regex:/\A[0-9]{1,6}\z/', 'numeric', 'between:0,100000'],
+            'unit_price' => ['required', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,100000'],
             'tax_category' => ['required', Rule::enum(TaxCategory::class)],
-            'sort_order' => ['nullable', 'regex:/\A[0-9]{1,4}\z/', 'numeric', 'between:0,9999'],
+            'sort_order' => ['nullable', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,9999'],
         ];
     }
 
@@ -54,11 +54,8 @@ final class MenuItemRequest extends FormRequest
             'unit_price.regex' => '値段を数字で入れてください',
             'unit_price.numeric' => '値段を数字で入れてください',
             'unit_price.between' => '値段は 0〜100,000 円にしてください',
-            'tax_category.required' => '税の区分を選んでください',
-            'tax_category.enum' => '税の区分を選んでください',
-            'sort_order.regex' => '並び順は 0〜9999 の数字で入れてください',
-            'sort_order.numeric' => '並び順は 0〜9999 の数字で入れてください',
-            'sort_order.between' => '並び順は 0〜9999 の数字で入れてください',
+            'tax_category' => '税の区分を選んでください',
+            'sort_order' => '並び順は 0〜9999 の数字で入れてください',
         ];
     }
 

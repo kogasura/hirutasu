@@ -62,6 +62,21 @@ function menuTestInput(array $overrides = []): array
     ];
 }
 
+/**
+ * 監査がちょうど 1 行で、その操作・オーナー・品目を指すことを確かめて、その行を返す。
+ */
+function menuTestAudit(string $action, KitchenAccount $owner, MenuItem $item): AuditLog
+{
+    $log = AuditLog::query()->sole();
+    expect($log->action)->toBe($action)
+        ->and($log->actor_type)->toBe(ActorType::KitchenOwner)
+        ->and($log->actor_id)->toBe($owner->id)
+        ->and($log->target_type)->toBe('menu_item')
+        ->and($log->target_id)->toBe((string) $item->id);
+
+    return $log;
+}
+
 beforeEach(function (): void {
     $this->kitchen = Kitchen::factory()->create(['name' => 'おんたけ弁当']);
     $this->owner = KitchenAccount::factory()->create(['kitchen_id' => $this->kitchen->id]);
@@ -142,14 +157,9 @@ describe('足す', function (): void {
             ->and($item->is_daily)->toBeFalse()
             ->and($item->is_resting)->toBeFalse();
 
-        $log = AuditLog::query()->sole();
-        expect($log->action)->toBe('menu_item.created')
-            ->and($log->actor_type)->toBe(ActorType::KitchenOwner)
-            ->and($log->actor_id)->toBe($this->owner->id)
-            ->and($log->target_type)->toBe('menu_item')
-            ->and($log->target_id)->toBe((string) $item->id)
-            // JSON の列はキーの並びを変えるので、並びは見ない
-            ->and($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'STANDARD', 'sortOrder' => 1]]);
+        $log = menuTestAudit('menu_item.created', $this->owner, $item);
+        // JSON の列はキーの並びを変えるので、並びは見ない
+        expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'STANDARD', 'sortOrder' => 1]]);
     });
 
     it('税の区分を送らなければ飲食料品・並び順が空なら 0 にする', function (): void {
@@ -200,7 +210,9 @@ describe('入力の断り', function (): void {
             ->assertRedirect('/kitchen/menu/create')
             ->assertSessionHasErrors([$field => $message]);
 
-        expect(menuTestItems()->count())->toBe(0)
+        // 画面に出るのは 1 番目の文
+        expect(session('errors')->first($field))->toBe($message)
+            ->and(menuTestItems()->count())->toBe(0)
             ->and(AuditLog::query()->count())->toBe(0);
     })->with([
         '品名が空' => [['name' => ''], 'name', '品名を入れてください'],
@@ -214,6 +226,7 @@ describe('入力の断り', function (): void {
         '値段が負' => [['unit_price' => '-1'], 'unit_price', '値段を数字で入れてください'],
         '値段に小数' => [['unit_price' => '650.5'], 'unit_price', '値段を数字で入れてください'],
         '値段が 100,001' => [['unit_price' => '100001'], 'unit_price', '値段は 0〜100,000 円にしてください'],
+        '値段が 1,000,000' => [['unit_price' => '1,000,000'], 'unit_price', '値段は 0〜100,000 円にしてください'],
         '値段が配列' => [['unit_price' => ['650']], 'unit_price', '値段を数字で入れてください'],
         '税の区分が無い値' => [['tax_category' => 'ALCOHOL'], 'tax_category', '税の区分を選んでください'],
         '税の区分が小文字' => [['tax_category' => 'reduced'], 'tax_category', '税の区分を選んでください'],
@@ -233,10 +246,9 @@ describe('入力の断り', function (): void {
         expect($item->refresh()->unit_price)->toBe(650)
             ->and(AuditLog::query()->count())->toBe(0);
 
-        // 戻った画面に誤りの文と前の入力が出る
-        $dom = menuTestDom((string) $this->from($edit)
-            ->followingRedirects()
-            ->put(route('kitchen.menu.update', ['item' => $item->id]), menuTestInput(['unit_price' => '六百五十']))
+        // 戻った画面に誤りの文と前の入力が出る（テストの要求はクッキーを持ち越さないので、セッションの id を渡す）
+        $dom = menuTestDom((string) $this->withCookie((string) config('session.cookie'), session()->getId())
+            ->get($edit)
             ->assertStatus(200)
             ->getContent());
         expect(trim((string) $dom->querySelector('#f-unit_price-err')?->textContent))->toBe('＊値段を数字で入れてください')
@@ -269,12 +281,7 @@ describe('直す', function (): void {
         expect($item->refresh()->unit_price)->toBe(680)
             ->and($item->name)->toBe('唐揚げ弁当');
 
-        $log = AuditLog::query()->sole();
-        expect($log->action)->toBe('menu_item.updated')
-            ->and($log->actor_type)->toBe(ActorType::KitchenOwner)
-            ->and($log->actor_id)->toBe($this->owner->id)
-            ->and($log->target_id)->toBe((string) $item->id)
-            ->and($log->metadata)->toBe(['detail' => ['changed' => ['unit_price']]]);
+        expect(menuTestAudit('menu_item.updated', $this->owner, $item)->metadata)->toBe(['detail' => ['changed' => ['unit_price']]]);
     });
 
     it('何も変えずに送り直しても、監査を書かない', function (): void {
@@ -297,11 +304,7 @@ describe('消す', function (): void {
         // 行は残る（soft delete）
         expect(menuTestItems()->findOrFail($item->id)->deleted_at)->not->toBeNull();
 
-        $log = AuditLog::query()->sole();
-        expect($log->action)->toBe('menu_item.deleted')
-            ->and($log->actor_id)->toBe($this->owner->id)
-            ->and($log->target_id)->toBe((string) $item->id)
-            ->and($log->metadata)->toBeNull();
+        expect(menuTestAudit('menu_item.deleted', $this->owner, $item)->metadata)->toBeNull();
 
         $this->get('/kitchen/menu')->assertStatus(200)->assertDontSee('朴葉みそ弁当');
         $this->get(route('kitchen.menu.edit', ['item' => $item->id]))->assertStatus(404);
@@ -325,10 +328,7 @@ describe('出す／休み', function (): void {
 
         expect($item->refresh()->is_resting)->toBeTrue();
 
-        $log = AuditLog::query()->sole();
-        expect($log->action)->toBe('menu_item.rested')
-            ->and($log->actor_id)->toBe($this->owner->id)
-            ->and($log->target_id)->toBe((string) $item->id);
+        menuTestAudit('menu_item.rested', $this->owner, $item);
 
         // 一覧の、その品目の切り替えの下に知らせが出る
         $dom = menuTestDom((string) $this->get('/kitchen/menu')->assertStatus(200)->getContent());

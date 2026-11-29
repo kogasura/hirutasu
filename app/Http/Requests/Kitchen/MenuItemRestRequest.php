@@ -34,8 +34,7 @@ final class MenuItemRestRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'serve.required' => '出すか休みかを選んでください',
-            'serve.in' => '出すか休みかを選んでください',
+            'serve' => '出すか休みかを選んでください',
         ];
     }
 
