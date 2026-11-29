@@ -39,6 +39,7 @@ final class KitchenSignupPruner
         do {
             $count = DB::table('kitchen_signups')
                 ->where('expires_at', '<=', $cutoff)
+                ->orderBy('expires_at')
                 ->orderBy('id')
                 ->limit($batch)
                 ->delete();
