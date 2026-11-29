@@ -82,6 +82,14 @@ function viewRulesStripCssComments(string $source): string
 }
 
 /**
+ * 中身の中の位置（バイトのずれ）を行の番号にする。
+ */
+function viewRulesLine(string $source, int $offset): int
+{
+    return substr_count(substr($source, 0, $offset), "\n") + 1;
+}
+
+/**
  * 中身から pattern に当たる所を「何行目: 当たった字」の形で返す。
  *
  * @return list<string>
@@ -91,7 +99,7 @@ function viewRulesMatches(string $source, string $pattern): array
     preg_match_all($pattern, $source, $matches, PREG_OFFSET_CAPTURE);
 
     return array_map(
-        fn (array $match): string => (substr_count(substr($source, 0, $match[1]), "\n") + 1).': '.trim($match[0]),
+        fn (array $match): string => viewRulesLine($source, $match[1]).': '.trim($match[0]),
         $matches[0],
     );
 }
@@ -120,7 +128,7 @@ function viewRulesXData(string $blade): array
         $value = $matches[1][$i][0] ?? $matches[2][$i][0] ?? $matches[3][$i][0] ?? null;
 
         if ($value === null || preg_match('/\A[A-Za-z][A-Za-z0-9]*\z/', $value) !== 1) {
-            $found[] = (substr_count(substr($source, 0, (int) $offset), "\n") + 1).': '.trim((string) $text);
+            $found[] = viewRulesLine($source, (int) $offset).': '.trim((string) $text);
         }
     }
 
@@ -137,7 +145,7 @@ function viewRulesInlineScript(string $blade): array
 
     foreach ($matches[0] as $i => [$text, $offset]) {
         if (preg_match('/(?<![\w:-])src\s*=/i', $matches[1][$i][0]) !== 1) {
-            $found[] = (substr_count(substr($source, 0, $offset), "\n") + 1).': '.trim($text);
+            $found[] = viewRulesLine($source, $offset).': '.trim($text);
         }
     }
 
@@ -244,7 +252,7 @@ function viewRulesGrayText(string $css): array
 
     foreach ($matches[0] as $i => [$text, $offset]) {
         if (viewRulesIsGray($matches[1][$i][0], $vars)) {
-            $found[] = (substr_count(substr($source, 0, $offset), "\n") + 1).': '.trim($text);
+            $found[] = viewRulesLine($source, $offset).': '.trim($text);
         }
     }
 

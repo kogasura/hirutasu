@@ -14,14 +14,17 @@ document.addEventListener('alpine:init', () => {
      */
     Alpine.data('actionForm', () => ({
         busy: false,
+        // <x-toggle-form> の予備の送るボタンを、JS が動くときだけ x-show で隠すための値（常に false）
         fallback: false,
         idleLabel: '',
 
         init() {
             this.idleLabel = this.$el.dataset.submitLabel ?? '';
-            // 戻るで戻ったとき（bfcache）は押せる形に戻す
-            window.addEventListener('pageshow', () => {
-                this.busy = false;
+            // 戻るで戻ったとき（bfcache）は押せる形に戻す。初めの読み込みの pageshow（persisted が false）では戻さない
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted) {
+                    this.busy = false;
+                }
             });
         },
 
@@ -56,8 +59,10 @@ document.addEventListener('alpine:init', () => {
         init() {
             this.label = this.$el.dataset.label ?? '';
             this.confirmLabel = this.$el.dataset.confirm ?? '';
-            window.addEventListener('pageshow', () => {
-                this.disarm();
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted) {
+                    this.disarm();
+                }
             });
         },
 

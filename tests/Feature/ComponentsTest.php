@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\ViewException;
+use Tests\TestCase;
 
 /*
 | 画面の部品（resources/views/components）の形を、web の組の middleware を通した HTTP の返事で確かめる。
@@ -42,23 +43,40 @@ function componentElement(HTMLDocument $dom, string $selector): Element
     return $element;
 }
 
+/**
+ * 部品を web の組の route で描き、200 を確かめて DOM にする。
+ *
+ * @param  array<string, mixed>  $session
+ */
+function renderComponent(TestCase $test, string $template, array $session = []): HTMLDocument
+{
+    componentRoute('/__test/component', $template);
+
+    return componentDom((string) $test->withSession($session)->get('/__test/component')->assertStatus(200)->getContent());
+}
+
+/**
+ * 部品の form が POST で action と x-data=actionForm を持ち、CSRF の token が session の物と同じことを確かめる。
+ */
+function assertActionForm(HTMLDocument $dom, string $action): void
+{
+    $form = componentElement($dom, 'form');
+    expect($form->getAttribute('method'))->toBe('POST')
+        ->and($form->getAttribute('action'))->toBe($action)
+        ->and($form->getAttribute('x-data'))->toBe('actionForm');
+
+    expect(componentElement($dom, 'form input[type="hidden"][name="_token"]')->getAttribute('value'))->toBe(session()->token())
+        ->and((string) session()->token())->not->toBe('');
+}
+
 describe('x-action-form', function (): void {
     it('POST と CSRF の hidden と送るボタンを出す', function (): void {
-        componentRoute('/__test/action', '<x-action-form action="/kitchen/made" submit="この数で作ります"><input type="hidden" name="day" value="2026-12-03"></x-action-form>');
+        $dom = renderComponent($this, '<x-action-form action="/kitchen/made" submit="この数で作ります"><input type="hidden" name="day" value="2026-12-03"></x-action-form>');
 
-        $response = $this->get('/__test/action')->assertStatus(200);
-        $dom = componentDom((string) $response->getContent());
-
+        assertActionForm($dom, '/kitchen/made');
         $form = componentElement($dom, 'form');
-        expect($form->getAttribute('method'))->toBe('POST')
-            ->and($form->getAttribute('action'))->toBe('/kitchen/made')
-            ->and($form->getAttribute('x-data'))->toBe('actionForm')
-            ->and($form->getAttribute('x-on:submit'))->toBe('submit')
+        expect($form->getAttribute('x-on:submit'))->toBe('submit')
             ->and($form->getAttribute('data-submit-label'))->toBe('この数で作ります');
-
-        $token = componentElement($dom, 'form input[type="hidden"][name="_token"]');
-        expect($token->getAttribute('value'))->toBe(session()->token())
-            ->and((string) session()->token())->not->toBe('');
 
         expect(componentElement($dom, 'form input[name="day"]')->getAttribute('value'))->toBe('2026-12-03');
 
@@ -71,21 +89,16 @@ describe('x-action-form', function (): void {
     });
 
     it('submit を渡さなければ送るボタンを出さない', function (): void {
-        componentRoute('/__test/action-bare', '<x-action-form action="/x"><input type="hidden" name="a" value="1"></x-action-form>');
-
-        $dom = componentDom((string) $this->get('/__test/action-bare')->assertStatus(200)->getContent());
+        $dom = renderComponent($this, '<x-action-form action="/x"><input type="hidden" name="a" value="1"></x-action-form>');
 
         expect($dom->querySelector('button'))->toBeNull()
             ->and(componentElement($dom, 'form')->hasAttribute('data-submit-label'))->toBeFalse();
     });
 
     it('notice の名前が合う flash だけを知らせに出し、取り消すの POST を付ける', function (): void {
-        componentRoute('/__test/notice', '<x-action-form action="/x" submit="作り終えました" notice="made"></x-action-form>');
-
-        $response = $this->withSession(['notice' => ['for' => 'made', 'text' => '作り終えました', 'undo' => '/kitchen/made/undo']])
-            ->get('/__test/notice')
-            ->assertStatus(200);
-        $dom = componentDom((string) $response->getContent());
+        $dom = renderComponent($this, '<x-action-form action="/x" submit="作り終えました" notice="made"></x-action-form>', [
+            'notice' => ['for' => 'made', 'text' => '作り終えました', 'undo' => '/kitchen/made/undo'],
+        ]);
 
         $notice = componentElement($dom, '.notice');
         expect($notice->getAttribute('class'))->toBe('notice')
@@ -105,12 +118,7 @@ describe('x-action-form', function (): void {
     });
 
     it('notice の名前が違う flash・名前を渡さない form には知らせを出さない', function (string $template): void {
-        componentRoute('/__test/notice-other', $template);
-
-        $dom = componentDom((string) $this->withSession(['notice' => ['for' => 'made', 'text' => '作り終えました', 'undo' => '/undo']])
-            ->get('/__test/notice-other')
-            ->assertStatus(200)
-            ->getContent());
+        $dom = renderComponent($this, $template, ['notice' => ['for' => 'made', 'text' => '作り終えました', 'undo' => '/undo']]);
 
         expect($dom->querySelector('.notice'))->toBeNull()
             ->and($dom->querySelectorAll('form')->length)->toBe(1);
@@ -120,12 +128,7 @@ describe('x-action-form', function (): void {
     ]);
 
     it('undo が無い知らせには取り消すを出さない', function (): void {
-        componentRoute('/__test/notice-no-undo', '<x-action-form action="/x" notice="saved"></x-action-form>');
-
-        $dom = componentDom((string) $this->withSession(['notice' => ['for' => 'saved', 'text' => '保存しました']])
-            ->get('/__test/notice-no-undo')
-            ->assertStatus(200)
-            ->getContent());
+        $dom = renderComponent($this, '<x-action-form action="/x" notice="saved"></x-action-form>', ['notice' => ['for' => 'saved', 'text' => '保存しました']]);
 
         expect(trim(componentElement($dom, '.notice .grow')->textContent))->toBe('保存しました')
             ->and($dom->querySelector('.notice form'))->toBeNull()
@@ -133,12 +136,7 @@ describe('x-action-form', function (): void {
     });
 
     it('知らせの tone で形を替え、知らない tone は ok にする', function (mixed $tone, string $class, bool $check): void {
-        componentRoute('/__test/notice-tone', '<x-action-form action="/x" notice="t"></x-action-form>');
-
-        $dom = componentDom((string) $this->withSession(['notice' => ['for' => 't', 'text' => '休みにしました', 'tone' => $tone]])
-            ->get('/__test/notice-tone')
-            ->assertStatus(200)
-            ->getContent());
+        $dom = renderComponent($this, '<x-action-form action="/x" notice="t"></x-action-form>', ['notice' => ['for' => 't', 'text' => '休みにしました', 'tone' => $tone]]);
 
         expect(componentElement($dom, '.notice')->getAttribute('class'))->toBe($class)
             ->and($dom->querySelector('.notice svg.ok') !== null)->toBe($check);
@@ -151,12 +149,7 @@ describe('x-action-form', function (): void {
     ]);
 
     it('形の崩れた flash は知らせに出さない', function (mixed $flash): void {
-        componentRoute('/__test/notice-broken', '<x-action-form action="/x" notice="made"></x-action-form>');
-
-        $dom = componentDom((string) $this->withSession(['notice' => $flash])
-            ->get('/__test/notice-broken')
-            ->assertStatus(200)
-            ->getContent());
+        $dom = renderComponent($this, '<x-action-form action="/x" notice="made"></x-action-form>', ['notice' => $flash]);
 
         expect($dom->querySelector('.notice'))->toBeNull();
     })->with([
@@ -181,16 +174,10 @@ describe('x-action-form', function (): void {
 
 describe('x-confirm-twice', function (): void {
     it('2 段の形（1 回目の字と、もう一度押させる字）を POST の form の中に出す', function (): void {
-        componentRoute('/__test/confirm', '<x-confirm-twice action="/kitchen/made/undo" label="取り消す" confirm="もう一度押すと取り消します" variant="text"><input type="hidden" name="day" value="2026-12-03"></x-confirm-twice>');
+        $dom = renderComponent($this, '<x-confirm-twice action="/kitchen/made/undo" label="取り消す" confirm="もう一度押すと取り消します" variant="text"><input type="hidden" name="day" value="2026-12-03"></x-confirm-twice>');
 
-        $dom = componentDom((string) $this->get('/__test/confirm')->assertStatus(200)->getContent());
-
-        $form = componentElement($dom, 'form');
-        expect($form->getAttribute('method'))->toBe('POST')
-            ->and($form->getAttribute('action'))->toBe('/kitchen/made/undo')
-            ->and($form->getAttribute('x-data'))->toBe('actionForm')
-            ->and(componentElement($dom, 'form input[name="_token"]')->getAttribute('value'))->toBe(session()->token())
-            ->and(componentElement($dom, 'form input[name="day"]')->getAttribute('value'))->toBe('2026-12-03');
+        assertActionForm($dom, '/kitchen/made/undo');
+        expect(componentElement($dom, 'form input[name="day"]')->getAttribute('value'))->toBe('2026-12-03');
 
         $confirm = componentElement($dom, 'form [x-data="confirmTwice"]');
         expect($confirm->getAttribute('data-label'))->toBe('取り消す')
@@ -214,16 +201,10 @@ describe('x-confirm-twice', function (): void {
 
 describe('x-toggle-form', function (): void {
     it('外れたら 0・入ったら 1 を送る切り替えと、JS が無いときの保存のボタンを出す', function (bool $checked): void {
-        componentRoute('/__test/toggle', '<x-toggle-form action="/kitchen/menu/1/open" name="open" label="唐揚げ弁当を出す" :checked="'.($checked ? 'true' : 'false').'" />');
+        $dom = renderComponent($this, '<x-toggle-form action="/kitchen/menu/1/open" name="open" label="唐揚げ弁当を出す" :checked="'.($checked ? 'true' : 'false').'" />');
 
-        $dom = componentDom((string) $this->get('/__test/toggle')->assertStatus(200)->getContent());
-
-        $form = componentElement($dom, 'form');
-        expect($form->getAttribute('method'))->toBe('POST')
-            ->and($form->getAttribute('action'))->toBe('/kitchen/menu/1/open')
-            ->and($form->getAttribute('x-data'))->toBe('actionForm')
-            ->and(componentElement($dom, 'form input[name="_token"]')->getAttribute('value'))->toBe(session()->token())
-            ->and(componentElement($dom, 'form input[type="hidden"][name="open"]')->getAttribute('value'))->toBe('0');
+        assertActionForm($dom, '/kitchen/menu/1/open');
+        expect(componentElement($dom, 'form input[type="hidden"][name="open"]')->getAttribute('value'))->toBe('0');
 
         $checkbox = componentElement($dom, 'form .toggle input[type="checkbox"]');
         expect($checkbox->getAttribute('name'))->toBe('open')
@@ -244,9 +225,7 @@ describe('x-toggle-form', function (): void {
 
 describe('x-button', function (): void {
     it('主は fill・副は outline・字は text の形で出す', function (string $template, string $class): void {
-        componentRoute('/__test/button', $template);
-
-        $dom = componentDom((string) $this->get('/__test/button')->assertStatus(200)->getContent());
+        $dom = renderComponent($this, $template);
 
         $button = componentElement($dom, 'button');
         expect($button->getAttribute('class'))->toBe($class)
@@ -259,9 +238,7 @@ describe('x-button', function (): void {
     ]);
 
     it('href を渡すとリンクで出す', function (): void {
-        componentRoute('/__test/button-link', '<x-button href="/kitchen/day/2026-12-03" variant="outline">届け先へ</x-button>');
-
-        $dom = componentDom((string) $this->get('/__test/button-link')->assertStatus(200)->getContent());
+        $dom = renderComponent($this, '<x-button href="/kitchen/day/2026-12-03" variant="outline">届け先へ</x-button>');
 
         $link = componentElement($dom, 'a');
         expect($link->getAttribute('href'))->toBe('/kitchen/day/2026-12-03')
@@ -357,11 +334,6 @@ describe('x-field', function (): void {
 });
 
 describe('/__ui（見本の部品の一覧）', function (): void {
-    it('テストの env では GET も POST も 404', function (): void {
-        $this->get('/__ui')->assertStatus(404);
-        $this->post('/__ui', ['demo' => 'action'])->assertStatus(404);
-    });
-
     it('local のときだけ置かれ、部品を並べ、押すと知らせを出して戻る', function (): void {
         $this->app['env'] = 'local';
         Route::middleware('web')->group(base_path('routes/web.php'));

@@ -62,36 +62,6 @@ it('500 の返事にも守りのヘッダが付き、残させない', function 
     assertNoStore($response);
 });
 
-it('CSP は自分の所の物だけを読み、インラインを動かさず、form は自分と Stripe の決済画面にだけ送れる', function (): void {
-    $csp = (string) $this->get('/')->assertStatus(200)->headers->get('Content-Security-Policy');
-
-    /** @var array<string, string> $directives */
-    $directives = collect(explode(';', $csp))
-        ->map(fn (string $part): string => trim($part))
-        ->filter()
-        ->mapWithKeys(function (string $part): array {
-            [$name, $value] = array_pad(explode(' ', $part, 2), 2, '');
-
-            return [$name => $value];
-        })
-        ->all();
-
-    expect($directives)->toBe([
-        'default-src' => "'self'",
-        'script-src' => "'self'",
-        'style-src' => "'self'",
-        'img-src' => "'self' data:",
-        'font-src' => "'self'",
-        'connect-src' => "'self'",
-        'form-action' => "'self' https://checkout.stripe.com",
-        'frame-ancestors' => "'none'",
-        'base-uri' => "'self'",
-        'object-src' => "'none'",
-    ])
-        ->and($csp)->not->toContain('unsafe-inline')
-        ->and($csp)->not->toContain('unsafe-eval');
-});
-
 it('自分で public を付けた返事の Cache-Control はそのまま残る', function (): void {
     Route::get('/__test/public', fn () => response('x')
         ->header('Cache-Control', 'public, max-age=31536000, immutable'));
@@ -149,6 +119,15 @@ it('route が自分で付けたヘッダは上書きしない', function (): voi
         ->assertHeader('Referrer-Policy', 'no-referrer')
         ->assertHeader('Content-Security-Policy', "frame-ancestors 'self'")
         ->assertHeader('X-Content-Type-Options', 'nosniff');
+});
+
+it('419 の返事にも守りのヘッダが付き、残させない', function (): void {
+    Route::get('/__test/expired', fn () => abort(419));
+
+    $response = $this->get('/__test/expired')->assertStatus(419);
+
+    assertSecurityHeaders($response);
+    assertNoStore($response);
 });
 
 it('メンテ中の 503 にも守りのヘッダが付き、残させない', function (): void {

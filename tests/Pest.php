@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /*
@@ -9,3 +11,43 @@ use Tests\TestCase;
 | Unit のテストは素の PHPUnit の TestCase のまま（アプリを起こさない）。
 */
 pest()->extend(TestCase::class)->in('Feature');
+
+/**
+ * 決まった状態のエラー画面を出す（419・429・500 は仮の route で起こす。503 はメンテ中にする）。
+ *
+ * @param  array<string, string>  $headers
+ */
+function uiFoundationErrorPage(TestCase $test, int $status, array $headers = []): TestResponse
+{
+    return match ($status) {
+        404 => $test->get('/no-such-page', $headers),
+        419 => (function () use ($test, $headers): TestResponse {
+            Route::get('/__test/expired', fn () => abort(419));
+
+            return $test->get('http://localhost/__test/expired', $headers);
+        })(),
+        429 => (function () use ($test, $headers): TestResponse {
+            Route::get('/__test/many', fn () => abort(429));
+
+            return $test->get('/__test/many', $headers);
+        })(),
+        500 => (function () use ($test, $headers): TestResponse {
+            config(['app.debug' => false]);
+            Route::get('/__test/boom', function (): never {
+                throw new RuntimeException('テストのための失敗です。');
+            });
+
+            return $test->get('/__test/boom', $headers);
+        })(),
+        503 => (function () use ($test, $headers): TestResponse {
+            app()->maintenanceMode()->activate([]);
+
+            try {
+                return $test->get('/', $headers);
+            } finally {
+                app()->maintenanceMode()->deactivate();
+            }
+        })(),
+        default => throw new InvalidArgumentException("用意の無い状態です: {$status}"),
+    };
+}
