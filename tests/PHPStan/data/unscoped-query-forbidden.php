@@ -132,3 +132,26 @@ class SelfCallingModel extends Model
         $this->newModelQuery();
     }
 }
+
+/**
+ * nullsafe の鎖の 2 つめより後ろ。受け手の型に null が混ざっても見る。
+ */
+final class NullsafeChains
+{
+    public function run(?User $user, ?PlainSite $site, string $name): void
+    {
+        // scope を外す
+        $site?->kitchens()->withoutGlobalScopes()->get();
+        $user?->newQuery()->toBase();
+        $user?->newQuery()->withoutGlobalScope('kitchen')->first();
+        $site?->kitchens()->getQuery()->update(['name' => 'x']);
+        // 接続
+        $user?->getConnection()->table('x');
+        $user?->getConnection()->select('select 1');
+        // 素のクエリビルダー。鎖は頭の 1 つだけ
+        $user?->newQuery()->where('id', 1)->getQuery()->delete();
+        $user?->newQuery()->toBase()->where('id', 1)->get();
+        // 決められない名前
+        $user?->newQuery()->$name();
+    }
+}

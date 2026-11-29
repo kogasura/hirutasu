@@ -68,6 +68,9 @@ final class StateColumnBulkWriteRuleTest extends LarastanRuleTestCase
             57 => 'decrementEach',
             58 => 'decrementEachQuietly',
             60 => 'insert',
+            // nullsafe の鎖の 2 つめより後ろ
+            75 => 'increment',
+            76 => 'increment',
         ];
 
         foreach ($instanceMethods as $line => $method) {

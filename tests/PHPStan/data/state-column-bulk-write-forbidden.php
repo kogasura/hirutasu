@@ -68,4 +68,11 @@ final class BulkWrites
         // 決められない名前は UnscopedQueryRule が止める
         StatefulKitchen::query()->$name();
     }
+
+    public function nullsafeChains(?PlainSite $site): void
+    {
+        // nullsafe の鎖の 2 つめより後ろのモデルの実体
+        $site?->kitchens()->firstOrFail()->increment('quota');
+        $site?->kitchens()->first()?->increment('quota');
+    }
 }

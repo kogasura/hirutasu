@@ -86,6 +86,16 @@ final class UnscopedQueryRuleTest extends LarastanRuleTestCase
             ['scope を外す withoutGlobalScope は、決まった所でしか使えません。', 130, self::TIP],
             ['scope を外す toBase は、決まった所でしか使えません。', 131, self::TIP],
             ['scope を外す newModelQuery は、決まった所でしか使えません。', 132, self::TIP],
+            // nullsafe の鎖の 2 つめより後ろ（受け手の型に null が混ざる）
+            ['scope を外す withoutGlobalScopes は、決まった所でしか使えません。', 144, self::TIP],
+            ['scope を外す toBase は、決まった所でしか使えません。', 145, self::TIP],
+            ['scope を外す withoutGlobalScope は、決まった所でしか使えません。', 146, self::TIP],
+            ['scope を外す getQuery は、決まった所でしか使えません。', 147, self::TIP],
+            ['DB の接続（Illuminate\Database\Connection）の table は、決まった所でしか使えません。', 149, self::TIP],
+            ['DB の接続（Illuminate\Database\Connection）の select は、決まった所でしか使えません。', 150, self::TIP],
+            ['scope を外す getQuery は、決まった所でしか使えません。', 152, self::TIP],
+            ['scope を外す toBase は、決まった所でしか使えません。', 153, self::TIP],
+            ['Eloquent（Illuminate\Database\Eloquent\Builder）の （名前を式で決める呼び出し） は、scope を外すかもしれないので、決まった所でしか使えません。', 155, self::TIP],
         ]);
     }
 

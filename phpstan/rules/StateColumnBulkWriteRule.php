@@ -136,10 +136,11 @@ final class StateColumnBulkWriteRule implements Rule
 
     /**
      * モデルの実体（$kitchen->increment(...) など）のうち、状態の列を持つものの名前。
+     * nullsafe の鎖の後ろでは受け手に null が混ざるので、外してからクラスを引く。
      */
     private static function instanceModel(Scope $scope, MethodCall $node): ?string
     {
-        foreach ($scope->getType($node->var)->getObjectClassReflections() as $class) {
+        foreach (TypeCombinator::removeNull($scope->getType($node->var))->getObjectClassReflections() as $class) {
             if ($class->is(self::MODEL) && $class->is(self::STATE_INTERFACE)) {
                 return $class->getName();
             }

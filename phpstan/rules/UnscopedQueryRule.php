@@ -21,6 +21,7 @@ use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\Type\Type;
+use PHPStan\Type\TypeCombinator;
 
 /**
  * scope を外すこと・DB の facade・素の SQL を、決まった所の外で使うとエラーにする（設計書 §11-2 の 2）。
@@ -283,13 +284,14 @@ final class UnscopedQueryRule implements Rule
 
     /**
      * 決まった所の外で使ってはいけない呼び出しなら、その文を返す。
+     * nullsafe の鎖の後ろでは受け手に null が混ざるので、外してからクラスを引く。
      */
     private function callViolation(MethodCall|NullsafeMethodCall|StaticCall $call, Scope $scope): ?string
     {
         $static = $call instanceof StaticCall;
         $classes = $static
             ? self::staticCallClasses($call, $scope, $this->reflectionProvider)
-            : $scope->getType($call->var)->getObjectClassReflections();
+            : TypeCombinator::removeNull($scope->getType($call->var))->getObjectClassReflections();
         $names = self::methodNames($call, $scope) ?? [null];
 
         foreach ($classes as $class) {
@@ -327,6 +329,7 @@ final class UnscopedQueryRule implements Rule
     /**
      * 素のクエリビルダーの鎖（DB::table()->where()->get() など）は、鎖の頭の 1 つだけを出す。
      * 受け手がエラーになる呼び出しなら、そちらで出ているので重ねない。
+     * 受け手の null は、callViolation と同じく外して見る。
      */
     private function isInReportedChain(MethodCall|StaticCall $call, Scope $scope): bool
     {
@@ -340,7 +343,7 @@ final class UnscopedQueryRule implements Rule
             return false;
         }
 
-        foreach ($scope->getType($receiver)->getObjectClassReflections() as $class) {
+        foreach (TypeCombinator::removeNull($scope->getType($receiver))->getObjectClassReflections() as $class) {
             if ($class->is(self::QUERY_BUILDER)) {
                 return $this->callViolation($receiver, $scope) !== null;
             }
