@@ -24,7 +24,7 @@ const OPS_PAYMENTS_VALUES = [OPS_PAYMENTS_SECRET, OPS_PAYMENTS_WEBHOOK, OPS_PAYM
 /**
  * 3 つの env の config を当て、運営者で /ops/payments を開いた HTML を返す。
  *
- * @param  array<string, string|null>  $config
+ * @param  array<string, mixed>  $config
  */
 function opsPaymentsHtml(TestCase $test, array $config): string
 {
@@ -140,6 +140,25 @@ it('3 つの env の有無を「あり」「なし」で出し（空の文字は
     '鍵とアカウント' => [OPS_PAYMENTS_SECRET, null, OPS_PAYMENTS_ACCOUNT],
     'Webhook の秘密とアカウント' => [null, OPS_PAYMENTS_WEBHOOK, OPS_PAYMENTS_ACCOUNT],
     '3 つとも' => [OPS_PAYMENTS_SECRET, OPS_PAYMENTS_WEBHOOK, OPS_PAYMENTS_ACCOUNT],
+]);
+
+it('文字列でない値は「なし」と出す（ProductionEnvCheck と同じく、空と同じ扱い）', function (mixed $value): void {
+    $html = opsPaymentsHtml($this, [
+        'services.stripe.secret' => $value,
+        'services.stripe.webhook_secret' => $value,
+        'services.stripe.account_id' => $value,
+    ]);
+
+    expect(opsPaymentsRows($html))->toBe([
+        'STRIPE_SECRET' => 'なし',
+        'STRIPE_WEBHOOK_SECRET' => 'なし',
+        'STRIPE_ACCOUNT_ID' => 'なし',
+    ]);
+})->with([
+    'false' => [false],
+    'true' => [true],
+    '数' => [123],
+    '配列' => [['rk_test_x']],
 ]);
 
 it('灰色の字が無い（style 属性が無く、有無の字の色は .state--done と .state--alert。灰の値かは ViewRulesTest の (7) が見る）', function (): void {

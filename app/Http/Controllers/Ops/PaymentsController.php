@@ -28,8 +28,8 @@ final class PaymentsController extends Controller
 
         foreach (self::KEYS as $configKey => $env) {
             $value = $config->get($configKey);
-            // 空の扱いは ProductionEnvCheck と同じ（null と '' は無い）
-            $rows[] = ['env' => $env, 'present' => $value !== null && $value !== ''];
+            // 空の扱いは ProductionEnvCheck と同じ（文字列でない値と '' は無い）
+            $rows[] = ['env' => $env, 'present' => is_string($value) && $value !== ''];
         }
 
         return view('ops.payments', ['rows' => $rows]);
