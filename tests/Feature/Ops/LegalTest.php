@@ -455,6 +455,22 @@ describe('入力の断り', function (): void {
         '使い始める日が無い日' => ['valid_from', '2026-02-30'],
     ]);
 
+    it('列の長さちょうどの字は通し、そのまま残す', function (string $field, string $value): void {
+        $this->post('/ops/legal', opsLegalInput([$field => $value]))
+            ->assertRedirect('/ops/legal')
+            ->assertSessionHasNoErrors();
+
+        expect(Seller::query()->sole()->getAttribute($field))->toBe($value)
+            ->and(opsLegalAudits())->toHaveCount(1);
+    })->with([
+        '氏名が 100 字' => ['legal_name', str_repeat('あ', 100)],
+        '屋号が 100 字' => ['trade_name', str_repeat('あ', 100)],
+        '運営統括責任者が 100 字' => ['supervisor_name', str_repeat('あ', 100)],
+        '通知用の住所が 255 字' => ['notice_address', str_repeat('あ', 255)],
+        // 64 字の名前と 189 字の domain で、形の正しい 254 字
+        'メールが 254 字' => ['email', str_repeat('a', 64).'@'.str_repeat('b', 60).'.'.str_repeat('c', 60).'.'.str_repeat('d', 63).'.com'],
+    ]);
+
     it('JST の 0 時を過ぎたら、UTC で同じ日でも前の日は断る', function (): void {
         // UTC の 2026-12-01 15:30 は JST の 2026-12-02 00:30
         $this->travelTo(CarbonImmutable::parse('2026-12-01 15:30:00', 'UTC'));
