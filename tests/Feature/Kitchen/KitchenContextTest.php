@@ -524,7 +524,9 @@ describe('文脈が残らない', function (): void {
         dispatch(new KitchenContextTestJob('次のジョブ'));
         dispatch(new KitchenContextTestJob('別の店で張るジョブ', $this->ownerB->id));
 
-        $this->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0])->assertSuccessful();
+        // worker は process 全体のメモリを見て止まる（既定の 128MB）。試験の全部を 1 つの process で回すと
+        // 積もったメモリでその線を越え、終了コード 12 で止まる。ここで確かめたいのは文脈なので、線を上げる。
+        $this->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0, '--memory' => 1024])->assertSuccessful();
 
         expect(KitchenContextTestJob::$seen)->toBe([
             ['label' => '張るジョブ', 'has' => true],
