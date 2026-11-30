@@ -68,6 +68,14 @@ return [
     ],
 
     /*
+    | 同意の文の版（設計書 §6-2 K-1）。登録の画面の同意のチェックで記録する（kitchen_signups.consent_version・20 字まで）。
+    | 文（/kitchen/terms）を変えたら版を替える。
+    */
+    'consent' => [
+        'kitchen_version' => '2026-12-trial',
+    ],
+
+    /*
     | 公開の後なら true、公開の前なら false（設計書 §9-10）。
     | 生の値のまま持つ（未設定は null）。本番の起動で bool かを確かめる。
     */
