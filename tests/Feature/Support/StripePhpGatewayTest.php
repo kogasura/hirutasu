@@ -36,6 +36,7 @@ use Throwable;
 const STRIPE_TEST_SECRET = 'rk_test_gateway_test_key';
 const STRIPE_TEST_WEBHOOK_SECRET = 'whsec_gateway_test_secret';
 const STRIPE_TEST_ACCOUNT = 'acct_gatewaytest';
+const STRIPE_TEST_ENV = 'staging';
 
 /**
  * 要求を記録し、積んだ返事を順に返す HTTP の client。
@@ -115,9 +116,9 @@ function stripeRecorder(): object
     };
 }
 
-function stripeGateway(ClientInterface $http, ?string $secret = STRIPE_TEST_SECRET): StripePhpGateway
+function stripeGateway(ClientInterface $http, ?string $secret = STRIPE_TEST_SECRET, ?string $environment = STRIPE_TEST_ENV): StripePhpGateway
 {
-    return new StripePhpGateway($secret, STRIPE_TEST_WEBHOOK_SECRET, STRIPE_TEST_ACCOUNT, $http);
+    return new StripePhpGateway($secret, STRIPE_TEST_WEBHOOK_SECRET, STRIPE_TEST_ACCOUNT, $http, $environment);
 }
 
 /**
@@ -256,6 +257,31 @@ describe('設定', function (): void {
         expect($http->requests)->toBe([]);
     });
 
+    it('コンテナから引くと、冪等キーと metadata の env は config の app.env になる', function (): void {
+        config(['app.env' => 'production']);
+        $http = stripeRecorder()
+            ->respond(200, stripeSessionBody())
+            ->respond(200, ['id' => 're_test_1', 'object' => 'refund', 'status' => 'pending']);
+        $gateway = app()->make(StripePhpGateway::class, ['http' => $http]);
+
+        stripeCreateSession($gateway);
+        $gateway->createRefund(42, 'pi_test_1');
+
+        expect($http->header(0, 'Idempotency-Key'))->toBe('hirutasu:production:checkout:42')
+            ->and($http->requests[0]['params']['metadata']['env'])->toBe('production')
+            ->and($http->header(1, 'Idempotency-Key'))->toBe('hirutasu:production:refund:42')
+            ->and($http->requests[1]['params']['metadata']['env'])->toBe('production');
+    });
+
+    it('APP_ENV が空なら、冪等キーを作れないので Stripe を呼ばずに止める（:dataset）', function (?string $environment): void {
+        $http = stripeRecorder();
+        $gateway = stripeGateway($http, environment: $environment);
+
+        expect(fn () => stripeCreateSession($gateway))->toThrow(LogicException::class, 'APP_ENV が空です。');
+        expect(fn () => $gateway->createRefund(42, 'pi_test_1'))->toThrow(LogicException::class, 'APP_ENV が空です。');
+        expect($http->requests)->toBe([]);
+    })->with(['空' => [''], '無い' => [null]]);
+
     it('既定の HTTP の client は、10 秒で打ち切る（つなぐのは 5 秒）', function (): void {
         $client = StripePhpGateway::defaultHttpClient();
 
@@ -275,7 +301,7 @@ describe('決済画面', function (): void {
         expect($http->requests[0]['method'])->toBe('post')
             ->and($http->requests[0]['url'])->toBe('https://api.stripe.com/v1/checkout/sessions')
             ->and($http->requests[0]['retries'])->toBe(1);
-        expect($http->header(0, 'Idempotency-Key'))->toBe('guest-checkout:42')
+        expect($http->header(0, 'Idempotency-Key'))->toBe('hirutasu:staging:checkout:42')
             ->and($http->header(0, 'Stripe-Version'))->toBe(ApiVersion::CURRENT)
             ->and($http->header(0, 'Authorization'))->toBe('Bearer '.STRIPE_TEST_SECRET);
         expect($http->requests[0]['params'])->toBe([
@@ -294,18 +320,19 @@ describe('決済画面', function (): void {
                 'site_id' => '9',
                 'service_date' => '2026-12-08',
                 'app' => 'hirutasu',
+                'env' => 'staging',
                 'order_id' => '42',
             ],
         ]);
     });
 
-    it('metadata の app と order_id は、呼ぶ側が同じキーを渡しても上書きされない', function (): void {
+    it('metadata の app・env・order_id は、呼ぶ側が同じキーを渡しても上書きされない', function (): void {
         $http = stripeRecorder()->respond(200, stripeSessionBody());
 
-        stripeCreateSession(stripeGateway($http), ['app' => 'other', 'order_id' => '1', 'kitchen_id' => '7']);
+        stripeCreateSession(stripeGateway($http), ['app' => 'other', 'env' => 'local', 'order_id' => '1', 'kitchen_id' => '7']);
 
         expect($http->requests[0]['params']['metadata'])
-            ->toEqual(['app' => 'hirutasu', 'order_id' => '42', 'kitchen_id' => '7']);
+            ->toEqual(['app' => 'hirutasu', 'env' => 'staging', 'order_id' => '42', 'kitchen_id' => '7']);
     });
 
     it(':dataset は、子の型でない StripeRequestFailed になり、文に HTTP の状態とコードだけが入る', function (int $code, string $type, ?string $stripeCode): void {
@@ -446,7 +473,7 @@ describe('決済画面', function (): void {
 });
 
 describe('返金', function (): void {
-    it('頼むとき、冪等キーは注文 ID・PaymentIntent と metadata（app・order_id）を送る', function (): void {
+    it('頼むとき、冪等キー（hirutasu:<APP_ENV>:refund:<注文 ID>）・PaymentIntent と metadata（app・env・order_id）を送る', function (): void {
         $http = stripeRecorder()->respond(200, ['id' => 're_test_1', 'object' => 'refund', 'status' => 'pending']);
 
         $refund = stripeGateway($http)->createRefund(42, 'pi_test_1');
@@ -457,9 +484,9 @@ describe('返金', function (): void {
             ->and($http->requests[0]['retries'])->toBe(1)
             ->and($http->requests[0]['params'])->toBe([
                 'payment_intent' => 'pi_test_1',
-                'metadata' => ['app' => 'hirutasu', 'order_id' => '42'],
+                'metadata' => ['app' => 'hirutasu', 'env' => 'staging', 'order_id' => '42'],
             ]);
-        expect($http->header(0, 'Idempotency-Key'))->toBe('42')
+        expect($http->header(0, 'Idempotency-Key'))->toBe('hirutasu:staging:refund:42')
             ->and($http->header(0, 'Stripe-Version'))->toBe(ApiVersion::CURRENT);
     });
 

@@ -467,7 +467,7 @@ Atlas の TypeScript のコードは使えない。引き継ぐのは、決ま�
 | DB | MySQL（InnoDB・utf8mb4） | 8.4（ロリポップの仕様・§9-2 C-6） | RLS は無い（§11-2・D-20）。CHECK 制約・生成列が使える。MariaDB は考えない |
 | ORM | Eloquent・Laravel の migration | — | 部分索引は無いので生成列と一意で作る（§10-4） |
 | 認証 | Laravel のセッション認証。guard を 2 つ（`kitchen`・`operator`） | — | Supabase Auth は使わない。パスワードは Laravel の既定のハッシュ（bcrypt）。登録とパスワードの手順は §11-4・§11-5 |
-| 決済 | `stripe/stripe-php`（Checkout のホスト型） | 入れるときの最新で固定（23.1.0）。API の版は別に持たず、入れた stripe-php の版に固定された値を使う（§12-1・M3 の計画 A-11） | 打ち切り 10 秒・再試行 1 回・冪等キーを Atlas から写す（§12-1） |
+| 決済 | `stripe/stripe-php`（Checkout のホスト型） | 入れるときの最新で固定（23.1.0）。API の版は別に持たず、入れた stripe-php の版に固定された値を使う（§12-1・M3 の計画 A-11） | 打ち切り 10 秒・再試行 1 回は Atlas から写す。冪等キーは §12-1（M3 の計画 A-19） |
 | メール | Laravel の `resend` の送り手（中は `resend/resend-php`・Resend の API・HTTPS） | 入れるときの最新で固定 | Laravel 13 に最初からある。キーは `services.resend.key`（`RESEND_API_KEY`）。SMTP は使わない（外向きの 587・465 が閉じていることがある）。キュー経由で送る（§9-7） |
 | キュー | Laravel のキュー（`database`） | — | 常駐の worker は置けない（未確認）。cron が 1 分ごとに `queue:work --stop-when-empty` を回す（§9-6） |
 | レート制限 | Laravel の RateLimiter（cache は `database`） | — | Upstash は使わない。値は Atlas から写す（§6-5） |
@@ -980,11 +980,12 @@ sequenceDiagram
 - PAID にするとき上限を判定しない（D-37）。既に PAID なら同じ受取番号を返す（冪等）【引継・GCS:245-325・AB:551】。
 - 受取番号は `max(receiptNo)+1` をお弁当の日の行のロックの下で振る【引継・GCS:313-314】。
 - 決済代行を呼んでいる間、tx（ロック・接続）を持たない【引継・AB:579】。
-- 冪等キー: 作成は `guest-checkout:<注文 ID>`、返金は注文 ID。打ち切り 10 秒（つなぐのは 5 秒・メールの送り口と同じ）・再試行 1 回・最悪 20.5 秒【引継・`backend/src/apps/bento/stripe-gateway.ts:21-34`】。
-- 冪等キーと `metadata` は M3 の計画（`docs/plan/m3.md` §9）の A-19 の形に替え、Webhook が扱う条件は A-20 に従う。main のコードは上の形のまま（2026-11-30）。
+- 冪等キー: 作成は `hirutasu:<APP_ENV>:checkout:<注文 ID>`、返金は `hirutasu:<APP_ENV>:refund:<注文 ID>`（手元と公開前の本番が同じテストのアカウントでも注文 ID でぶつからない・M3 の計画 A-19）。
+- 打ち切り 10 秒（つなぐのは 5 秒・メールの送り口と同じ）・再試行 1 回・最悪 20.5 秒【引継・`backend/src/apps/bento/stripe-gateway.ts:21-34`】。
+- Webhook が扱う条件は M3 の計画（`docs/plan/m3.md` §9）の A-20 に従う。
 - API の版は別に持たない（config・env に置かない）。入れた stripe-php の版に固定された値（`Stripe\Util\ApiVersion::CURRENT`）を使う。Webhook の口の版も同じ値で作る（M3 の計画 A-11）。
 - 支払い方法は `allowed_payment_method_types`（カード・許したときの PayPay）。API 2026-09-30 の形（`stripe-gateway.ts:86-87` 付近）。SDK の版と合わせる。
-- `metadata` に注文 ID と app の印（例 `app: "hirutasu"`）を入れる。`metadata.tenantId` は持たない【おすすめ（未決）】。`kitchen_id`・`site_id`・`service_date` も入れる（D-36 でバックアップが無いので、DB が消えたときの手がかり・§9-14）【おすすめ（未決）・D-31 から残した】。
+- `metadata` に注文 ID と app の印（例 `app: "hirutasu"`）と `env`（APP_ENV）を入れる。`metadata.tenantId` は持たない【おすすめ（未決）】。`kitchen_id`・`site_id`・`service_date` も入れる（D-36 でバックアップが無いので、DB が消えたときの手がかり・§9-14）【おすすめ（未決）・D-31 から残した】。
 - Stripe の税の機能は使わない（率は §6-5）【方針 D-28】。
 
 **Webhook**【引継・`frontend/src/app/api/stripe/webhook/route.ts:1-20`・`backend/src/apps/bento/stripe-webhook.ts`】
@@ -1003,7 +1004,7 @@ sequenceDiagram
 - 作業員の取消: PAID だけ・締切まで・全額。ロックの順は「お弁当の日の行 → 注文の行」。依頼は tx の外。依頼が通らなくても取消は確定し、定期実行が拾い直す【引継・BG:430-517】。
 - Stripe が failed・canceled にしたら `refundStatus=FAILED`（`payment-gateway.ts:60`）。拾い直さず、アラートを出し O-20 で人が片付ける【おすすめ（未決）】。
 - 一括返金: 運営者が押す。発注を確定した日だけ。ロックの順は取消と同じ。tx の中で、その日の **PAID の注文だけ** を `CANCELED`・`refundStatus=PENDING` にする。同じ日の CANCELED・`refundStatus=PENDING`・`refundId` なし（依頼し損ねた取消）も依頼し直す（`bento-guest-admin.ts:12-15`）。依頼は注文 1 件を 1 ジョブにしてキューで回す（`stripe-php` は 1 件ずつ待ち、最悪 20.5 秒で 1 回の要求に収まらない・BGA:10-15・BGA:67）。し損ねた分は S-2 の拾い直しが受ける【おすすめ（未決）】。
-- 依頼はジョブ・作業員の取消・S-2 が **同じ 1 つの関数** を使う（冪等キーは注文 ID・引数も同じ）。結果は `refundStatus <> 'SUCCEEDED'` を条件に書く（`bento-guest-payment.ts:153-156`）。同じ冪等キーの処理中に返る 409 は `FAILED` でなく「依頼し損ね」として拾い直しに任せる。
+- 依頼はジョブ・作業員の取消・S-2 が **同じ 1 つの関数** を使う（冪等キーは上の返金の物・引数も同じ）。結果は `refundStatus <> 'SUCCEEDED'` を条件に書く（`bento-guest-payment.ts:153-156`）。同じ冪等キーの処理中に返る 409 は `FAILED` でなく「依頼し損ね」として拾い直しに任せる。
 - 期限切れの片付けは、先に決済画面を閉じてから状態を見る【引継・AB:648・`bento-guest-sweep.ts:160-199`】。
 - 返金しても決済手数料は戻らない（https://docs.stripe.com/refunds ）。負担は Q-14。
 - 返金は注文ごとに全額だけ（販売の始めのうち・§6-5）。依頼の前に、この注文の `stripeAccountId` が今のアカウントと一致するかを見る【方針 D-27・D-29】。

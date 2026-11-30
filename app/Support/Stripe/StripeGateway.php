@@ -25,7 +25,7 @@ use Illuminate\Container\Attributes\Bind;
 #[Bind(StripePhpGateway::class)]
 interface StripeGateway
 {
-    /** この app の印。決済画面と返金の metadata の app に入れる。 */
+    /** この app の印。決済画面と返金の metadata の app と、冪等キーの頭に入れる。 */
     public const string APP = 'hirutasu';
 
     /** 鍵・Webhook の秘密・アカウントの 3 つがそろっているか（そろっていなければ注文を受けない）。 */
@@ -42,8 +42,8 @@ interface StripeGateway
     public function accountId(): string;
 
     /**
-     * 決済画面を作る。冪等キーは guest-checkout:<注文 ID>。支払い方法はカードだけ・通貨は円。
-     * client_reference_id は注文 ID。metadata には app と order_id を足す（$metadata の同じキーより優先）。
+     * 決済画面を作る。冪等キーは hirutasu:<APP_ENV>:checkout:<注文 ID>。支払い方法はカードだけ・通貨は円。
+     * client_reference_id は注文 ID。metadata には app・env（APP_ENV）・order_id を足す（$metadata の同じキーより優先）。
      *
      * @param  list<array{name: string, unit_amount: int, quantity: int}>  $lineItems  unit_amount は売値（円）
      * @param  array<string, string>  $metadata  kitchen_id・site_id・service_date など
@@ -79,7 +79,7 @@ interface StripeGateway
     public function retrieveCheckoutSession(string $sessionId): CheckoutSessionState;
 
     /**
-     * 全額を返金する。冪等キーは注文 ID。metadata に app と order_id を入れる。
+     * 全額を返金する。冪等キーは hirutasu:<APP_ENV>:refund:<注文 ID>。metadata に app・env（APP_ENV）・order_id を入れる。
      *
      * @throws AlreadyRefunded
      * @throws StripeIdempotencyConflict
