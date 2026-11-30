@@ -30,6 +30,7 @@ use LogicException;
  * 生成列は refresh() の後だけ正しい。判定に使わない。
  * 一括で埋められる列は無い（kitchen_id・disabled_at・deleted_at も）。書くのは Service から forceFill で行う。
  * 状態の列（stateColumns）は StateWrites::run の中でしか書き換えられない（§11-2 の 7）。
+ * login_version はログインの版（O-7）。ログインを止めたとき・パスワードを決め直したときに上げ、前からのセッションを切る（App\Auth\KitchenLoginVersion）。
  *
  * @property int $id
  * @property int $kitchen_id
@@ -40,6 +41,7 @@ use LogicException;
  * @property string|null $owner_name_enc
  * @property string|null $owner_phone_enc
  * @property string|null $remember_token
+ * @property int $login_version
  * @property string $consent_version
  * @property CarbonImmutable $consent_at
  * @property CarbonImmutable|null $disabled_at
@@ -68,6 +70,9 @@ class KitchenAccount extends Authenticatable implements HasStateColumns
 
     /** DATETIME(6) に書く形（マイクロ秒まで残す） */
     protected $dateFormat = 'Y-m-d H:i:s.u';
+
+    /** 列の既定と同じ値（作ったばかりの行も、読み直さずに版を持つ） */
+    protected $attributes = ['login_version' => 0];
 
     /**
      * 消していないオーナーに、このメールがあるか（同じメールで 2 つのロールを作らない・設計書 §4-2）。
@@ -133,6 +138,7 @@ class KitchenAccount extends Authenticatable implements HasStateColumns
             'password' => 'hashed',
             'owner_name' => PiiEncrypted::class.':owner_name_enc',
             'owner_phone' => PiiEncrypted::class.':owner_phone_enc',
+            'login_version' => 'integer',
             'consent_at' => 'immutable_datetime',
             'disabled_at' => 'immutable_datetime',
             'deleted_at' => 'immutable_datetime',

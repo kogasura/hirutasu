@@ -26,7 +26,7 @@ use LogicException;
  *    返事はいつも「メールを送りました」（メールの有無を出さない）。
  * 2. リンク（/kitchen/reset?token=…&email=…）を開いただけでは token を使わない。ボタン（POST）で確かめる。
  * 3. 確かめたら token とメールを暗号にして session に置き、パスワードの画面（GET /kitchen/reset）へ。
- * 4. パスワードを決めたら token を消し、ログインさせずにログインの画面へ。
+ * 4. パスワードを決めたら token を消し、ログインの版を上げて（ほかのセッションを切る）、ログインさせずにログインの画面へ。
  * 止めたログインと消したログインは、provider（active_eloquent）が引かないので、メールも送らず、決めることもできない。
  */
 final class PasswordResetController extends Controller
@@ -117,10 +117,12 @@ final class PasswordResetController extends Controller
         $status = self::broker()->reset(
             ['email' => $pending['email'], 'token' => $pending['token'], 'password' => $request->password()],
             static function (KitchenAccount $account, string $password): void {
-                // password の cast がハッシュにする。「ログインしたまま」の cookie は作り直して使えなくする
+                // password の cast がハッシュにする。「ログインしたまま」の cookie は作り直して使えなくする。
+                // ログインの版を上げ、ほかの端末のセッションも切る（O-7・App\Auth\KitchenLoginVersion）
                 $account->forceFill([
                     'password' => $password,
                     'remember_token' => Str::random(60),
+                    'login_version' => $account->login_version + 1,
                 ])->save();
             },
         );
