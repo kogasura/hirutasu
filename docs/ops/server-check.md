@@ -33,7 +33,7 @@
 | C-12 | 要注意 | CLI: `memory_limit=256M`・`max_execution_time=0`・`upload_max_filesize=100M`・`post_max_size=100M`・`date.timezone=Asia/Tokyo`。SSH のシェルの `ulimit`: **CPU 時間 180 秒**・仮想メモリ 1GB・プロセス 300 本・開けるファイル 1024。cron でも同じかは未確認。Web: `memory_limit=256M`・`max_execution_time=120`・`max_input_time=120`・`upload_max_filesize=100M`・`post_max_size=100M`。写真の 1MB は収まる |
 | C-13 | 満たす | サブドメイン `hirutasu.web7.tokyo` を足せて、公開フォルダを選べた。SSL はサブドメインごとに付ける画面がある |
 | C-14 | 満たす | Web: LiteSpeed・`PHP_SAPI=litespeed`。OPcache は有効で、`validate_timestamps=1`・`revalidate_freq=2`。上書きしたコードは 2 秒ほどで出る見込み。`realpath_cache_ttl=120`。CLI は `opcache.enable_cli=0`。`litespeed_finish_request()` がある（返事の後に送る形が効く見込み・U-43） |
-| C-15 | 見込みあり | DNS はムームードメイン（`dns01/02.muumuu-domain.com`）。`hirutasu.web7.tokyo` は権威 DNS で 157.7.107.97 を返す（手元の DNS は古い答えを覚えていてまだ引けない）。TXT・MX を入れられるかは未確認 |
+| C-15 | 満たす | DNS はムームードメイン（`dns01/02.muumuu-domain.com`）。`hirutasu.web7.tokyo` は権威 DNS で 157.7.107.97 を返す。2026-11-30 に Resend（Forge・D-44）の送信ドメイン `hirutasu.web7.tokyo` が Verified になった。入れた記録は `resend._domainkey.hirutasu.web7.tokyo`（TXT・DKIM）と `send.hirutasu.web7.tokyo`（CNAME → `send.forge.rmta.net`）。`web7.tokyo` の MX（`mx01.lolipop.jp`）・SPF・`_dmarc`（`p=none`）は変えていない。`dns01.muumuu-domain.com` に `dig` して確かめた |
 | C-16 | 未確認 | — |
 
 ## Web 側の確かめ方

@@ -121,6 +121,7 @@
 | D-40 | 2026-11-29 | 決済画面の期限を 35 分から 10 分にする。Stripe は `expires_at` に 30 分未満を指定できないので、Stripe には最短（30 分）に 1 分の余裕を足した 31 分を渡し、10 分を過ぎたら片付け（1 分ごと）がこちらから決済画面を閉じる。新規の注文の受付終了は締切の 15 分前（10 分＋余裕 5 分）にする（ユーザーの決定。10 分を越えて払い直す人はいない見込みで、こちらの方が簡単） |
 | D-41 | 2026-11-29 | 画面の土台で次を決めた。日替わりは K-6 の「月表で、日 × 枠に品名を入れる」形を正にする（見本の「週 × 品目に印」は写さない・M-8）。QR の札は A5（O-4）。運営者の画面は下のナビを置かず、ホームに行き先の一覧を並べる。kitchen の下のナビの 1 番目はホーム（次のお弁当の日・K-10）。「作り終えた」の印は朱を足さず、見本の緑の点にそろえる。注意の色（黄・橙）は持たない（暖かい地の上で 4.5:1 に届かないため）。法で出す文（特商法の表記・承諾の通知など）は ⓘ に隠さず地の字で出す。届け先の画面（K-12）に料理の写真を出さない（ユーザーの決定） |
 | D-42 | 2026-11-30 | 注文の呼び名を持たない（入れる欄も `orders` の `nicknameEnc` も作らない）。届けるときは受取番号で見分ける。D-05 の「呼び名は任意」と D-30 の「呼び名（90 日）」はこれで外す。注文者の画面は見本 `ref/guest-mockup/` の形にし、見本で聞いた 8 点を決めた（§13-2）。店の電話は日本の番号の形で受ける（K-3）（ユーザーの決定） |
+| D-44 | 2026-11-30 | Resend は Forge で送る。送信は us-east-1（米国の北バージニア・https://resend.com/docs/forge ）。東京の送信リージョン（§9-7・TS:93）から替えた。日本に置く決まりは D-35 で外しており、アカウントのデータは東京を選んでも米国に置かれるので、差は送り出す場所だけ（ユーザーの決定） |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -429,7 +430,7 @@ stateDiagram-v2
 
 | 項目 | 要件 | 出典・しるし |
 |---|---|---|
-| 置き場 | 画面・DB・写真・定期実行はレンタルサーバー 1 台（§9）。データセンターの場所は未確認（C-10）。Resend は送信リージョン東京。バックアップは持たない（§9-14） | 【決定 D-19】・TS:99・バックアップは【決定 D-36】（D-31 は D-36 で外した）・D-18（日本に置く）は D-35 で外した |
+| 置き場 | 画面・DB・写真・定期実行はレンタルサーバー 1 台（§9）。データセンターの場所は未確認（C-10）。Resend は Forge で送る（送信は us-east-1・D-44）。バックアップは持たない（§9-14） | 【決定 D-19】・TS:99・Resend は【決定 D-44】・バックアップは【決定 D-36】（D-31 は D-36 で外した）・D-18（日本に置く）は D-35 で外した |
 | 機密 | 業務メールに機微を載せない（Resend の API 経路の所在が未確認・TS:99） | 【引継】TS:99・「全データ機密」（D-18）は D-35 で外した |
 | PII の暗号化 | オーナーの氏名と電話は AES-256-GCM でフィールド暗号化。店の連絡先（公開する法人の情報）は平文 | 【引継】`backend/src/platform/crypto/pii-crypto.ts`・v4:324 |
 | soft delete | PII を持つ行は消さずに `deletedAt` | 【引継】Atlas CLAUDE.md の Critical Rules 2 |
@@ -534,7 +535,7 @@ flowchart LR
     CR[cron<br/>schedule:run 1 分ごと]
   end
   S[Stripe]
-  M[Resend 送信リージョン東京]
+  M[Resend Forge<br/>送信は us-east-1]
   MON[外形監視]
   G & K & O --> WEB --> APP
   APP --> DB
@@ -570,7 +571,7 @@ flowchart LR
 | C-12 | 長く動く処理の上限（CLI の実行時間・メモリ・プロセスを止める決まり）・`memory_limit`・`upload_max_filesize`・`post_max_size` | 締めの 1 回の時間・写真の 1MB | 要注意（実測）。PHP の設定を変えられるのは CGI 版だけ（LiteSpeed 版は php.ini を変えられず、項目にも `memory_limit` は無い）。Web は `memory_limit=256M`・`max_execution_time=120`・`max_input_time=120`・`upload_max_filesize=100M`・`post_max_size=100M`。CLI は `memory_limit=256M`・`max_execution_time=0`。SSH のシェルの `ulimit` は CPU 時間 180 秒・仮想メモリ 1GB・プロセス 300 本・開けるファイル 1024。cron で同じかは未確認 | 写真の 1MB は収まる。CLI は CPU 時間 180 秒で切られうるので、締め・片付けの 1 回の処理はこの中に収める（§9-6） |
 | C-13 | サブドメインを足せて、ドキュメントルートと SSL をサブドメインごとに決められる | 本番のドメインがサブドメイン（`hirutasu.web7.tokyo`・D-26） | 満たす（実測）。`hirutasu.web7.tokyo` を足し、公開フォルダと SSL を付けられた（C-9） | 足せなければドメインを別に取る |
 | C-14 | Web サーバーの種類と PHP の動かし方・OPcache（`opcache.validate_timestamps`・`revalidate_freq`） | `.htaccess`・返事の後に送る（§9-7）・上書きしたコードが出るか（§9-4） | 満たす（実測）。Web は LiteSpeed・`PHP_SAPI=litespeed`。OPcache は有効・`validate_timestamps=1`・`revalidate_freq=2`（上書きは 2 秒ほどで出る・未確認）。`realpath_cache_ttl=120`。CLI は `opcache.enable_cli=0`。`litespeed_finish_request()` がある（§9-7） | `validate_timestamps=0` なら上書きしても古いコードが残る。`/health` の版で確かめ、残るなら手順を考え直す |
-| C-15 | DNS の TXT・MX を入れられる | Resend の DKIM・SPF・bounce | DNS はムームードメイン（実測）。TXT・MX を入れられるかは未確認 | ドメインの DNS を別の所（Cloudflare など）に置く |
+| C-15 | DNS の TXT・MX を入れられる | Resend の DKIM・SPF・bounce | 満たす（実測・2026-11-30）。DNS はムームードメイン。`resend._domainkey.hirutasu.web7.tokyo`（TXT・DKIM）と `send.hirutasu.web7.tokyo`（CNAME → `send.forge.rmta.net`）を入れ、Resend で Verified になった。`web7.tokyo` の MX（`mx01.lolipop.jp`）・SPF・`_dmarc`（`p=none`）は変えていない | ドメインの DNS を別の所（Cloudflare など）に置く |
 | C-16 | 契約の名義（個人か会社か）と、規約が決済を受けるサイトの運営を許すか | 運営が誰か（Q-12）と合わせる。トライアルの間の名義はユーザー個人（D-26・D-27） | 規約は未確認 | 名義を運営に合わせる。名義の表（ロリポップ・親ドメイン・Stripe・Resend・AWS）を docs に持つ |
 
 ### 9-3. 置き方（フォルダ）
@@ -645,8 +646,8 @@ flowchart LR
 
 ### 9-7. メール（Resend）
 
-- 新しいアカウントと新しい送信ドメイン（DKIM・SPF・bounce 用の MX）。送信リージョンは東京【引継・TS:93】。
-- API キーは送信だけの権限で、ドメインを絞る（Atlas のキーはアカウント全体の権限だった・DH:37）。
+- 新しいアカウントと新しい送信ドメイン `hirutasu.web7.tokyo`（DKIM の TXT と `send` の CNAME・C-15）。Resend Forge で送る（送信は us-east-1）【決定 D-44】。
+- API キーは送信だけの権限（Sending access）で、ドメインを絞る（Atlas のキーはアカウント全体の権限だった・DH:37）。
 - 送るもの: 店への発注の知らせ・登録の知らせ（運営者へ）・登録と再設定のメール（kitchen・運営者へ）・運用アラート（§12-2）。
 - キュー（`database`）に積み、cron の `queue:work` が送る。登録の返事を先に返す（§11-4）のも、これで満たす。1 通 10 秒で打ち切る【引継・ENV:65】。
 - cron が 1 分ごとに打てないとき（C-5）は `dispatch(...)->afterResponse()` で返事の後に送る（`litespeed_finish_request()` がある。効くかは M0 で確かめる・C-14・§19 U-43）。
