@@ -1,0 +1,177 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Ops;
+
+use App\Domain\Audit\ActorType;
+use App\Models\Operator;
+use App\Services\Audit\AuditLogger;
+use Carbon\CarbonImmutable;
+use Illuminate\Auth\Passwords\PasswordBroker;
+use Illuminate\Contracts\Auth\CanResetPassword;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use LogicException;
+use SensitiveParameter;
+
+/**
+ * メールのリンクから、運営者のパスワードを決める（設計書 §11-5 の 3・4）。
+ * - complete: 招待（operator_invites・72 時間）から、はじめて決める。password_set_at を立て、監査に 1 行書く。
+ * - reset: 再設定（operators・60 分）から、決め直す。
+ * どちらも broker の reset で token を確かめ、パスワードを書き、token を消すまでを 1 つの tx でする。
+ * 止めた運営者（disabled_at）は決められない（provider が引かない・行の鍵の後にも見る）。
+ * 状態の列（disabled_at）は書かない。ログインはさせない。
+ */
+final class OperatorPasswordSetup
+{
+    /** 招待の broker（config/auth.php） */
+    private const string INVITE_BROKER = 'operator_invites';
+
+    /** 再設定の broker（config/auth.php） */
+    public const string RESET_BROKER = 'operators';
+
+    public function __construct(private readonly AuditLogger $audit) {}
+
+    /**
+     * 再設定の相手を引く条件。パスワードを決めた人だけ（止めた人は provider が引かない）。
+     *
+     * @return array<int|string, mixed>
+     */
+    public static function resetCredentials(string $email): array
+    {
+        return [
+            'email' => $email,
+            /** @param Builder<Operator> $query */
+            static fn (Builder $query): Builder => $query->whereNotNull('password_set_at'),
+        ];
+    }
+
+    /** 招待のリンク（token と email）が今使えるか。もうパスワードを決めた人には使えない。token は使わない */
+    public function inviteLinkValid(string $email, #[SensitiveParameter] string $token): bool
+    {
+        return self::linkValid(self::INVITE_BROKER, [
+            'email' => $email,
+            /** @param Builder<Operator> $query */
+            static fn (Builder $query): Builder => $query->whereNull('password_set_at'),
+        ], $token);
+    }
+
+    /** 再設定のリンク（token と email）が今使えるか。token は使わない */
+    public function resetLinkValid(string $email, #[SensitiveParameter] string $token): bool
+    {
+        return self::linkValid(self::RESET_BROKER, self::resetCredentials($email), $token);
+    }
+
+    /**
+     * 招待のリンクから、はじめてパスワードを決める。決めたら true。
+     * token が違う・期限が切れた・止めてある・もう決めてあるときは false（何も書かない）。
+     */
+    public function complete(string $email, #[SensitiveParameter] string $token, #[SensitiveParameter] string $password): bool
+    {
+        return $this->apply(self::INVITE_BROKER, $email, $token, $password, function (Operator $operator): bool {
+            // token が残っていても、もう決めた人は断る
+            if ($operator->password_set_at !== null) {
+                return false;
+            }
+
+            $operator->forceFill(['password_set_at' => CarbonImmutable::now('UTC')]);
+
+            return true;
+        }, 'operator.password_set');
+    }
+
+    /**
+     * 再設定のリンクから、パスワードを決め直す。決めたら true。
+     * token が違う・期限が切れた・止めてある・まだ招待を受けていないときは false（何も書かない）。
+     */
+    public function reset(string $email, #[SensitiveParameter] string $token, #[SensitiveParameter] string $password): bool
+    {
+        // 招待しただけの人は、招待のリンクで決める
+        return $this->apply(self::RESET_BROKER, $email, $token, $password, fn (Operator $operator): bool => $operator->password_set_at !== null, null);
+    }
+
+    /**
+     * broker の reset を tx の中で呼ぶ。パスワードを書く前に行の鍵を取り、token・止めていないか・accept を見直す。
+     *
+     * @param  callable(Operator): bool  $accept  鍵を取った行を見て、書いてよければ true（行に足す値もここで入れる）
+     * @param  string|null  $auditAction  監査に書く action。null なら書かない
+     */
+    private function apply(
+        string $brokerName,
+        string $email,
+        #[SensitiveParameter] string $token,
+        #[SensitiveParameter] string $password,
+        callable $accept,
+        ?string $auditAction,
+    ): bool {
+        $broker = self::broker($brokerName);
+
+        // 無いメールなら、ハッシュを作らずに断る
+        if ($broker->getUser(['email' => $email]) === null) {
+            return false;
+        }
+
+        $done = false;
+
+        DB::transaction(function () use ($broker, $email, $token, $password, $accept, $auditAction, &$done): void {
+            $broker->reset(
+                ['email' => $email, 'token' => $token, 'password' => $password],
+                function (CanResetPassword $user) use ($broker, $token, $password, $accept, $auditAction, &$done): void {
+                    if (! $user instanceof Operator) {
+                        throw new LogicException('運営者の broker の利用者の形が違います。');
+                    }
+
+                    $target = Operator::query()->lockForUpdate()->find($user->id);
+
+                    // 同じ token が同時に 2 回使われたら、後の側は鍵を待つ間に先の側が token を消している。
+                    // 確かめた後に止められたときも断る（token は broker が消す）
+                    if ($target === null
+                        || ! $broker->tokenExists($target, $token)
+                        || $target->disabled_at !== null
+                        || ! $accept($target)) {
+                        return;
+                    }
+
+                    // ハッシュは token を確かめた後に作る。cast はハッシュの値をそのまま持つ
+                    $target->forceFill(['password' => Hash::make($password)]);
+                    $target->save();
+
+                    if ($auditAction !== null) {
+                        // token・メール・パスワードは metadata に書かない
+                        $this->audit->write(ActorType::Operator, $target->id, $auditAction, 'operator', $target->id);
+                    }
+
+                    $done = true;
+                },
+            );
+        });
+
+        return $done;
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $credentials
+     */
+    private static function linkValid(string $brokerName, array $credentials, #[SensitiveParameter] string $token): bool
+    {
+        $broker = self::broker($brokerName);
+        $operator = $broker->getUser($credentials);
+
+        return $operator !== null && $broker->tokenExists($operator, $token);
+    }
+
+    /** getUser と tokenExists は契約（Contracts の PasswordBroker）に無いので、具象の型にそろえる */
+    private static function broker(string $name): PasswordBroker
+    {
+        $broker = Password::broker($name);
+
+        if (! $broker instanceof PasswordBroker) {
+            throw new LogicException('パスワードの broker の形が違います。');
+        }
+
+        return $broker;
+    }
+}

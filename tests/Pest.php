@@ -62,3 +62,36 @@ function kitchenDisable(KitchenAccount $account): void
 {
     StateWrites::run(fn () => $account->forceFill(['disabled_at' => now()])->save());
 }
+
+/**
+ * 運営者のメールのリンク（/ops/welcome・/ops/reset）から、url・token・email を取り出す。
+ *
+ * @return array{url: string, token: string, email: string}
+ */
+function opsLinkFromUrl(string $url): array
+{
+    parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+    $token = $query['token'] ?? null;
+    $email = $query['email'] ?? null;
+    assert(is_string($token) && is_string($email));
+
+    return ['url' => $url, 'token' => $token, 'email' => $email];
+}
+
+/**
+ * 運営者のメールのリンクを開いて（GET）から、token と email を POST する。
+ *
+ * @param  array{url: string, token: string, email: string}  $link
+ * @param  array<string, string>  $extra
+ */
+function opsLinkPost(string $path, array $link, array $extra = []): TestResponse
+{
+    test()->get($link['url'])->assertOk();
+
+    return test()->post($path, [
+        '_token' => session()->token(),
+        'token' => $link['token'],
+        'email' => $link['email'],
+        ...$extra,
+    ]);
+}
