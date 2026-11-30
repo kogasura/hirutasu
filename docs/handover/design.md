@@ -996,7 +996,7 @@ sequenceDiagram
 - 扱うのは、`livemode` が今の鍵と同じで、`metadata` の `app` が `hirutasu`・`env` が今の `APP_ENV` と同じ通知だけ。決済画面の ID と PaymentIntent は、ロックの下で注文の行と照らす（行がまだ持っていなければ通し、PAID か取消を書く同じ tx で届いた ID を書く）。違えば状態を変えずに 200 で、warning を残す。ログに決済の ID と注文 ID を出さない（M3 の計画 A-20）。注文 ID の行が無ければ、払われたのに注文が無いので、注文 ID だけのアラートを出して 200。
 - 金額の照らし: `amount_total` と通貨（`jpy`）を `orders.amount` とロックの下で比べる。違えば PAID にせず 200 を返し、監査 `order.payment_amount_mismatch` を書き、tx の後にアラートのメールを出す。返金は人が決める（M3 の計画 A-13）。
 - 冪等は状態遷移で持つ（`PENDING → PAID` だけ）。イベント ID の表を作らない【引継・`bento-guest-payment.ts:176-288`】。
-- 判定は締切の時刻を見ず「ロックの下でお弁当の日が OPEN か」だけ【引継・AB:557】。
+- 判定は締切の時刻を見ず「ロックの下でお弁当の日が OPEN か」と「店が SUSPENDED か」（Q-20）だけ【引継・AB:557】。
 - `customer_details`（メールなど）は写さない・保存もログもしない【引継・AB:603】。
 - 扱うイベントは 7 つ: `checkout.session.completed`・`checkout.session.async_payment_succeeded`・`checkout.session.expired`・`refund.created`・`refund.updated`・`refund.failed`・`charge.refunded`（`stripe-webhook.ts:75-110`）。Atlas の手順書（PE:32）は 5 つ（`async_payment_succeeded`・`refund.created` が無い）。新しい登録は 7 つ全部【おすすめ（未決）・§19 U-29】。
 
