@@ -112,6 +112,7 @@ describe('開ける QR', function (): void {
             ->assertOk()
             ->assertSee('<title>福島 庁舎改修現場｜昼タス</title>', false)
             ->assertSee('<meta name="robots" content="noindex">', false)
+            ->assertHeader('X-Robots-Tag', 'noindex')
             ->assertSeeInOrder([
                 '<p class="g-trial">',
                 '試験中（お金は動きません）',
@@ -126,7 +127,7 @@ describe('開ける QR', function (): void {
             ->assertDontSee($seed['token'], false);
     });
 
-    it('販売を始めた後は、試験中の帯と noindex を出さない', function (): void {
+    it('販売を始めた後は、試験中の帯と <meta> の noindex を出さず、トークンの URL なので X-Robots-Tag: noindex は付け続ける', function (): void {
         config(['hirutasu.launched' => true]);
         $seed = guestEntrySeed();
 
@@ -135,7 +136,8 @@ describe('開ける QR', function (): void {
             ->assertSee('<h1>福島 庁舎改修現場</h1>', false)
             ->assertDontSee('g-trial', false)
             ->assertDontSee('試験中')
-            ->assertDontSee('name="robots"', false);
+            ->assertDontSee('name="robots"', false)
+            ->assertHeader('X-Robots-Tag', 'noindex');
     });
 
     it('販売の行は今効いている売り手の版の屋号を出す', function (): void {
