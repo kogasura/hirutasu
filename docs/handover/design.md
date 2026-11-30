@@ -471,7 +471,7 @@ Atlas の TypeScript のコードは使えない。引き継ぐのは、決ま�
 | キュー | Laravel のキュー（`database`） | — | 常駐の worker は置けない（未確認）。cron が 1 分ごとに `queue:work --stop-when-empty` を回す（§9-6） |
 | レート制限 | Laravel の RateLimiter（cache は `database`） | — | Upstash は使わない。値は Atlas から写す（§6-5） |
 | 画像 | GD（JPEG を作り直して EXIF を落とす） | GD の JPEG 対応はある（2026-11-29 に CLI と Web で確認・§9-2 C-2） | 作り直しの筋書きとテストの画像を Atlas から写す（§14） |
-| QR の生成 | `chillerlan/php-qrcode`（SVG で札を刷る） | 入れるときに版とライセンスを確かめる | 運営者の画面だけで使う |
+| QR の生成 | `bacon/bacon-qr-code`（`SvgImageBackEnd` で札の QR を SVG で作る。imagick も GD も要らない。中で `ext-xmlwriter`・`ext-iconv` を使う） | 3.1.1（`^3.1`・BSD-2-Clause・2026-11-30 に入れたときの最新）。依存に `dasprid/enum` 1.0.7（BSD-2-Clause） | 運営者の札の画面だけで使う（`App\Support\Qr\QrSvg`・誤り訂正 M・余白 4 マス）。発行の返事でだけ作り、インラインの svg 要素で埋める（style 属性・外の参照を持たない・CSP に当たらない）。ファイルに書かない・キャッシュしない。前の案の `chillerlan/php-qrcode` から替えた。サーバーの PHP の CLI と Web の両方に `xmlwriter`・`iconv` がある（2026-11-30 に実測・§9-2 C-2・`docs/ops/server-check.md`） |
 | PII の暗号 | Laravel の Encrypter を `aes-256-gcm` で、PII 専用の鍵（`PII_ENCRYPTION_KEY`・`APP_KEY` と別）で作る | — | 暗号文の形は Atlas と合わせなくてよい（データを引き継がない・D-10） |
 | トークンのハッシュ | `hash_hmac('sha256', …, PII_INDEX_KEY)`。乱数は `random_bytes` | — | QR・完了画面・登録のリンク（写真の URL は公開の物なので、`publicKey` を生のまま持つ・§9-9） |
 | デザイントークン | `@digital-go-jp/design-tokens` の値を CSS 変数として `:root` に写す | 2.1.0（見本の注記） | npm を使わず値だけ `public/css/app.css` に写す。出典の版を CSS に書く（§19 U-28）。字は `@fontsource/noto-sans-jp` 5.3.1 の woff2（400・700）を `public/fonts/noto-sans-jp/` に置き、`public/css/fonts.css` で読む |
@@ -559,7 +559,7 @@ flowchart LR
 | # | 条件 | 要る理由 | ロリポップ | 満たさないとき |
 |---|---|---|---|---|
 | C-1 | PHP 8.5。Web と CLI（cron）が同じ版 | Laravel 13・14・D-19 | 一部確認（実測）。8.3〜8.5 を選べる。CLI の `/usr/local/php/8.5/bin/php` も Web（LiteSpeed 版・`PHP_SAPI=litespeed`）も 8.5.13。SSH の素の `php` は 8.2（`~/.bash_profile` が PATH の頭に置く）。cron に PHP のファイルを直に登録すると「cron を設定した時点のロリポップ！ドメインの PHP の版」で動く。cron 側の版は未確認 | 素の `php` を使わず、`/usr/local/php/8.5/bin/php` を絶対パスで呼ぶ。cron にはシェルのスクリプトを登録し、中で絶対パスで呼ぶ（§9-4・§9-6）。心拍の `PHP_VERSION` で確かめる |
-| C-2 | PHP の拡張: `pdo_mysql`・`mbstring`・`openssl`・`curl`・`gd`（JPEG）・`intl`・`fileinfo`・`ctype`・`tokenizer`・`xml`・`dom`。CLI で `proc_open` が使える（`disable_functions` に無い） | Laravel・Stripe・写真。スケジューラは全部のタスクを別のプロセスで起こす | 満たす（実測）。要る拡張は CLI と Web に全部ある（`gd` は JPEG と PNG）。`proc_open` は使える（`disable_functions` は空） | `gd` が無いと写真を作り直せない。`proc_open` が無ければ、cron にコマンドを 1 本ずつ直に書く（10 件まで・本番の分だけ）。`withoutOverlapping` が効かないので `Isolatable`（`--isolated`）を付ける |
+| C-2 | PHP の拡張: `pdo_mysql`・`mbstring`・`openssl`・`curl`・`gd`（JPEG）・`intl`・`fileinfo`・`ctype`・`tokenizer`・`xml`・`dom`・`xmlwriter`・`iconv`。CLI で `proc_open` が使える（`disable_functions` に無い） | Laravel・Stripe・写真・札の QR（`xmlwriter`・`iconv` は `bacon/bacon-qr-code`・§8）。スケジューラは全部のタスクを別のプロセスで起こす | 満たす（実測）。CLI と Web に全部ある（`gd` は JPEG と PNG）。`proc_open` は使える（`disable_functions` は空）。`xmlwriter`・`iconv`（札の QR で足した）も 2026-11-30 に CLI と Web の両方にあった（`docs/ops/server-check.md`） | `gd` が無いと写真を作り直せない。`xmlwriter` か `iconv` が無いと、札の QR を作れず、QR の発行が全部 500 になる（行も監査も書かない）。`proc_open` が無ければ、cron にコマンドを 1 本ずつ直に書く（10 件まで・本番の分だけ）。`withoutOverlapping` が効かないので `Isolatable`（`--isolated`）を付ける |
 | C-3 | SSH で入れる。国外の IP（GitHub Actions）から入れる。Composer が使える | デプロイ・migration・最初の運営者を作るコマンド | 満たす（実測・2026-11-30）。SSH は通る。GitHub Actions からデプロイ専用の鍵で入れた。`git`・`rsync`・`tar`・`unzip` がある。`composer` は 8.2 用（使わない） | サーバーの `composer` は使わず、CI で `vendor/` を作って送る（§9-4 の 2） |
 | C-4 | ドキュメントルートを `public/` に向けられる | 向けないと `.env`・`storage/`・`vendor/` が外から読める | 要注意（実測）。公開フォルダは `~/web/` の下にしか置けない（管理画面の値は `~/web/` からの相対）。アプリは `~/web/hirutasu/`、公開フォルダは `~/web/hirutasu/public`（§9-3）。`~/web/` そのものを公開するドメインがあると `.env` が読める。ユーザーの話では、公開フォルダが空欄のドメインは無い。`https://web7.tokyo/hirutasu/` は 404 だった | M0 の終わりに `/.env`・`/storage/`・`/vendor/` が 404 か確かめる。`~/web/` 全体を公開するドメインを作らない。読めたら使えない |
 | C-5 | cron が 1 分ごとに打てる。本数の上限 | 締め・片付け・メールの送り出し（§9-6） | スタンダード・ハイスピード・エンタープライズは 1 分ごと・10 件。エコノミー・ライトは 5 分ごと。`crontab` コマンドは無く、管理画面で登録する（実測）。シェルのスクリプトを登録できるかは未確認 | — |
@@ -1464,7 +1464,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | U-51 | （閉じた・実測） | C-2・§9-6 |
 | U-52 | （閉じた・ユーザーの話） | §9-2・Q-31 |
 | U-53 | プロセスを止める決まりが cron と `runInBackground` の子にどう効くか（Web は 120 秒・256M・100M。SSH の `ulimit` は CPU 180 秒・仮想メモリ 1GB・300 本） | C-12・§9-6 |
-| U-54 | PHP 8.5 で `stripe/stripe-php`・`chillerlan/php-qrcode` が動くか（入れるときに対応の版を見る。Larastan・Pest・Pint は PR #2 で動いた） | §8・Q-33 |
+| U-54 | PHP 8.5 で `stripe/stripe-php` が動くか（入れるときに対応の版を見る。Larastan・Pest・Pint は PR #2 で、`bacon/bacon-qr-code` 3.1.1 は手元の PHP 8.5 で動いた） | §8・Q-33 |
 | U-55 | WAF を入れたまま、日本語・URL・`<` `'` `"` を含む form の POST・1MB の JPEG の multipart・完了画面の JSON の GET・Webhook が通るか。サブドメイン単位で入れ切りできるか | §13-3・C-8 |
 | U-56 | ロリポップ!アクセラレーターが既定で有効か・動的な応答をキャッシュしないか | §13-3 |
 | U-57 | 静的なファイルが gzip・br で配られ長くキャッシュされるか | §13-3 |

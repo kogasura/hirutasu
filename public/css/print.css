@@ -17,6 +17,9 @@
 .qr-card__shop { font-size: var(--t-h2); line-height: var(--lh-h2); font-weight: 700; }
 /* URL は長い 1 語なので、どこででも折り返す */
 .qr-card__url { font-size: var(--t-label); line-height: var(--lh-label); font-weight: 700; overflow-wrap: anywhere; word-break: break-all; }
+/* QR は札の真ん中に。svg は枠の幅に合わせる（width と height の属性は CSS で上書きする） */
+.qr-card__qr { width: 240px; max-width: 100%; margin: 0 auto; }
+.qr-card__qr svg { display: block; width: 100%; height: auto; }
 .qr-card-tools { display: flex; flex-direction: column; gap: var(--s4); }
 
 /* A5 の縦。余白は四方 12mm（札の中身は 124mm × 186mm に収める） */
@@ -29,7 +32,7 @@
   .content { padding: 0; }
   .qr-card {
     justify-content: center;
-    gap: 10mm;
+    gap: 6mm;
     min-height: 186mm;
     padding: 0;
     border: 0;
@@ -39,5 +42,7 @@
   .qr-card__service { font-size: 20pt; }
   .qr-card__site { font-size: 32pt; }
   .qr-card__shop { font-size: 20pt; }
+  /* 70mm 角（余白の 4 マスを含む）。1 マスはおよそ 1.7mm で、離れて読める */
+  .qr-card__qr { width: 70mm; }
   .qr-card__url { font-size: 16pt; }
 }

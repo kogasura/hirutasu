@@ -16,6 +16,7 @@ use App\Models\SiteQr;
 use App\Services\Audit\AuditLogger;
 use App\Support\Crypto\Tokens;
 use Carbon\CarbonImmutable;
+use Closure;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -39,16 +40,20 @@ final class SiteQrIssuer
     /**
      * 現場に店を割り当てて QR を出す。1 つの tx で、行と監査を 1 行ずつ書く。
      * 断るとき（止めた現場・掲載中でない店・もう出してある・関門を通らない）は何も書かない。
+     * render は URL から札に載せる物（QR の SVG）を作る。書く前に呼び、落ちたら何も書かずにそのまま落とす。
      *
-     * @return array{kitchen: Kitchen, url: string}
+     * @param  Closure(string): string  $render
+     * @return array{kitchen: Kitchen, url: string, svg: string}
      *
      * @throws DomainException 出せないとき（文は画面にそのまま出す）
      */
-    public function issue(Site $site, int $kitchenId, Operator $by): array
+    public function issue(Site $site, int $kitchenId, Operator $by, Closure $render): array
     {
         $token = Tokens::generate();
-        // URL は書く前に組む。app.url の誤りで組めないときは、何も書かずに落とす（知られないトークンの QR を残さない）
+        // URL と QR の SVG は書く前に作る。app.url の誤り・QR を作る拡張が無いなどで作れないときは、
+        // 何も書かずに落とす（知られないトークンの QR を残さない・同じ組の出し直しを塞がない）
         $url = self::urlFor($token);
+        $svg = $render($url);
 
         $kitchen = DB::transaction(function () use ($site, $kitchenId, $by, $token): Kitchen {
             // 現場の行を先に握る。同じ現場への出すが重なっても、1 つずつ進む（一意に当たって落ちない）
@@ -94,7 +99,7 @@ final class SiteQrIssuer
             return $kitchen;
         });
 
-        return ['kitchen' => $kitchen, 'url' => $url];
+        return ['kitchen' => $kitchen, 'url' => $url, 'svg' => $svg];
     }
 
     /**
