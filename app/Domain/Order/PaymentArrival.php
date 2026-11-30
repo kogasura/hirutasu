@@ -10,7 +10,7 @@ namespace App\Domain\Order;
  * 判定は締切の時刻を見ず、ロックの下で読んだ「お弁当の日が OPEN か」と「店が止められているか」だけで決める。
  * - PENDING・EXPIRED: 日が OPEN で店が止められていなければ PAID。そうでなければ CANCELED にして返金する
  *   （期限切れの後の支払いも PENDING と同じに判定し直す・上限は見ない・D-37）。
- * - CANCELED: PAID に戻さず、返金する（取消済みに届いた）。
+ * - CANCELED: PAID に戻さず、返金する（取消済みに届いた）。Webhook の再送でも同じ判定になる（CancelAndRefund の注）。
  * - PAID: Keep（何も変えない。同じ受取番号を返すのは呼び出し側・§12-1）。
  */
 enum PaymentArrival
@@ -18,7 +18,10 @@ enum PaymentArrival
     /** PAID にして受取番号を振る */
     case MarkPaid;
 
-    /** CANCELED にして返金する（既に CANCELED なら状態はそのままで返金する） */
+    /**
+     * CANCELED にして返金する（既に CANCELED なら状態はそのままで返金する）。
+     * 返金を既に依頼したか（refund_id・refund_status）の判断は呼ぶ側（RefundRequester）が持つ。
+     */
     case CancelAndRefund;
 
     /** 何も変えない */
