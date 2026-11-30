@@ -406,6 +406,16 @@ describe('入力の断り', function (): void {
         '向きの上書き' => ["唐揚げ\u{202E}弁当", '品名に使えない字が入っています'],
     ]);
 
+    it('品名が正しくない UTF-8 なら断り、保存した品名を消さない', function (): void {
+        dailyTestRow($this->slotA, '2026-12-15', '唐揚げ弁当');
+
+        dailyTestSave(['2026-12-15' => [$this->slotA->id => "\xFF\xFE"]])
+            ->assertSessionHasErrors(['names.2026-12-15.'.$this->slotA->id => '品名に使えない字が入っています']);
+
+        expect(dailyTestName($this->slotA, '2026-12-15'))->toBe('唐揚げ弁当')
+            ->and(AuditLog::query()->count())->toBe(0);
+    });
+
     it('品名は 50 字まで入れられる', function (): void {
         dailyTestSave(['2026-12-15' => [$this->slotA->id => str_repeat('あ', 50)]])->assertSessionHasNoErrors();
 

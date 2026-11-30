@@ -44,7 +44,12 @@ final class DailyMenuRequest extends FormRequest
             // 1 か月は 31 日まで
             'names' => ['nullable', 'array', 'max:31'],
             'names.*' => ['array'],
-            'names.*.*' => ['nullable', 'string', 'max:'.self::NAME_MAX, 'not_regex:'.self::NAME_FORBIDDEN],
+            // 正しくない UTF-8 は先に断る（空と見て、保存した品名を黙って消さない）
+            'names.*.*' => ['bail', 'nullable', 'string', function (string $attribute, mixed $value, Closure $fail): void {
+                if (is_string($value) && ! mb_check_encoding($value, 'UTF-8')) {
+                    $fail('品名に使えない字が入っています');
+                }
+            }, 'max:'.self::NAME_MAX, 'not_regex:'.self::NAME_FORBIDDEN],
         ];
     }
 
@@ -140,7 +145,7 @@ final class DailyMenuRequest extends FormRequest
     }
 
     /**
-     * 品名の前後の空白を落とす。
+     * 品名の前後の空白を落とす。正しくない UTF-8 は落とさずに残し、検証で断る。
      */
     protected function prepareForValidation(): void
     {
@@ -159,7 +164,7 @@ final class DailyMenuRequest extends FormRequest
                 continue;
             }
 
-            $trimmed[$date] = array_map(fn (mixed $name): mixed => is_string($name) ? JpText::trim($name) : $name, $cells);
+            $trimmed[$date] = array_map(fn (mixed $name): mixed => is_string($name) && mb_check_encoding($name, 'UTF-8') ? JpText::trim($name) : $name, $cells);
         }
 
         $this->merge(['names' => $trimmed]);
