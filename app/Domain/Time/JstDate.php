@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Time;
 
+use DateInterval;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
@@ -47,6 +48,26 @@ final class JstDate
         }
 
         return $start->setTimezone(new DateTimeZone('UTC'));
+    }
+
+    /**
+     * JST の日付（'Y-m-d'）の曜日を ISO の番号（月＝1〜日＝7）で返す。形が違えば例外を投げる。
+     */
+    public static function isoWeekdayOf(string $date): int
+    {
+        return (int) self::inJst(self::startOfDay($date))->format('N');
+    }
+
+    /**
+     * JST の日付（'Y-m-d'）の前の日の 12:00（JST）の時刻を UTC で返す。形が違えば例外を投げる。
+     * 例: '2026-12-01' は UTC の 2026-11-30 03:00:00。
+     */
+    public static function noonOfPreviousDay(string $date): DateTimeImmutable
+    {
+        return self::inJst(self::startOfDay($date))
+            ->sub(new DateInterval('P1D'))
+            ->setTime(12, 0)
+            ->setTimezone(new DateTimeZone('UTC'));
     }
 
     private static function inJst(DateTimeInterface $instant): DateTimeImmutable

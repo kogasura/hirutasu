@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\ServiceDay;
+
+use App\Domain\Kitchen\BusinessWeekdays;
+use App\Domain\Time\JstDate;
+use DateInterval;
+use DateTimeImmutable;
+use DateTimeInterface;
+use DateTimeZone;
+use InvalidArgumentException;
+
+/**
+ * 受付中のお弁当の日を計算する（設計書 §6-5・計画 A-1）。
+ *
+ * お弁当の日の行は最初の注文で作るので、行が無くても営業する曜日・休業日・締切から受付中の日を出す。
+ * 行がある日は、行の締切と status を正にする（OPEN の日だけ出す）。
+ * 祝日は計算で除かない。休業日として登録した日だけを除く（H-11）。
+ */
+final class ServiceCalendar
+{
+    /** 出す日の数（近い順・§6-5） */
+    public const int MAX_DAYS = 5;
+
+    /** 今日から探す日の数。営業する曜日が 0 の店でも、ここで止まる */
+    public const int SEARCH_DAYS = 60;
+
+    /** 受け付ける行の status（service_days.status の字） */
+    private const string OPEN = 'OPEN';
+
+    /**
+     * 受付中の日を近い順に最大 5 件返す。今日（JST）より前の日と、受付終了を過ぎた日は出さない。
+     *
+     * @param  DateTimeInterface  $now  今の時刻
+     * @param  int  $businessWeekdayBits  kitchens.business_weekdays（0〜127）
+     * @param  list<string>  $closedDates  休業日（JST の 'Y-m-d'）
+     * @param  list<CreatedServiceDay>  $createdDays  作り済みのお弁当の日
+     * @return list<AcceptingServiceDay>
+     *
+     * @throws InvalidArgumentException 休業日の形が 'Y-m-d' でないとき・営業する曜日のビットが 0〜127 の外のとき
+     */
+    public static function acceptingDays(
+        DateTimeInterface $now,
+        int $businessWeekdayBits,
+        array $closedDates,
+        array $createdDays,
+    ): array {
+        $weekdays = BusinessWeekdays::fromBits($businessWeekdayBits);
+
+        // 時刻つきの字などを黙って通すと、休業日が受付中として出るので断る。
+        foreach ($closedDates as $closedDate) {
+            JstDate::startOfDay($closedDate);
+        }
+
+        $closed = array_fill_keys($closedDates, true);
+
+        $created = [];
+        foreach ($createdDays as $day) {
+            $created[$day->serviceDate] = $day;
+        }
+
+        $todayStart = JstDate::startOfDay(JstDate::dateOf($now));
+        $accepting = [];
+
+        for ($offset = 0; $offset < self::SEARCH_DAYS && count($accepting) < self::MAX_DAYS; $offset++) {
+            // UTC にも JST にも夏時間は無いので、今日の 0:00（JST）に n 日足すと n 日後の 0:00 になる。
+            $date = JstDate::dateOf($todayStart->add(new DateInterval("P{$offset}D")));
+
+            if (! $weekdays->has(JstDate::isoWeekdayOf($date)) || isset($closed[$date])) {
+                continue;
+            }
+
+            $row = $created[$date] ?? null;
+
+            if ($row !== null && $row->status !== self::OPEN) {
+                continue;
+            }
+
+            $cutoffAt = $row !== null
+                ? DateTimeImmutable::createFromInterface($row->cutoffAt)->setTimezone(new DateTimeZone('UTC'))
+                : CutoffPolicy::cutoffAt($date);
+
+            if (! CutoffPolicy::acceptsOrders($now, $cutoffAt)) {
+                continue;
+            }
+
+            $accepting[] = new AcceptingServiceDay(
+                serviceDate: $date,
+                cutoffAt: $cutoffAt,
+                orderingEndsAt: CutoffPolicy::orderingEndsAt($cutoffAt),
+                cancelableUntil: $cutoffAt,
+            );
+        }
+
+        return $accepting;
+    }
+}

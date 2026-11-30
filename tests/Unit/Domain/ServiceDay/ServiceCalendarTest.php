@@ -1,0 +1,188 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\ServiceDay\AcceptingServiceDay;
+use App\Domain\ServiceDay\CreatedServiceDay;
+use App\Domain\ServiceDay\ServiceCalendar;
+
+// 受付中のお弁当の日の計算を、値だけで確かめる。アプリも DB も起こさない。
+// 2026-11-30 は月曜。締切は前の日の 12:00（JST）＝ UTC の 03:00、受付終了はその 15 分前（UTC の 02:45）。
+
+/** JST の時刻を作る。 */
+function serviceCalendarJst(string $time): DateTimeImmutable
+{
+    return new DateTimeImmutable($time, new DateTimeZone('Asia/Tokyo'));
+}
+
+/** UTC の時刻を作る。 */
+function serviceCalendarUtc(string $time): DateTimeImmutable
+{
+    return new DateTimeImmutable($time, new DateTimeZone('UTC'));
+}
+
+/**
+ * 受付中の日を計算し、日付だけを返す。既定は月〜金（31）・休業日なし・作り済みの日なし。
+ *
+ * @param  list<string>  $closedDates
+ * @param  list<CreatedServiceDay>  $createdDays
+ * @return list<string>
+ */
+function serviceCalendarDates(string $nowJst, int $bits = 31, array $closedDates = [], array $createdDays = []): array
+{
+    return array_map(
+        static fn (AcceptingServiceDay $day): string => $day->serviceDate,
+        ServiceCalendar::acceptingDays(serviceCalendarJst($nowJst), $bits, $closedDates, $createdDays),
+    );
+}
+
+/** JST の日付から $offset 日後の日付。 */
+function serviceCalendarAddDays(string $date, int $offset): string
+{
+    return (new DateTimeImmutable($date, new DateTimeZone('UTC')))->modify("+{$offset} days")->format('Y-m-d');
+}
+
+it('月曜の朝は、今日を除いて土日を挟んだ近い順の 5 件を出す', function (): void {
+    expect(serviceCalendarDates('2026-11-30 10:00:00'))
+        ->toBe(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07']);
+});
+
+it('それぞれの日に締切・受付終了（15 分前）・取消の期限（締切まで）を UTC で付ける', function (): void {
+    $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, [], []);
+    $first = $days[0];
+    $monday = $days[4];
+
+    expect($first->serviceDate)->toBe('2026-12-01')
+        ->and($first->cutoffAt->format('Y-m-d H:i:s.u e'))->toBe('2026-11-30 03:00:00.000000 UTC')
+        ->and($first->orderingEndsAt->format('Y-m-d H:i:s.u e'))->toBe('2026-11-30 02:45:00.000000 UTC')
+        ->and($first->cancelableUntil->format('Y-m-d H:i:s.u e'))->toBe('2026-11-30 03:00:00.000000 UTC')
+        ->and($monday->serviceDate)->toBe('2026-12-07')
+        ->and($monday->cutoffAt->format('Y-m-d H:i:s e'))->toBe('2026-12-06 03:00:00 UTC');
+});
+
+it('金曜は土日を飛ばし、月曜の日は日曜の 12:00 まで受け付ける', function (): void {
+    expect(serviceCalendarDates('2026-12-04 12:00:00'))
+        ->toBe(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'])
+        ->and(serviceCalendarDates('2026-12-06 11:44:59'))->toContain('2026-12-07')
+        ->and(serviceCalendarDates('2026-12-06 11:45:00'))->not->toContain('2026-12-07');
+});
+
+it('受付終了の前は明日を出し、受付終了ちょうどと締切ちょうどは締め側にする（:dataset）', function (string $now, bool $tomorrowShown): void {
+    $dates = serviceCalendarDates($now);
+
+    expect(in_array('2026-12-01', $dates, true))->toBe($tomorrowShown)
+        ->and($dates)->toHaveCount(5);
+})->with([
+    '受付終了の 1 マイクロ秒前' => ['2026-11-30 11:44:59.999999', true],
+    '受付終了ちょうど' => ['2026-11-30 11:45:00.000000', false],
+    '受付終了と締切の間' => ['2026-11-30 11:59:59.999999', false],
+    '締切ちょうど' => ['2026-11-30 12:00:00.000000', false],
+]);
+
+it('UTC の時刻を渡しても JST の今日から数える', function (): void {
+    // UTC の 2026-11-30 15:30 は JST の 2026-12-01 00:30。12-01 は今日なので出さない。
+    // 11-30 は UTC では今日だが JST では昨日なので、締切が先の行があっても出さない。
+    $created = [new CreatedServiceDay('2026-11-30', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN')];
+    $days = ServiceCalendar::acceptingDays(serviceCalendarUtc('2026-11-30 15:30:00'), 31, [], $created);
+
+    expect($days[0]->serviceDate)->toBe('2026-12-02');
+});
+
+it('今日より前の日は、作り済みの行の締切がまだ先でも出さない（毎日営業する店も 5 件で止まる）', function (): void {
+    $created = [
+        new CreatedServiceDay('2026-11-29', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-11-27', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN'),
+    ];
+
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 127, [], $created))
+        ->toBe(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
+});
+
+it('休業日を除く。祝日は休業日に登録しない限り除かない', function (): void {
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 31, ['2026-12-02', '2026-12-04']))
+        ->toBe(['2026-12-01', '2026-12-03', '2026-12-07', '2026-12-08', '2026-12-09'])
+        // 2027-01-11 は成人の日（月曜）
+        ->and(serviceCalendarDates('2027-01-08 10:00:00'))
+        ->toBe(['2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15']);
+});
+
+it('営業する曜日だけを出す（水曜だけの店）', function (): void {
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 4))
+        ->toBe(['2026-12-02', '2026-12-09', '2026-12-16', '2026-12-23', '2026-12-30']);
+});
+
+it('営業する曜日が 0 の店は空を返す', function (): void {
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 0))->toBe([]);
+});
+
+it('探すのは今日から 60 日（今日＋59 日）まで', function (): void {
+    $today = '2026-11-30';
+
+    // 明日〜今日＋58 日を休みにすると、今日＋59 日だけが残る。
+    $closedTo58 = array_map(static fn (int $i): string => serviceCalendarAddDays($today, $i), range(1, 58));
+    // 今日＋59 日も休みにすると、今日＋60 日は探さないので空。
+    $closedTo59 = [...$closedTo58, serviceCalendarAddDays($today, 59)];
+
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 127, $closedTo58))->toBe([serviceCalendarAddDays($today, 59)])
+        ->and(serviceCalendarDates('2026-11-30 10:00:00', 127, $closedTo59))->toBe([]);
+});
+
+it('作り済みの日は行の締切を使う（計算の締切より前でも後でも）', function (): void {
+    $created = [
+        // 計算では 11-30 12:00 まで受けるが、行は 11-30 09:00（JST）に締める → 受付終了 08:45 を過ぎている
+        new CreatedServiceDay('2026-12-01', serviceCalendarJst('2026-11-30 09:00:00'), 'OPEN'),
+        // 計算では 12-01 12:00 だが、行は 12-02 08:00（JST）に締める
+        new CreatedServiceDay('2026-12-02', serviceCalendarJst('2026-12-02 08:00:00'), 'OPEN'),
+    ];
+
+    $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-12-01 11:50:00'), 31, [], $created);
+
+    expect(array_map(static fn (AcceptingServiceDay $day): string => $day->serviceDate, $days))
+        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08'])
+        ->and($days[0]->cutoffAt->format('Y-m-d H:i:s e'))->toBe('2026-12-01 23:00:00 UTC')
+        ->and($days[0]->orderingEndsAt->format('Y-m-d H:i:s e'))->toBe('2026-12-01 22:45:00 UTC')
+        ->and($days[0]->cancelableUntil->format('Y-m-d H:i:s e'))->toBe('2026-12-01 23:00:00 UTC')
+        ->and(serviceCalendarDates('2026-11-30 08:44:59', 31, [], $created))->toContain('2026-12-01')
+        ->and(serviceCalendarDates('2026-11-30 08:45:00', 31, [], $created))->not->toContain('2026-12-01');
+});
+
+it('作り済みの日は status が :dataset なら出さない', function (string $status): void {
+    $created = [new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), $status)];
+
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 31, [], $created))
+        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08']);
+})->with([
+    'CLOSED' => ['CLOSED'],
+    'DISPATCHED' => ['DISPATCHED'],
+    '小文字の open' => ['open'],
+]);
+
+it('作り済みでも休業日と営業しない曜日は出さない', function (): void {
+    $created = [
+        new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN'),
+    ];
+
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 31, ['2026-12-01'], $created))
+        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08']);
+});
+
+it('営業する曜日のビットが 0〜127 の外なら断る', function (): void {
+    ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 128, [], []);
+})->throws(InvalidArgumentException::class);
+
+it('作り済みの日の日付が :dataset なら断る', function (string $serviceDate): void {
+    new CreatedServiceDay($serviceDate, serviceCalendarUtc('2026-11-30 03:00:00'), 'CLOSED');
+})->throws(InvalidArgumentException::class)->with([
+    '時刻つき' => ['2026-12-01 00:00:00'],
+    '無い日' => ['2026-02-30'],
+    '空' => [''],
+]);
+
+it('休業日の日付が :dataset なら断る（黙って受付中にしない）', function (string $closedDate): void {
+    ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, ['2026-12-03', $closedDate], []);
+})->throws(InvalidArgumentException::class)->with([
+    '時刻つき' => ['2026-12-02 00:00:00'],
+    '無い日' => ['2026-02-30'],
+    '空' => [''],
+]);
