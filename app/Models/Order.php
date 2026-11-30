@@ -40,6 +40,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property RefundStatus|null $refund_status
  * @property string|null $refund_id
  * @property string $site_name_snapshot
+ * @property int $site_prefecture_snapshot
  * @property string $site_address_snapshot
  * @property int $seller_id
  * @property string $stripe_account_id
@@ -89,6 +90,7 @@ class Order extends Model implements HasStateColumns
             'receipt_no' => 'integer',
             'amount' => 'integer',
             'refund_status' => RefundStatus::class,
+            'site_prefecture_snapshot' => 'integer',
             'seller_id' => 'integer',
             'paid_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',

@@ -9,7 +9,9 @@ use Illuminate\Support\Facades\DB;
 use Tests\Support\SecondConnection;
 use Tests\TestCase;
 
-// tests/Pest.php の in() は Feature と Guard だけなので、この組はファイルごとに TestCase と片付け方を付ける
+// tests/Pest.php の in() は Feature と Guard だけなので、この組はファイルごとに TestCase と片付け方を付ける。
+// 同時実行の試験のファイルは、この uses と下の afterEach（2 本目を閉じる・tx を戻す・truncate）の 3 つを写す（設計書 §16-4）。
+// RefreshDatabase は使わない（行が確定せず 2 本目から見えない。SecondConnection::open が止める）
 uses(TestCase::class, DatabaseTruncation::class);
 
 /*
@@ -53,6 +55,16 @@ it('2 本目の接続は、同じテストの DB に既定の接続と同じ設�
     expect($session($second))->toMatchArray(['tz' => '+00:00', 'iso' => 'READ-COMMITTED'])
         ->and($session($second)['db'])->toEndWith('_test')
         ->and($session($second))->toBe($session(DB::connection()));
+});
+
+it('既定の接続が tx の中なら、2 本目の接続を開かずに止める（RefreshDatabase の中では行が見えない）', function (): void {
+    DB::beginTransaction();
+
+    expect(fn () => SecondConnection::open())
+        ->toThrow(LogicException::class, '2 本目の接続は、既定の接続が tx の外のときに開きます');
+
+    DB::rollBack();
+    expect(SecondConnection::open()->table('service_days')->where('id', $this->day)->exists())->toBeTrue();
 });
 
 it('2 本目がお弁当の日の行を FOR SHARE で握る間、1 本目の FOR UPDATE は 1205 になり、別の日は握れて、離せば握れる', function (): void {

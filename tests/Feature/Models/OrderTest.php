@@ -51,6 +51,7 @@ function orderModelRow(Kitchen $kitchen, Site $site, Seller $seller): int
         'livemode' => false,
         'amount' => 1300,
         'site_name_snapshot' => $site->name,
+        'site_prefecture_snapshot' => $site->prefecture,
         'site_address_snapshot' => $site->address,
         'seller_id' => $seller->id,
         'stripe_account_id' => 'acct_1TestAccount',
@@ -100,6 +101,7 @@ describe('店 A の文脈で', function (): void {
             ->and($order->receipt_no)->toBeNull()
             ->and($order->livemode)->toBeFalse()
             ->and($order->amount)->toBe(1300)
+            ->and($order->site_prefecture_snapshot)->toBe($this->site->prefecture)
             ->and($order->hold_expires_at->equalTo(CarbonImmutable::parse('2026-12-08 01:10:00', 'UTC')))->toBeTrue()
             ->and($order->paid_at)->toBeNull();
     });

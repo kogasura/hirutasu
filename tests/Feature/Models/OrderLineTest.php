@@ -42,6 +42,7 @@ beforeEach(function (): void {
         'livemode' => false,
         'amount' => 1300,
         'site_name_snapshot' => $site->name,
+        'site_prefecture_snapshot' => $site->prefecture,
         'site_address_snapshot' => $site->address,
         'seller_id' => Seller::factory()->create()->id,
         'stripe_account_id' => 'acct_1TestAccount',

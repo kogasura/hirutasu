@@ -7,6 +7,7 @@ namespace Tests\Support;
 use Illuminate\Database\Connection;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 use Tests\TestCase;
 
 /**
@@ -23,9 +24,15 @@ final class SecondConnection
 
     /**
      * 2 本目の接続を開く。テストの DB（名前が _test で終わる）でなければ止める。
+     * 既定の接続が tx の中（RefreshDatabase を付けた試験など）なら止める。確定していない行は 2 本目から見えず、
+     * ロックの試験が何も握らないまま通ってしまうため。2 本目は、既定の接続で tx を始める前に開く。
      */
     public static function open(): Connection
     {
+        if (DB::connection()->transactionLevel() > 0) {
+            throw new LogicException('2 本目の接続は、既定の接続が tx の外のときに開きます（RefreshDatabase でなく DatabaseTruncation を使う）。');
+        }
+
         $default = config('database.default');
         assert(is_string($default));
 

@@ -78,6 +78,7 @@ beforeEach(function (): void {
         'livemode' => false,
         'amount' => 1300,
         'site_name_snapshot' => '丸の内の現場',
+        'site_prefecture_snapshot' => 13,
         'site_address_snapshot' => '千代田区丸の内 1-1-1',
         'seller_id' => $this->seller,
         'stripe_account_id' => 'acct_1TestAccount',
@@ -115,6 +116,7 @@ it('orders の列・索引・外部キー・CHECK は決めた形で、照合は
         'refund_status' => 'varchar(20) null',
         'refund_id' => 'varchar(255) null',
         'site_name_snapshot' => 'varchar(100) not null',
+        'site_prefecture_snapshot' => 'tinyint unsigned not null',
         'site_address_snapshot' => 'varchar(255) not null',
         'seller_id' => 'bigint unsigned not null',
         'stripe_account_id' => 'varchar(255) not null',
@@ -131,7 +133,8 @@ it('orders の列・索引・外部キー・CHECK は決めた形で、照合は
         expect(SchemaAssertions::collation('orders', $column))->toBe('ascii_bin');
     }
 
-    // 複合 FK は (service_day_id, kitchen_id, status) と (site_id, kitchen_id) の索引を使う。seller_id は自分の索引
+    // 複合 FK は (service_day_id, kitchen_id, status) と (site_id, kitchen_id) の索引を使う。seller_id は自分の索引。
+    // (status, hold_expires_at) は片付け（S-2）の索引
     expect(SchemaAssertions::indexes('orders'))->toBe([
         'orders_access_token_hash_unique' => [['access_token_hash'], true],
         'orders_checkout_session_id_unique' => [['checkout_session_id'], true],
@@ -141,6 +144,7 @@ it('orders の列・索引・外部キー・CHECK は決めた形で、照合は
         'orders_service_day_id_kitchen_id_status_index' => [['service_day_id', 'kitchen_id', 'status'], false],
         'orders_service_day_id_receipt_no_unique' => [['service_day_id', 'receipt_no'], true],
         'orders_site_id_kitchen_id_index' => [['site_id', 'kitchen_id'], false],
+        'orders_status_hold_expires_at_index' => [['status', 'hold_expires_at'], false],
         'primary' => [['id'], true],
     ]);
 
@@ -156,6 +160,7 @@ it('orders の列・索引・外部キー・CHECK は決めた形で、照合は
         'orders_receipt_no_check',
         'orders_receipt_no_status_check',
         'orders_refund_status_check',
+        'orders_site_prefecture_snapshot_check',
         'orders_status_check',
     ]);
 
@@ -225,6 +230,8 @@ it('orders の CHECK は決めた組を通す', function (array $values): void {
     '返金の SUCCEEDED' => [['status' => 'CANCELED', 'receipt_no' => 1, 'refund_status' => 'SUCCEEDED']],
     '返金の FAILED' => [['status' => 'CANCELED', 'receipt_no' => 1, 'refund_status' => 'FAILED']],
     '金額 0' => [['amount' => 0]],
+    '都道府県の控えの端 1' => [['site_prefecture_snapshot' => 1]],
+    '都道府県の控えの端 47' => [['site_prefecture_snapshot' => 47]],
 ]);
 
 it('orders の CHECK は外の値と、状態と受取番号の合わない組を断る', function (array $values, string $check): void {
@@ -244,6 +251,8 @@ it('orders の CHECK は外の値と、状態と受取番号の合わない組�
     '受取番号の無い PAID' => [['status' => 'PAID', 'receipt_no' => null], 'orders_paid_receipt_no_check'],
     '受取番号のある PENDING' => [['status' => 'PENDING', 'receipt_no' => 1], 'orders_receipt_no_status_check'],
     '受取番号のある EXPIRED' => [['status' => 'EXPIRED', 'receipt_no' => 1], 'orders_receipt_no_status_check'],
+    '都道府県の控え 0' => [['site_prefecture_snapshot' => 0], 'orders_site_prefecture_snapshot_check'],
+    '都道府県の控え 48' => [['site_prefecture_snapshot' => 48], 'orders_site_prefecture_snapshot_check'],
 ]);
 
 it('orders の CHECK は書き換えでも効く', function (): void {
@@ -257,6 +266,21 @@ it('orders の CHECK は書き換えでも効く', function (): void {
     expect((array) DB::table('orders')->where('id', $id)->first(['status', 'receipt_no']))
         ->toBe(['status' => 'PAID', 'receipt_no' => 1]);
 });
+
+it('片付け（S-2）の 2 つの引き方は、status で始まる索引を候補に持つ（表を全部読まない）', function (string $sql, array $bindings): void {
+    $plan = (array) DB::selectOne('EXPLAIN '.$sql, $bindings);
+
+    expect(explode(',', (string) $plan['possible_keys']))->toContain('orders_status_hold_expires_at_index');
+})->with([
+    '期限切れの PENDING' => [
+        "SELECT id FROM orders WHERE status = 'PENDING' AND hold_expires_at < ? ORDER BY hold_expires_at LIMIT 50",
+        ['2026-12-08 01:10:00.000000'],
+    ],
+    '返金の拾い直し' => [
+        "SELECT id FROM orders WHERE status = 'CANCELED' AND refund_status = 'PENDING' AND refund_id IS NULL AND updated_at < ? LIMIT 50",
+        ['2026-12-08 01:10:00.000000'],
+    ],
+]);
 
 it('受取番号はお弁当の日の中で 1 つで、別の日なら同じ番号を振れ、NULL は重なってよい', function (): void {
     DB::table('orders')->insert([...$this->order, 'status' => 'PAID', 'receipt_no' => 1]);
@@ -444,6 +468,7 @@ it('migration は、途中で落ちて索引・外部キー・CHECK が無い表
             $table->dropIndex('orders_service_day_id_kitchen_id_status_index');
             $table->dropIndex('orders_site_id_kitchen_id_index');
             $table->dropIndex('orders_seller_id_index');
+            $table->dropIndex('orders_status_hold_expires_at_index');
             $table->dropUnique('orders_service_day_id_receipt_no_unique');
             $table->dropUnique('orders_checkout_session_id_unique');
             $table->dropUnique('orders_payment_intent_id_unique');

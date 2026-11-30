@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Schema;
 | 決済の ID（checkout_session_id・payment_intent_id・refund_id）と完了画面のトークンのハッシュは、一意で ascii_bin（大文字と小文字を分ける）。
 | stripe_account_id は作ったときの .env の STRIPE_ACCOUNT_ID から写す（M3 の計画 A-9）。seller_id は作ったときの売り手の版。
 | access_token_hash はお弁当の日から 200 日で NULL にする（§10-5）。
+| 現場の控えは名前・都道府県・住所の 3 つ。都道府県も写さないと、現場の都道府県を直したとき過去の注文の住所が変わる（D-25）。
 | お金と数は整数。負の値は CHECK で断る（unsigned にすると型の範囲で先に断られ、CHECK が効いているかを試せない）。
 | status と refund_status は utf8mb4_0900_bin にする。大文字と小文字・後ろの空白を CHECK が見分ける（kitchens と同じ）。
 | MySQL の DDL はトランザクションに入らないので、途中で落ちても、やり直せば残りを足す形にする。
@@ -35,6 +36,8 @@ return new class extends Migration
         'orders_paid_receipt_no_check' => "status <> 'PAID' OR receipt_no IS NOT NULL",
         // 受取番号を持つのは PAID と、PAID から取り消した CANCELED だけ
         'orders_receipt_no_status_check' => "receipt_no IS NULL OR status IN ('PAID','CANCELED')",
+        // 都道府県のコード（sites と同じ範囲）
+        'orders_site_prefecture_snapshot_check' => 'site_prefecture_snapshot BETWEEN 1 AND 47',
     ];
 
     /**
@@ -53,6 +56,8 @@ return new class extends Migration
     /**
      * 外部キーより先に置く索引（索引の名前 => 列）。外部キーはこの索引を使う（別の索引を作らせない）。
      * (service_day_id, kitchen_id, status) は、お弁当の日の注文を状態で引く索引も兼ねる。
+     * (status, hold_expires_at) は 1 分ごとの片付け（S-2）が引く索引。期限切れの PENDING と、返金の拾い直し（CANCELED）を
+     * status で絞る（無いと表を全部読む。orders は消さない表なので行は増え続ける・§10-5）。
      *
      * @var array<string, list<string>>
      */
@@ -60,6 +65,7 @@ return new class extends Migration
         'orders_service_day_id_kitchen_id_status_index' => ['service_day_id', 'kitchen_id', 'status'],
         'orders_site_id_kitchen_id_index' => ['site_id', 'kitchen_id'],
         'orders_seller_id_index' => ['seller_id'],
+        'orders_status_hold_expires_at_index' => ['status', 'hold_expires_at'],
     ];
 
     public function up(): void
@@ -83,8 +89,10 @@ return new class extends Migration
                 $table->integer('amount');
                 $table->string('refund_status', 20)->collation('utf8mb4_0900_bin')->nullable();
                 $table->string('refund_id', 255)->charset('ascii')->collation('ascii_bin')->nullable();
-                // 現場の控え（現場を直しても過去の注文が書き換わらない・D-25）。長さは sites と同じ
+                // 現場の控え（現場を直しても過去の注文が書き換わらない・D-25）。型と長さは sites と同じ。
+                // 都道府県は sites と同じく住所と別の列（コード 1〜47）に写す。住所の控えに足すと 255 字に収まらない
                 $table->string('site_name_snapshot', 100);
+                $table->unsignedTinyInteger('site_prefecture_snapshot');
                 $table->string('site_address_snapshot', 255);
                 $table->unsignedBigInteger('seller_id');
                 $table->string('stripe_account_id', 255)->charset('ascii')->collation('ascii_bin');
