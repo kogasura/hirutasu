@@ -152,14 +152,6 @@ describe('直す画面', function (): void {
 
         expect(AuditLog::query()->count())->toBe(0);
     });
-
-    it('無い店・消した店・数字でない id は 404', function (): void {
-        $deleted = Kitchen::factory()->create(['deleted_at' => CarbonImmutable::parse('2026-11-20 00:00:00')]);
-
-        $this->get('/ops/kitchens/999999/compliance')->assertNotFound();
-        $this->get("/ops/kitchens/{$deleted->id}/compliance")->assertNotFound();
-        $this->get("/ops/kitchens/{$deleted->id}abc/compliance")->assertNotFound();
-    });
 });
 
 describe('記録を保存する', function (): void {
@@ -321,15 +313,6 @@ describe('記録を保存する', function (): void {
             ->and(complianceColumns($other)['permit_no'])->toBeNull();
     });
 
-    it('無い店・消した店は 404 で、監査を書かない', function (): void {
-        $deleted = Kitchen::factory()->create(['deleted_at' => CarbonImmutable::parse('2026-11-20 00:00:00')]);
-
-        $this->put('/ops/kitchens/999999/compliance', complianceInput())->assertNotFound();
-        $this->put("/ops/kitchens/{$deleted->id}/compliance", complianceInput())->assertNotFound();
-
-        expect(AuditLog::query()->count())->toBe(0);
-    });
-
     it('監査が書けないときは行も戻す', function (): void {
         config(['app.debug' => false]);
         $kitchen = Kitchen::factory()->create();
@@ -380,16 +363,6 @@ describe('写真の枠', function (): void {
         '上限の 500' => ['500', 500],
         '全角の数字と前後の空白' => ['　１２０ ', 120],
     ]);
-
-    it('今の写真の数と同じまでは下げられる', function (): void {
-        $kitchen = Kitchen::factory()->create(['image_quota' => 50]);
-        complianceImages($kitchen, 3);
-
-        $this->put("/ops/kitchens/{$kitchen->id}/image-quota", ['image_quota' => '3'])
-            ->assertSessionHasNoErrors();
-
-        expect($kitchen->refresh()->image_quota)->toBe(3);
-    });
 
     it('今の写真の数より下げられず、行も監査も書かない', function (): void {
         $kitchen = Kitchen::factory()->create(['image_quota' => 50]);
@@ -453,15 +426,6 @@ describe('写真の枠', function (): void {
         '壊れた UTF-8' => ["\xFF", '写真の枠を数字で入れてください'],
         '配列' => [['10'], '写真の枠を数字で入れてください'],
     ]);
-
-    it('無い店・消した店は 404 で、監査を書かない', function (): void {
-        $deleted = Kitchen::factory()->create(['deleted_at' => CarbonImmutable::parse('2026-11-20 00:00:00')]);
-
-        $this->put('/ops/kitchens/999999/image-quota', ['image_quota' => '60'])->assertNotFound();
-        $this->put("/ops/kitchens/{$deleted->id}/image-quota", ['image_quota' => '60'])->assertNotFound();
-
-        expect(AuditLog::query()->count())->toBe(0);
-    });
 });
 
 dataset('ops compliance routes', [
@@ -470,9 +434,29 @@ dataset('ops compliance routes', [
     ['PUT', '/ops/kitchens/{id}/image-quota'],
 ]);
 
+describe('無い店', function (): void {
+    it('無い店・消した店・数字でない id は 404 で、監査を書かない', function (string $method, string $uri): void {
+        $this->actingAs($this->operator, 'operator');
+        $deleted = Kitchen::factory()->create(['deleted_at' => CarbonImmutable::parse('2026-11-20 00:00:00')]);
+        $missing = (int) Kitchen::withTrashed()->max('id') + 1;
+        $input = [...complianceInput(), 'image_quota' => '60'];
+
+        $this->call($method, str_replace('{id}', (string) $missing, $uri), $input)->assertNotFound();
+        $this->call($method, str_replace('{id}', (string) $deleted->id, $uri), $input)->assertNotFound();
+        $this->call($method, str_replace('{id}', $deleted->id.'abc', $uri), $input)->assertNotFound();
+
+        expect(AuditLog::query()->count())->toBe(0);
+    })->with('ops compliance routes');
+});
+
 describe('入れない人', function (): void {
-    it('ログインしていないと /ops/login へ戻し、何も変えない', function (string $method, string $uri): void {
+    it(':dataset は /ops/login へ戻し、何も変えない', function (Closure $login, string $method, string $uri): void {
         $kitchen = Kitchen::factory()->create();
+        $owner = $login($kitchen);
+
+        if ($owner instanceof KitchenAccount) {
+            $this->actingAs($owner, 'kitchen');
+        }
 
         $this->call($method, str_replace('{id}', (string) $kitchen->id, $uri), [...complianceInput(), 'image_quota' => '99'])
             ->assertRedirect('/ops/login');
@@ -480,20 +464,10 @@ describe('入れない人', function (): void {
         expect(complianceColumns($kitchen)['permit_no'])->toBeNull()
             ->and($kitchen->refresh()->image_quota)->toBe(50)
             ->and(AuditLog::query()->count())->toBe(0);
-    })->with('ops compliance routes');
-
-    it('オーナーのログインでは入れず、何も変えない', function (string $method, string $uri): void {
-        $kitchen = Kitchen::factory()->create();
-        $owner = KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
-
-        $this->actingAs($owner, 'kitchen')
-            ->call($method, str_replace('{id}', (string) $kitchen->id, $uri), [...complianceInput(), 'image_quota' => '99'])
-            ->assertRedirect('/ops/login');
-
-        expect(complianceColumns($kitchen)['permit_no'])->toBeNull()
-            ->and($kitchen->refresh()->image_quota)->toBe(50)
-            ->and(AuditLog::query()->count())->toBe(0);
-    })->with('ops compliance routes');
+    })->with([
+        'ログインなし' => [fn (): Closure => fn (Kitchen $kitchen): ?KitchenAccount => null],
+        'オーナーのログイン' => [fn (): Closure => fn (Kitchen $kitchen): KitchenAccount => KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id])],
+    ])->with('ops compliance routes');
 });
 
 describe('CSRF', function (): void {

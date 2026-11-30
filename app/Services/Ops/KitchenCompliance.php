@@ -36,13 +36,7 @@ final class KitchenCompliance
         return DB::transaction(function () use ($kitchen, $data, $by): bool {
             $locked = Kitchen::query()->lockForUpdate()->findOrFail($kitchen->id);
 
-            $locked->forceFill([
-                'agreement_version' => $data['agreement_version'],
-                'agreement_signed_at' => $data['agreement_signed_at'],
-                'permit_no' => $data['permit_no'],
-                'permit_expires_on' => $data['permit_expires_on'],
-                'insurance_confirmed_at' => $data['insurance_confirmed_at'],
-            ]);
+            $locked->forceFill($data);
             // 並びは画面の欄の順（列の順に左右されない）
             $changed = array_values(array_intersect(array_keys($data), array_keys($locked->getDirty())));
 
@@ -83,7 +77,7 @@ final class KitchenCompliance
                 return false;
             }
 
-            $used = self::imageCountOf($locked);
+            $used = $this->imageCount($locked);
 
             if ($quota < $used) {
                 throw ValidationException::withMessages([
@@ -113,11 +107,6 @@ final class KitchenCompliance
      * 店の今の写真の数（画面に出す用）。
      */
     public function imageCount(Kitchen $kitchen): int
-    {
-        return self::imageCountOf($kitchen);
-    }
-
-    private static function imageCountOf(Kitchen $kitchen): int
     {
         return MenuItemImage::query()
             ->withoutGlobalScope(KitchenScope::class)

@@ -5,6 +5,7 @@
 @extends('layouts.ops')
 
 @use('App\Domain\Time\JstDate')
+@use('App\Http\Requests\Ops\KitchenComplianceRequest')
 @use('Carbon\CarbonImmutable')
 @use('App\Services\Ops\KitchenDirectory')
 
@@ -23,11 +24,11 @@
         <h2 class="section-label" id="compliance-records">取り決め・許可・保険</h2>
         <x-action-form :action="route('ops.kitchens.compliance.update', $kitchen)" submit="保存する" notice="kitchen-compliance" class="content">
             @method('PUT')
-            <x-field name="agreement_version" label="取り決めの版" maxlength="20" autocomplete="off" :value="$kitchen->agreement_version" />
-            <x-field name="agreement_signed_at" label="取り決めを結んだ日" type="date" min="2000-01-01" :max="$today" class="num" :value="$kitchen->agreement_signed_at?->format('Y-m-d')" />
-            <x-field name="permit_no" label="営業許可の番号" maxlength="50" autocomplete="off" :value="$kitchen->permit_no" />
-            <x-field name="permit_expires_on" label="営業許可の期限" type="date" min="2000-01-01" max="2099-12-31" class="num" :value="$kitchen->permit_expires_on?->format('Y-m-d')" />
-            <x-field name="insurance_confirmed_at" label="保険を確かめた日" type="date" min="2000-01-01" :max="$today" class="num" :value="$kitchen->insurance_confirmed_at?->format('Y-m-d')" />
+            <x-field name="agreement_version" label="取り決めの版" :maxlength="KitchenComplianceRequest::VERSION_MAX" autocomplete="off" :value="$kitchen->agreement_version" />
+            <x-field name="agreement_signed_at" label="取り決めを結んだ日" type="date" :min="KitchenComplianceRequest::EARLIEST" :max="$today" class="num" :value="$kitchen->agreement_signed_at?->format('Y-m-d')" />
+            <x-field name="permit_no" label="営業許可の番号" :maxlength="KitchenComplianceRequest::PERMIT_NO_MAX" autocomplete="off" :value="$kitchen->permit_no" />
+            <x-field name="permit_expires_on" label="営業許可の期限" type="date" :min="KitchenComplianceRequest::EARLIEST" :max="KitchenComplianceRequest::LATEST" class="num" :value="$kitchen->permit_expires_on?->format('Y-m-d')" />
+            <x-field name="insurance_confirmed_at" label="保険を確かめた日" type="date" :min="KitchenComplianceRequest::EARLIEST" :max="$today" class="num" :value="$kitchen->insurance_confirmed_at?->format('Y-m-d')" />
         </x-action-form>
     </section>
 

@@ -30,10 +30,15 @@ final class KitchenComplianceRequest extends FormRequest
         'insurance_confirmed_at' => '保険を確かめた日',
     ];
 
-    /** 日付の下限と、許可の期限の上限（打ち間違いを断る） */
-    private const string EARLIEST = '2000-01-01';
+    /** 日付の下限と、許可の期限の上限（打ち間違いを断る・直す画面の min と max も読む） */
+    public const string EARLIEST = '2000-01-01';
 
-    private const string LATEST = '2099-12-31';
+    public const string LATEST = '2099-12-31';
+
+    /** 字の数の上限（kitchens の列に合わせる・直す画面の maxlength も読む） */
+    public const int VERSION_MAX = 20;
+
+    public const int PERMIT_NO_MAX = 50;
 
     /** 運営者の組の route だけで使う（ログインは auth:operator が見る） */
     public function authorize(): bool
@@ -50,9 +55,9 @@ final class KitchenComplianceRequest extends FormRequest
         $date = ['nullable', 'bail', 'string', 'encoding:UTF-8', 'date_format:Y-m-d', 'after_or_equal:'.self::EARLIEST];
 
         return [
-            'agreement_version' => ['nullable', 'bail', 'string', 'encoding:UTF-8', 'max:20', 'not_regex:'.self::FORBIDDEN_IN_LINE],
+            'agreement_version' => ['nullable', 'bail', 'string', 'encoding:UTF-8', 'max:'.self::VERSION_MAX, 'not_regex:'.self::FORBIDDEN_IN_LINE],
             'agreement_signed_at' => [...$date, 'before_or_equal:'.$today],
-            'permit_no' => ['nullable', 'bail', 'string', 'encoding:UTF-8', 'max:50', 'not_regex:'.self::FORBIDDEN_IN_LINE],
+            'permit_no' => ['nullable', 'bail', 'string', 'encoding:UTF-8', 'max:'.self::PERMIT_NO_MAX, 'not_regex:'.self::FORBIDDEN_IN_LINE],
             'permit_expires_on' => [...$date, 'before_or_equal:'.self::LATEST, $this->afterSignedAt()],
             'insurance_confirmed_at' => [...$date, 'before_or_equal:'.$today],
         ];
@@ -71,17 +76,19 @@ final class KitchenComplianceRequest extends FormRequest
 
         foreach (['agreement_signed_at', 'permit_expires_on', 'insurance_confirmed_at'] as $field) {
             $messages[$field.'.date_format'] = self::LABELS[$field].'を日付で入れてください';
-            $messages[$field.'.after_or_equal'] = self::LABELS[$field].'は 2000-01-01 より前にできません';
+            $messages[$field.'.after_or_equal'] = self::LABELS[$field].'は '.self::EARLIEST.' より前にできません';
+        }
+
+        foreach (['agreement_version', 'permit_no'] as $field) {
+            $messages[$field.'.not_regex'] = self::LABELS[$field].'に使えない字が入っています';
         }
 
         return [
             ...$messages,
-            'agreement_version.max' => '取り決めの版は 20 字までにしてください',
-            'agreement_version.not_regex' => '取り決めの版に使えない字が入っています',
+            'agreement_version.max' => '取り決めの版は '.self::VERSION_MAX.' 字までにしてください',
             'agreement_signed_at.before_or_equal' => '取り決めを結んだ日は今日より後にできません',
-            'permit_no.max' => '営業許可の番号は 50 字までにしてください',
-            'permit_no.not_regex' => '営業許可の番号に使えない字が入っています',
-            'permit_expires_on.before_or_equal' => '営業許可の期限は 2099-12-31 より後にできません',
+            'permit_no.max' => '営業許可の番号は '.self::PERMIT_NO_MAX.' 字までにしてください',
+            'permit_expires_on.before_or_equal' => '営業許可の期限は '.self::LATEST.' より後にできません',
             'insurance_confirmed_at.before_or_equal' => '保険を確かめた日は今日より後にできません',
         ];
     }

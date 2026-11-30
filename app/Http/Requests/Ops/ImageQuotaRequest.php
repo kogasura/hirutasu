@@ -42,7 +42,7 @@ final class ImageQuotaRequest extends FormRequest
             'image_quota.required' => '写真の枠を入れてください',
             'image_quota.numeric' => '写真の枠を数字で入れてください',
             'image_quota.integer' => '写真の枠を数字で入れてください',
-            'image_quota.between' => '写真の枠は 0〜500 枚にしてください',
+            'image_quota.between' => '写真の枠は 0〜'.self::MAX.' 枚にしてください',
         ];
     }
 
