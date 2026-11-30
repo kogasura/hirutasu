@@ -229,16 +229,16 @@ describe('入力の断り', function (): void {
         '品名に向きの分離（U+2066）' => [['name' => "唐揚げ\u{2066}弁当"], 'name', '品名に使えない字が入っています'],
         '品名が配列' => [['name' => ['唐揚げ']], 'name', '品名を入れてください'],
         '値段が空' => [['unit_price' => ''], 'unit_price', '値段を入れてください'],
-        '値段が漢数字' => [['unit_price' => '六百五十'], 'unit_price', '値段を数字で入れてください'],
-        '値段が負' => [['unit_price' => '-1'], 'unit_price', '値段を数字で入れてください'],
-        '値段に小数' => [['unit_price' => '650.5'], 'unit_price', '値段を数字で入れてください'],
-        '値段が 100,001' => [['unit_price' => '100001'], 'unit_price', '値段は 0〜100,000 円にしてください'],
-        '値段が 1,000,000' => [['unit_price' => '1,000,000'], 'unit_price', '値段は 0〜100,000 円にしてください'],
-        '値段が配列' => [['unit_price' => ['650']], 'unit_price', '値段を数字で入れてください'],
-        '値段の区切りが 3 桁ごとでない（1,2,3）' => [['unit_price' => '1,2,3'], 'unit_price', '値段を数字で入れてください'],
-        '値段の区切りが 3 桁ごとでない（12,00）' => [['unit_price' => '12,00'], 'unit_price', '値段を数字で入れてください'],
-        '値段の頭が区切り' => [['unit_price' => ',650'], 'unit_price', '値段を数字で入れてください'],
-        '値段の頭が 0 の区切り（0,650）' => [['unit_price' => '0,650'], 'unit_price', '値段を数字で入れてください'],
+        '値段が漢数字' => [['unit_price' => '六百五十'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
+        '値段が負' => [['unit_price' => '-1'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
+        '値段に小数' => [['unit_price' => '650.5'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
+        '値段が 100,001' => [['unit_price' => '100001'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
+        '値段が 1,000,000' => [['unit_price' => '1,000,000'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
+        '値段が配列' => [['unit_price' => ['650']], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
+        '値段の区切りが 3 桁ごとでない（1,2,3）' => [['unit_price' => '1,2,3'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
+        '値段の区切りが 3 桁ごとでない（12,00）' => [['unit_price' => '12,00'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
+        '値段の頭が区切り' => [['unit_price' => ',650'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
+        '値段の頭が 0 の区切り（0,650）' => [['unit_price' => '0,650'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
         '税の区分が無い値' => [['tax_category' => 'ALCOHOL'], 'tax_category', '税の区分を選んでください'],
         '税の区分が小文字' => [['tax_category' => 'reduced'], 'tax_category', '税の区分を選んでください'],
         '並び順が 10000' => [['sort_order' => '10000'], 'sort_order', '並び順は 0〜9999 の数字で入れてください'],
@@ -253,7 +253,7 @@ describe('入力の断り', function (): void {
         $this->from($edit)
             ->put(route('kitchen.menu.update', ['menuItem' => $item->id]), menuTestInput(['unit_price' => '六百五十']))
             ->assertRedirect($edit)
-            ->assertSessionHasErrors(['unit_price' => '値段を数字で入れてください']);
+            ->assertSessionHasErrors(['unit_price' => '値段は 0〜100,000 円の整数で入れてください']);
 
         expect($item->refresh()->unit_price)->toBe(650)
             ->and(AuditLog::query()->count())->toBe(0);
@@ -263,7 +263,7 @@ describe('入力の断り', function (): void {
             ->get($edit)
             ->assertStatus(200)
             ->getContent());
-        expect(trim((string) $dom->querySelector('#f-unit_price-err')?->textContent))->toBe('＊値段を数字で入れてください')
+        expect(trim((string) $dom->querySelector('#f-unit_price-err')?->textContent))->toBe('＊値段は 0〜100,000 円の整数で入れてください')
             ->and($dom->querySelector('#f-unit_price')?->getAttribute('value'))->toBe('六百五十');
     });
 });

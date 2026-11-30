@@ -63,9 +63,9 @@ final class SiteRequest extends FormRequest
             'delivery_note.string' => '申し送りを字で入れてください',
             'delivery_note.max' => '申し送りは 1,000 字までにしてください',
             'markup.required' => '加算額を入れてください',
-            'markup.numeric' => '加算額を数字で入れてください',
-            'markup.integer' => '加算額を数字で入れてください',
-            'markup.between' => '加算額は 0〜10,000 円にしてください',
+            'markup.numeric' => '加算額は 0〜10,000 円の整数で入れてください',
+            'markup.integer' => '加算額は 0〜10,000 円の整数で入れてください',
+            'markup.between' => '加算額は 0〜10,000 円の整数で入れてください',
         ];
     }
 
