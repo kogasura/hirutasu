@@ -170,3 +170,19 @@ it('作り済みでも休業日と営業しない曜日は出さない', functio
 it('営業する曜日のビットが 0〜127 の外なら断る', function (): void {
     ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 128, [], []);
 })->throws(InvalidArgumentException::class);
+
+it('作り済みの日の日付が :dataset なら断る', function (string $serviceDate): void {
+    new CreatedServiceDay($serviceDate, serviceCalendarUtc('2026-11-30 03:00:00'), 'CLOSED');
+})->throws(InvalidArgumentException::class)->with([
+    '時刻つき' => ['2026-12-01 00:00:00'],
+    '無い日' => ['2026-02-30'],
+    '空' => [''],
+]);
+
+it('休業日の日付が :dataset なら断る（黙って受付中にしない）', function (string $closedDate): void {
+    ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, ['2026-12-03', $closedDate], []);
+})->throws(InvalidArgumentException::class)->with([
+    '時刻つき' => ['2026-12-02 00:00:00'],
+    '無い日' => ['2026-02-30'],
+    '空' => [''],
+]);

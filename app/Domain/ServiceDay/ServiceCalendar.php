@@ -10,6 +10,7 @@ use DateInterval;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
+use InvalidArgumentException;
 
 /**
  * 受付中のお弁当の日を計算する（設計書 §6-5・計画 A-1）。
@@ -37,6 +38,8 @@ final class ServiceCalendar
      * @param  list<string>  $closedDates  休業日（JST の 'Y-m-d'）
      * @param  list<CreatedServiceDay>  $createdDays  作り済みのお弁当の日
      * @return list<AcceptingServiceDay>
+     *
+     * @throws InvalidArgumentException 休業日の形が 'Y-m-d' でないとき・営業する曜日のビットが 0〜127 の外のとき
      */
     public static function acceptingDays(
         DateTimeInterface $now,
@@ -45,6 +48,12 @@ final class ServiceCalendar
         array $createdDays,
     ): array {
         $weekdays = BusinessWeekdays::fromBits($businessWeekdayBits);
+
+        // 時刻つきの字などを黙って通すと、休業日が受付中として出るので断る。
+        foreach ($closedDates as $closedDate) {
+            JstDate::startOfDay($closedDate);
+        }
+
         $closed = array_fill_keys($closedDates, true);
 
         $created = [];
