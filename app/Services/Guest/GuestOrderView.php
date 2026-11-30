@@ -187,7 +187,12 @@ final class GuestOrderView
      */
     private static function receipt(Order $order, CarbonImmutable $paidAt, Seller $seller, Kitchen $kitchen, string $serviceDate, Collection $lines): array
     {
-        $reduced = $lines->filter(fn (OrderLine $line): bool => $line->tax_category === TaxCategory::Reduced);
+        // 軽減の率は小さい順にそろえる（下の「○% 対象」の行の並び＝grossByRate と同じ順）
+        $reducedRates = array_values(array_unique($lines
+            ->filter(fn (OrderLine $line): bool => $line->tax_category === TaxCategory::Reduced)
+            ->map(fn (OrderLine $line): int => $line->tax_rate)
+            ->all()));
+        sort($reducedRates);
 
         return [
             'orderId' => $order->id,
@@ -208,9 +213,7 @@ final class GuestOrderView
                     'quantity' => $line->quantity,
                 ])
                 ->all())),
-            'reducedRates' => array_values(array_unique($reduced
-                ->map(fn (OrderLine $line): int => $line->tax_rate)
-                ->all())),
+            'reducedRates' => $reducedRates,
             'paidDate' => self::longDate(JstDate::dateOf($paidAt)),
             'serviceDate' => self::longDate($serviceDate),
             'kitchenName' => $kitchen->name,

@@ -227,6 +227,22 @@ describe('支払い済み（livemode=true）', function (): void {
             ->assertDontSee('保冷バッグ ※');
     });
 
+    it('軽減の率が 2 つ混ざると、※ の注記の率も「○% 対象」の行と同じく小さい率から並べる（明細の順によらない）', function (): void {
+        $seed = receiptOrderSeed(receiptOrderPaid(), receiptLaunchedSeller(), [
+            ['唐揚げ弁当', 650, 2, 'REDUCED', 8],
+            ['焼き鮭弁当', 700, 1, 'REDUCED', 1],
+        ]);
+
+        receiptOrderGet($seed['token'])
+            ->assertOk()
+            ->assertSeeInOrder([
+                '<tr><th scope="row" colspan="3">1% 対象</th><td class="r">700 円</td></tr>',
+                '<tr><th scope="row" colspan="3">8% 対象</th><td class="r">1,300 円</td></tr>',
+                '<p class="g-note">※ は軽減税率（1%・8%）の対象</p>',
+            ], false)
+            ->assertDontSee('（8%・1%）');
+    });
+
     it('軽減の品目が無い注文には ※ の注記を出さない', function (): void {
         $seed = receiptOrderSeed(receiptOrderPaid(), receiptLaunchedSeller(), [['保冷バッグ', 300, 2, 'STANDARD', 10]]);
 
