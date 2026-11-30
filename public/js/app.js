@@ -199,10 +199,13 @@ document.addEventListener('alpine:init', () => {
      * 確認中（PENDING）の画面だけが x-data="orderStatus" を持つ。状態の JSON（data-status-url）を GET で読み直す。
      * 間隔は 2 秒から 10 秒へ延ばし、10 回・計 60 秒で止める。PENDING でなくなったら画面を読み直す（PAID なら受取番号が出る）。
      * 読めなかった回（429・通信の切れ・形の違う返事）も 1 回に数えて次の回へ進む。10 回で止めたら「もう一度確かめる」を出す。
+     * 1 回の読みは STATUS_FETCH_TIMEOUT_MS で打ち切る（弱い電波で返事が来ないまま止まると、次の回も 60 秒の止めも来ないため）。
+     * 打ち切りは AbortController と setTimeout で書く（AbortSignal.timeout を持たない古い端末でも動くように）。
      * 字は data-waiting（確かめている間）と data-exhausted（止めた後）から取る。
      * fetch( はこのファイルのここ 1 か所だけ（設計書 §13-3・tests/Guard/ViewRulesTest.php が数える）。
      */
     const STATUS_POLL_DELAYS_MS = [2000, 2000, 3000, 3000, 5000, 5000, 10000, 10000, 10000, 10000];
+    const STATUS_FETCH_TIMEOUT_MS = 8000;
 
     Alpine.data('orderStatus', () => ({
         exhausted: false,
@@ -237,11 +240,14 @@ document.addEventListener('alpine:init', () => {
         },
 
         async check(index) {
+            const controller = new AbortController();
+            const abortTimer = window.setTimeout(() => controller.abort(), STATUS_FETCH_TIMEOUT_MS);
             try {
                 const response = await fetch(this.url, {
                     headers: { Accept: 'application/json' },
                     credentials: 'same-origin',
                     cache: 'no-store',
+                    signal: controller.signal,
                 });
                 if (response.ok) {
                     const body = await response.json();
@@ -252,7 +258,9 @@ document.addEventListener('alpine:init', () => {
                     }
                 }
             } catch {
-                // 読めなかった回は数えて次へ
+                // 読めなかった回（打ち切りを含む）は数えて次へ
+            } finally {
+                window.clearTimeout(abortTimer);
             }
             this.schedule(index + 1);
         },

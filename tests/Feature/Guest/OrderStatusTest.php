@@ -499,4 +499,36 @@ describe('画面の決まり', function (): void {
         '時間切れ' => [['status' => 'EXPIRED'], false],
         '受け付けられなかった' => [['status' => 'CANCELED', 'refund_status' => 'FAILED'], false],
     ]);
+
+    it('完了画面だけの部品（受取番号・支払った時刻）は app.css の PR-10a の区画に形がある', function (): void {
+        $seed = guestOrderSeed(guestOrderPaid());
+
+        $html = (string) guestOrderGet($seed['token'])->assertOk()->getContent();
+        $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('css/app.css')));
+
+        expect($html)->toContain('class="g-pickup"')
+            ->and($html)->toContain('g-when')
+            ->and($css)->toMatch('/(?:^|\})\s*\.g-pickup\s*\{[^}]*display\s*:\s*flex/')
+            ->and($css)->toMatch('/(?:^|\})\s*\.g-pickup \.hero-num span\s*\{[^}]*font-size/')
+            ->and($css)->toMatch('/(?:^|\})\s*\.g-when\s*\{[^}]*font-size/');
+    });
+
+    it('読み直しの 1 回は時間で打ち切り、打ち切った回も数えて次へ進む（弱い電波で止まらない・§13-3）', function (): void {
+        $js = (string) file_get_contents(public_path('js/app.js'));
+        $start = strpos($js, "Alpine.data('orderStatus'");
+        expect($start)->not->toBeFalse();
+        $block = substr($js, (int) $start);
+
+        expect($js)->toMatch('/const STATUS_FETCH_TIMEOUT_MS = \d+;/')
+            ->and($block)->toContain('const controller = new AbortController();')
+            ->and($block)->toContain('window.setTimeout(() => controller.abort(), STATUS_FETCH_TIMEOUT_MS)')
+            ->and($block)->toContain('signal: controller.signal')
+            ->and($block)->toMatch('/finally \{\s*window\.clearTimeout\(abortTimer\);\s*\}\s*this\.schedule\(index \+ 1\);/')
+            // AbortSignal.timeout は古い端末に無く、呼ぶと毎回 catch に落ちて読み直しが効かなくなる（注釈は外して見る）
+            ->and((string) preg_replace(['#/\*.*?\*/#s', '#^\s*//.*$#m'], '', $js))->not->toContain('AbortSignal.timeout');
+
+        // 打ち切りの時間は、いちばん長い間隔（10 秒）より短い（次の回と重ならない）
+        preg_match('/const STATUS_FETCH_TIMEOUT_MS = (\d+);/', $js, $timeout);
+        expect((int) $timeout[1])->toBeGreaterThan(0)->toBeLessThan(10000);
+    });
 });
