@@ -7,7 +7,6 @@
   gap: var(--s4);
   padding: var(--s5);
   background: var(--surface);
-  color: var(--text-1);
   border: 2px solid var(--text-1);
   border-radius: var(--r-card);
   text-align: center;

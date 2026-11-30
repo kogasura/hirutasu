@@ -48,7 +48,7 @@ function siteQrRecords(): array
         'agreement_version' => '2026-12',
         'agreement_signed_at' => '2026-11-20',
         'permit_no' => '長野 第 123 号',
-        'permit_expires_on' => '2030-03-31',
+        'permit_expires_on' => now()->addYear()->toDateString(),
         'insurance_confirmed_at' => '2026-11-21',
     ];
 }
@@ -115,6 +115,7 @@ describe('出す', function (): void {
         $this->kitchen = siteQrPublishedKitchen();
     });
 
+    // launched=false（外の beforeEach）・5 列は空でも出せる
     it('行を作り、ハッシュだけを持ち、監査を 1 行書いて、札の画面に URL を出す', function (): void {
         $response = $this->post('/ops/sites/'.$this->site->id.'/qrs', ['kitchen_id' => (string) $this->kitchen->id]);
 
@@ -134,7 +135,6 @@ describe('出す', function (): void {
             ->and($qr->kitchen_id)->toBe($this->kitchen->id)
             // DB にはハッシュだけ（トークンそのものは無い）
             ->and($qr->token_hash)->toBe($hash)
-            ->and($qr->token_hash)->not->toBe($token)
             ->and($qr->issued_at)->not->toBeNull();
 
         $audits = siteQrAudits();
@@ -146,11 +146,8 @@ describe('出す', function (): void {
             // metadata は決まった形と丸ごと比べる（トークンもハッシュも書かない）
             ->and($audits[0]->metadata)->toEqual(['detail' => ['siteId' => $this->site->id, 'kitchenId' => $this->kitchen->id, 'reissued' => false]]);
 
-        $written = json_encode($audits[0]->metadata);
-        expect($written)->not->toContain((string) $token)
-            ->and($written)->not->toContain($hash)
-            // URL を session に置かない
-            ->and(json_encode(session()->all()))->not->toContain((string) $token);
+        // URL を session に置かない
+        expect(json_encode(session()->all()))->not->toContain((string) $token);
     });
 
     it('同じ現場 × 店の 2 枚目は断り、行も監査も増やさない', function (): void {
@@ -195,29 +192,20 @@ describe('出す', function (): void {
             ->and($audits[0]->metadata)->toEqual(['detail' => ['siteId' => $this->site->id, 'kitchenId' => $this->kitchen->id, 'reissued' => true]]);
     });
 
-    it('掲載中でない店は断り、何も書かない', function (Closure $make): void {
-        $kitchen = $make();
-
-        siteQrIssue($this->site, $kitchen->id)
+    it('掲載中でない店・無い店は断り、何も書かない', function (Closure $make): void {
+        siteQrIssue($this->site, $make())
             ->assertRedirect('/ops/sites/'.$this->site->id)
             ->assertSessionHasErrors(['kitchen_id' => '掲載中の店を選んでください']);
 
         expect(SiteQr::query()->count())->toBe(0)
             ->and(siteQrAudits())->toBe([]);
     })->with([
-        '準備中（DRAFT）' => [fn (): Kitchen => Kitchen::factory()->create(['name' => '準備の弁当'])],
-        '公開していない（APPROVED で published_at が無い）' => [fn (): Kitchen => siteQrPublishedKitchen(['published_at' => null])],
-        '止めた（SUSPENDED）' => [fn (): Kitchen => siteQrPublishedKitchen(['status' => KitchenStatus::Suspended, 'suspended_at' => now()])],
-        '消した' => [fn (): Kitchen => siteQrPublishedKitchen(['deleted_at' => now()])],
+        '準備中（DRAFT）' => [fn (): int => Kitchen::factory()->create(['name' => '準備の弁当'])->id],
+        '公開していない（APPROVED で published_at が無い）' => [fn (): int => siteQrPublishedKitchen(['published_at' => null])->id],
+        '止めた（SUSPENDED）' => [fn (): int => siteQrPublishedKitchen(['status' => KitchenStatus::Suspended, 'suspended_at' => now()])->id],
+        '消した' => [fn (): int => siteQrPublishedKitchen(['deleted_at' => now()])->id],
+        '無い店' => [fn (): int => (int) Kitchen::withTrashed()->max('id') + 100],
     ]);
-
-    it('無い店は断る', function (): void {
-        siteQrIssue($this->site, $this->kitchen->id + 100)
-            ->assertSessionHasErrors(['kitchen_id' => '掲載中の店を選んでください']);
-
-        expect(SiteQr::query()->count())->toBe(0)
-            ->and(siteQrAudits())->toBe([]);
-    });
 
     it('店を選んでいない・数でない値は断る', function (mixed $value): void {
         siteQrIssue($this->site, $value)
@@ -258,14 +246,6 @@ describe('関門（D-39）', function (): void {
     beforeEach(function (): void {
         $this->actingAs($this->operator, 'operator');
         $this->site = Site::factory()->create();
-    });
-
-    it('販売を始めた前（launched=false）は、5 列が空でも出せる', function (): void {
-        $kitchen = siteQrPublishedKitchen();
-
-        siteQrIssue($this->site, $kitchen->id)->assertOk();
-
-        expect(SiteQr::query()->count())->toBe(1);
     });
 
     it('販売を始めた後（launched=true）は、5 列がそろい許可が期限内なら出せる', function (): void {

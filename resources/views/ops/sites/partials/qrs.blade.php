@@ -11,6 +11,7 @@
 
 @php
     $qrs = $siteQrs->qrsOf($site);
+    $shopNames = $qrs->mapWithKeys(fn ($qr) => [$qr->id => KitchenDirectory::displayName($qr->kitchen)]);
     $assignable = $site->stopped_at === null ? $siteQrs->assignableKitchens($site) : collect();
     $kitchenError = $errors->first('kitchen_id');
 @endphp
@@ -24,7 +25,7 @@
             @foreach ($qrs as $qr)
                 <li>
                     <span class="grow">
-                        <span class="name">{{ $qr->kitchen !== null ? KitchenDirectory::displayName($qr->kitchen) : '店名なし' }}</span>
+                        <span class="name">{{ $shopNames[$qr->id] }}</span>
                         <span class="meta">出した日 <span class="num">{{ $qr->issued_at !== null ? JstDate::dateOf($qr->issued_at) : 'なし' }}</span></span>
                     </span>
                     @if ($qr->token_hash !== null)
@@ -37,7 +38,7 @@
         </ul>
         @foreach ($qrs as $qr)
             @if ($qr->token_hash !== null)
-                <x-confirm-twice :action="route('ops.sites.qrs.stop', [$site, $qr])" :label="($qr->kitchen !== null ? KitchenDirectory::displayName($qr->kitchen) : '店名なし').'の QR を止める'" confirm="もう一度押すと止めます" variant="outline" />
+                <x-confirm-twice :action="route('ops.sites.qrs.stop', [$site, $qr])" :label="$shopNames[$qr->id].'の QR を止める'" confirm="もう一度押すと止めます" variant="outline" />
             @endif
         @endforeach
     @endif

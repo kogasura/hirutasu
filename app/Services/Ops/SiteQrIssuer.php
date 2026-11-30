@@ -40,7 +40,7 @@ final class SiteQrIssuer
      * 現場に店を割り当てて QR を出す。1 つの tx で、行と監査を 1 行ずつ書く。
      * 断るとき（止めた現場・掲載中でない店・もう出してある・関門を通らない）は何も書かない。
      *
-     * @return array{qr: SiteQr, kitchen: Kitchen, url: string}
+     * @return array{kitchen: Kitchen, url: string}
      *
      * @throws DomainException 出せないとき（文は画面にそのまま出す）
      */
@@ -48,7 +48,7 @@ final class SiteQrIssuer
     {
         $token = Tokens::generate();
 
-        [$qr, $kitchen] = DB::transaction(function () use ($site, $kitchenId, $by, $token): array {
+        $kitchen = DB::transaction(function () use ($site, $kitchenId, $by, $token): Kitchen {
             // 現場の行を先に握る。同じ現場への出すが重なっても、1 つずつ進む（一意に当たって落ちない）
             $target = Site::query()->lockForUpdate()->findOrFail($site->id);
 
@@ -89,10 +89,10 @@ final class SiteQrIssuer
                 'detail' => ['siteId' => $target->id, 'kitchenId' => $kitchen->id, 'reissued' => $reissued],
             ]);
 
-            return [$qr, $kitchen];
+            return $kitchen;
         });
 
-        return ['qr' => $qr, 'kitchen' => $kitchen, 'url' => self::urlFor($token)];
+        return ['kitchen' => $kitchen, 'url' => self::urlFor($token)];
     }
 
     /**
@@ -151,6 +151,7 @@ final class SiteQrIssuer
 
     /**
      * 掲載中（APPROVED・公開・削除なし）の店に絞る。削除なしは SoftDeletes の既定の scope が見る。
+     * KitchenDirectory::isPublished と同じ条件（変えるときは両方を一緒に直す）。
      *
      * @param  Builder<Kitchen>  $query
      * @return Builder<Kitchen>
