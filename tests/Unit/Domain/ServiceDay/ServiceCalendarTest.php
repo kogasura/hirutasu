@@ -157,14 +157,24 @@ it('作り済みの日は status が :dataset なら出さない', function (str
     '小文字の open' => ['open'],
 ]);
 
-it('作り済みでも休業日と営業しない曜日は出さない', function (): void {
+it('作り済みの日は営業しない曜日でも出し（注文のある日を続ける）、休業日なら出さない', function (): void {
     $created = [
         new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), 'OPEN'),
+        // 12-05 は土曜（営業しない曜日）
         new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN'),
     ];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 31, ['2026-12-01'], $created))
-        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08']);
+        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-07']);
+});
+
+it('営業する曜日を全部外しても、作り済みの OPEN の日だけは出す', function (): void {
+    $created = [
+        new CreatedServiceDay('2026-12-02', serviceCalendarUtc('2026-12-01 03:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-12-03', serviceCalendarUtc('2026-12-02 03:00:00'), 'CLOSED'),
+    ];
+
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 0, [], $created))->toBe(['2026-12-02']);
 });
 
 it('営業する曜日のビットが 0〜127 の外なら断る', function (): void {
