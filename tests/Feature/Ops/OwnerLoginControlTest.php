@@ -328,6 +328,40 @@ describe('今のセッション', function (): void {
         $this->get('/kitchen')->assertOk();
     });
 
+    it('別の端末でパスワードを決め直すと、ログインしていた端末の次の要求は /kitchen/login へ', function (): void {
+        Mail::fake();
+
+        // 端末 A: 決め直す前にログインしたセッション（版 0）
+        olcLogin($this);
+        $this->get('/kitchen')->assertOk();
+        $sessionA = session()->all();
+
+        // 端末 B: ログインしていない別のセッションで、再設定のメールのリンクからパスワードを決め直す
+        session()->flush();
+        Auth::forgetGuards();
+        $this->get('/kitchen/forgot')->assertOk();
+        $this->post('/kitchen/forgot', ['email' => OLC_EMAIL])->assertRedirect();
+        $mail = Mail::queued(PasswordResetMail::class)->first();
+        expect($mail)->toBeInstanceOf(PasswordResetMail::class);
+        assert($mail instanceof PasswordResetMail);
+        parse_str((string) parse_url($mail->resetUrl, PHP_URL_QUERY), $query);
+        $this->get($mail->resetUrl)->assertOk();
+        $this->post('/kitchen/reset/check', ['token' => $query['token'], 'email' => $query['email']])->assertRedirect(route('public.kitchen.reset'));
+        $this->post('/kitchen/reset', ['password' => 'new-password-123'])->assertRedirect(route('public.kitchen.login'));
+        $this->assertGuest('kitchen');
+
+        expect($this->owner->refresh()->login_version)->toBe(1)
+            ->and($this->owner->disabled_at)->toBeNull();
+
+        // 端末 A の古いセッションで 1 回要求する → 切れて、セッションから版も消える
+        session()->flush();
+        session()->put($sessionA);
+        Auth::forgetGuards();
+        $this->get('/kitchen')->assertRedirect('/kitchen/login');
+        $this->assertGuest('kitchen');
+        expect(session()->has('kitchen_login_version'))->toBeFalse();
+    });
+
     it('ほかの店のオーナーのセッションは切らない', function (): void {
         $otherKitchen = Kitchen::factory()->create();
         $otherOwner = KitchenAccount::factory()->create(['kitchen_id' => $otherKitchen->id, 'email' => 'other@hirutasu.example.jp']);
