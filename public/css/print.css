@@ -1,4 +1,5 @@
-/* QR の札（A5）の CSS（設計書 §6-1 O-4・D-41）。札の画面（resources/views/ops/sites/card.blade.php）だけが読む。
+/* QR の札（A5）の CSS（設計書 §6-1 O-4・D-41）。札の画面（resources/views/ops/sites/card.blade.php）と、
+   注文者の完了画面（resources/views/g/order.blade.php・承諾の通知と領収書・下の節）が読む。
    画面では札の形を見せ、印刷では A5 の 1 枚に札だけを刷る（appbar・ⓘ・戻るのボタンは刷らない）。
    色と字の段は app.css の token から取る。字は全部 --text-1（灰にしない）。ダークの指定を書かない。 */
 .qr-card {
@@ -48,7 +49,7 @@
 }
 
 /* ==== 注文者の完了画面: 承諾の通知と領収書（G-02・設計書 §6-3 G-4 の (1)(2)(5)・M3 の計画 PR-10b・見本 docs/handover/ref/guest-mockup/guest.css）。接頭辞は g- ====
-   resources/views/g/order.blade.php が、承諾の通知を出すときだけ本文の中の link で読む（札と同じ読み方）。
+   resources/views/g/order.blade.php が、承諾の通知か領収書を出すときだけ本文の中の link で読む（札と同じ読み方）。
    画面の形（欄・見出し・領収書の表の合計の行）と、印刷の形（操作と下のリンクを消す）を持つ。
    紙の大きさは上の @page（A5 の縦）をそのまま使う。承諾の通知と領収書が 1 枚に収まらなければ 2 枚になる。 */
 /* 欄は箱に入れず、細線と余白で区切る */

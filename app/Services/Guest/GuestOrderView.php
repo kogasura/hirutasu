@@ -134,7 +134,7 @@ final class GuestOrderView
         // 受取番号は PAID にしたときに振る（PAID なら必ずある・表の CHECK）
         if ($order->livemode && $paidAt !== null && $receiptNo !== null) {
             $seller = Seller::query()->whereKey($order->seller_id)->firstOrFail();
-            $notice = self::notice($order, $receiptNo, $paidAt, $seller, $day, $orderLines);
+            $notice = self::notice($order, $receiptNo, $paidAt, $seller, $serviceDate, $day->cutoff_at, $lines);
 
             if ($order->status === OrderStatus::Paid) {
                 $receipt = self::receipt($order, $paidAt, $seller, $kitchen, $serviceDate, $orderLines);
@@ -156,10 +156,10 @@ final class GuestOrderView
     /**
      * 承諾の通知（特商法 13 条・施行規則 37 条・設計書 §6-3 G-4 の (1)）に出す値。PAID にした時点の値だけから作る。
      *
-     * @param  Collection<int, OrderLine>  $lines
+     * @param  list<array{name: string, quantity: int, amount: int}>  $lines
      * @return Notice
      */
-    private static function notice(Order $order, int $receiptNo, CarbonImmutable $paidAt, Seller $seller, ServiceDay $day, Collection $lines): array
+    private static function notice(Order $order, int $receiptNo, CarbonImmutable $paidAt, Seller $seller, string $serviceDate, CarbonImmutable $cutoffAt, array $lines): array
     {
         return [
             'legalName' => $seller->legal_name,
@@ -169,14 +169,12 @@ final class GuestOrderView
             'phone' => $seller->notice_phone,
             'amount' => $order->amount,
             'paidAt' => self::longDateTime(JstDate::dateTimeOf($paidAt)),
-            'items' => array_values($lines
-                ->map(fn (OrderLine $line): array => ['name' => $line->name, 'quantity' => $line->quantity])
-                ->all()),
-            'serviceDate' => self::longDate(JstDate::dateOf($day->service_date)),
+            'items' => array_map(fn (array $line): array => ['name' => $line['name'], 'quantity' => $line['quantity']], $lines),
+            'serviceDate' => self::longDate($serviceDate),
             'siteName' => $order->site_name_snapshot,
             'receiptNo' => $receiptNo,
             // 取消の期限は締切（お弁当の日の行に焼き込んだ値・CutoffPolicy）
-            'cancelUntil' => self::longDateTime(JstDate::dateTimeOf($day->cutoff_at)),
+            'cancelUntil' => self::longDateTime(JstDate::dateTimeOf($cutoffAt)),
         ];
     }
 
@@ -210,9 +208,9 @@ final class GuestOrderView
                     'quantity' => $line->quantity,
                 ])
                 ->all())),
-            'reducedRates' => array_values(array_unique(array_values($reduced
+            'reducedRates' => array_values(array_unique($reduced
                 ->map(fn (OrderLine $line): int => $line->tax_rate)
-                ->all()))),
+                ->all())),
             'paidDate' => self::longDate(JstDate::dateOf($paidAt)),
             'serviceDate' => self::longDate($serviceDate),
             'kitchenName' => $kitchen->name,
@@ -254,8 +252,6 @@ final class GuestOrderView
      */
     private static function longDateTime(string $dateTime): string
     {
-        [$date, $time] = explode(' ', $dateTime);
-
-        return self::longDate($date).$time;
+        return explode('-', $dateTime)[0].'/'.self::shortDateTime($dateTime);
     }
 }

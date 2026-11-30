@@ -99,8 +99,10 @@
             <div class="notice notice--quiet"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="grow">試験の注文です（お金は動いていません）</span></div>
         @endif
 
-        @if ($notice !== null)
+        @if ($notice !== null || $receipt !== null)
             <link rel="stylesheet" href="{{ Assets::url('css/print.css') }}">
+        @endif
+        @if ($notice !== null)
             @include('g.partials.notice', ['notice' => $notice])
         @endif
         @if ($receipt !== null)

@@ -197,15 +197,8 @@ describe('支払い済み（livemode=true）', function (): void {
             ], false)
             // 宛名は置かない（D-42 の 6）
             ->assertDontSee('宛名')
-            ->assertDontSee('様</', false);
-    });
-
-    it('インボイスの登録が無い間は、登録番号と消費税額を出さない（D-28・Q-16）', function (): void {
-        $seed = receiptOrderSeed(receiptOrderPaid(), receiptLaunchedSeller());
-
-        receiptOrderGet($seed['token'])
-            ->assertOk()
-            ->assertSee('領収書')
+            ->assertDontSee('様</', false)
+            // インボイスの登録が無い間は、登録番号と消費税額を出さない（D-28・Q-16）
             ->assertDontSee('登録番号')
             ->assertDontSee('消費税')
             ->assertDontSee('うち税')
@@ -279,8 +272,9 @@ describe('支払い済み（livemode=true）', function (): void {
 });
 
 describe('取消済みと、受取番号の無い注文', function (): void {
-    it('受けた後に取り消した注文は、領収書を消し、承諾の通知は書き換えずに残す（D-42 の 5・見本 c4）', function (string $refundStatus): void {
-        $seed = receiptOrderSeed(receiptOrderPaid(['status' => 'CANCELED', 'refund_status' => $refundStatus]), receiptLaunchedSeller());
+    // 通知と領収書を出すかは返金の状態で分かれない。返金の状態ごとの字は OrderStatusTest で確かめる
+    it('受けた後に取り消した注文は、領収書を消し、承諾の通知は書き換えずに残す（D-42 の 5・見本 c4）', function (): void {
+        $seed = receiptOrderSeed(receiptOrderPaid(['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED']), receiptLaunchedSeller());
 
         receiptOrderGet($seed['token'])
             ->assertOk()
@@ -298,8 +292,9 @@ describe('取消済みと、受取番号の無い注文', function (): void {
             ->assertDontSee('合計（税込）')
             ->assertDontSee('8% 対象')
             ->assertDontSee('注文の番号');
-    })->with(['返金の手続き中' => 'PENDING', '返金済み' => 'SUCCEEDED', '返金できていません' => 'FAILED']);
+    });
 
+    // 時間切れと受け付けられなかった支払いには「メニューへ戻る」も置かない（ユーザーの決定 2026-11-30）
     it('確認中・時間切れ・受け付けられなかった支払いには、通知も領収書も出さない', function (array $order): void {
         $seed = receiptOrderSeed($order, receiptLaunchedSeller());
 
@@ -308,23 +303,13 @@ describe('取消済みと、受取番号の無い注文', function (): void {
             ->assertDontSee('ご注文の承諾のお知らせ')
             ->assertDontSee('領収書')
             ->assertDontSee('山田 太郎')
-            ->assertDontSee('css/print.css', false);
+            ->assertDontSee('css/print.css', false)
+            ->assertDontSee('メニューへ戻る');
     })->with([
         '確認中' => [[]],
         '時間切れ' => [['status' => 'EXPIRED']],
         // 支払いは届いたが受けなかった（受取番号を振らない・自動の返金）
         '受け付けられなかった支払い' => [['status' => 'CANCELED', 'refund_status' => 'PENDING', 'paid_at' => '2026-12-02 03:01:00.000000']],
-    ]);
-
-    it('時間切れと受け付けられなかった支払いに「メニューへ戻る」を置かない（ユーザーの決定 2026-11-30）', function (array $order): void {
-        $seed = receiptOrderSeed($order, receiptLaunchedSeller());
-
-        receiptOrderGet($seed['token'])
-            ->assertOk()
-            ->assertDontSee('メニューへ戻る');
-    })->with([
-        '時間切れ' => [['status' => 'EXPIRED']],
-        '受け付けられなかった支払い' => [['status' => 'CANCELED', 'refund_status' => 'PENDING']],
     ]);
 });
 
