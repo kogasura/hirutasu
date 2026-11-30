@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Order;
 
 use App\Domain\Menu\TaxCategory;
-use DateTimeImmutable;
+use App\Domain\Time\JstDate;
 use InvalidArgumentException;
 
 /**
@@ -25,7 +25,7 @@ final class TaxRates
      */
     public static function rateFor(TaxCategory $category, string $serviceDate): int
     {
-        self::assertDate($serviceDate);
+        JstDate::startOfDay($serviceDate);
 
         return match ($category) {
             TaxCategory::Reduced => 8,
@@ -80,15 +80,6 @@ final class TaxRates
     {
         if (! in_array($rate, self::ALLOWED, true)) {
             throw new InvalidArgumentException('税の率は 1・8・10 のどれかです。');
-        }
-    }
-
-    private static function assertDate(string $date): void
-    {
-        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
-
-        if ($parsed === false || $parsed->format('Y-m-d') !== $date) {
-            throw new InvalidArgumentException('お弁当の日は Y-m-d の形で渡してください。');
         }
     }
 }

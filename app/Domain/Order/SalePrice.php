@@ -22,7 +22,7 @@ final class SalePrice
         }
 
         if ($markup < 0 || $markup > self::MAX_MARKUP) {
-            throw new InvalidArgumentException('加算額は 0 から 10000 です。');
+            throw new InvalidArgumentException('加算額は 0 から '.self::MAX_MARKUP.' です。');
         }
 
         return $unitPrice + $markup;

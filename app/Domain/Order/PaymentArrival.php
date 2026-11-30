@@ -11,7 +11,7 @@ namespace App\Domain\Order;
  * - PENDING・EXPIRED: 日が OPEN で店が止められていなければ PAID。そうでなければ CANCELED にして返金する
  *   （期限切れの後の支払いも PENDING と同じに判定し直す・上限は見ない・D-37）。
  * - CANCELED: PAID に戻さず、返金する（取消済みに届いた）。
- * - PAID: そのまま（既に PAID なら同じ受取番号を返す・冪等）。
+ * - PAID: Keep（何も変えない。同じ受取番号を返すのは呼び出し側・§12-1）。
  */
 enum PaymentArrival
 {

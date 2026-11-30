@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Order\CheckoutWindow;
-use Carbon\CarbonImmutable;
+use Carbon\Carbon;
 
 // 決済画面の期限（10 分と＋21 分）を、値だけで確かめる（設計書 §6-5・D-40）。アプリは起こさない。
 
@@ -35,7 +35,7 @@ it('日をまたいでも分だけ足す', function (): void {
 });
 
 it('渡した Carbon を変えない', function (): void {
-    $now = CarbonImmutable::parse('2026-12-06 02:55:30', 'UTC');
+    $now = Carbon::parse('2026-12-06 02:55:30', 'UTC');
 
     CheckoutWindow::stripeExpiresAt(CheckoutWindow::holdExpiresAt($now));
 
