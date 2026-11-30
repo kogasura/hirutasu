@@ -70,3 +70,35 @@ it('UTC の時刻を JST の日時（Y-m-d H:i）で返し、渡した値のタ�
     expect(JstDate::dateTimeOf($instant))->toBe('2026-11-30 00:04')
         ->and($instant->getTimezone()->getName())->toBe('UTC');
 });
+
+it('JST の日付 :dataset の曜日を ISO の番号で返す', function (string $date, int $expected): void {
+    expect(JstDate::isoWeekdayOf($date))->toBe($expected);
+})->with([
+    '月' => ['2026-11-30', 1],
+    '火' => ['2026-12-01', 2],
+    '金' => ['2026-12-04', 5],
+    '土' => ['2026-12-05', 6],
+    '日' => ['2026-12-06', 7],
+]);
+
+it('前の日の 12:00（JST）を UTC の時刻で返す（:dataset）', function (string $date, string $utc, string $jst): void {
+    $noon = JstDate::noonOfPreviousDay($date);
+
+    expect($noon->format('Y-m-d H:i:s.u'))->toBe($utc)
+        ->and($noon->getTimezone()->getName())->toBe('UTC')
+        ->and(JstDate::dateTimeOf($noon))->toBe($jst);
+})->with([
+    '月の中' => ['2026-12-02', '2026-12-01 03:00:00.000000', '2026-12-01 12:00'],
+    '月をまたぐ' => ['2026-12-01', '2026-11-30 03:00:00.000000', '2026-11-30 12:00'],
+    '年をまたぐ' => ['2027-01-01', '2026-12-31 03:00:00.000000', '2026-12-31 12:00'],
+    'うるう年の 2 月 29 日' => ['2028-03-01', '2028-02-29 03:00:00.000000', '2028-02-29 12:00'],
+]);
+
+it('曜日と前の日の 12:00 は形の違う日付 :dataset を断る', function (string $date): void {
+    expect(fn () => JstDate::isoWeekdayOf($date))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => JstDate::noonOfPreviousDay($date))->toThrow(InvalidArgumentException::class);
+})->with([
+    '無い日' => ['2026-02-30'],
+    '時刻つき' => ['2026-11-30 00:00:00'],
+    '空' => [''],
+]);
