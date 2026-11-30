@@ -93,7 +93,7 @@ final class RefundRequester
             return;
         }
 
-        if (! hash_equals($this->stripe->accountId(), $order->stripe_account_id)) {
+        if ($this->stripe->accountId() !== $order->stripe_account_id) {
             Alert::send(
                 "返金を頼めません（注文 {$order->id}）",
                 "注文 {$order->id} は今と違う Stripe のアカウントで払われたので、返金を頼みませんでした。払われたアカウントのダッシュボードで返金してください。",

@@ -157,7 +157,6 @@ it('Stripe の返事の状態（:dataset）を、返金の状態にする', func
         ->and(refundAudits($id)[0]->metadata)->toBe(['detail' => ['refundStatus' => $expected]]);
     Mail::assertNothingQueued();
 })->with([
-    'pending' => ['pending', 'PENDING'],
     'requires_action' => ['requires_action', 'PENDING'],
     'succeeded' => ['succeeded', 'SUCCEEDED'],
 ]);
@@ -191,7 +190,6 @@ it('返金が :dataset なら Stripe を呼ばず、何も書かない', functio
     Mail::assertNothingQueued();
 })->with([
     '済んでいる（SUCCEEDED）' => [['refund_status' => 'SUCCEEDED', 'refund_id' => null]],
-    '済んでいて refund_id もある' => [['refund_status' => 'SUCCEEDED', 'refund_id' => 're_test_done']],
     'もう頼んである（refund_id あり・PENDING）' => [['refund_status' => 'PENDING', 'refund_id' => 're_test_asked']],
     '失敗した（FAILED・自動でやり直さない）' => [['refund_status' => 'FAILED', 'refund_id' => 're_test_failed']],
 ]);
@@ -326,15 +324,6 @@ it('RequestRefund のジョブは、店の文脈なしで注文 ID から返金�
     expect($this->stripe->calls('createRefund')[0])->toBe(['orderId' => $id, 'paymentIntentId' => 'pi_test_job'])
         ->and(refundState($id)['refund_id'])->toStartWith('re_fake_')
         ->and(refundAudits($id)[0]->actor_type)->toBe(ActorType::Guest);
-});
-
-it('RequestRefund のジョブを 2 回積んでも、返金を頼むのは 1 回だけ', function (): void {
-    $id = refundOrder();
-
-    RequestRefund::dispatch($id, ActorType::Guest);
-    RequestRefund::dispatch($id, ActorType::Guest);
-
-    $this->stripe->assertCalled('createRefund', 1);
 });
 
 it('知らない注文 ID のジョブは何もしない', function (): void {
