@@ -82,3 +82,24 @@ it('本番で止めるときは、デバッグ画面を出さないように app
         ->toThrow(RuntimeException::class, 'APP_DEBUG');
     expect(config('app.debug'))->toBeFalse();
 });
+
+it('公開の前の本番で Stripe の 3 つがまだ空でも、migrate で boot が止まらない（鍵を書く前のデプロイ）', function (): void {
+    config(ProductionConfig::ready());
+    config([
+        'hirutasu.launched' => false,
+        'services.stripe.secret' => null,
+        'services.stripe.webhook_secret' => null,
+        'services.stripe.account_id' => null,
+    ]);
+    $this->app['env'] = 'production';
+    $argvBefore = $_SERVER['argv'];
+    $_SERVER['argv'] = ['artisan', 'migrate', '--force'];
+
+    try {
+        (new AppServiceProvider($this->app))->boot();
+    } finally {
+        $_SERVER['argv'] = $argvBefore;
+    }
+
+    expect($this->app->isProduction())->toBeTrue();
+});

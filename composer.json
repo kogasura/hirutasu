@@ -10,7 +10,8 @@
         "bacon/bacon-qr-code": "^3.1",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
-        "resend/resend-php": "^1.19"
+        "resend/resend-php": "^1.19",
+        "stripe/stripe-php": "23.1.0"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

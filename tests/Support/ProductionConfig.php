@@ -38,6 +38,10 @@ final class ProductionConfig
             'mail.from.address' => 'noreply@hirutasu.web7.tokyo',
             'hirutasu.alert_email' => 'alert@hirutasu.web7.tokyo',
             'hirutasu.operator_notify_email' => 'operator@hirutasu.web7.tokyo',
+            // 公開の前（launched=false）の形。公開の後の試験では secret を rk_live_ にする。
+            'services.stripe.secret' => 'rk_test_not_a_real_key',
+            'services.stripe.webhook_secret' => 'whsec_not_a_real_secret',
+            'services.stripe.account_id' => 'acct_notarealaccount',
         ];
     }
 }

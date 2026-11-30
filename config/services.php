@@ -30,6 +30,14 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // 運営の Stripe（設計書 §9-8・§12-1）。API の版は持たず、stripe-php の版に固定された値を使う（M3 の計画 A-11）。
+    // 公開の前（HIRUTASU_LAUNCHED=false）は空でも起動する。形の確かめは App\Support\ProductionEnvCheck。
+    'stripe' => [
+        'secret' => env('STRIPE_SECRET'),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
+        'account_id' => env('STRIPE_ACCOUNT_ID'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

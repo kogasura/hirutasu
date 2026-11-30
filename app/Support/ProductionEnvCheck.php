@@ -12,7 +12,8 @@ use RuntimeException;
 /**
  * 本番で起動するときに、設定がそろっているかを確かめる。
  * env() は使わず、config の値で見る。問題は env のキー名と理由だけで書き、値は出さない。
- * Stripe は、最初のデプロイの時点で鍵が無いので今は見ない（M3 で足す）。
+ * Stripe の 3 つは、公開の前（HIRUTASU_LAUNCHED=false）は空を許し、値があるときだけ形を見る。
+ * 公開の後（true）は 3 つとも必須で、鍵は live の制限付きキー（M3 の計画 A-10）。
  */
 final class ProductionEnvCheck
 {
@@ -52,6 +53,18 @@ final class ProductionEnvCheck
         'mail.from.address' => 'MAIL_FROM_ADDRESS',
         'hirutasu.alert_email' => 'ALERT_EMAIL',
         'hirutasu.operator_notify_email' => 'OPERATOR_NOTIFY_EMAIL',
+    ];
+
+    /**
+     * Stripe の値の頭。config のキー => [env のキー名, 公開の前の頭, 公開の後の頭]。
+     * 鍵は制限付き（rk_）だけを許す（設計書 §9-8）。公開の前の本番で live の鍵を、公開の後で test の鍵を不備にする。
+     *
+     * @var array<string, array{string, string, string}>
+     */
+    private const array STRIPE = [
+        'services.stripe.secret' => ['STRIPE_SECRET', 'rk_test_', 'rk_live_'],
+        'services.stripe.webhook_secret' => ['STRIPE_WEBHOOK_SECRET', 'whsec_', 'whsec_'],
+        'services.stripe.account_id' => ['STRIPE_ACCOUNT_ID', 'acct_', 'acct_'],
     ];
 
     private const int LOG_DAILY_DAYS = 14;
@@ -124,6 +137,37 @@ final class ProductionEnvCheck
 
         if (! is_bool($config->get('hirutasu.launched'))) {
             $problems[] = 'HIRUTASU_LAUNCHED を true か false で書いてください。';
+        }
+
+        return [...$problems, ...self::stripeProblems($config)];
+    }
+
+    /**
+     * Stripe の 3 つの問題。HIRUTASU_LAUNCHED が true か false でないときは、公開の前として見る（その問題は別に出る）。
+     *
+     * @return list<string>
+     */
+    private static function stripeProblems(Repository $config): array
+    {
+        $launched = $config->get('hirutasu.launched') === true;
+        $problems = [];
+
+        foreach (self::STRIPE as $configKey => [$env, $prefixBefore, $prefixAfter]) {
+            $value = $config->get($configKey);
+
+            if ($value === null || $value === '') {
+                if ($launched) {
+                    $problems[] = "{$env} が空です（公開の後は必須です）。";
+                }
+
+                continue;
+            }
+
+            $prefix = $launched ? $prefixAfter : $prefixBefore;
+            // 頭のあとに 1 文字以上あり、空白（引用符の付け忘れ・行の終わりの空白）を含まない。
+            if (! is_string($value) || preg_match('/\A'.preg_quote($prefix, '/').'\S+\z/', $value) !== 1) {
+                $problems[] = "{$env} の形が違います（{$prefix} で始まる値にしてください）。";
+            }
         }
 
         return $problems;
