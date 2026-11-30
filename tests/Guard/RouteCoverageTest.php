@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Middleware\FailClosedThrottleRequests;
 use App\Http\Middleware\SetKitchenContext;
 use App\Models\KitchenAccount;
+use App\Support\Crypto\Tokens;
 use App\Support\Kitchen\KitchenContext;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Auth\Middleware\AuthenticateWithBasicAuth;
@@ -31,7 +32,8 @@ uses(RefreshDatabase::class);
 | 5. GET・HEAD 以外は全部 CSRF の検査（PreventRequestForgery）を通る。
 | 6. public.* の route に throttle（FailClosedThrottleRequests）が付く。外すのは決めた route だけ。
 | 7. どの route も、URI の引数に例の値を入れて引くと自分に当たる（先の route のワイルドカードに吸われない）。
-| 公開の入口が悪いトークンに一律で 404 を返す検査は、最初のトークンの入口（QR・注文）の PR で足す。
+| 8. public.* の GET の route のうち URI に {token} を持つ物は、悪いトークンに一律の 404 を返す（理由を出し分けない・§11-1・D-42）。
+|    本文は、どの route にも当たらない道の 404 と同じ。QR の入口（public.guest.menu）が必ず入る。
 */
 
 /** 組の名前の頭 */
@@ -45,6 +47,9 @@ const ROUTE_COVERAGE_THROTTLE_EXEMPT = ['public.health', 'public.dev.ui', 'publi
 
 /** 吸い込みの検査で URI の引数に入れる例の値。形の決まり（where）に合う最初の物を使う。 */
 const ROUTE_COVERAGE_SAMPLE_VALUES = ['1', 'sample', 'Sample0123456789abcdef', '2026-11-30'];
+
+/** 一律 404 の検査で必ず見る、トークンで引く公開の入口の名前 */
+const ROUTE_COVERAGE_TOKEN_ENTRANCES = ['public.guest.menu'];
 
 /**
  * route に効く middleware（別名と組を解き、外した物を除いた後）。
@@ -340,4 +345,39 @@ it('どの route も、引数に例の値を入れて引くと自分に当たる
     }
 
     expect($swallowed)->toBe([]);
+});
+
+it('public.* の GET の route でトークンで引く物は、悪いトークンに一律の 404 を返す', function (): void {
+    // どの route にも当たらない道の 404 の本文（理由を出し分けないので、これと同じになる）
+    $expected = (string) $this->get('/__route-coverage/no-such-page')->assertNotFound()->getContent();
+
+    // 形の合う知らないトークン・短い・長い
+    $badTokens = [Tokens::generate(), 'sample', Tokens::generate().'A'];
+    $checked = [];
+    $problems = [];
+
+    foreach (RouteList::in('public.') as $route) {
+        if (! in_array('token', $route->parameterNames(), true) || ! in_array('GET', $route->methods(), true)) {
+            continue;
+        }
+
+        if ($route->parameterNames() !== ['token']) {
+            $problems[] = RouteList::label($route).' は {token} のほかにも引数がある（この検査に足す）';
+
+            continue;
+        }
+
+        foreach ($badTokens as $token) {
+            $response = $this->get('/'.str_replace('{token}', $token, $route->uri()));
+
+            if ($response->getStatusCode() !== 404 || (string) $response->getContent() !== $expected) {
+                $problems[] = RouteList::label($route).' の悪いトークン（'.strlen($token).' 字）が一律の 404 でない: '.$response->getStatusCode();
+            }
+        }
+
+        $checked[] = (string) $route->getName();
+    }
+
+    expect($problems)->toBe([])
+        ->and(array_diff(ROUTE_COVERAGE_TOKEN_ENTRANCES, $checked))->toBe([]);
 });

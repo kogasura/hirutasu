@@ -871,7 +871,7 @@ erDiagram
 - v4 の「sub だけ」の組は無い（店の行はパスワードを決めたときに作る・§4-2・§11-4）。
 - 店の id を **入力で受けない**。行の id を受ける route は店の文脈で絞って引き、無ければ 404【v4 案・v4:414・v4:572-574・v4:880】。
 - 網羅の検査を `Route::getRoutes()` から作る: 全 route が 3 つの組のどれかに入る／公開の route の数を固定／オーナーの route の入力（FormRequest の規則と route の引数）に `kitchen_id` が 0 件【v4 案・v4:883-913】。
-- 公開の入口は理由を出し分けず一律 404（止めた現場・QR も・D-42）。レート制限はトークンのハッシュをキーに、注文の表を引く前に掛ける【引継・`backend/src/server/bento-guest-access.ts:22-27,47-48`】。
+- 公開の入口は理由を出し分けず一律 404（止めた現場・QR も・D-42）。QR の入口（`/g/<トークン>`）の条件は、知らないトークン（形の違いを含む）・止めた QR・止めた現場・掲載中でない店（`KitchenDirectory::isPublished`・消した店を含む）・今効いている `sellers` の版が無い、の 5 つ（`App\Services\Guest\GuestAccess`）。どれも同じ本文。悪いトークンの一律 404 は `tests/Guard/RouteCoverageTest.php` が `{token}` を持つ公開の GET の route の全部で見る。レート制限はトークンのハッシュをキーに、注文の表を引く前に掛ける（QR の入口は、でたらめなトークンを止めるため、その前に IP〔`anon_ip`〕でも数える）【引継・`backend/src/server/bento-guest-access.ts:22-27,47-48`】。
 - 注文者に返すのは本人の注文だけ【引継・BG:9】。
 - POST は全部 CSRF を見る。外すのは `/stripe/webhook` だけ。
 - クッキーの名前は `__Host-hirutasu_session`、`SESSION_DOMAIN` は空（§9-12）【方針 D-27】。
