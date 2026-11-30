@@ -44,6 +44,7 @@ use Stripe\WebhookSignature;
  *   Laravel は warning を例外にするので、そのままだと通った要求が失敗に見える。呼んでいる間、この知らせだけを握りつぶす。
  *   ほかの warning（mbstring が無い・呼び方の誤りなど）は前のハンドラに渡す（黙って通さない）。
  * - HTTP の client は SDK の全体で 1 つ（ApiRequestor::setHttpClient）。呼ぶたびに、この gateway の物に差し替える。
+ * - 冪等キーと metadata に APP_ENV を入れる（M3 の計画 A-19）。手元と公開前の本番が同じテストのアカウントを使っても、注文 ID が重なってぶつからない。
  */
 final class StripePhpGateway implements StripeGateway
 {
@@ -59,6 +60,8 @@ final class StripePhpGateway implements StripeGateway
 
     private ?string $accountId;
 
+    private ?string $environment;
+
     private ClientInterface $http;
 
     public function __construct(
@@ -66,10 +69,12 @@ final class StripePhpGateway implements StripeGateway
         #[SensitiveParameter, Config('services.stripe.webhook_secret')] ?string $webhookSecret = null,
         #[Config('services.stripe.account_id')] ?string $accountId = null,
         ?ClientInterface $http = null,
+        #[Config('app.env')] ?string $environment = null,
     ) {
         $this->secret = self::filled($secret);
         $this->webhookSecret = self::filled($webhookSecret);
         $this->accountId = self::filled($accountId);
+        $this->environment = self::filled($environment);
         $this->http = $http ?? self::defaultHttpClient();
     }
 
@@ -125,12 +130,12 @@ final class StripePhpGateway implements StripeGateway
             'expires_at' => $expiresAt->getTimestamp(),
             'success_url' => $successUrl,
             'cancel_url' => $cancelUrl,
-            'metadata' => [...$metadata, ...self::appMetadata($orderId)],
+            'metadata' => [...$metadata, ...$this->appMetadata($orderId)],
         ];
 
         $session = $this->call(fn (StripeClient $client): array => $client->checkout->sessions->create(
             $params,
-            ['idempotency_key' => 'guest-checkout:'.$orderId],
+            ['idempotency_key' => $this->idempotencyKey('checkout', $orderId)],
         )->toArray());
 
         $url = self::optionalString($session, 'url')
@@ -162,8 +167,8 @@ final class StripePhpGateway implements StripeGateway
     {
         $refund = $this->call(
             fn (StripeClient $client): array => $client->refunds->create(
-                ['payment_intent' => $paymentIntentId, 'metadata' => self::appMetadata($orderId)],
-                ['idempotency_key' => (string) $orderId],
+                ['payment_intent' => $paymentIntentId, 'metadata' => $this->appMetadata($orderId)],
+                ['idempotency_key' => $this->idempotencyKey('refund', $orderId)],
             )->toArray(),
             static fn (ApiErrorException $e): ?StripeRequestFailed => $e->getStripeCode() === 'charge_already_refunded'
                 ? new AlreadyRefunded('Stripe の返事では、もう返金済みです。', ...self::details($e))
@@ -340,11 +345,26 @@ final class StripePhpGateway implements StripeGateway
     }
 
     /**
-     * @return array{app: string, order_id: string}
+     * @return array{app: string, env: string, order_id: string}
      */
-    private static function appMetadata(int $orderId): array
+    private function appMetadata(int $orderId): array
     {
-        return ['app' => self::APP, 'order_id' => (string) $orderId];
+        return ['app' => self::APP, 'env' => $this->environment(), 'order_id' => (string) $orderId];
+    }
+
+    /**
+     * hirutasu:<APP_ENV>:<checkout|refund>:<注文 ID>。
+     *
+     * @param  'checkout'|'refund'  $operation
+     */
+    private function idempotencyKey(string $operation, int $orderId): string
+    {
+        return self::APP.':'.$this->environment().':'.$operation.':'.$orderId;
+    }
+
+    private function environment(): string
+    {
+        return $this->environment ?? throw new LogicException('APP_ENV が空です。');
     }
 
     /**
