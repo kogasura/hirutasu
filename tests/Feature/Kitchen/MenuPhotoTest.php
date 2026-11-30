@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Domain\Audit\ActorType;
+use App\Domain\Kitchen\ApprovedVia;
+use App\Domain\Kitchen\KitchenStatus;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
@@ -203,6 +205,20 @@ describe('画面', function (): void {
         $response->assertSee('この写真は止めています')->assertDontSee($image->public_key);
     });
 
+    it('写真を配らない店（止めた店・差し戻し）では、写真を出さず「いまは配っていません」と出す', function (Closure $state): void {
+        $item = photoTestItem($this->kitchen);
+        $image = photoTestSeed($item);
+        StateWrites::run(fn () => $this->kitchen->forceFill($state())->save());
+
+        $response = $this->get(route('kitchen.menu.photo', ['menuItem' => $item->id]))->assertStatus(200);
+
+        expect(photoTestDom((string) $response->getContent())->querySelector('img.photo'))->toBeNull();
+        $response->assertSee('いまは配っていません')->assertDontSee($image->public_key)->assertSee('写真を消す');
+    })->with([
+        '止めた店' => [fn (): array => ['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => now()]],
+        '差し戻し' => [fn (): array => ['status' => KitchenStatus::Rejected, 'approved_via' => null, 'published_at' => null]],
+    ]);
+
     it('弁当を直す画面から写真の画面へ行ける', function (): void {
         $item = photoTestItem($this->kitchen);
 
@@ -375,15 +391,16 @@ describe('断る', function (): void {
         '字' => ['photo.jpg'],
     ]);
 
-    it('枠（image_quota）を越える新しい写真は断る。消した品目の写真も数える', function (): void {
+    it('枠（image_quota）を越える新しい写真は断る。消した品目とほかの店の写真は数えない', function (): void {
         StateWrites::run(fn () => $this->kitchen->forceFill(['image_quota' => 2])->save());
-        $kept = photoTestItem($this->kitchen, '焼き鮭弁当');
-        photoTestSeed($kept);
+        photoTestSeed(photoTestItem($this->kitchen, '焼き鮭弁当'));
         $deleted = photoTestItem($this->kitchen, '朴葉みそ弁当');
         photoTestSeed($deleted);
         $deleted->delete();
-        // ほかの店の写真は数えない
         photoTestSeed(photoTestItem($this->otherKitchen, 'よその弁当'));
+
+        // 数えるのは焼き鮭の 1 枚だけなので、2 枚目は入る
+        photoTestPost(photoTestItem($this->kitchen, '幕の内弁当'), photoTestUpload(photoTestJpeg()))->assertSessionHasNoErrors();
         $filesBefore = photoTestFiles();
         $item = photoTestItem($this->kitchen);
 
@@ -393,7 +410,8 @@ describe('断る', function (): void {
 
         expect(photoTestImages()->where('menu_item_id', $item->id)->exists())->toBeFalse()
             ->and(photoTestFiles())->toBe($filesBefore)
-            ->and(AuditLog::query()->count())->toBe(0);
+            // 書いた監査は、2 枚目を入れたときの 1 行だけ
+            ->and(AuditLog::query()->count())->toBe(1);
     });
 
     it('枠いっぱいでも、替えるのは通す', function (): void {
@@ -420,6 +438,35 @@ describe('消す', function (): void {
             ->and(photoTestFiles())->toBe([]);
         $log = photoTestAudit('menu_item.photo_removed', $this->owner, $item);
         expect($log->metadata)->toBeNull();
+    });
+
+    it('運営が止めた写真は、ファイルだけを消して止めた印を残す。上げ直しても止めたままで配らない', function (): void {
+        $item = photoTestItem($this->kitchen);
+        $image = photoTestSeed($item);
+        $image->forceFill(['disabled_at' => now()])->save();
+
+        $this->delete(route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]))
+            ->assertSessionHas('notice', ['for' => 'menu-photo', 'text' => '写真を消しました', 'undo' => null, 'tone' => 'quiet']);
+
+        $kept = photoTestImages()->sole();
+        expect($kept->id)->toBe($image->id)
+            ->and($kept->disabled_at)->not->toBeNull()
+            ->and(photoTestFiles())->toBe([]);
+        photoTestAudit('menu_item.photo_removed', $this->owner, $item);
+
+        // 消した後は止めていることだけを出し、消す口を出さない。押し直しても何も書かない
+        $response = $this->get(route('kitchen.menu.photo', ['menuItem' => $item->id]))->assertSee('この写真は止めています');
+        expect(photoTestDom((string) $response->getContent())->querySelector('input[name="_method"][value="DELETE"]'))->toBeNull();
+        $this->delete(route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]))
+            ->assertSessionHas('notice', ['for' => 'menu-photo', 'text' => 'もう消してあります', 'undo' => null, 'tone' => 'quiet']);
+        expect(AuditLog::query()->count())->toBe(1);
+
+        photoTestPost($item, photoTestUpload(photoTestJpeg()))->assertSessionHasNoErrors();
+
+        $again = photoTestImages()->sole();
+        expect($again->disabled_at)->not->toBeNull()
+            ->and(photoTestFiles())->toBe([photoTestPath($again->public_key)]);
+        $this->get('/p/'.$again->public_key.'.jpg')->assertStatus(404);
     });
 
     it('押し直し（もう無い）は、行も監査も書かず「もう消してあります」と出す', function (): void {

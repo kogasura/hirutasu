@@ -5,18 +5,14 @@ declare(strict_types=1);
 namespace App\Services\Kitchen;
 
 use App\Domain\Audit\ActorType;
-use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\MenuItem;
 use App\Models\MenuItemImage;
-use App\Models\Scopes\KitchenScope;
 use App\Services\Audit\AuditLogger;
 use App\Support\Crypto\Tokens;
-use App\Support\Database\UnscopedAccess;
 use App\Support\Images\JpegReencoder;
 use Illuminate\Contracts\Filesystem\Filesystem;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -24,17 +20,16 @@ use RuntimeException;
 use Throwable;
 
 /**
- * 品目の写真を上げる・替える・消す・配る（設計書 §6-2 K-7・§9-9・Q-25・P-12・P-13）。
+ * 品目の写真を上げる・替える・消す（設計書 §6-2 K-7・§9-9・Q-25・P-13）。配るのは MenuPhotoServer（P-12）。
  * 中身は storage/app/private/menu/<publicKey>.jpg に置く（公開のフォルダの外・配信のコントローラを通す）。
  * 書くときは一時のファイルに書いてから名前を付け替える（半端なファイルを配らない）。
  * 替えるたびに publicKey を作り直す（古い URL はすぐ 404 になり、ブラウザに残った古い写真も使われない）。
  * 古いファイルを消すのは、行を書いたトランザクションが確定した後（戻ったときに古い写真を失わない）。
  *
- * 上げる・替える・消すは店の文脈の中で呼ぶ（品目と写真は BelongsToKitchen の scope で文脈の店の物だけ）。
+ * 店の文脈の中で呼ぶ（品目と写真は BelongsToKitchen の scope で文脈の店の物だけ）。
  * 枠（kitchens.image_quota）は店の行を握ってから数える（運営者が枠を変える側も店の行を握る・P-13）。
- * 配る（servable）だけは店の文脈の外で、publicKey だけで引く 1 か所（P-12）。
+ * 運営が止めた写真（disabled_at）は、品目の単位で止めた印を残す（Q-25）。替えても消しても印は外れない。
  */
-#[UnscopedAccess(reason: '写真の配信は店の文脈を張らず、publicKey だけで引く 1 か所（P-12）')]
 final class MenuPhotos
 {
     /** 読めない写真の断り（入力の検査で寸法を読めないときも同じ字） */
@@ -46,12 +41,6 @@ final class MenuPhotos
 
     /** 置き場（local の disk の中） */
     private const string DIR = 'menu';
-
-    /**
-     * 配ってよい店の状態。始める前の店（DRAFT）も自分の写真を見られる。止めた店（SUSPENDED）と差し戻しは配らない（P-12）。
-     * 消した店は SoftDeletes の scope で外れる。
-     */
-    private const array SERVED_STATUSES = [KitchenStatus::Draft, KitchenStatus::PendingReview, KitchenStatus::Approved];
 
     public function __construct(
         private readonly AuditLogger $audit,
@@ -79,8 +68,8 @@ final class MenuPhotos
                 $locked = MenuItem::query()->lockForUpdate()->findOrFail($item->id);
                 $image = MenuItemImage::query()->where('menu_item_id', $locked->id)->lockForUpdate()->first();
 
-                // 数えるのは文脈の店の写真の全部（消した品目の写真もファイルを持つので数える）
-                if ($image === null && MenuItemImage::query()->count() >= $kitchen->image_quota) {
+                // 数えるのは文脈の店の、消していない品目の写真（止めた写真も品目に残るので数える）
+                if ($image === null && MenuItemImage::query()->whereHas('menuItem')->count() >= $kitchen->image_quota) {
                     throw ValidationException::withMessages(['photo' => '写真は店ごとに '.$kitchen->image_quota.' 枚までです']);
                 }
 
@@ -118,6 +107,7 @@ final class MenuPhotos
 
     /**
      * 写真を消す（行とファイル）。消したら true、もう無ければ何も書かずに false。
+     * 運営が止めた写真は、行を残してファイルだけを消す（止めた印を残し、上げ直しても配らない・Q-25）。
      */
     public function remove(KitchenAccount $actor, MenuItem $item): bool
     {
@@ -125,12 +115,16 @@ final class MenuPhotos
             $locked = MenuItem::query()->lockForUpdate()->findOrFail($item->id);
             $image = MenuItemImage::query()->where('menu_item_id', $locked->id)->lockForUpdate()->first();
 
-            if ($image === null) {
+            // 止めた写真でファイルをもう消してあれば、何もしない
+            if ($image === null || ($image->disabled_at !== null && ! self::stored($image))) {
                 return null;
             }
 
             $key = $image->public_key;
-            $image->delete();
+
+            if ($image->disabled_at === null) {
+                $image->delete();
+            }
 
             $this->audit->write(ActorType::KitchenOwner, $actor->id, 'menu_item.photo_removed', self::TARGET, $locked->id);
 
@@ -147,30 +141,17 @@ final class MenuPhotos
     }
 
     /**
-     * 配ってよい写真の中身（JPEG）。無い・止めた写真・消した品目・止めた店・消した店は、どれも null（同じ 404 にする）。
-     * 店の文脈を張らずに、publicKey だけで引く（P-12）。
+     * 行の写真のファイルがあるか（止めた写真を消した後は、行だけが残る）。
      */
-    public function servable(string $publicKey): ?string
+    public static function stored(MenuItemImage $image): bool
     {
-        $image = MenuItemImage::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->where('public_key', $publicKey)
-            ->whereNull('disabled_at')
-            // 消した品目（soft delete）の写真は配らない
-            ->whereHas('menuItem', fn (Builder $query): Builder => $query->withoutGlobalScope(KitchenScope::class))
-            ->whereIn('kitchen_id', Kitchen::query()->select('id')->whereIn('status', self::SERVED_STATUSES))
-            ->first();
-
-        if ($image === null) {
-            return null;
-        }
-
-        $jpeg = self::disk()->get(self::path($image->public_key));
-
-        return is_string($jpeg) && $jpeg !== '' ? $jpeg : null;
+        return self::disk()->exists(self::path($image->public_key));
     }
 
-    private static function path(string $publicKey): string
+    /**
+     * 写真のファイルの置き場（MenuPhotoServer と共にする）。
+     */
+    public static function path(string $publicKey): string
     {
         return self::DIR.'/'.$publicKey.'.jpg';
     }
@@ -193,7 +174,10 @@ final class MenuPhotos
         }
     }
 
-    private static function disk(): Filesystem
+    /**
+     * 写真を置く disk（MenuPhotoServer と共にする）。
+     */
+    public static function disk(): Filesystem
     {
         return Storage::disk('local');
     }

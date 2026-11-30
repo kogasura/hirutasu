@@ -1,7 +1,7 @@
 {{-- 品目の写真（設計書 §6-2 K-7・§13-3・見本 page-menu.html の「品目を直す」の写真の欄）。
      1 品目 1 枚。選ぶとブラウザで長い辺 1200px の JPEG に縮めて、そのまま送る（public/js/app.js の photoPicker）。
      JS が動かないときは「保存する」で送る（サーバーが作り直すので、1MB までの JPEG なら送れる）。
-     写真は配信の URL（/p/<publicKey>.jpg）で見せる。運営が止めた写真は配らないので、止めていることだけを出す。
+     写真は配信の URL（/p/<publicKey>.jpg）で見せる。運営が止めた写真と、配らない店（止めた店・差し戻し）の写真は、そのことだけを出す。
      消すのは 2 回押す（<x-confirm-twice>）。 --}}
 @extends('layouts.kitchen')
 
@@ -17,10 +17,12 @@
 @section('back_label', '弁当を直す')
 
 @section('content')
-    @if ($image !== null && $image->disabled_at === null)
-        <img class="photo photo--lg" src="{{ route('public.photo', ['token' => $image->public_key]) }}" alt="いまの写真（{{ $item->name }}）">
-    @elseif ($image !== null)
+    @if ($image !== null && $image->disabled_at !== null)
         <p class="lead">この写真は止めています</p>
+    @elseif ($image !== null && ! $served)
+        <p class="lead">いまは配っていません</p>
+    @elseif ($image !== null)
+        <img class="photo photo--lg" src="{{ route('public.photo', ['token' => $image->public_key]) }}" alt="いまの写真（{{ $item->name }}）">
     @endif
 
     <x-action-form :action="route('kitchen.menu.photo.store', ['menuItem' => $item->id])" notice="menu-photo" enctype="multipart/form-data" class="content">
@@ -33,7 +35,7 @@
         <x-button type="submit" x-show="fallback" data-submit-fallback>保存する</x-button>
     </x-action-form>
 
-    @if ($image !== null)
+    @if ($removable)
         <x-confirm-twice :action="route('kitchen.menu.photo.destroy', ['menuItem' => $item->id])" label="写真を消す" confirm="もう一度押すと消します" variant="outline">
             @method('DELETE')
         </x-confirm-twice>

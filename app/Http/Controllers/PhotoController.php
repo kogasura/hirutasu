@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Services\Kitchen\MenuPhotos;
+use App\Services\Kitchen\MenuPhotoServer;
 use Illuminate\Http\Response;
 
 /**
@@ -20,7 +20,7 @@ final class PhotoController extends Controller
     /** ブラウザに残す秒数 */
     private const int MAX_AGE = 300;
 
-    public function show(string $token, MenuPhotos $photos): Response
+    public function show(string $token, MenuPhotoServer $photos): Response
     {
         $jpeg = preg_match(self::KEY_PATTERN, $token) === 1 ? $photos->servable($token) : null;
 

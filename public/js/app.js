@@ -131,17 +131,20 @@ document.addEventListener('alpine:init', () => {
 
     /*
      * 品目の写真（K-7）: 選んだ写真を、canvas で長い辺 1200px の JPEG に縮めて file の入力に入れ直し、そのまま送る。
-     * canvas に描くと EXIF は落ち、向きは描くときに直る。縮められないブラウザ・写真は、選んだまま送る（サーバーが作り直すか断る）。
+     * canvas に描くと EXIF は落ちる。向きは createImageBitmap に EXIF の向きを読ませて直す（imageOrientation: from-image）。
+     * 1MB を越えたら、質を下げて作り直す（サーバーの JpegReencoder と同じ 0.85 → 0.7 → 0.55）。
+     * 縮められないブラウザ・写真は、選んだまま送る（サーバーが作り直すか断る）。
      * 送るのは外の <x-action-form> の submit を通す（二重の止めも効く）。requestSubmit の無いブラウザは予備のボタンを押す。
      */
     const PHOTO_LONG_EDGE = 1200;
-    const PHOTO_QUALITY = 0.85;
+    const PHOTO_QUALITIES = [0.85, 0.7, 0.55];
+    const PHOTO_MAX_BYTES = 1048576;
 
     const shrinkPhoto = async (file) => {
         if (typeof createImageBitmap !== 'function' || typeof DataTransfer !== 'function') {
             return null;
         }
-        const bitmap = await createImageBitmap(file);
+        const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
         const scale = Math.min(1, PHOTO_LONG_EDGE / Math.max(bitmap.width, bitmap.height));
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -153,9 +156,15 @@ document.addEventListener('alpine:init', () => {
         }
         context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         bitmap.close();
-        const blob = await new Promise((resolve) => {
-            canvas.toBlob(resolve, 'image/jpeg', PHOTO_QUALITY);
-        });
+        let blob = null;
+        for (const quality of PHOTO_QUALITIES) {
+            blob = await new Promise((resolve) => {
+                canvas.toBlob(resolve, 'image/jpeg', quality);
+            });
+            if (!blob || blob.size <= PHOTO_MAX_BYTES) {
+                break;
+            }
+        }
         return blob ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : null;
     };
 

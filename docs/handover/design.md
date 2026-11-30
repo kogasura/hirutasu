@@ -473,7 +473,7 @@ Atlas の TypeScript のコードは使えない。引き継ぐのは、決ま�
 | 画像 | GD（JPEG を作り直して EXIF を落とす） | GD の JPEG 対応はある（2026-11-29 に CLI と Web で確認・§9-2 C-2） | 作り直しの筋書きとテストの画像を Atlas から写す（§14） |
 | QR の生成 | `chillerlan/php-qrcode`（SVG で札を刷る） | 入れるときに版とライセンスを確かめる | 運営者の画面だけで使う |
 | PII の暗号 | Laravel の Encrypter を `aes-256-gcm` で、PII 専用の鍵（`PII_ENCRYPTION_KEY`・`APP_KEY` と別）で作る | — | 暗号文の形は Atlas と合わせなくてよい（データを引き継がない・D-10） |
-| トークンのハッシュ | `hash_hmac('sha256', …, PII_INDEX_KEY)`。乱数は `random_bytes` | — | QR・完了画面・写真の URL・登録のリンク |
+| トークンのハッシュ | `hash_hmac('sha256', …, PII_INDEX_KEY)`。乱数は `random_bytes` | — | QR・完了画面・登録のリンク（写真の URL は公開の物なので、`publicKey` を生のまま持つ・§9-9） |
 | デザイントークン | `@digital-go-jp/design-tokens` の値を CSS 変数として `:root` に写す | 2.1.0（見本の注記） | npm を使わず値だけ `public/css/app.css` に写す。出典の版を CSS に書く（§19 U-28）。字は `@fontsource/noto-sans-jp` 5.3.1 の woff2（400・700）を `public/fonts/noto-sans-jp/` に置き、`public/css/fonts.css` で読む |
 | テスト | Pest（PHPUnit の上） | — | 全部、本番と同じ版の MySQL 8.4 で走らせる。SQLite を使わない（§14-4） |
 | 静的解析 | Larastan（PHPStan） | レベル 9 から始める【おすすめ（未決）】 | `@phpstan-ignore` には理由を必須にする（Atlas の「`any`・`@ts-ignore` 禁止」に当たる） |
@@ -725,7 +725,7 @@ flowchart LR
 | `APP_URL` | 正のドメイン。決済画面の戻り先・メールのリンク | 必須 | — | ENV:73（Atlas は `APP_BASE_URL`） |
 | `DB_CONNECTION` / `DB_HOST` / `DB_PORT` / `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD` | DB の接続 | 必須 | パスワードは ○ | Laravel |
 | `PII_ENCRYPTION_KEY` | オーナーの氏名と電話の暗号鍵（base64・32 byte・`APP_KEY` と別） | 必須 | ○ | ENV:32 |
-| `PII_INDEX_KEY` | トークンのハッシュの鍵（base64・32 byte・暗号鍵と別）。QR・完了画面・写真・登録のリンク。失うと発行した QR が全部効かなくなる | 必須 | ○ | ENV:33・`pii-crypto.ts:100-107` |
+| `PII_INDEX_KEY` | トークンのハッシュの鍵（base64・32 byte・暗号鍵と別）。QR・完了画面・登録のリンク（写真の `publicKey` は対象外）。失うと発行した QR が全部効かなくなる | 必須 | ○ | ENV:33・`pii-crypto.ts:100-107` |
 | `SESSION_DRIVER` / `SESSION_SECURE_COOKIE` | `database` / `true` | 必須 | — | Laravel |
 | `SESSION_COOKIE` / `SESSION_DOMAIN` | `__Host-hirutasu_session` / 空 | 必須 | — | 新規（D-27・§11-1） |
 | `CACHE_STORE` / `QUEUE_CONNECTION` | `database` / `database` | 必須 | — | Laravel |

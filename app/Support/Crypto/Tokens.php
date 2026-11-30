@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Support\Crypto;
 
 /**
- * URL に載せるトークン（QR・完了画面・写真・登録のリンク）。
+ * URL に載せるトークン（QR・完了画面・登録のリンク）。
  * DB には hash() の値だけを置き、トークンそのものは置かない。
+ * 写真の publicKey も generate() で作るが、もともと公開の URL なので生のまま持つ（設計書 §9-9）。
  */
 final class Tokens
 {
