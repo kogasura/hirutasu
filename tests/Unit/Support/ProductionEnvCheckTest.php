@@ -8,6 +8,9 @@ use Tests\Support\ProductionConfig;
 
 // 本番の起動の確かめを、config の値だけで確かめる。アプリも DB も起こさない。
 
+/** 公開の後の正しい前提（live の鍵）。 */
+const PRODUCTION_ENV_LAUNCHED_LIVE = ['hirutasu.launched' => true, 'services.stripe.secret' => 'rk_live_not_a_real_key'];
+
 /**
  * 本番の正しい値に、$overrides を上書きした config を作る。
  *
@@ -27,7 +30,7 @@ it(':dataset なら問題は無い', function (array $overrides): void {
     '本番の正しい値' => [[]],
     'SESSION_DOMAIN が空文字' => [['session.domain' => '']],
     'LOG_DAILY_DAYS を .env に書いた文字列の 14' => [['logging.channels.daily.max_files' => '14']],
-    'HIRUTASU_LAUNCHED が true で、鍵が live' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'rk_live_not_a_real_key']],
+    'HIRUTASU_LAUNCHED が true で、鍵が live' => [PRODUCTION_ENV_LAUNCHED_LIVE],
     '公開の前で、STRIPE_SECRET が空' => [['services.stripe.secret' => '']],
     '公開の前で、STRIPE_WEBHOOK_SECRET が無い' => [['services.stripe.webhook_secret' => null]],
     '公開の前で、STRIPE_ACCOUNT_ID が空' => [['services.stripe.account_id' => '']],
@@ -97,9 +100,9 @@ it(':dataset なら、その 1 件だけが問題に出る', function (array $ov
     '公開の後で、STRIPE_SECRET が test の鍵' => [['hirutasu.launched' => true], 'STRIPE_SECRET'],
     '公開の後で、STRIPE_SECRET が制限なしの live の鍵' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'sk_live_not_a_real_key'], 'STRIPE_SECRET'],
     '公開の後で、STRIPE_SECRET が空' => [['hirutasu.launched' => true, 'services.stripe.secret' => ''], 'STRIPE_SECRET'],
-    '公開の後で、STRIPE_WEBHOOK_SECRET が無い' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'rk_live_not_a_real_key', 'services.stripe.webhook_secret' => null], 'STRIPE_WEBHOOK_SECRET'],
-    '公開の後で、STRIPE_ACCOUNT_ID が空' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'rk_live_not_a_real_key', 'services.stripe.account_id' => ''], 'STRIPE_ACCOUNT_ID'],
-    '公開の後で、STRIPE_WEBHOOK_SECRET の頭が違う' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'rk_live_not_a_real_key', 'services.stripe.webhook_secret' => 'rk_live_x'], 'STRIPE_WEBHOOK_SECRET'],
+    '公開の後で、STRIPE_WEBHOOK_SECRET が無い' => [[...PRODUCTION_ENV_LAUNCHED_LIVE, 'services.stripe.webhook_secret' => null], 'STRIPE_WEBHOOK_SECRET'],
+    '公開の後で、STRIPE_ACCOUNT_ID が空' => [[...PRODUCTION_ENV_LAUNCHED_LIVE, 'services.stripe.account_id' => ''], 'STRIPE_ACCOUNT_ID'],
+    '公開の後で、STRIPE_WEBHOOK_SECRET の頭が違う' => [[...PRODUCTION_ENV_LAUNCHED_LIVE, 'services.stripe.webhook_secret' => 'rk_live_x'], 'STRIPE_WEBHOOK_SECRET'],
 ]);
 
 it('公開の後で Stripe の 3 つが全部空なら、3 つとも問題に出る', function (): void {

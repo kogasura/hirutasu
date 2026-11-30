@@ -28,6 +28,7 @@ use Stripe\Exception\SignatureVerificationException;
 use Stripe\HttpClient\ClientInterface;
 use Stripe\HttpClient\CurlClient;
 use Stripe\StripeClient;
+use Stripe\Webhook;
 use Stripe\WebhookSignature;
 
 /**
@@ -48,9 +49,6 @@ final class StripePhpGateway implements StripeGateway
     public const int CONNECT_TIMEOUT_SECONDS = 5;
 
     public const int MAX_NETWORK_RETRIES = 1;
-
-    /** Webhook の署名の時刻のずれの許し（秒・SDK の既定と同じ）。 */
-    public const int WEBHOOK_TOLERANCE_SECONDS = 300;
 
     private ?string $secret;
 
@@ -190,12 +188,12 @@ final class StripePhpGateway implements StripeGateway
         #[SensitiveParameter] string $secret,
     ): WebhookEvent {
         // SDK は「キー=値」の形でない見出しの項目で warning を出す（Laravel では例外になる）。先に断る。
-        if ($signatureHeader === '' || array_any(explode(',', $signatureHeader), static fn (string $item): bool => ! str_contains($item, '='))) {
+        if (array_any(explode(',', $signatureHeader), static fn (string $item): bool => ! str_contains($item, '='))) {
             throw new InvalidWebhookEvent;
         }
 
         try {
-            WebhookSignature::verifyHeader($payload, $signatureHeader, $secret, self::WEBHOOK_TOLERANCE_SECONDS);
+            WebhookSignature::verifyHeader($payload, $signatureHeader, $secret, Webhook::DEFAULT_TOLERANCE);
             $data = json_decode($payload, true, 512, JSON_THROW_ON_ERROR);
         } catch (SignatureVerificationException|JsonException) {
             // SDK の文は秘密の末尾を含みうるので、元の例外を付けない。
@@ -288,7 +286,12 @@ final class StripePhpGateway implements StripeGateway
                 return true; // Stripe-Notice（テストの鍵のときの知らせ）。要求は通っている
             }
 
-            return is_callable($previous) && (bool) $previous($level, $message, $file, $line);
+            if (! is_callable($previous)) {
+                return false;
+            }
+
+            // Laravel のハンドラは、処理したとき（deprecation を記録したときなど）に null を返す。null を処理済みと見る。
+            return $previous($level, $message, $file, $line) !== false;
         });
 
         try {
