@@ -56,6 +56,33 @@ function operatorsDisable(Operator $operator): void
     StateWrites::run(fn () => $operator->forceFill(['disabled_at' => now()])->save());
 }
 
+/**
+ * 断る道の試験の相手。招待中の人を作り、戻すの道なら止めておく（断られた後も止めたままか見る）。
+ * path の {id} をその人の id に置き換えて返す。
+ *
+ * @return array{Operator, bool, string}
+ */
+function operatorsTargetFor(string $path): array
+{
+    $disabled = str_ends_with($path, '/enable');
+    $target = operatorsInvited();
+    if ($disabled) {
+        operatorsDisable($target);
+    }
+
+    return [$target, $disabled, str_replace('{id}', (string) $target->id, $path)];
+}
+
+/** 何も変わっていない（運営者は 2 人・止めた状態のまま・監査も招待もメールも無い） */
+function operatorsAssertUntouched(Operator $target, bool $disabled): void
+{
+    expect(Operator::query()->count())->toBe(2)
+        ->and($target->refresh()->disabled_at !== null)->toBe($disabled)
+        ->and(operatorsAudits())->toBe([])
+        ->and(DB::table('operator_invites')->count())->toBe(0);
+    Mail::assertNothingQueued();
+}
+
 beforeEach(function (): void {
     Mail::fake();
     $this->me = Operator::factory()->create(['email' => 'me@hirutasu.example.jp']);
@@ -63,13 +90,7 @@ beforeEach(function (): void {
 
 describe('ログイン', function (): void {
     it('運営者でなければ運営者のログインへ戻し、何も変えない', function (?string $who, string $method, string $path): void {
-        // 戻すの道は、止めた運営者で試す（断られた後も止めたままか見る）
-        $disabled = str_ends_with($path, '/enable');
-        $target = operatorsInvited();
-        if ($disabled) {
-            operatorsDisable($target);
-        }
-        $path = str_replace('{id}', (string) $target->id, $path);
+        [$target, $disabled, $path] = operatorsTargetFor($path);
 
         if ($who === 'kitchen') {
             $this->actingAs(KitchenAccount::factory()->create(), 'kitchen');
@@ -77,11 +98,7 @@ describe('ログイン', function (): void {
 
         $this->call($method, $path, operatorsInput())->assertRedirect('/ops/login');
 
-        expect(Operator::query()->count())->toBe(2)
-            ->and(Operator::query()->findOrFail($target->id)->disabled_at !== null)->toBe($disabled)
-            ->and(operatorsAudits())->toBe([])
-            ->and(DB::table('operator_invites')->count())->toBe(0);
-        Mail::assertNothingQueued();
+        operatorsAssertUntouched($target, $disabled);
     })->with([
         'ログインしていない' => [null],
         '店のオーナー（kitchen の guard）' => ['kitchen'],
@@ -116,19 +133,6 @@ describe('一覧', function (): void {
         ], false);
         // 招待の記録の無い人には、招待の日を出さない
         expect(substr_count((string) $response->getContent(), '最後の招待'))->toBe(1);
-    });
-
-    it('最後の招待の日は、送り直した日にする', function (): void {
-        $this->travelTo('2026-12-01 03:00:00');
-        $this->post('/ops/operators', operatorsInput())->assertRedirect();
-        $this->travelTo('2026-12-05 03:00:00');
-        $invited = Operator::query()->where('email', 'new-ops@hirutasu.example.jp')->sole();
-        $this->post('/ops/operators/'.$invited->id.'/resend')->assertRedirect();
-
-        $this->get('/ops/operators')
-            ->assertOk()
-            ->assertSee('最後の招待 <span class="num">2026-12-05</span>', false)
-            ->assertDontSee('2026-12-01');
     });
 
     it('招待中の人には送り直しと止める、止めた人には戻す、ほかの有効な人には止めるを出す。自分には出さない', function (): void {
@@ -291,7 +295,7 @@ describe('送り直し', function (): void {
         $this->travel(30)->seconds();
         $this->post('/ops/operators/'.$invited->id.'/resend')
             ->assertRedirect('/ops/operators')
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'operator-'.$invited->id
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'operator-resend-'.$invited->id
                 && $notice['text'] === '少し時間をおいてから送り直してください。'
                 && $notice['tone'] === 'alert');
         Mail::assertQueuedCount(1);
@@ -300,7 +304,7 @@ describe('送り直し', function (): void {
         $this->travel(31)->seconds();
         $this->post('/ops/operators/'.$invited->id.'/resend')
             ->assertRedirect('/ops/operators')
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'operator-'.$invited->id
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'operator-resend-'.$invited->id
                 && $notice['text'] === '招待を送り直しました'
                 && $notice['tone'] === 'ok');
 
@@ -317,7 +321,7 @@ describe('送り直し', function (): void {
             ->and($audits[1]->metadata)->toEqual(['detail' => ['via' => 'screen']]);
     });
 
-    it('期限の切れた招待も送り直せる', function (): void {
+    it('期限の切れた招待も送り直せる。最後の招待の日は送り直した日にする', function (): void {
         $this->travelTo('2026-12-01 03:00:00');
         $this->post('/ops/operators', operatorsInput())->assertRedirect();
         $invited = Operator::query()->where('email', 'new-ops@hirutasu.example.jp')->sole();
@@ -328,6 +332,11 @@ describe('送り直し', function (): void {
 
         Mail::assertQueuedCount(2);
         expect(operatorsAudits())->toHaveCount(2);
+
+        $this->get('/ops/operators')
+            ->assertOk()
+            ->assertSee('最後の招待 <span class="num">2026-12-05</span>', false)
+            ->assertDontSee('2026-12-01');
     });
 
     it('止めた人・パスワードを決めた人には送らない', function (bool $disabled, string $text): void {
@@ -441,15 +450,6 @@ describe('止める・戻す', function (): void {
             ->and(operatorsAudits())->toBe([]);
     });
 
-    it('有効な運営者が 2 人なら、もう 1 人を止められる', function (): void {
-        $other = Operator::factory()->create();
-
-        $this->post('/ops/operators/'.$other->id.'/disable')
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '止めました');
-
-        expect($other->refresh()->disabled_at)->not->toBeNull();
-    });
-
     it('無い運営者は 404', function (string $suffix): void {
         $missing = Operator::query()->max('id') + 1;
 
@@ -471,6 +471,7 @@ it('止めた運営者は、次の要求でログインが切れる', function (
     $this->actingAs($this->me, 'operator')
         ->post('/ops/operators/'.$target->id.'/disable')
         ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '止めました');
+    expect($target->refresh()->disabled_at)->not->toBeNull();
     Auth::forgetGuards();
 
     // 同じセッションの次の要求は、ログインしていない扱い
@@ -493,20 +494,11 @@ describe('CSRF', function (): void {
     });
 
     it('token の無い送信は 419 で断り、何も変えない', function (string $suffix): void {
-        // 戻すの道は、止めた運営者で試す（断られた後も止めたままか見る）
-        $disabled = $suffix === '/{id}/enable';
-        $target = operatorsInvited();
-        if ($disabled) {
-            operatorsDisable($target);
-        }
+        [$target, $disabled, $path] = operatorsTargetFor('/ops/operators'.$suffix);
 
-        $this->post('/ops/operators'.str_replace('{id}', (string) $target->id, $suffix), operatorsInput())
-            ->assertStatus(419);
+        $this->post($path, operatorsInput())->assertStatus(419);
 
-        expect(Operator::query()->count())->toBe(2)
-            ->and($target->refresh()->disabled_at !== null)->toBe($disabled)
-            ->and(operatorsAudits())->toBe([]);
-        Mail::assertNothingQueued();
+        operatorsAssertUntouched($target, $disabled);
     })->with(['', '/{id}/resend', '/{id}/disable', '/{id}/enable']);
 
     it('token が合えば通る', function (): void {

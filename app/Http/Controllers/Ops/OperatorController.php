@@ -45,11 +45,7 @@ final class OperatorController extends Controller
                 ->withInput($request->only(['email', 'display_name']));
         }
 
-        return redirect()->route('ops.operators.index')->with('notice', [
-            'for' => 'operator-invite',
-            'text' => '招待を送りました',
-            'tone' => 'ok',
-        ]);
+        return self::backToIndex('operator-invite', '招待を送りました');
     }
 
     public function resendInvite(#[CurrentUser('operator')] Operator $me, Operator $operator): RedirectResponse
@@ -57,10 +53,10 @@ final class OperatorController extends Controller
         try {
             $this->invitation->resend($operator, $me);
         } catch (InvitationRefused $e) {
-            return self::backToIndex($operator, $e->getMessage(), 'alert');
+            return self::backToIndex('operator-resend-'.$operator->id, $e->getMessage(), 'alert');
         }
 
-        return self::backToIndex($operator, '招待を送り直しました');
+        return self::backToIndex('operator-resend-'.$operator->id, '招待を送り直しました');
     }
 
     public function disable(#[CurrentUser('operator')] Operator $me, Operator $operator): RedirectResponse
@@ -68,24 +64,24 @@ final class OperatorController extends Controller
         try {
             $this->admin->disable($operator, $me);
         } catch (DomainException $e) {
-            return self::backToIndex($operator, $e->getMessage(), 'alert');
+            return self::backToIndex('operator-'.$operator->id, $e->getMessage(), 'alert');
         }
 
-        return self::backToIndex($operator, '止めました', 'quiet');
+        return self::backToIndex('operator-'.$operator->id, '止めました', 'quiet');
     }
 
     public function enable(#[CurrentUser('operator')] Operator $me, Operator $operator): RedirectResponse
     {
         $this->admin->enable($operator, $me);
 
-        return self::backToIndex($operator, '戻しました');
+        return self::backToIndex('operator-'.$operator->id, '戻しました');
     }
 
-    /** 一覧へ戻し、その運営者の行の下に知らせを出す */
-    private static function backToIndex(Operator $operator, string $text, string $tone = 'ok'): RedirectResponse
+    /** 一覧へ戻し、for と同じ名前の form の下に知らせを出す */
+    private static function backToIndex(string $for, string $text, string $tone = 'ok'): RedirectResponse
     {
         return redirect()->route('ops.operators.index')->with('notice', [
-            'for' => 'operator-'.$operator->id,
+            'for' => $for,
             'text' => $text,
             'tone' => $tone,
         ]);

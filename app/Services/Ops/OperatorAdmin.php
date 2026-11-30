@@ -61,7 +61,7 @@ final class OperatorAdmin
      *
      * @return 'active'|'invited'|'disabled'
      */
-    public static function state(Operator $operator): string
+    private static function state(Operator $operator): string
     {
         return match (true) {
             $operator->disabled_at !== null => 'disabled',

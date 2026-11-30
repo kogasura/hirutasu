@@ -44,7 +44,7 @@
                 @endif
             </div>
             @if ($row['state'] === 'invited')
-                <x-action-form :action="route('ops.operators.resend', $operator)" submit="招待を送り直す" variant="outline" />
+                <x-action-form :action="route('ops.operators.resend', $operator)" submit="招待を送り直す" variant="outline" :notice="'operator-resend-'.$operator->id" />
             @endif
             @if ($row['state'] === 'disabled')
                 <x-confirm-twice :action="route('ops.operators.enable', $operator)" label="戻す" confirm="もう一度押すと戻します" variant="outline" :notice="$notice" />
