@@ -25,6 +25,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\FakeStripeGateway;
 use Tests\Support\SecondConnection;
@@ -36,7 +37,8 @@ uses(TestCase::class, DatabaseTruncation::class);
 /*
 | 注文の作成（OrderPlacement・M3 の計画 PR-8・A-1・A-5）のロックの順と、Stripe を呼んでいる間に tx を持たないこと。
 | 既定の接続の tx の始まり・確定・戻しと、SQL と、決済画面を作る呼び出しを 1 列に並べて見る（RefreshDatabase の外側の tx を置かない）。
-| 2 本目の接続で、お弁当の日の行を FOR SHARE で握る・休業日の行を確定せずに入れると、1 本目の作成が 1205（ロック待ちの切れ）で止まる。
+| 2 本目の接続で、お弁当の日の行を FOR SHARE で握る・休業日の行を確定せずに入れると、1 本目の作成が 1205（ロック待ちの切れ）で止まり、
+| やり直さずにメニューへ戻して理由を出す。1213（デッドロック）は 1 本の試験では起こせないので、tx1 の休業日の読みの後に投げて形を見る。
 | 今は JST の 2026-12-02（水）10:28。12/3（木）のお弁当を頼む。
 */
 
@@ -90,6 +92,42 @@ function orderPlacementLockPost(array $seed): TestResponse
         'qty' => [$seed['item']->id => '2'],
         'consent_version' => config()->string('hirutasu.consent.guest_notice_version'),
     ]);
+}
+
+/** ロックの取り合いで戻ったときの文（決済画面を作れなかったときと同じ） */
+const ORDER_PLACEMENT_LOCK_BUSY = '決済の画面を開けませんでした。もう一度お試しください。お金は動いていません';
+
+/**
+ * 断ってメニュー（12/3 を選んだ画面）へ戻し、理由を出したか。
+ *
+ * @param  array{token: string, kitchen: Kitchen, item: MenuItem}  $seed
+ */
+function orderPlacementLockAssertBusy(TestResponse $response, array $seed): void
+{
+    $response->assertRedirect(route('public.guest.menu', ['token' => $seed['token'], 'date' => '2026-12-03']))
+        ->assertSessionHas('orderRefused', ORDER_PLACEMENT_LOCK_BUSY);
+}
+
+/**
+ * tx1 の休業日の読み（FOR SHARE）の後に、MySQL のデッドロック（1213）を $times 回投げる（その tx が負けた形）。
+ * 投げた回数を返す入れ物を渡す。
+ */
+function orderPlacementLockDeadlock(int $times, int &$thrown): void
+{
+    DB::listen(function (QueryExecuted $query) use ($times, &$thrown): void {
+        $sql = strtolower($query->sql);
+
+        if ($query->connectionName === SecondConnection::NAME || $thrown >= $times
+            || ! str_contains($sql, 'kitchen_closures') || ! str_contains($sql, 'for share')) {
+            return;
+        }
+
+        $thrown++;
+        $pdo = new PDOException('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction', 40001);
+        $pdo->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock; try restarting transaction'];
+
+        throw new QueryException((string) $query->connectionName, $query->sql, $query->bindings, $pdo);
+    });
 }
 
 /**
@@ -228,7 +266,7 @@ it('tx1 の最初の文はお弁当の日の行の FOR UPDATE、次に休業日�
         ->and($after)->toBe(['begin', 'update orders', 'commit']);
 });
 
-it('日の行が作り済みなら作る文を出さない。2 本目がその行を FOR SHARE で握る間、作成は tx1 の最初の FOR UPDATE で 1205 になり、注文を作らない', function (): void {
+it('日の行が作り済みなら作る文を出さない。2 本目がその行を FOR SHARE で握る間、作成は tx1 の最初の FOR UPDATE で 1205 になり、やり直さずに断り、注文を作らない', function (): void {
     $seed = orderPlacementLockSeed();
     $dayId = orderPlacementLockDay($seed['kitchen']);
     $second = SecondConnection::open();
@@ -243,24 +281,30 @@ it('日の行が作り済みなら作る文を出さない。2 本目がその�
         }
     });
 
-    expect(fn () => orderPlacementLockPost($seed))
-        ->toThrow(function (QueryException $e): void {
-            expect($e->getMessage())->toContain('1205 Lock wait timeout exceeded')
-                ->and($e->getSql())->toContain('service_days')
-                ->and(strtolower($e->getSql()))->toContain('for update');
-        });
+    $begins = 0;
+    Event::listen(TransactionBeginning::class, function (TransactionBeginning $event) use (&$begins): void {
+        if ($event->connectionName !== SecondConnection::NAME) {
+            $begins++;
+        }
+    });
+    Log::spy();
+
+    orderPlacementLockAssertBusy(orderPlacementLockPost($seed), $seed);
 
     $second->rollBack();
 
-    // 作り済みの日を読んだ後に、作る文（INSERT … ON DUPLICATE KEY UPDATE）を 1 本も出していない
+    // 作り済みの日を読んだ後に、作る文（INSERT … ON DUPLICATE KEY UPDATE）を 1 本も出していない。
+    // 1205 はやり直さない（tx は 1 回だけ始めた。待ちが切れた文はログに出ないので tx の数で見る）
     expect(array_filter($sqls, fn (string $sql): bool => str_contains($sql, 'service_days')))->not->toBe([])
         ->and(array_filter($sqls, fn (string $sql): bool => str_contains($sql, 'on duplicate key update')))->toBe([])
+        ->and($begins)->toBe(1)
         ->and(DB::table('orders')->count())->toBe(0)
         ->and(DB::table('service_days')->count())->toBe(1);
     $this->stripe->assertNothingCalled();
+    Log::shouldHaveReceived('warning')->once()->with('ロックの取り合いで、注文を作れませんでした。', ['error_code' => 1205, 'attempts' => 1]);
 });
 
-it('休業日にする tx が確定する前は、作成は休業日の行の FOR SHARE で待ち（1205）、注文を作らない', function (): void {
+it('休業日にする tx が確定する前は、作成は休業日の行の FOR SHARE で待ち（1205）、断って注文を作らない', function (): void {
     $seed = orderPlacementLockSeed();
     $second = SecondConnection::open();
     SecondConnection::shortenLockWait(DB::connection());
@@ -272,15 +316,20 @@ it('休業日にする tx が確定する前は、作成は休業日の行の FO
     ]);
     $this->withoutExceptionHandling();
 
-    // ロックを取らない読み（tx の前の受付中の見極め）は、確定前の休業日を見ずに通る。tx1 の FOR SHARE が待つ
-    expect(fn () => orderPlacementLockPost($seed))
-        ->toThrow(function (QueryException $e): void {
-            expect($e->getMessage())->toContain('1205 Lock wait timeout exceeded')
-                ->and($e->getSql())->toContain('kitchen_closures')
-                ->and(strtolower($e->getSql()))->toContain('for share');
-        });
+    $sqls = [];
+    DB::listen(function (QueryExecuted $query) use (&$sqls): void {
+        if ($query->connectionName !== SecondConnection::NAME) {
+            $sqls[] = strtolower($query->sql);
+        }
+    });
+
+    // ロックを取らない読み（tx の前の受付中の見極め）は、確定前の休業日を見ずに通る。tx1 の FOR SHARE が待ち、1205 で断る
+    orderPlacementLockAssertBusy(orderPlacementLockPost($seed), $seed);
 
     $second->rollBack();
+
+    // FOR SHARE を出した後（待ちが切れた文はログに出ない）、やり直していない（FOR UPDATE は 1 回）
+    expect(array_values(array_filter($sqls, fn (string $sql): bool => str_contains($sql, 'service_days') && str_contains($sql, 'for update'))))->toHaveCount(1);
 
     expect(DB::table('orders')->count())->toBe(0);
     $this->stripe->assertNothingCalled();
@@ -310,4 +359,40 @@ it('tx の前の見極めの後に、2 本目が同じ日の行を先に作っ�
         ->and(DB::table('orders')->where('service_day_id', $day->id)->count())->toBe(1)
         // 先に作られた行が正（作る文は何も書き換えない）
         ->and($day->created_at)->toBe('2026-12-01 00:00:00.000000');
+});
+
+it('tx1 が 1 回デッドロック（1213）で戻ったら、tx1 をもう 1 回だけやり直して注文を作り、決済画面へ移す', function (): void {
+    $seed = orderPlacementLockSeed();
+    $thrown = 0;
+    orderPlacementLockDeadlock(1, $thrown);
+    $log = [];
+    orderPlacementLockRecord($log, $this->stripe);
+
+    orderPlacementLockPost($seed)->assertStatus(303);
+
+    $order = DB::table('orders')->sole();
+
+    expect($thrown)->toBe(1)
+        // 1 回目は戻し、2 回目は最初の文から確定まで。決済画面は確定の後に 1 回
+        ->and(array_values(array_filter($log, fn (string $entry): bool => in_array($entry, ['begin', 'commit', 'rollback'], true) || str_starts_with($entry, 'stripe.'))))
+        ->toBe(['begin', 'rollback', 'begin', 'commit', 'stripe.createCheckoutSession (tx 0)', 'begin', 'commit'])
+        ->and(array_values(array_filter($log, fn (string $entry): bool => $entry === 'select service_days for update')))->toHaveCount(2)
+        ->and(DB::table('order_lines')->where('order_id', $order->id)->count())->toBe(1)
+        ->and($this->stripe->calls('createCheckoutSession'))->toHaveCount(1)
+        ->and($this->stripe->calls('createCheckoutSession')[0]['orderId'] ?? null)->toBe($order->id);
+});
+
+it('やり直しの tx1 もデッドロック（1213）で戻ったら、メニューへ戻して理由を出し、注文を残さず Stripe を呼ばない', function (): void {
+    $seed = orderPlacementLockSeed();
+    $thrown = 0;
+    orderPlacementLockDeadlock(2, $thrown);
+    Log::spy();
+
+    orderPlacementLockAssertBusy(orderPlacementLockPost($seed), $seed);
+
+    expect($thrown)->toBe(2)
+        ->and(DB::table('orders')->count())->toBe(0)
+        ->and(DB::table('order_lines')->count())->toBe(0);
+    $this->stripe->assertNothingCalled();
+    Log::shouldHaveReceived('warning')->once()->with('ロックの取り合いで、注文を作れませんでした。', ['error_code' => 1213, 'attempts' => 2]);
 });

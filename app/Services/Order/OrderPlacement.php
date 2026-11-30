@@ -35,11 +35,13 @@ use App\Support\StateWrites;
 use App\Support\Stripe\Exceptions\StripeRequestFailed;
 use App\Support\Stripe\StripeGateway;
 use Carbon\CarbonImmutable;
+use Closure;
 use DateInterval;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use PDOException;
 
 /**
  * 注文者の注文を作り、決済画面を作る（G-2・設計書 §6-3・§6-5・§12-1・M3 の計画 PR-8・A-1・A-5・A-10）。
@@ -47,11 +49,14 @@ use Illuminate\Support\Facades\Log;
  *
  * 順（§12-1・Stripe を呼んでいる間に tx を持たない）:
  * 1. tx の前: Stripe の 3 つの env がそろっているか（A-10）→ ServiceCalendar でその日が受付中か →
+ *    選んだ品目がその店のその日に頼める物か（ロックを取らない読み。誤りやでたらめの品目で日の行を作らない。tx1 でも確かめ直す）→
  *    お弁当の日の行がまだ無ければ 1 文で作る（INSERT … ON DUPLICATE KEY UPDATE id = id・A-1。
  *    INSERT IGNORE・firstOrCreate は共有ロックから上げる形でデッドロックしうるので使わない）。締切は CutoffPolicy の値を焼き込む。
  * 2. tx1: 最初の文でお弁当の日の行を FOR UPDATE（A-5）→ 受付終了の前か・OPEN か（行の締切と status が正）→
  *    休業日でないか（休業日の行を FOR SHARE で読む。ロックを取らない読みは確定前の休業日を見ないので使わない。
- *    休業日にする側の数え直し〔ClosureCalendar〕とロックの向きが逆なので 1213 が出うる。そのときはどちらか 1 本が戻る）→
+ *    休業日にする側の数え直し〔ClosureCalendar〕とロックの向きが逆なので 1213 が出うる。そのときはどちらか 1 本が戻る。
+ *    作る側が戻ったら tx1 を 1 回だけやり直す〔外への副作用が無いので安全。休業日が先に確定していれば、2 回目は休業日を見て断る〕。
+ *    やり直しても 1213・ロック待ちの切れ〔1205。待ちが長いのでやり直さない〕なら BUSY で断る〔注文の行は残らない〕）→
  *    QR・現場・店・売り手の版がまだ有効か → 明細を写す（品名・店の価格・売値・区分・率）→
  *    PENDING（期限＝今＋10 分・CheckoutWindow）・売り手の版・Stripe のアカウント・livemode・完了画面のトークンのハッシュ。
  * 3. tx の外: 決済画面を作る（expires_at＝期限＋21 分・カードだけ・冪等キーと metadata の app・env は StripeGateway が付ける）。
@@ -64,6 +69,15 @@ use Illuminate\Support\Facades\Log;
 #[UnscopedAccess(reason: '公開の経路は店の文脈を張らず、QR の行から決まった店の id で絞って引く（§11-2 の 3・計画 A-4）')]
 final class OrderPlacement
 {
+    /** tx1 を試す回数（1213 のときだけ、もう 1 回） */
+    private const int TX1_ATTEMPTS = 2;
+
+    /** MySQL のデッドロック（MySQL が tx を丸ごと戻す） */
+    private const int DEADLOCK = 1213;
+
+    /** MySQL のロック待ちの切れ */
+    private const int LOCK_WAIT_TIMEOUT = 1205;
+
     public function __construct(
         private readonly StripeGateway $stripe,
         private readonly AuditLogger $audit,
@@ -88,10 +102,10 @@ final class OrderPlacement
             throw OrderRefused::because(OrderRefused::UNAVAILABLE, $serviceDate);
         }
 
-        $this->prepareServiceDay($kitchen, $serviceDate);
+        $this->prepareServiceDay($kitchen, $serviceDate, $quantities);
 
         $accessToken = Tokens::generate();
-        $placed = DB::transaction(fn (): array => $this->createPending($qr, $serviceDate, $quantities, $consentVersion, $accessToken));
+        $placed = $this->runTx1(fn (): array => $this->createPending($qr, $serviceDate, $quantities, $consentVersion, $accessToken), $serviceDate);
         $order = $placed['order'];
 
         try {
@@ -122,11 +136,62 @@ final class OrderPlacement
     }
 
     /**
-     * tx の前: その日が受付中かを見て、お弁当の日の行がまだ無ければ 1 文で作る（A-1）。
+     * tx1 を回す。1213（デッドロック）で戻ったら 1 回だけやり直す。やり直しても戻ったときと 1205（ロック待ちの切れ）は BUSY で断る。
+     * 戻った tx は MySQL が丸ごと戻すので、注文の行は残らない。
      *
-     * @throws OrderRefused 受付中の日でないとき（行を作らない）
+     * @param  Closure(): array{order: Order, lineItems: list<array{name: string, unit_amount: int, quantity: int}>}  $tx1
+     * @return array{order: Order, lineItems: list<array{name: string, unit_amount: int, quantity: int}>}
+     *
+     * @throws OrderRefused
      */
-    private function prepareServiceDay(Kitchen $kitchen, string $serviceDate): void
+    private function runTx1(Closure $tx1, string $serviceDate): array
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return DB::transaction($tx1);
+            } catch (PDOException $e) {
+                $code = self::lockConflictCode($e);
+
+                if ($code === null) {
+                    throw $e;
+                }
+
+                if ($code === self::DEADLOCK && $attempt < self::TX1_ATTEMPTS) {
+                    continue;
+                }
+
+                Log::warning('ロックの取り合いで、注文を作れませんでした。', ['error_code' => $code, 'attempts' => $attempt]);
+
+                throw OrderRefused::because(OrderRefused::BUSY, $serviceDate);
+            }
+        }
+    }
+
+    /**
+     * ロックの取り合いの MySQL の番号（1213・1205）。ほかの誤りなら null。
+     * 外側に tx がある（試験の RefreshDatabase）と、Laravel は元の QueryException を DeadlockException で包むので、包みの中も見る。
+     */
+    private static function lockConflictCode(PDOException $e): ?int
+    {
+        for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+            $code = $current instanceof PDOException ? ($current->errorInfo[1] ?? null) : null;
+
+            if ($code === self::DEADLOCK || $code === self::LOCK_WAIT_TIMEOUT) {
+                return $code;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * tx の前: その日が受付中かと、選んだ品目がその日に頼めるかを見て、お弁当の日の行がまだ無ければ 1 文で作る（A-1）。
+     *
+     * @param  array<int, int>  $quantities
+     *
+     * @throws OrderRefused 受付中の日でないとき・頼めない品目があるとき（どちらも行を作らない）
+     */
+    private function prepareServiceDay(Kitchen $kitchen, string $serviceDate, array $quantities): void
     {
         $now = CarbonImmutable::now('UTC');
         $kitchenId = $kitchen->id;
@@ -144,6 +209,9 @@ final class OrderPlacement
         if (! array_any($accepting, fn (AcceptingServiceDay $day): bool => $day->serviceDate === $serviceDate)) {
             throw self::refusal($serviceDate, $created[$serviceDate]->cutoffAt ?? CutoffPolicy::cutoffAt($serviceDate), $now);
         }
+
+        // 品目の誤りやでたらめの id で、注文の無い日の行を作らない（行がある日は ServiceCalendar が曜日を見ずに受付中とする）
+        $this->orderableItems($kitchenId, $serviceDate, $quantities);
 
         if (isset($created[$serviceDate])) {
             return;
@@ -255,7 +323,7 @@ final class OrderPlacement
     }
 
     /**
-     * 明細の写し（品目の並び順 → id の順）。どれか 1 つでも、その店のその日に頼めない品目なら断る。
+     * 明細の写し（品目の並び順 → id の順）。どれか 1 つでも、その店のその日に頼めない品目なら断る（orderableItems）。
      *
      * @param  array<int, int>  $quantities
      * @return list<array{menu_item_id: int, name: string, unit_price: int, sale_price: int, tax_category: TaxCategory, tax_rate: int, quantity: int}>
@@ -263,6 +331,27 @@ final class OrderPlacement
      * @throws OrderRefused
      */
     private function lines(int $kitchenId, Site $site, string $serviceDate, array $quantities): array
+    {
+        return array_map(static fn (array $orderable): array => [
+            'menu_item_id' => $orderable['item']->id,
+            'name' => $orderable['name'],
+            'unit_price' => $orderable['item']->unit_price,
+            'sale_price' => SalePrice::of($orderable['item']->unit_price, $site->markup),
+            'tax_category' => $orderable['item']->tax_category,
+            'tax_rate' => TaxRates::rateFor($orderable['item']->tax_category, $serviceDate),
+            'quantity' => $quantities[$orderable['item']->id],
+        ], $this->orderableItems($kitchenId, $serviceDate, $quantities));
+    }
+
+    /**
+     * 選んだ品目と、写す品名（品目の並び順 → id の順）。どれか 1 つでも、その店のその日に頼めない品目なら断る。
+     *
+     * @param  array<int, int>  $quantities
+     * @return list<array{item: MenuItem, name: string}>
+     *
+     * @throws OrderRefused
+     */
+    private function orderableItems(int $kitchenId, string $serviceDate, array $quantities): array
     {
         $items = MenuItem::query()
             ->withoutGlobalScope(KitchenScope::class)
@@ -286,7 +375,7 @@ final class OrderPlacement
             ->mapWithKeys(static fn (DailyMenu $daily): array => [$daily->menu_item_id => $daily->name])
             ->all();
 
-        $lines = [];
+        $orderable = [];
 
         foreach ($items as $item) {
             $name = $item->is_daily ? ($dailyNames[$item->id] ?? '') : $item->name;
@@ -295,18 +384,10 @@ final class OrderPlacement
                 throw OrderRefused::because(OrderRefused::MENU_CHANGED, $serviceDate);
             }
 
-            $lines[] = [
-                'menu_item_id' => $item->id,
-                'name' => $name,
-                'unit_price' => $item->unit_price,
-                'sale_price' => SalePrice::of($item->unit_price, $site->markup),
-                'tax_category' => $item->tax_category,
-                'tax_rate' => TaxRates::rateFor($item->tax_category, $serviceDate),
-                'quantity' => $quantities[$item->id],
-            ];
+            $orderable[] = ['item' => $item, 'name' => $name];
         }
 
-        return $lines;
+        return $orderable;
     }
 
     /**

@@ -407,15 +407,18 @@ describe('断る', function (): void {
         '断られた' => [new StripeRequestFailed('断られた', 400, 'parameter_invalid_integer')],
     ]);
 
-    it('選んだ品目に、その店のその日に頼めない物があれば断り、何も作らない', function (Closure $pick): void {
+    it('選んだ品目に、その店のその日に頼めない物があれば断り、お弁当の日の行も注文も作らない', function (Closure $pick): void {
         $seed = orderCreateSeed();
         $item = orderCreateItem($seed['kitchen']);
         $other = $pick($seed['kitchen']);
 
         orderCreatePost($seed['token'], orderCreateData([$item->id => '1', $other => '1']))
+            ->assertRedirect('/g/'.$seed['token'].'?date=2026-12-03')
             ->assertSessionHas('orderRefused', '選んだお弁当に、いま頼めない物があります。選び直してください。お金は動いていません');
 
-        expect(DB::table('orders')->count())->toBe(0);
+        // 品目の誤り（でたらめの id も）では、注文の無い日の行を作らない（行がある日は曜日を見ずに受付中になる）
+        expect(DB::table('orders')->count())->toBe(0)
+            ->and(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 0]);
         $this->stripe->assertNothingCalled();
     })->with([
         '別の店の品目' => [fn (Kitchen $kitchen): int => orderCreateItem(orderCreateSeed(kitchenName: '別の店')['kitchen'])->id],

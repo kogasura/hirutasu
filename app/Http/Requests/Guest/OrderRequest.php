@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Guest;
 
 use Closure;
+use DateTimeImmutable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
@@ -15,7 +16,7 @@ use Illuminate\Validation\Validator;
  * 品目がその店のその日の物かと、日が受付中かは OrderPlacement が QR の店で確かめる。
  * お弁当の日の id と店の id は受けない（店は QR から決める・§11-1）。
  * 承諾の版は、送った画面の版が今の版（config の hirutasu.consent.guest_notice_version）と同じときだけ通す。
- * 誤りはメニューへ戻し（直前の URL）、数の誤りは品目の下に出す（見本 m5）。
+ * 誤りはメニューへ戻し（直前の URL。それが無ければ、送った日を選んだメニュー）、数の誤りは品目の下に出す（見本 m5）。
  */
 final class OrderRequest extends FormRequest
 {
@@ -97,6 +98,20 @@ final class OrderRequest extends FormRequest
                 $validator->errors()->add('qty', '1 回に '.self::MAX_KINDS.' 種類までです');
             }
         }];
+    }
+
+    /**
+     * 誤りの戻り先。ふだんは直前の URL（Referer か session）。どちらも無ければ / でなく、その QR のメニューへ戻す
+     * （送った日の形が正しければその日を選ぶ）。開けない QR はここへ来る前に 404 にしている（OrderController）。
+     */
+    protected function getRedirectUrl(): string
+    {
+        $token = $this->route('token');
+        $date = $this->input('service_date');
+        $parsed = is_string($date) ? DateTimeImmutable::createFromFormat('!Y-m-d', $date) : false;
+        $query = $parsed !== false && $parsed->format('Y-m-d') === $date ? ['date' => $date] : [];
+
+        return $this->redirector->getUrlGenerator()->previous(route('public.guest.menu', ['token' => is_string($token) ? $token : '', ...$query]));
     }
 
     /** お弁当の日（JST の 'Y-m-d'） */

@@ -174,6 +174,40 @@ describe('入力の誤り', function (): void {
         '承諾の版が無い' => [fn (Kitchen $kitchen, array $ids): array => ['service_date' => '2026-12-03', 'qty' => [$ids[0] => '1']], 'consent_version', '内容を確かめて、もう一度「決済へ」を押してください'],
     ]);
 
+    it('開けない QR は、入力が誤っていても入力を見ずに一律 404 で、何も作らない（D-42）', function (Closure $data): void {
+        $seed = orderInputSeed();
+        $item = orderInputItem($seed['kitchen']);
+        $body = $data($item->id);
+
+        orderInputPost(Tokens::generate(), $body)->assertNotFound()->assertSessionHasNoErrors();
+
+        // 開ける QR なら同じ入力は誤りでメニューへ戻す（差は QR を開けるかどうかだけ）
+        orderInputPost($seed['token'], $body)->assertRedirect('/g/'.$seed['token'].'?date=2026-12-03')->assertSessionHasErrors();
+
+        expect(DB::table('service_days')->count())->toBe(0)
+            ->and(DB::table('orders')->count())->toBe(0);
+        $this->stripe->assertNothingCalled();
+    })->with([
+        '日付の形が違う' => [fn (int $id): array => orderInputData([$id => '1'], 'x')],
+        '数が 120' => [fn (int $id): array => orderInputData([$id => '120'])],
+        '承諾の版が無い' => [fn (int $id): array => ['service_date' => '2026-12-03', 'qty' => [$id => '1']]],
+    ]);
+
+    it('直前の URL が無い（Referer も session も無い）ときも、誤りは / でなくその QR のメニューへ戻す', function (string $date, string $query): void {
+        $seed = orderInputSeed();
+        $item = orderInputItem($seed['kitchen']);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
+            ->post('/g/'.$seed['token'], orderInputData([$item->id => '120'], $date))
+            ->assertRedirect('/g/'.$seed['token'].$query)
+            ->assertSessionHasErrors();
+
+        $this->stripe->assertNothingCalled();
+    })->with([
+        '送った日の形が正しい（その日を選ぶ）' => ['2026-12-04', '?date=2026-12-04'],
+        '送った日の形が違う（日を付けない）' => ['2026-02-30', ''],
+    ]);
+
     it('1〜99 と 20 種類ちょうどは通る', function (): void {
         $seed = orderInputSeed();
         $qty = [];

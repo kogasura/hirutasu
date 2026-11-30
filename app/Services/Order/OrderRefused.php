@@ -31,6 +31,9 @@ final class OrderRefused extends DomainException
     /** 決済画面を作れなかった（注文は EXPIRED にした） */
     public const string CHECKOUT_FAILED = 'checkout_failed';
 
+    /** tx1 がロックの取り合いで戻った（1213 を 1 回やり直しても戻った・1205。注文の行は残っていない） */
+    public const string BUSY = 'busy';
+
     private function __construct(
         public readonly string $reason,
         public readonly string $serviceDate,
