@@ -11,6 +11,7 @@ tools: Read, Edit, Write, Grep, Glob, Bash
 | ファイル | 中身 | いつ直すか |
 |---|---|---|
 | `docs/progress.md` | 作る順番（設計書 §17）の進み。済んだ物・PR 番号・残り | PR ごと |
+| `docs/plan/*.md` | 段（M3 など）ごとの PR の分け方・作る順・決まり事 | PR を足した・決まり事が増えたとき |
 | `docs/handover/design.md` | 設計書。作ってみて分かった違い・閉じた未確認（§19）・決めたこと（§18） | 中身が実物とずれたとき |
 | `docs/ops/server-check.md` | サーバーの条件（C-1〜C-16）の実測 | サーバーで確かめたとき |
 | `docs/ops/env.md` | 本番の env の台帳（キーごとに、無いとどう壊れるか・どう確かめるか） | env のキーを足した・変えたとき |
