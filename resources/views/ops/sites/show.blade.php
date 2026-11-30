@@ -1,6 +1,6 @@
 {{--
     現場の詳細（設計書 §13-2・O-1・O-1b・O-5）。中身・直す・止める／再開（2 回押す）。
-    「割り当てた店と QR」（O-2・O-4）は後の PR で足す。場所だけ空けておく。
+    「割り当てた店と QR」（O-2・O-4）は partials/qrs。
 --}}
 @extends('layouts.ops')
 @use('App\Domain\Geo\Prefecture')
@@ -44,8 +44,5 @@
         <x-confirm-twice :action="route('ops.sites.stop', $site)" label="現場を止める" confirm="もう一度押すと止めます" variant="outline" notice="site" />
     @endif
 
-    <section aria-labelledby="site-kitchens">
-        <h2 class="section-label" id="site-kitchens">割り当てた店と QR</h2>
-        <p class="lead">まだありません</p>
-    </section>
+    @include('ops.sites.partials.qrs')
 @endsection
