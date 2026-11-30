@@ -18,13 +18,14 @@ use Carbon\CarbonImmutable;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
 /*
 | 注文者のメニュー（G-01 の中身・設計書 §13-2・§6-5・M3 の計画 PR-7b）を HTTP で確かめる。ログインしない。
-| 受付中のお弁当の日（近い順に 5 件・受付終了を過ぎた日・休業日・作り済みの日）・選ぶ日・品目（別の店・休み・日替わり・消した品目）・
+| 受付中のお弁当の日（近い順に 5 件・受付終了を過ぎた日・休業日・作り済みの日・曜日を外した後の注文のある日・品目の無い日）・選ぶ日・品目（別の店・休み・日替わり・消した品目）・
 | 売値（店の価格＋加算額）・写真・申込みの内容・承諾の文を見る（灰色の字が無いことは GuestEntryTest で同じ画面を見る）。
 | 時刻は 2026-12-02（水）10:28（JST）に止める（見本の場面）。営業する曜日は既定の月〜金。
 */
@@ -68,17 +69,51 @@ function guestMenuItem(Kitchen $kitchen, array $attributes = []): MenuItem
 }
 
 /**
- * 作り済みのお弁当の日を DB に直に足す（factory はまだ無い）。
+ * 作り済みのお弁当の日を DB に直に足し、id を返す（factory はまだ無い）。
  */
-function guestMenuServiceDay(Kitchen $kitchen, string $date, string $cutoffUtc, string $status = 'OPEN'): void
+function guestMenuServiceDay(Kitchen $kitchen, string $date, string $cutoffUtc, string $status = 'OPEN'): int
 {
-    DB::table('service_days')->insert([
+    return DB::table('service_days')->insertGetId([
         'kitchen_id' => $kitchen->id,
         'service_date' => $date,
         'status' => $status,
         'cutoff_at' => $cutoffUtc.'.000000',
         'created_at' => '2026-12-01 00:00:00.000000',
         'updated_at' => '2026-12-01 00:00:00.000000',
+    ]);
+}
+
+/**
+ * お弁当の日に status の注文を 1 件、DB に直に足す（factory はまだ無い）。
+ */
+function guestMenuOrder(Kitchen $kitchen, int $serviceDayId, string $status): void
+{
+    $site = Site::factory()->create();
+    SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
+    // PAID と、PAID から取り消した CANCELED は受取番号を持つ（CHECK）
+    $receiptNo = in_array($status, ['PAID', 'CANCELED'], true)
+        ? ((int) DB::table('orders')->where('service_day_id', $serviceDayId)->max('receipt_no')) + 1
+        : null;
+
+    DB::table('orders')->insert([
+        'service_day_id' => $serviceDayId,
+        'site_id' => $site->id,
+        'kitchen_id' => $kitchen->id,
+        'status' => $status,
+        'receipt_no' => $receiptNo,
+        'paid_at' => $status === 'PAID' ? '2026-12-01 01:00:00.000000' : null,
+        'hold_expires_at' => '2026-12-01 01:10:00.000000',
+        'livemode' => false,
+        'amount' => 650,
+        'site_name_snapshot' => $site->name,
+        'site_prefecture_snapshot' => $site->prefecture,
+        'site_address_snapshot' => $site->address,
+        'seller_id' => Seller::factory()->create()->id,
+        'stripe_account_id' => 'acct_1TestAccount',
+        'access_token_hash' => hash('sha256', Str::random(16)),
+        'notice_consent_version' => '2026-11-01',
+        'created_at' => '2026-12-01 01:00:00.000000',
+        'updated_at' => '2026-12-01 01:00:00.000000',
     ]);
 }
 
@@ -210,6 +245,72 @@ describe('お弁当の日', function (): void {
         expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）']);
     });
 
+    it('営業する曜日を外した後も、PAID か PENDING の注文がある日だけ受付を続ける（:dataset）', function (string $status, bool $shown): void {
+        $seed = guestMenuSeed();
+        guestMenuItem($seed['kitchen']);
+        // 12-05 は土曜（月〜金の店では営業しない曜日）。行と注文は曜日を外す前にできた形
+        $dayId = guestMenuServiceDay($seed['kitchen'], '2026-12-05', '2026-12-04 03:00:00');
+        guestMenuOrder($seed['kitchen'], $dayId, 'EXPIRED');
+        guestMenuOrder($seed['kitchen'], $dayId, $status);
+
+        $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-05')->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe($shown
+            ? ['12/3（木）', '12/4（金）', '12/5（土）', '12/7（月）', '12/8（火）']
+            : ['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）'])
+            ->and(guestMenuTexts($dom, '.kakegami'))->toBe([$shown ? '12/5（土）' : '12/3（木）明日']);
+    })->with([
+        'PAID' => ['PAID', true],
+        'PENDING' => ['PENDING', true],
+        'CANCELED' => ['CANCELED', false],
+        'EXPIRED' => ['EXPIRED', false],
+    ]);
+
+    it('別の店の注文は、営業しない曜日の日を続ける理由にならない', function (): void {
+        $seed = guestMenuSeed();
+        guestMenuItem($seed['kitchen']);
+        guestMenuServiceDay($seed['kitchen'], '2026-12-05', '2026-12-04 03:00:00');
+        $other = Kitchen::factory()->create();
+        guestMenuOrder($other, guestMenuServiceDay($other, '2026-12-05', '2026-12-04 03:00:00'), 'PAID');
+
+        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）']);
+    });
+
+    it('品目の無い日は日の選択肢から外し、品目のある近い日を最初に開く', function (): void {
+        $seed = guestMenuSeed();
+        // 日替わりだけの店。品名は 12-04 と 12-08 だけ
+        $daily = guestMenuItem($seed['kitchen'], ['is_daily' => true]);
+        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-04', 'name' => '生姜焼き弁当']);
+        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-08', 'name' => '朴葉みそ弁当']);
+
+        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/4（金）', '12/8（火）'])
+            ->and(guestMenuAttributes($dom, '.g-days a', 'href'))->toBe(['?date=2026-12-04', '?date=2026-12-08'])
+            ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe(['date', null])
+            ->and(guestMenuTexts($dom, '.kakegami'))->toBe(['12/4（金）あさって'])
+            ->and(guestMenuTexts($dom, '.g-item-name'))->toBe(['生姜焼き弁当']);
+    });
+
+    it('品目の無い受付中の日を直に開いたら、その日を空の画面で出し、選択肢には品目のある日だけを出す', function (): void {
+        $seed = guestMenuSeed();
+        $daily = guestMenuItem($seed['kitchen'], ['is_daily' => true]);
+        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-04', 'name' => '生姜焼き弁当']);
+
+        $response = guestMenuGet($seed['token'], '?date=2026-12-03')->assertOk()
+            ->assertSee('<p class="g-big">この日に頼めるお弁当はありません</p>', false)
+            ->assertDontSee('申込みの内容')
+            ->assertDontSee('x-data="orderForm"', false);
+        $dom = guestMenuDom($response);
+
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/4（金）'])
+            ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe([null])
+            ->and(guestMenuTexts($dom, '.kakegami'))->toBe(['12/3（木）明日'])
+            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限12/2（水）12:00']);
+    });
+
     it('受付中の日が無ければ、空の画面にし、品目と申込みの内容を出さない', function (): void {
         $seed = guestMenuSeed();
         guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当']);
@@ -319,14 +420,27 @@ describe('品目', function (): void {
             ->and(guestMenuAttributes($dom, '.g-qty', 'aria-labelledby'))->toBe(['g-item-'.$item->id]);
     });
 
-    it('受付中の日に出す品目が無ければ、日は出し、品目と申込みの内容は出さない', function (): void {
+    it('どの受付中の日にも出す品目が無ければ、受付中の日が無いときと同じ空の画面にする', function (): void {
         $seed = guestMenuSeed();
         guestMenuItem($seed['kitchen'], ['name' => '休みの弁当', 'is_resting' => true]);
 
         guestMenuGet($seed['token'])
             ->assertOk()
-            ->assertSee('g-days', false)
+            ->assertSee('<p class="g-big">いま受け付けているお弁当の日はありません</p>', false)
+            ->assertDontSee('g-days', false)
+            ->assertDontSee('この日に頼めるお弁当はありません')
+            ->assertDontSee('申込みの内容')
+            ->assertDontSee('x-data="orderForm"', false);
+    });
+
+    it('どの日にも品目が無くても、受付中の日を直に開いたら、選択肢を出さずにその日の空の画面にする', function (): void {
+        $seed = guestMenuSeed();
+        guestMenuItem($seed['kitchen'], ['name' => '休みの弁当', 'is_resting' => true]);
+
+        guestMenuGet($seed['token'], '?date=2026-12-03')
+            ->assertOk()
             ->assertSee('<p class="g-big">この日に頼めるお弁当はありません</p>', false)
+            ->assertDontSee('g-days', false)
             ->assertDontSee('申込みの内容')
             ->assertDontSee('x-data="orderForm"', false);
     });

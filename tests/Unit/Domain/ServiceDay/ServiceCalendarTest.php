@@ -82,16 +82,16 @@ it('受付終了の前は明日を出し、受付終了ちょうどと締切ち�
 it('UTC の時刻を渡しても JST の今日から数える', function (): void {
     // UTC の 2026-11-30 15:30 は JST の 2026-12-01 00:30。12-01 は今日なので出さない。
     // 11-30 は UTC では今日だが JST では昨日なので、締切が先の行があっても出さない。
-    $created = [new CreatedServiceDay('2026-11-30', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN')];
+    $created = [new CreatedServiceDay('2026-11-30', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN', true)];
     $days = ServiceCalendar::acceptingDays(serviceCalendarUtc('2026-11-30 15:30:00'), 31, [], $created);
 
     expect($days[0]->serviceDate)->toBe('2026-12-02');
 });
 
-it('今日より前の日は、作り済みの行の締切がまだ先でも出さない（毎日営業する店も 5 件で止まる）', function (): void {
+it('今日より前の日は、作り済みの行の締切がまだ先で注文があっても出さない（毎日営業する店も 5 件で止まる）', function (): void {
     $created = [
-        new CreatedServiceDay('2026-11-29', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN'),
-        new CreatedServiceDay('2026-11-27', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-11-29', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN', true),
+        new CreatedServiceDay('2026-11-27', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN', true),
     ];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 127, [], $created))
@@ -130,9 +130,9 @@ it('探すのは今日から 60 日（今日＋59 日）まで', function (): vo
 it('作り済みの日は行の締切を使う（計算の締切より前でも後でも）', function (): void {
     $created = [
         // 計算では 11-30 12:00 まで受けるが、行は 11-30 09:00（JST）に締める → 受付終了 08:45 を過ぎている
-        new CreatedServiceDay('2026-12-01', serviceCalendarJst('2026-11-30 09:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-12-01', serviceCalendarJst('2026-11-30 09:00:00'), 'OPEN', false),
         // 計算では 12-01 12:00 だが、行は 12-02 08:00（JST）に締める
-        new CreatedServiceDay('2026-12-02', serviceCalendarJst('2026-12-02 08:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-12-02', serviceCalendarJst('2026-12-02 08:00:00'), 'OPEN', false),
     ];
 
     $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-12-01 11:50:00'), 31, [], $created);
@@ -146,8 +146,8 @@ it('作り済みの日は行の締切を使う（計算の締切より前でも�
         ->and(serviceCalendarDates('2026-11-30 08:45:00', 31, [], $created))->not->toContain('2026-12-01');
 });
 
-it('作り済みの日は status が :dataset なら出さない', function (string $status): void {
-    $created = [new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), $status)];
+it('作り済みの日は status が :dataset なら、注文があっても出さない', function (string $status): void {
+    $created = [new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), $status, true)];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 31, [], $created))
         ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08']);
@@ -157,21 +157,41 @@ it('作り済みの日は status が :dataset なら出さない', function (str
     '小文字の open' => ['open'],
 ]);
 
-it('作り済みの日は営業しない曜日でも出し（注文のある日を続ける）、休業日なら出さない', function (): void {
+it('PAID か PENDING の注文がある日は営業しない曜日でも出し（注文のある日を続ける）、休業日なら出さない', function (): void {
     $created = [
-        new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), 'OPEN', true),
         // 12-05 は土曜（営業しない曜日）
-        new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN', true),
     ];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 31, ['2026-12-01'], $created))
         ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-07']);
 });
 
-it('営業する曜日を全部外しても、作り済みの OPEN の日だけは出す', function (): void {
+it('作り済みでも PAID か PENDING の注文が無い日は、営業しない曜日なら出さない', function (): void {
     $created = [
-        new CreatedServiceDay('2026-12-02', serviceCalendarUtc('2026-12-01 03:00:00'), 'OPEN'),
-        new CreatedServiceDay('2026-12-03', serviceCalendarUtc('2026-12-02 03:00:00'), 'CLOSED'),
+        // 12-05 は土曜（営業しない曜日）。注文は EXPIRED か CANCELED だけ
+        new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN', false),
+        // 12-06 は日曜。注文あり
+        new CreatedServiceDay('2026-12-06', serviceCalendarUtc('2026-12-05 03:00:00'), 'OPEN', true),
+    ];
+
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 31, [], $created))
+        ->toBe(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-06']);
+});
+
+it('作り済みで注文が無い日も、営業する曜日なら出す', function (): void {
+    $created = [new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), 'OPEN', false)];
+
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 31, [], $created))
+        ->toBe(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07']);
+});
+
+it('営業する曜日を全部外しても、PAID か PENDING の注文がある OPEN の日だけは出す', function (): void {
+    $created = [
+        new CreatedServiceDay('2026-12-02', serviceCalendarUtc('2026-12-01 03:00:00'), 'OPEN', true),
+        new CreatedServiceDay('2026-12-03', serviceCalendarUtc('2026-12-02 03:00:00'), 'CLOSED', true),
+        new CreatedServiceDay('2026-12-04', serviceCalendarUtc('2026-12-03 03:00:00'), 'OPEN', false),
     ];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 0, [], $created))->toBe(['2026-12-02']);
@@ -182,7 +202,7 @@ it('営業する曜日のビットが 0〜127 の外なら断る', function (): 
 })->throws(InvalidArgumentException::class);
 
 it('作り済みの日の日付が :dataset なら断る', function (string $serviceDate): void {
-    new CreatedServiceDay($serviceDate, serviceCalendarUtc('2026-11-30 03:00:00'), 'CLOSED');
+    new CreatedServiceDay($serviceDate, serviceCalendarUtc('2026-11-30 03:00:00'), 'CLOSED', false);
 })->throws(InvalidArgumentException::class)->with([
     '時刻つき' => ['2026-12-01 00:00:00'],
     '無い日' => ['2026-02-30'],

@@ -1,8 +1,8 @@
 {{--
   注文者のメニュー（G-01・/g/<QR のトークン>・設計書 §13-2・見本 ref/guest-mockup の m1・m2・m6・m8）。
   上: 試験中の帯（launched が true でない間だけ）・サービス名・現場名・店。
-  中: お弁当の日（GET のリンク・近い順に 5 件）→ 掛け紙の帯 → 受付終了と取消の期限 → 品目と数量 → 申込みの内容（特商法 12 条の 6）→ 承諾の文。
-  受付中の日が無いときは、空の画面（m6）。下に直近の注文（端末の localStorage・JS があるときだけ）と、表記とプライバシー。
+  中: お弁当の日（GET のリンク・受付中の近い 5 件のうち品目のある日だけ・無ければ出さない）→ 掛け紙の帯 → 受付終了と取消の期限 → 品目と数量 → 申込みの内容（特商法 12 条の 6）→ 承諾の文。
+  受付中の日が無いとき・品目のある日が無いときは、空の画面（m6）。品目の無い日を ?date= で直に開いたときは、その日の空の画面。下に直近の注文（端末の localStorage・JS があるときだけ）と、表記とプライバシー。
   数量・合計・申込みの内容は public/js/app.js の orderForm・orderItem・orderLine が端末の中で計算する。
   JS が無ければ合計は 0 のまま。数は打って送れる（送るのはサーバーが確かめる）。
   「決済へ」の form と、受付終了の後に押した知らせ（m4）・数の誤り（m5）は M3 の計画 PR-8 で足す。
@@ -30,13 +30,15 @@
             </div>
         @else
             @php($day = $menu['day'])
-            <nav aria-label="お弁当の日">
-                <ul class="g-days">
-                    @foreach ($menu['days'] as $link)
-                        <li><a class="g-day num" href="?date={{ $link['date'] }}" @if ($link['current']) aria-current="date" @endif>{{ $link['label'] }}</a></li>
-                    @endforeach
-                </ul>
-            </nav>
+            @if ($menu['days'] !== [])
+                <nav aria-label="お弁当の日">
+                    <ul class="g-days">
+                        @foreach ($menu['days'] as $link)
+                            <li><a class="g-day num" href="?date={{ $link['date'] }}" @if ($link['current']) aria-current="date" @endif>{{ $link['label'] }}</a></li>
+                        @endforeach
+                    </ul>
+                </nav>
+            @endif
             <div class="kakegami"><span class="day">{{ $day['label'] }}</span>@if ($day['when'] !== null)<span class="when">{{ $day['when'] }}</span>@endif</div>
             <dl class="g-terms">
                 <div><dt>受付終了</dt><dd class="num">{{ $day['orderingEnds'] }}</dd></div>
