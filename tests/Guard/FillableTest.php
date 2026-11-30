@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\Operator;
+use App\Models\ServiceDay;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
@@ -34,6 +35,7 @@ it(':dataset は一括で埋められる列を持たず、属性でも外して�
     'Kitchen' => Kitchen::class,
     'KitchenAccount' => KitchenAccount::class,
     'Operator' => Operator::class,
+    'ServiceDay' => ServiceDay::class,
 ]);
 
 /**
