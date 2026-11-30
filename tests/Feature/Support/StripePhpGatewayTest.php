@@ -24,12 +24,10 @@ use ErrorException;
 use LogicException;
 use Stripe\ApiRequestor;
 use Stripe\Exception\ApiConnectionException;
-use Stripe\Exception\UnexpectedValueException;
 use Stripe\HttpClient\ClientInterface;
 use Stripe\Util\ApiVersion;
 use Stripe\Util\CaseInsensitiveArray;
 use Stripe\WebhookSignature;
-use Tests\Support\FakeStripeGateway;
 use Throwable;
 
 // 本物の StripePhpGateway を、stripe-php の HTTP の client（ApiRequestor::setHttpClient）を記録用に替えて確かめる。
@@ -311,7 +309,7 @@ describe('決済画面', function (): void {
     });
 
     it(':dataset は、子の型でない StripeRequestFailed になり、文に HTTP の状態とコードだけが入る', function (int $code, string $type, ?string $stripeCode): void {
-        $http = stripeRecorder()->respond($code, stripeError($type, $stripeCode));
+        $http = stripeRecorder()->respond($code, stripeError($type, $stripeCode), ['Request-Id' => 'req_test_1']);
 
         try {
             stripeCreateSession(stripeGateway($http));
@@ -319,7 +317,12 @@ describe('決済画面', function (): void {
         } catch (StripeRequestFailed $e) {
             expect($e::class)->toBe(StripeRequestFailed::class)
                 ->and($e->getMessage())->toContain("HTTP {$code}")
-                ->and($e->getMessage())->not->toContain(STRIPE_TEST_SECRET);
+                ->and($e->getMessage())->not->toContain(STRIPE_TEST_SECRET)
+                ->and($e->getMessage())->not->toContain('テストの失敗です')
+                ->and($e->getPrevious())->toBeNull()
+                ->and($e->httpStatus)->toBe($code)
+                ->and($e->stripeCode)->toBe($stripeCode)
+                ->and($e->requestId)->toBe('req_test_1');
         }
     })->with([
         '400 の引数の誤り' => [400, 'invalid_request_error', 'parameter_invalid_integer'],
@@ -334,6 +337,13 @@ describe('決済画面', function (): void {
         expect(stripeCreateSession(stripeGateway($http))->id)->toBe('cs_test_1');
         // 握りつぶすのは呼んでいる間だけ。終われば Laravel の扱い（warning は例外）に戻る。
         expect(fn () => trigger_error('後の warning', E_USER_WARNING))->toThrow(ErrorException::class);
+    });
+
+    it('呼んでいる間も、Stripe-Notice でない warning（mbstring が無いなど）は握りつぶさない', function (): void {
+        $http = stripeRecorder()->respond(200, stripeSessionBody());
+        $http->during = static fn () => trigger_error('It looks like the mbstring extension is not enabled.', E_USER_WARNING);
+
+        expect(fn () => stripeCreateSession(stripeGateway($http)))->toThrow(ErrorException::class, 'mbstring');
     });
 
     it('呼んでいる間の deprecation も、外と同じく Laravel だけが扱う（PHP の標準の扱いへ流さない）', function (): void {
@@ -364,8 +374,11 @@ describe('決済画面', function (): void {
             stripeCreateSession(stripeGateway($http));
             $this->fail('StripeRequestFailed が投げられませんでした');
         } catch (StripeRequestFailed $e) {
+            // SDK の文（返事の本文が入る）は写さず、型の名前だけを載せる。
             expect($e::class)->toBe(StripeRequestFailed::class)
-                ->and($e->getPrevious())->toBeInstanceOf(UnexpectedValueException::class);
+                ->and($e->getPrevious())->toBeNull()
+                ->and($e->getMessage())->toContain('UnexpectedValueException')
+                ->and($e->getMessage())->not->toContain('not json');
         }
     });
 
@@ -631,31 +644,38 @@ describe('Webhook の署名', function (): void {
     });
 });
 
-describe('テストの fake', function (): void {
-    it('コンテナに置くと、呼び出しを記録し、積んだ物を順に返す', function (): void {
-        $fake = FakeStripeGateway::install();
-        $fake->willThrow('createRefund', new StripeTimedOut('打ち切り'));
+describe('ログ', function (): void {
+    it('Stripe が断った例外を記録しても、SDK の文（伏せた鍵の末尾）は出ず、状態・コード・request_id が出る', function (): void {
+        $path = sys_get_temp_dir().'/stripe-gateway-test-'.bin2hex(random_bytes(6)).'.log';
+        config([
+            'logging.channels.stripe_gateway_test' => ['driver' => 'single', 'path' => $path],
+            'logging.default' => 'stripe_gateway_test',
+        ]);
+        $http = stripeRecorder()->respond(401, ['error' => [
+            'type' => 'invalid_request_error',
+            'code' => 'api_key_expired',
+            'message' => 'Invalid API Key provided: rk_test_****_key',
+        ]], ['Request-Id' => 'req_test_log']);
 
-        $gateway = app(StripeGateway::class);
-        $created = stripeCreateSession($gateway);
+        try {
+            stripeCreateSession(stripeGateway($http));
+            $this->fail('StripeRequestFailed が投げられませんでした');
+        } catch (StripeRequestFailed $e) {
+            report($e);
+        }
 
-        expect($gateway)->toBe($fake)
-            ->and($created->url)->toStartWith('https://checkout.stripe.com/');
-        expect(fn () => $gateway->createRefund(42, 'pi_test_1'))->toThrow(StripeTimedOut::class);
-        expect($gateway->createRefund(42, 'pi_test_1')->status)->toBe('pending');
+        try {
+            $log = (string) file_get_contents($path);
+        } finally {
+            @unlink($path);
+        }
 
-        $fake->assertCalled('createCheckoutSession');
-        $fake->assertCalled('createRefund', 2);
-        $fake->assertNotCalled('expireCheckoutSession');
-        expect($fake->calls('createCheckoutSession')[0]['orderId'])->toBe(42);
-    });
-
-    it('Webhook は、fake の秘密の署名で本物と同じ検証を通す', function (): void {
-        $fake = FakeStripeGateway::install();
-        $payload = stripeEventPayload('checkout.session.completed', stripeSessionBody());
-
-        expect($fake->constructWebhookEvent($payload, FakeStripeGateway::signatureFor($payload))->type)->toBe('checkout.session.completed');
-        expect(fn () => $fake->constructWebhookEvent($payload, FakeStripeGateway::signatureFor($payload, time() - 600)))
-            ->toThrow(InvalidWebhookEvent::class);
+        expect($log)->toContain('HTTP 401')
+            ->toContain('req_test_log')
+            ->toContain('api_key_expired')
+            ->not->toContain('Invalid API Key')
+            ->not->toContain('****')
+            ->not->toContain('AuthenticationException')
+            ->not->toContain('[previous exception]');
     });
 });

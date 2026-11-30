@@ -978,7 +978,7 @@ sequenceDiagram
 - PAID にするとき上限を判定しない（D-37）。既に PAID なら同じ受取番号を返す（冪等）【引継・GCS:245-325・AB:551】。
 - 受取番号は `max(receiptNo)+1` をお弁当の日の行のロックの下で振る【引継・GCS:313-314】。
 - 決済代行を呼んでいる間、tx（ロック・接続）を持たない【引継・AB:579】。
-- 冪等キー: 作成は `guest-checkout:<注文 ID>`、返金は注文 ID。打ち切り 10 秒・再試行 1 回・最悪 20.5 秒【引継・`backend/src/apps/bento/stripe-gateway.ts:21-34`】。
+- 冪等キー: 作成は `guest-checkout:<注文 ID>`、返金は注文 ID。打ち切り 10 秒（つなぐのは 5 秒・メールの送り口と同じ）・再試行 1 回・最悪 20.5 秒【引継・`backend/src/apps/bento/stripe-gateway.ts:21-34`】。
 - API の版は別に持たない（config・env に置かない）。入れた stripe-php の版に固定された値（`Stripe\Util\ApiVersion::CURRENT`）を使う。Webhook の口の版も同じ値で作る（M3 の計画 A-11）。
 - 支払い方法は `allowed_payment_method_types`（カード・許したときの PayPay）。API 2026-09-30 の形（`stripe-gateway.ts:86-87` 付近）。SDK の版と合わせる。
 - `metadata` に注文 ID と app の印（例 `app: "hirutasu"`）を入れる。`metadata.tenantId` は持たない【おすすめ（未決）】。`kitchen_id`・`site_id`・`service_date` も入れる（D-36 でバックアップが無いので、DB が消えたときの手がかり・§9-14）【おすすめ（未決）・D-31 から残した】。

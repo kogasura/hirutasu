@@ -23,7 +23,8 @@ use Throwable;
  * - 返す物・投げる物は willReturn / willThrow でメソッドごとに積む（積んだ順に 1 回ずつ使う）。
  *   積んでいなければ、決まった物（作った決済画面は open・返金は pending）を返す。
  * - Webhook は本物と同じ署名の検証を、WEBHOOK_SECRET で通す（signatureFor で見出しを作る）。
- * - 副作用は「呼んだこと」と引数で assert する（assertCalled・calls）。
+ * - 副作用は「呼んだこと」と引数で assert する（assertCalled・calls）。積んだ物を使い切ったかは assertQueueEmpty。
+ * - 本物と同じく、configured=false のとき accountId は止める（isConfigured を見ずに読む誤りを通さない）。
  */
 final class FakeStripeGateway implements StripeGateway
 {
@@ -61,14 +62,14 @@ final class FakeStripeGateway implements StripeGateway
 
     public function willReturn(string $method, object $result): self
     {
-        $this->queued[$method][] = $result;
+        $this->queued[self::gatewayMethod($method)][] = $result;
 
         return $this;
     }
 
     public function willThrow(string $method, Throwable $exception): self
     {
-        $this->queued[$method][] = $exception;
+        $this->queued[self::gatewayMethod($method)][] = $exception;
 
         return $this;
     }
@@ -101,6 +102,16 @@ final class FakeStripeGateway implements StripeGateway
         Assert::assertSame([], $this->calls, 'Stripe を呼ばないはずが、呼んでいます。');
     }
 
+    /**
+     * 積んだ物が全部使われたか（積んだのに呼ばれなかった、を見逃さない）。
+     */
+    public function assertQueueEmpty(): void
+    {
+        $left = array_keys(array_filter($this->queued, static fn (array $items): bool => $items !== []));
+
+        Assert::assertSame([], $left, '積んだ物が使われずに残っています（'.implode('・', $left).'）。');
+    }
+
     public function isConfigured(): bool
     {
         return $this->configured;
@@ -113,6 +124,10 @@ final class FakeStripeGateway implements StripeGateway
 
     public function accountId(): string
     {
+        if (! $this->configured) {
+            throw new LogicException('STRIPE_ACCOUNT_ID が空です。');
+        }
+
         return $this->account;
     }
 
@@ -161,6 +176,18 @@ final class FakeStripeGateway implements StripeGateway
 
         return $this->next(__FUNCTION__, WebhookEvent::class)
             ?? StripePhpGateway::parseWebhookEvent($payload, $signatureHeader, self::WEBHOOK_SECRET);
+    }
+
+    /**
+     * StripeGateway に無い名前（書き間違い）を積もうとしたら止める。黙って既定の物を返さないため。
+     */
+    private static function gatewayMethod(string $method): string
+    {
+        if (! method_exists(StripeGateway::class, $method)) {
+            throw new LogicException("StripeGateway に {$method} はありません。");
+        }
+
+        return $method;
     }
 
     /**

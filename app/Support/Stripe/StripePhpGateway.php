@@ -19,6 +19,7 @@ use DateTimeInterface;
 use Illuminate\Container\Attributes\Config;
 use JsonException;
 use LogicException;
+use ReflectionClass;
 use SensitiveParameter;
 use Stripe\ApiRequestor;
 use Stripe\Exception\ApiConnectionException;
@@ -38,8 +39,10 @@ use Stripe\WebhookSignature;
  * - 打ち切り 10 秒・再試行 1 回（最悪 20.5 秒）。再試行は SDK の CurlClient がする。
  * - API の版は持たず、入れた stripe-php の版に固定された値（Stripe\Util\ApiVersion::CURRENT）を使う（M3 の計画 A-11）。
  * - SDK の例外は外へ出さず、App\Support\Stripe\Exceptions の型にする。
+ * - SDK の例外は previous に付けない（SDK の文に Stripe の返事の文が入る）。HTTP の状態・コード・request_id だけを写す。
  * - テストの鍵のとき、Stripe は返事に Stripe-Notice の見出しを付けることがあり、SDK はそれを E_USER_WARNING で出す。
- *   Laravel は warning を例外にするので、そのままだと通った要求が失敗に見える。呼んでいる間だけ握りつぶす。
+ *   Laravel は warning を例外にするので、そのままだと通った要求が失敗に見える。呼んでいる間、この知らせだけを握りつぶす。
+ *   ほかの warning（mbstring が無い・呼び方の誤りなど）は前のハンドラに渡す（黙って通さない）。
  * - HTTP の client は SDK の全体で 1 つ（ApiRequestor::setHttpClient）。呼ぶたびに、この gateway の物に差し替える。
  */
 final class StripePhpGateway implements StripeGateway
@@ -141,7 +144,7 @@ final class StripePhpGateway implements StripeGateway
         $session = $this->call(
             fn (StripeClient $client): array => $client->checkout->sessions->expire($sessionId)->toArray(),
             static fn (ApiErrorException $e): ?StripeRequestFailed => $e->getHttpStatus() === 400
-                ? new CheckoutExpireRejected('Stripe が決済画面を閉じるのを断りました（'.self::describe($e).'）。', 0, $e)
+                ? new CheckoutExpireRejected('Stripe が決済画面を閉じるのを断りました（'.self::describe($e).'）。', ...self::details($e))
                 : null,
         );
 
@@ -163,7 +166,7 @@ final class StripePhpGateway implements StripeGateway
                 ['idempotency_key' => (string) $orderId],
             )->toArray(),
             static fn (ApiErrorException $e): ?StripeRequestFailed => $e->getStripeCode() === 'charge_already_refunded'
-                ? new AlreadyRefunded('Stripe の返事では、もう返金済みです。', 0, $e)
+                ? new AlreadyRefunded('Stripe の返事では、もう返金済みです。', ...self::details($e))
                 : null,
         );
 
@@ -282,8 +285,8 @@ final class StripePhpGateway implements StripeGateway
 
         $previous = null;
         $previous = set_error_handler(static function (int $level, string $message, string $file = '', int $line = 0) use (&$previous): bool {
-            if ($level === E_USER_WARNING) {
-                return true; // Stripe-Notice（テストの鍵のときの知らせ）。要求は通っている
+            if (self::isStripeNotice($level, $message, $file)) {
+                return true; // テストの鍵のときの知らせ。要求は通っている
             }
 
             if (! is_callable($previous)) {
@@ -297,18 +300,43 @@ final class StripePhpGateway implements StripeGateway
         try {
             return $request($client);
         } catch (ApiConnectionException $e) {
-            throw new StripeTimedOut('Stripe から返事がありません（打ち切り・つながらない）。', 0, $e);
+            throw new StripeTimedOut('Stripe から返事がありません（打ち切り・つながらない）。', ...self::details($e));
         } catch (ApiErrorException $e) {
             $mapped = $mapError !== null ? $mapError($e) : null;
 
             throw $mapped ?? ($e->getHttpStatus() === 409
-                ? new StripeIdempotencyConflict('同じ冪等キーの要求が Stripe でまだ処理中です（409）。', 0, $e)
-                : new StripeRequestFailed('Stripe が要求を断りました（'.self::describe($e).'）。', 0, $e));
+                ? new StripeIdempotencyConflict('同じ冪等キーの要求が Stripe でまだ処理中です（409）。', ...self::details($e))
+                : new StripeRequestFailed('Stripe が要求を断りました（'.self::describe($e).'）。', ...self::details($e)));
         } catch (ExceptionInterface $e) {
-            throw new StripeRequestFailed('Stripe の呼び出しに失敗しました。', 0, $e);
+            // 文は SDK の例外の型の名前だけ（SDK の文には返事の本文が入りうる）。
+            throw new StripeRequestFailed('Stripe の呼び出しに失敗しました（'.(new ReflectionClass($e))->getShortName().'）。');
         } finally {
             restore_error_handler();
         }
+    }
+
+    /**
+     * SDK が Stripe-Notice の見出しを出した warning か。同じファイルの「Options found in $params」（呼び方の誤り）は除く。
+     */
+    private static function isStripeNotice(int $level, string $message, string $file): bool
+    {
+        return $level === E_USER_WARNING
+            && $file === (new ReflectionClass(ApiRequestor::class))->getFileName()
+            && ! str_starts_with($message, 'Options found in $params');
+    }
+
+    /**
+     * 自前の例外に写す、SDK の例外の手がかり（文は写さない）。
+     *
+     * @return array{httpStatus: ?int, stripeCode: ?string, requestId: ?string}
+     */
+    private static function details(ApiErrorException $e): array
+    {
+        return [
+            'httpStatus' => $e->getHttpStatus(),
+            'stripeCode' => $e->getStripeCode(),
+            'requestId' => $e->getRequestId(),
+        ];
     }
 
     /**
