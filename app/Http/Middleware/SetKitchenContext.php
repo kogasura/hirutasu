@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Auth\KitchenLoginVersion;
 use App\Models\KitchenAccount;
 use App\Support\Kitchen\KitchenContext;
 use Closure;
@@ -15,7 +16,8 @@ use Symfony\Component\HttpFoundation\Response;
  * オーナーの組の route で、ログインのアカウントから店の文脈を張る（設計書 §11-1・§11-2 の 1）。
  * auth:kitchen の後、route のモデルの解決（SubstituteBindings）の前に動く（bootstrap/app.php の優先の並び）。
  *
- * アカウントを止めた・消した、または店を消したときは、ログアウトして /kitchen/login へ戻す。
+ * アカウントを止めた・消した、または店を消したとき、ログインの版が今と違うとき（止めた後に戻した・パスワードを決め直した・O-7）は、
+ * ログアウトして /kitchen/login へ戻す。
  * 止められた店（SUSPENDED）は通す（締め切った注文の確認と「届けた」を続けるため・§4-1）。
  * 要求の終わりに文脈を捨てる（同じアプリで次の要求を受けても残さない）。
  * 流す形の返事（CSV など）では、本体の中で店の持ち物を引けない。要るときは先に引いておく。
@@ -29,7 +31,7 @@ final class SetKitchenContext
     {
         $account = Auth::guard('kitchen')->user();
 
-        if (! $account instanceof KitchenAccount || ! self::isActive($account)) {
+        if (! $account instanceof KitchenAccount || ! self::isActive($account) || ! KitchenLoginVersion::holds($request->session(), $account)) {
             Auth::guard('kitchen')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();

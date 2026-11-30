@@ -54,4 +54,5 @@
         </ul>
     @endif
 </section>
+@include('ops.kitchens.partials.control')
 @endsection

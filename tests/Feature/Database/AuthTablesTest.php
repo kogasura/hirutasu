@@ -103,6 +103,7 @@ it('kitchen_accounts の列・索引・外部キーは決めた形', function ()
         'owner_name_enc' => 'text null',
         'owner_phone_enc' => 'text null',
         'remember_token' => 'varchar(100) null',
+        'login_version' => 'int unsigned not null',
         'consent_version' => 'varchar(20) not null',
         'consent_at' => 'datetime(6) not null',
         'disabled_at' => 'datetime(6) null',
