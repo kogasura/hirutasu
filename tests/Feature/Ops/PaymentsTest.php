@@ -6,6 +6,7 @@ use App\Models\KitchenAccount;
 use App\Models\Operator;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
@@ -15,24 +16,38 @@ uses(RefreshDatabase::class);
 */
 
 /** テストの値（形は本物と同じ頭・後ろは目印の字。秘密の検出に当たらないよう下線で区切る）。HTML に出ないことを見る */
-const OPS_PAYMENTS_VALUES = [
-    'services.stripe.secret' => 'rk_test_OpsPayments_secret_marker',
-    'services.stripe.webhook_secret' => 'whsec_OpsPayments_webhook_marker',
-    'services.stripe.account_id' => 'acct_OpsPayments_account_marker',
-];
+const OPS_PAYMENTS_SECRET = 'rk_test_OpsPayments_secret_marker';
+const OPS_PAYMENTS_WEBHOOK = 'whsec_OpsPayments_webhook_marker';
+const OPS_PAYMENTS_ACCOUNT = 'acct_OpsPayments_account_marker';
+const OPS_PAYMENTS_VALUES = [OPS_PAYMENTS_SECRET, OPS_PAYMENTS_WEBHOOK, OPS_PAYMENTS_ACCOUNT];
 
 /**
- * 3 つの env の行（env のキー名 => 「あり」か「なし」）。li の data-env と state の字から読む。
+ * 3 つの env の config を当て、運営者で /ops/payments を開いた HTML を返す。
+ *
+ * @param  array<string, string|null>  $config
+ */
+function opsPaymentsHtml(TestCase $test, array $config): string
+{
+    config($config);
+
+    return (string) $test->actingAs(Operator::factory()->create(), 'operator')
+        ->get('/ops/payments')
+        ->assertOk()
+        ->getContent();
+}
+
+/**
+ * 3 つの env の行（env のキー名 => 「あり」か「なし」）。li の data-env と .state の字から読む。
  *
  * @return array<string, string>
  */
 function opsPaymentsRows(string $html): array
 {
-    preg_match_all('#<li data-env="(\w+)">.*?<span class="state state--\w+">(あり|なし)</span>\s*</li>#s', $html, $matches, PREG_SET_ORDER);
-
+    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
     $rows = [];
-    foreach ($matches as [, $env, $state]) {
-        $rows[$env] = $state;
+
+    foreach ($dom->querySelectorAll('li[data-env]') as $row) {
+        $rows[(string) $row->getAttribute('data-env')] = trim((string) $row->querySelector('.state')?->textContent);
     }
 
     return $rows;
@@ -93,85 +108,47 @@ it('運営者のホームの行き先に「決済の準備」へのリンクが�
         ->assertSee('<a href="'.route('ops.payments.index').'"><span class="grow"><span class="name">決済の準備</span>', false);
 });
 
-it('3 つの env の有無を「あり」「なし」で出し、値も頭の文字も出さない', function (bool $secret, bool $webhook, bool $account): void {
-    $present = [
+it('3 つの env の有無を「あり」「なし」で出し（空の文字は「なし」）、値も頭の文字も出さない', function (?string $secret, ?string $webhook, ?string $account): void {
+    $html = opsPaymentsHtml($this, [
         'services.stripe.secret' => $secret,
         'services.stripe.webhook_secret' => $webhook,
         'services.stripe.account_id' => $account,
-    ];
-
-    foreach ($present as $key => $on) {
-        config([$key => $on ? OPS_PAYMENTS_VALUES[$key] : null]);
-    }
-
-    $html = (string) $this->actingAs(Operator::factory()->create(), 'operator')
-        ->get('/ops/payments')
-        ->assertOk()
-        ->assertSee('<h1>決済の準備</h1>', false)
-        ->getContent();
-
-    expect(opsPaymentsRows($html))->toBe([
-        'STRIPE_SECRET' => $secret ? 'あり' : 'なし',
-        'STRIPE_WEBHOOK_SECRET' => $webhook ? 'あり' : 'なし',
-        'STRIPE_ACCOUNT_ID' => $account ? 'あり' : 'なし',
     ]);
 
-    // 値の全体も、頭の文字（rk_test_・whsec_・acct_）も、後ろの目印の字も出ない
+    $state = fn (?string $value): string => $value === null || $value === '' ? 'なし' : 'あり';
+
+    expect($html)->toContain('<h1>決済の準備</h1>')
+        ->and(opsPaymentsRows($html))->toBe([
+            'STRIPE_SECRET' => $state($secret),
+            'STRIPE_WEBHOOK_SECRET' => $state($webhook),
+            'STRIPE_ACCOUNT_ID' => $state($account),
+        ]);
+
+    // 頭の文字（rk_test_・whsec_・acct_）が出ない（値の全体はこれに含まれる）。後ろの目印の字も出ない
     foreach (OPS_PAYMENTS_VALUES as $value) {
-        [$prefix] = explode('OpsPayments', $value);
-        expect($html)->not->toContain($value)
-            ->and($html)->not->toContain($prefix)
-            ->and($html)->not->toContain('OpsPayments');
+        expect($html)->not->toContain(explode('OpsPayments', $value)[0]);
     }
+
+    expect($html)->not->toContain('OpsPayments');
 })->with([
-    'どれも無い' => [false, false, false],
-    '鍵だけ' => [true, false, false],
-    'Webhook の秘密だけ' => [false, true, false],
-    'アカウントだけ' => [false, false, true],
-    '鍵と Webhook の秘密' => [true, true, false],
-    '鍵とアカウント' => [true, false, true],
-    'Webhook の秘密とアカウント' => [false, true, true],
-    '3 つとも' => [true, true, true],
+    'どれも無い' => [null, null, null],
+    '空の文字（ProductionEnvCheck と同じ扱い）' => ['', '', ''],
+    '鍵だけ' => [OPS_PAYMENTS_SECRET, null, null],
+    'Webhook の秘密だけ' => [null, OPS_PAYMENTS_WEBHOOK, null],
+    'アカウントだけ' => [null, null, OPS_PAYMENTS_ACCOUNT],
+    '鍵と Webhook の秘密' => [OPS_PAYMENTS_SECRET, OPS_PAYMENTS_WEBHOOK, null],
+    '鍵とアカウント' => [OPS_PAYMENTS_SECRET, null, OPS_PAYMENTS_ACCOUNT],
+    'Webhook の秘密とアカウント' => [null, OPS_PAYMENTS_WEBHOOK, OPS_PAYMENTS_ACCOUNT],
+    '3 つとも' => [OPS_PAYMENTS_SECRET, OPS_PAYMENTS_WEBHOOK, OPS_PAYMENTS_ACCOUNT],
 ]);
 
-it('空の文字は「なし」と出す（ProductionEnvCheck と同じ扱い）', function (): void {
-    config([
-        'services.stripe.secret' => '',
-        'services.stripe.webhook_secret' => '',
-        'services.stripe.account_id' => '',
+it('灰色の字が無い（style 属性が無く、有無の字の色は .state--done と .state--alert。灰の値かは ViewRulesTest の (7) が見る）', function (): void {
+    $html = opsPaymentsHtml($this, [
+        'services.stripe.secret' => OPS_PAYMENTS_SECRET,
+        'services.stripe.webhook_secret' => null,
+        'services.stripe.account_id' => null,
     ]);
-
-    $html = (string) $this->actingAs(Operator::factory()->create(), 'operator')
-        ->get('/ops/payments')
-        ->assertOk()
-        ->getContent();
-
-    expect(opsPaymentsRows($html))->toBe([
-        'STRIPE_SECRET' => 'なし',
-        'STRIPE_WEBHOOK_SECRET' => 'なし',
-        'STRIPE_ACCOUNT_ID' => 'なし',
-    ]);
-});
-
-it('灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ）', function (bool $present): void {
-    foreach (OPS_PAYMENTS_VALUES as $key => $value) {
-        config([$key => $present ? $value : null]);
-    }
-
-    $html = (string) $this->actingAs(Operator::factory()->create(), 'operator')
-        ->get('/ops/payments')
-        ->assertOk()
-        ->getContent();
-
-    $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'inherit', 'currentcolor'];
-
-    $colors = opsPaymentsTextColors($html);
 
     expect($html)->not->toMatch('/\sstyle\s*=/i')
-        // 何も見ずに通らないように（有無の字の色は必ず当たる）
-        ->and($colors)->toContain($present ? '.state--done => var(--success)' : '.state--alert => var(--error)');
-
-    foreach ($colors as $color) {
-        expect(in_array(explode(' => ', $color)[1], $allowed, true))->toBeTrue($color);
-    }
-})->with(['あり' => true, 'なし' => false]);
+        ->and(opsPaymentsTextColors($html))->toContain('.state--done => var(--success)', '.state--alert => var(--error)');
+});
