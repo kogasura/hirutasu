@@ -2,11 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\KitchenClosure;
 use App\Models\Scopes\KitchenScope;
+use App\Models\Seller;
+use App\Models\Site;
+use App\Models\SiteQr;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +25,8 @@ uses(TestCase::class, DatabaseTruncation::class);
 | 休業日にする tx のロックの順（M3 の計画 A-5・A-17）。
 | 休業日にするときは、先にその日のお弁当の日の行を FOR UPDATE してから注文を数える。
 | 2 本目（注文を作る側の役）がその日の行を握っている間、1 本目の休業日にする口は 1205 で止まり、休業日の行を書かない。
+| お弁当の日の行が無い日は何もロックしないので、休業日にする tx の途中で、2 本目がその日の最初の注文を作って確定しうる。
+| そのときは、休業日の行を入れた後の数え直しで見つけて、休業日を戻す（1 日なら断る・祝日なら飛ばす）。
 | 今日は JST の 2026-11-10。2027-05 の祝日は 05-03・05-04・05-05。
 */
 
@@ -102,4 +109,76 @@ it('2 本目が祝日のお弁当の日の行を握る間、祝日をまとめ�
         ->toThrow(QueryException::class, '1205 Lock wait timeout exceeded');
 
     expect(closuresWithOrdersLockCount($this->kitchen))->toBe(0);
+});
+
+/**
+ * 1 本目が休業日の行を FOR UPDATE で読んだ直後（数えた後・入れる前）に、2 本目でその日の最初の注文を作って確定する。
+ * 注文を作る側の役（A-1: 日の行を 1 文で作り、PENDING の注文を足す）。
+ */
+function closuresWithOrdersLockOrderDuring(Kitchen $kitchen, string $date): void
+{
+    $site = Site::factory()->create();
+    SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
+    $sellerId = Seller::factory()->create()->id;
+    $second = SecondConnection::open();
+    $done = false;
+
+    DB::listen(function (QueryExecuted $query) use ($second, $kitchen, $date, $site, $sellerId, &$done): void {
+        if ($done || $query->connectionName === SecondConnection::NAME
+            || ! str_contains($query->sql, 'kitchen_closures') || ! str_contains($query->sql, 'for update')) {
+            return;
+        }
+
+        $done = true;
+        $dayId = $second->table('service_days')->insertGetId([
+            'kitchen_id' => $kitchen->id,
+            'service_date' => $date,
+            'cutoff_at' => '2026-12-01 03:00:00.000000',
+            'created_at' => '2026-11-09 00:00:00.000000',
+            'updated_at' => '2026-11-09 00:00:00.000000',
+        ]);
+        $second->table('orders')->insert([
+            'service_day_id' => $dayId,
+            'site_id' => $site->id,
+            'kitchen_id' => $kitchen->id,
+            'status' => 'PENDING',
+            'hold_expires_at' => '2026-11-09 15:40:00.000000',
+            'livemode' => false,
+            'amount' => 1300,
+            'site_name_snapshot' => $site->name,
+            'site_prefecture_snapshot' => $site->prefecture,
+            'site_address_snapshot' => $site->address,
+            'seller_id' => $sellerId,
+            'stripe_account_id' => 'acct_1TestAccount',
+            'access_token_hash' => hash('sha256', 'closures-with-orders-lock-'.$date),
+            'notice_consent_version' => '2026-11-01',
+            'created_at' => '2026-11-09 15:30:00.000000',
+            'updated_at' => '2026-11-09 15:30:00.000000',
+        ]);
+    });
+}
+
+it('お弁当の日の行が無い日に、休業日にする途中で最初の注文が確定したら、1 日を休業日にする口は断り、行も監査も書かない', function (): void {
+    closuresWithOrdersLockOrderDuring($this->kitchen, '2026-12-03');
+
+    $this->post('/kitchen/closures/toggle', ['date' => '2026-12-03', 'closed' => '1'])
+        ->assertSessionHas('notice.text', '12月3日は注文があるので休業日にできません');
+
+    expect(closuresWithOrdersLockCount($this->kitchen))->toBe(0)
+        ->and(AuditLog::query()->where('action', 'kitchen.closure_added')->count())->toBe(0)
+        ->and(DB::table('orders')->where('kitchen_id', $this->kitchen->id)->where('status', 'PENDING')->count())->toBe(1);
+});
+
+it('お弁当の日の行が無い祝日に、入れる途中で最初の注文が確定したら、祝日をまとめて入れる口はその日を飛ばす', function (): void {
+    closuresWithOrdersLockOrderDuring($this->kitchen, '2027-05-05');
+
+    $this->post('/kitchen/closures/holidays', ['month' => '2027-05'])
+        ->assertSessionHas('notice.text', '祝日を 2 日、休業日にしました。注文のある 1 日は休業日にできません');
+
+    $dates = KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->where('kitchen_id', $this->kitchen->id)
+        ->orderBy('date')->get()->map(static fn (KitchenClosure $row): string => $row->date->format('Y-m-d'))->all();
+    $audit = AuditLog::query()->where('action', 'kitchen.closure_holidays_added')->sole();
+
+    expect($dates)->toBe(['2027-05-03', '2027-05-04'])
+        ->and($audit->metadata)->toEqual(['detail' => ['month' => '2027-05', 'count' => 2]]);
 });

@@ -28,7 +28,11 @@ use OutOfRangeException;
  * 休業日は祝日・臨時休業だけを行に持つ。祝日は自動では除かない（H-11）。まとめて休業日にする口を置く。
  * PAID か PENDING の注文がある日は休業日にできない（D-45・M3 の計画 A-17）。外すのはいつでもできる。
  * 休業日にする tx は、先にその日のお弁当の日の行を FOR UPDATE してから注文を数える（ロックの順は service_days → orders・A-5）。
- * お弁当の日の行は最初の注文で作るので、行が無ければ注文も無い。
+ * お弁当の日の行は最初の注文で作るので、tx の始めに行が無ければ、その時点では注文も無い。
+ * ただし行が無い日は何もロックしない（READ COMMITTED はギャップを取らない）ので、その日の最初の注文が同時に入りうる。
+ * そこで、始めに行が無かった日は、休業日の行を入れた後に行を FOR UPDATE して数え直し、注文があれば入れた行を戻す。
+ * 注文を作る側は、日の行を FOR UPDATE した後に休業日を読んで断る（ロックを取らない読みでよい）。両方がそろうと、
+ * 休業日と PAID か PENDING の注文が同じ日に両方確定することはない。
  * 店の文脈の中で呼ぶ。行は文脈の店の物だけを引く（BelongsToKitchen の scope）。
  * 日付は JST の日付（'Y-m-d'）。範囲（今日から MONTHS_AHEAD か月先の月の終わりまで）は、呼ぶ側の FormRequest が確かめる。
  * どの操作も 1 つのトランザクションで、変わったときだけ監査を 1 行書く（押し直しは行も監査も書かない）。
@@ -157,6 +161,11 @@ final class ClosureCalendar
                     return false;
                 }
 
+                // 始めに行が無かった日は、入れた後に数え直す。その間に注文ができていたら tx ごと戻す
+                if ($serviceDays === [] && self::datesWithOrders(self::lockServiceDays([$date])) !== []) {
+                    throw new ClosureRefused($date);
+                }
+
                 $this->write($actor, 'kitchen.closure_added', 'kitchen_closure', $added->id, ['date' => $date]);
 
                 return true;
@@ -195,13 +204,26 @@ final class ClosureCalendar
             $withOrders = self::datesWithOrders($serviceDays);
             $todo = array_diff($dates, $existing);
             $skipped = count(array_intersect($todo, $withOrders));
-            $count = 0;
+            $added = [];
 
             foreach (array_diff($todo, $withOrders) as $date) {
-                if (self::add($date) !== null) {
-                    $count++;
+                $row = self::add($date);
+
+                if ($row !== null) {
+                    $added[$date] = $row;
                 }
             }
+
+            // 始めに行が無かった日は、入れた後に数え直す。その間に注文ができていたら、入れた行を消して飛ばす
+            $late = self::datesWithOrders(self::lockServiceDays(array_values(array_diff(array_keys($added), array_keys($serviceDays)))));
+
+            foreach ($late as $date) {
+                $added[$date]->delete();
+                unset($added[$date]);
+                $skipped++;
+            }
+
+            $count = count($added);
 
             if ($count > 0) {
                 $this->write($actor, 'kitchen.closure_holidays_added', 'kitchen', $actor->kitchen_id, [
@@ -222,6 +244,10 @@ final class ClosureCalendar
      */
     private static function lockServiceDays(array $dates): array
     {
+        if ($dates === []) {
+            return [];
+        }
+
         $ids = [];
 
         foreach (ServiceDay::query()->whereIn('service_date', $dates)->orderBy('service_date')->lockForUpdate()->get() as $day) {

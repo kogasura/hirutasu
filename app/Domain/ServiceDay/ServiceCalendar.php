@@ -17,7 +17,8 @@ use InvalidArgumentException;
  *
  * お弁当の日の行は最初の注文で作るので、行が無くても営業する曜日・休業日・締切から受付中の日を出す。
  * 行がある日は、行の締切と status を正にする（OPEN の日だけ出す）。
- * 行がある日（注文のある日）は、営業する曜日を外しても受付を続ける（D-45・M3 の計画 A-17）。休業日なら出さない。
+ * 行がある日（最初の注文が作られた日）は、営業する曜日を外しても受付を続ける（D-45・M3 の計画 A-17）。休業日なら出さない。
+ * 行は注文が EXPIRED か CANCELED になっても残るので、その日も続ける（PAID か PENDING があるかは見ない）。
  * 祝日は計算で除かない。休業日として登録した日だけを除く（H-11）。
  */
 final class ServiceCalendar
@@ -75,7 +76,7 @@ final class ServiceCalendar
 
             $row = $created[$date] ?? null;
 
-            // 行が無い日は営業する曜日で決める。行がある日は曜日を見ない（注文のある日を続ける）
+            // 行が無い日は営業する曜日で決める。行がある日（最初の注文が作られた日）は曜日を見ない
             if ($row === null && ! $weekdays->has(JstDate::isoWeekdayOf($date))) {
                 continue;
             }
