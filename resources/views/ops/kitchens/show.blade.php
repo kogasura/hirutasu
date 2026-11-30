@@ -42,6 +42,7 @@
         @endforeach
     </ul>
 </section>
+@include('ops.kitchens.partials.compliance')
 
 <section aria-labelledby="kitchen-owner">
     <h2 class="section-label" id="kitchen-owner">オーナーの連絡先</h2>
