@@ -26,16 +26,14 @@ use InvalidArgumentException;
 final class DailyMenuBoard
 {
     /** 今月から先へ開ける月の数 */
-    public const int MONTHS_AHEAD = 12;
-
-    private const array WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+    private const int MONTHS_AHEAD = 12;
 
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
      * 今日（JST）の 'Y-m-d'。
      */
-    public static function today(): string
+    private static function today(): string
     {
         return JstDate::dateOf(CarbonImmutable::now());
     }
@@ -89,11 +87,11 @@ final class DailyMenuBoard
         $today = self::today();
         $days = [];
         foreach (self::datesOf($month) as $date) {
-            $at = CarbonImmutable::parse($date, 'UTC');
+            $at = CarbonImmutable::parse($date, 'UTC')->settings(['locale' => 'ja']);
             $days[] = [
                 'date' => $date,
                 'day' => $at->day,
-                'weekday' => self::WEEKDAYS[$at->dayOfWeek],
+                'weekday' => $at->isoFormat('dd'),
                 'past' => $date < $today,
                 'today' => $date === $today,
             ];

@@ -125,6 +125,21 @@ final class DailyMenuRequest extends FormRequest
     }
 
     /**
+     * 戻り先。送った月がもう開けない（送る間に月が替わったなど）ときは、今月の月表へ戻す。
+     * 直前の URL の月は開けず 404 になり、断りの文が出ないため。
+     */
+    protected function getRedirectUrl(): string
+    {
+        $month = $this->input('month');
+
+        if (! is_string($month) || ! DailyMenuBoard::isOpenMonth($month)) {
+            return route('kitchen.daily');
+        }
+
+        return parent::getRedirectUrl();
+    }
+
+    /**
      * 品名の前後の空白を落とす。
      */
     protected function prepareForValidation(): void

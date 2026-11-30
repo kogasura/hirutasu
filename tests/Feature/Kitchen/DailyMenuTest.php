@@ -10,6 +10,7 @@ use App\Models\KitchenAccount;
 use App\Models\MenuItem;
 use App\Models\Scopes\KitchenScope;
 use Carbon\CarbonImmutable;
+use Dom\Element;
 use Dom\HTMLDocument;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -60,9 +61,22 @@ function dailyTestName(MenuItem $slot, string $date): ?string
     return dailyTestRows()->where('menu_item_id', $slot->id)->where('service_date', $date)->first()?->name;
 }
 
-function dailyTestDom(string $html): HTMLDocument
+/**
+ * URL を開くか、受けた応答を、200 を確かめてから DOM にする。
+ */
+function dailyTestDom(string|TestResponse $page): HTMLDocument
 {
-    return HTMLDocument::createFromString($html, LIBXML_NOERROR);
+    $response = is_string($page) ? test()->get($page) : $page;
+
+    return HTMLDocument::createFromString((string) $response->assertStatus(200)->getContent(), LIBXML_NOERROR);
+}
+
+/**
+ * 月表の、その日 × 枠のます目（入れる欄）。無ければ null。
+ */
+function dailyTestCell(HTMLDocument $dom, string $date, MenuItem $slot): ?Element
+{
+    return $dom->querySelector('input[name="names['.$date.']['.$slot->id.']"]');
 }
 
 /**
@@ -97,15 +111,15 @@ describe('月表', function (): void {
         MenuItem::factory()->create(['kitchen_id' => $this->kitchen->id, 'name' => 'のり弁当']);
         dailyTestSlot($this->kitchen, '消した枠')->delete();
 
-        $response = $this->get('/kitchen/daily')->assertStatus(200);
-        $dom = dailyTestDom((string) $response->getContent());
+        $response = $this->get('/kitchen/daily');
+        $dom = dailyTestDom($response);
 
         $columns = array_map(fn ($node): string => trim((string) $node->textContent), iterator_to_array($dom->querySelectorAll('thead th')));
         expect($columns)->toBe(['日', '日替わり A', '日替わり B'])
             ->and($dom->querySelectorAll('tbody tr')->length)->toBe(31)
-            ->and($dom->querySelector('input[name="names[2026-12-15]['.$this->slotA->id.']"]')?->getAttribute('value'))->toBe('唐揚げ弁当')
-            ->and($dom->querySelector('input[name="names[2026-12-15]['.$this->slotB->id.']"]')?->getAttribute('value'))->toBe('焼き鮭弁当')
-            ->and($dom->querySelector('input[name="names[2026-12-16]['.$this->slotA->id.']"]')?->getAttribute('value'))->toBe('')
+            ->and(dailyTestCell($dom, '2026-12-15', $this->slotA)?->getAttribute('value'))->toBe('唐揚げ弁当')
+            ->and(dailyTestCell($dom, '2026-12-15', $this->slotB)?->getAttribute('value'))->toBe('焼き鮭弁当')
+            ->and(dailyTestCell($dom, '2026-12-16', $this->slotA)?->getAttribute('value'))->toBe('')
             ->and($dom->querySelector('input[name="month"]')?->getAttribute('value'))->toBe('2026-12')
             ->and($dom->querySelector('form[action="'.route('kitchen.daily.update').'"] input[name="_method"]')?->getAttribute('value'))->toBe('PUT');
 
@@ -118,35 +132,35 @@ describe('月表', function (): void {
     it('今日より前の日は字だけで出し、今日からは入れられる', function (): void {
         dailyTestRow($this->slotA, '2026-12-09', '昨日の弁当');
 
-        $response = $this->get('/kitchen/daily')->assertStatus(200);
-        $dom = dailyTestDom((string) $response->getContent());
+        $response = $this->get('/kitchen/daily');
+        $dom = dailyTestDom($response);
 
-        expect($dom->querySelector('input[name="names[2026-12-09]['.$this->slotA->id.']"]'))->toBeNull()
-            ->and($dom->querySelector('input[name="names[2026-12-01]['.$this->slotA->id.']"]'))->toBeNull()
-            ->and($dom->querySelector('input[name="names[2026-12-10]['.$this->slotA->id.']"]'))->not->toBeNull();
+        expect(dailyTestCell($dom, '2026-12-09', $this->slotA))->toBeNull()
+            ->and(dailyTestCell($dom, '2026-12-01', $this->slotA))->toBeNull()
+            ->and(dailyTestCell($dom, '2026-12-10', $this->slotA))->not->toBeNull();
         $response->assertSee('昨日の弁当');
     });
 
     it('今月は前の月への口が無く、次の月への口がある', function (): void {
-        $dom = dailyTestDom((string) $this->get('/kitchen/daily')->assertStatus(200)->getContent());
+        $dom = dailyTestDom('/kitchen/daily');
 
         expect($dom->querySelector('a[href="'.route('kitchen.daily', ['month' => '2027-01']).'"]'))->not->toBeNull()
             ->and($dom->querySelector('a[href="'.route('kitchen.daily', ['month' => '2026-11']).'"]'))->toBeNull();
     });
 
     it('12 か月先の月は開けて、そこから先への口は無い', function (): void {
-        $response = $this->get('/kitchen/daily?month=2027-12')->assertStatus(200);
-        $dom = dailyTestDom((string) $response->getContent());
+        $response = $this->get('/kitchen/daily?month=2027-12');
+        $dom = dailyTestDom($response);
 
         $response->assertSee('2027年12月');
         expect($dom->querySelector('a[href="'.route('kitchen.daily', ['month' => '2027-11']).'"]'))->not->toBeNull()
             ->and($dom->querySelector('a[href="'.route('kitchen.daily', ['month' => '2028-01']).'"]'))->toBeNull()
             // 先の月は、1 日から入れられる
-            ->and($dom->querySelector('input[name="names[2027-12-01]['.$this->slotA->id.']"]'))->not->toBeNull();
+            ->and(dailyTestCell($dom, '2027-12-01', $this->slotA))->not->toBeNull();
     });
 
     it('2 月は日の数だけ行を出す', function (): void {
-        $dom = dailyTestDom((string) $this->get('/kitchen/daily?month=2027-02')->assertStatus(200)->getContent());
+        $dom = dailyTestDom('/kitchen/daily?month=2027-02');
 
         expect($dom->querySelectorAll('tbody tr')->length)->toBe(28);
     });
@@ -155,18 +169,18 @@ describe('月表', function (): void {
         // UTC 2026-11-30 16:00 = JST 2026-12-01 01:00
         $this->travelTo(CarbonImmutable::parse('2026-11-30 16:00:00', 'UTC'));
 
-        $dom = dailyTestDom((string) $this->get('/kitchen/daily')->assertStatus(200)->getContent());
+        $dom = dailyTestDom('/kitchen/daily');
 
         expect($dom->querySelector('input[name="month"]')?->getAttribute('value'))->toBe('2026-12')
-            ->and($dom->querySelector('input[name="names[2026-12-01]['.$this->slotA->id.']"]'))->not->toBeNull();
+            ->and(dailyTestCell($dom, '2026-12-01', $this->slotA))->not->toBeNull();
         $this->get('/kitchen/daily?month=2026-11')->assertStatus(404);
     });
 
     it('枠が無いときは、メニューで枠を作る口だけを出す', function (): void {
         MenuItem::query()->withoutGlobalScope(KitchenScope::class)->whereKey([$this->slotA->id, $this->slotB->id])->get()->each->delete();
 
-        $response = $this->get('/kitchen/daily')->assertStatus(200);
-        $dom = dailyTestDom((string) $response->getContent());
+        $response = $this->get('/kitchen/daily');
+        $dom = dailyTestDom($response);
 
         $response->assertSee('メニューで日替わりの枠を作る');
         expect($dom->querySelector('table'))->toBeNull()
@@ -203,7 +217,7 @@ describe('月表', function (): void {
     });
 
     it('メニューの一覧から日替わりへ行ける', function (): void {
-        $dom = dailyTestDom((string) $this->get('/kitchen/menu')->assertStatus(200)->getContent());
+        $dom = dailyTestDom('/kitchen/menu');
 
         expect($dom->querySelector('a[href="'.route('kitchen.daily').'"]'))->not->toBeNull();
     });
@@ -236,14 +250,8 @@ describe('保存', function (): void {
             // 品名は書かない
             ->and($log->metadata)->toBe(['detail' => ['month' => '2026-12', 'changed' => 3]]);
 
-        $dom = dailyTestDom((string) $this->get(route('kitchen.daily', ['month' => '2026-12']))->getContent());
-        expect($dom->querySelector('input[name="names[2026-12-15]['.$this->slotA->id.']"]')?->getAttribute('value'))->toBe('生姜焼き弁当');
-    });
-
-    it('今日の品名は保存できる', function (): void {
-        dailyTestSave(['2026-12-10' => [$this->slotA->id => '今日の弁当']])->assertSessionHasNoErrors();
-
-        expect(dailyTestName($this->slotA, '2026-12-10'))->toBe('今日の弁当');
+        $dom = dailyTestDom(route('kitchen.daily', ['month' => '2026-12']));
+        expect(dailyTestCell($dom, '2026-12-15', $this->slotA)?->getAttribute('value'))->toBe('生姜焼き弁当');
     });
 
     it('先の月にも保存できる', function (): void {
@@ -311,11 +319,11 @@ describe('保存', function (): void {
     it('今日より前の日を混ぜても、今日からの日だけを書く', function (): void {
         dailyTestSave([
             '2026-12-09' => [$this->slotA->id => '昨日の弁当'],
-            '2026-12-11' => [$this->slotA->id => '明日の弁当'],
+            '2026-12-10' => [$this->slotA->id => '今日の弁当'],
         ])->assertSessionHasNoErrors();
 
         expect(dailyTestName($this->slotA, '2026-12-09'))->toBeNull()
-            ->and(dailyTestName($this->slotA, '2026-12-11'))->toBe('明日の弁当')
+            ->and(dailyTestName($this->slotA, '2026-12-10'))->toBe('今日の弁当')
             ->and(AuditLog::query()->sole()->metadata)->toBe(['detail' => ['month' => '2026-12', 'changed' => 1]]);
     });
 
@@ -334,7 +342,7 @@ describe('枠に使えない品目', function (): void {
             'plain' => MenuItem::factory()->create(['kitchen_id' => $this->kitchen->id])->id,
             'other' => dailyTestSlot($this->otherKitchen, 'よその日替わり')->id,
             'deleted' => tap(dailyTestSlot($this->kitchen, '消した枠'))->delete()->id,
-            'missing' => 999999,
+            'missing' => (int) MenuItem::query()->withoutGlobalScope(KitchenScope::class)->max('id') + 1000,
         };
         dailyTestRow($this->slotA, '2026-12-15', '唐揚げ弁当');
 
@@ -385,10 +393,9 @@ describe('入力の断り', function (): void {
         // 戻った月表は、入れた字とそのます目の文を出す。
         // assertSessionHasErrors の後はテストの session の errors が読めなくなるので、送り直してから開く
         dailyTestSave($input);
-        $response = $this->get(route('kitchen.daily', ['month' => '2026-12']))->assertStatus(200);
-        $dom = dailyTestDom((string) $response->getContent());
-        $cell = $dom->querySelector('input[name="names[2026-12-15]['.$this->slotA->id.']"]');
-        expect($dom->querySelector('input[name="names[2026-12-16]['.$this->slotA->id.']"]')?->getAttribute('value'))->toBe('焼き鮭弁当')
+        $dom = dailyTestDom(route('kitchen.daily', ['month' => '2026-12']));
+        $cell = dailyTestCell($dom, '2026-12-15', $this->slotA);
+        expect(dailyTestCell($dom, '2026-12-16', $this->slotA)?->getAttribute('value'))->toBe('焼き鮭弁当')
             ->and($cell?->getAttribute('aria-invalid'))->toBe('true')
             ->and(trim((string) $dom->getElementById((string) $cell?->getAttribute('aria-describedby'))?->textContent))->toBe('＊'.$message);
     })->with([
@@ -405,41 +412,22 @@ describe('入力の断り', function (): void {
         expect(dailyTestName($this->slotA, '2026-12-15'))->toBe(str_repeat('あ', 50));
     });
 
-    it('品名が字でなければ断る', function (): void {
-        dailyTestSave(['2026-12-15' => [$this->slotA->id => ['唐揚げ弁当']]])
-            ->assertSessionHasErrors('names.2026-12-15.'.$this->slotA->id);
-
-        expect(dailyTestRows()->count())->toBe(0);
-    });
-
-    it('その月の日でない鍵は断る', function (string $date): void {
-        dailyTestSave([$date => [$this->slotA->id => '唐揚げ弁当']])
-            ->assertSessionHasErrors(['names' => 'その月の日だけを入れてください']);
+    // 閉包は beforeEach の後に呼ばれ、$this の枠が使える
+    it('入力の形が違えば断り、何も書かない', function (array $names, string $key, ?string $message): void {
+        dailyTestSave($names)->assertSessionHasErrors($message === null ? $key : [$key => $message]);
 
         expect(dailyTestRows()->count())->toBe(0);
     })->with([
-        '次の月の日' => ['2027-01-01'],
-        '無い日' => ['2026-12-32'],
-        '形の違う日' => ['2026-12-1'],
-        '字' => ['abc'],
+        '品名が字でない' => [fn () => ['2026-12-15' => [$this->slotA->id => ['唐揚げ弁当']]], fn () => 'names.2026-12-15.'.$this->slotA->id, null],
+        '日ごとの品名が配列でない' => [['2026-12-15' => '唐揚げ弁当'], 'names.2026-12-15', null],
+        '日が次の月' => [fn () => ['2027-01-01' => [$this->slotA->id => '唐揚げ弁当']], 'names', 'その月の日だけを入れてください'],
+        '日が無い日' => [fn () => ['2026-12-32' => [$this->slotA->id => '唐揚げ弁当']], 'names', 'その月の日だけを入れてください'],
+        '日の形が違う' => [fn () => ['2026-12-1' => [$this->slotA->id => '唐揚げ弁当']], 'names', 'その月の日だけを入れてください'],
+        '日が字' => [fn () => ['abc' => [$this->slotA->id => '唐揚げ弁当']], 'names', 'その月の日だけを入れてください'],
+        '枠が字' => [['2026-12-15' => ['a' => '唐揚げ弁当']], 'names', '日替わりの枠を選び直してください'],
+        '枠が 0' => [['2026-12-15' => ['0' => '唐揚げ弁当']], 'names', '日替わりの枠を選び直してください'],
+        '枠の頭に 0' => [['2026-12-15' => ['01' => '唐揚げ弁当']], 'names', '日替わりの枠を選び直してください'],
     ]);
-
-    it('枠の鍵が正の整数でなければ断る', function (string $slot): void {
-        dailyTestSave(['2026-12-15' => [$slot => '唐揚げ弁当']])
-            ->assertSessionHasErrors(['names' => '日替わりの枠を選び直してください']);
-
-        expect(dailyTestRows()->count())->toBe(0);
-    })->with([
-        '字' => ['a'],
-        '0' => ['0'],
-        '頭に 0' => ['01'],
-    ]);
-
-    it('日ごとの品名が配列でなければ断る', function (): void {
-        dailyTestSave(['2026-12-15' => '唐揚げ弁当'])->assertSessionHasErrors('names.2026-12-15');
-
-        expect(dailyTestRows()->count())->toBe(0);
-    });
 
     it('形の違う月と開けない月は断り、何も書かない', function (mixed $month): void {
         test()->from(route('kitchen.daily'))
@@ -457,6 +445,25 @@ describe('入力の断り', function (): void {
         '前の月' => ['2026-11'],
         '13 か月先' => ['2028-01'],
     ]);
+
+    it('開いた後に月が替わってから送ると、今月の月表へ戻して断りを出す', function (): void {
+        // JST 2026-12-31 23:50 に 12 月を開く
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 14:50:00', 'UTC'));
+        dailyTestDom('/kitchen/daily?month=2026-12');
+
+        // JST 2027-01-01 00:05 に送る。12 月はもう開けない
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 15:05:00', 'UTC'));
+        $response = test()->from('/kitchen/daily?month=2026-12')
+            ->put(route('kitchen.daily.update'), ['month' => '2026-12', 'names' => ['2026-12-31' => [$this->slotA->id => '唐揚げ弁当']]])
+            ->assertRedirect(route('kitchen.daily'));
+
+        $dom = dailyTestDom((string) $response->headers->get('Location'));
+
+        expect(trim((string) $dom->querySelector('p.error[role="alert"]')?->textContent))->toBe('＊月を選び直してください')
+            ->and($dom->querySelector('input[name="month"]')?->getAttribute('value'))->toBe('2027-01')
+            ->and(dailyTestRows()->count())->toBe(0)
+            ->and(AuditLog::query()->count())->toBe(0);
+    });
 
     it('店の id を送っても、文脈の店の枠にしか書かない', function (): void {
         dailyTestSave(['2026-12-15' => [$this->slotA->id => '唐揚げ弁当']], '2026-12', ['kitchen_id' => (string) $this->otherKitchen->id])
