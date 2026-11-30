@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
+use App\Models\KitchenAccount;
+use App\Models\Operator;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
@@ -23,7 +25,7 @@ uses(RefreshDatabase::class);
 | 注文者の入口（G-01・/g/{token}・設計書 §11-1・§13-2・M3 の計画 PR-7a）を HTTP で確かめる。ログインしない。
 | 開ける QR の枠（試験中の帯・現場名・店・販売と調理の行・表記とプライバシー）・
 | 一律 404 の 5 つ（知らないトークン・止めた QR・止めた現場・掲載中でない店・売り手の版が無い）が同じ本文・
-| レート制限（IP → QR のトークン・表を引く前）・灰色の字が無いことを見る。
+| レート制限（IP かログインした人 → QR のトークン・表を引く前）・灰色の字が無いことを見る。
 */
 
 /**
@@ -151,7 +153,7 @@ describe('開ける QR', function (): void {
 describe('一律 404', function (): void {
     it('知らないトークン・止めた QR・止めた現場・掲載中でない店・売り手の版が無いは、どれも同じ本文の 404', function (Closure $break, string $seller = 'current'): void {
         $seed = guestEntrySeed($seller);
-        // 知らないトークン（形は合う）の 404 の本文
+        // 知らないトークン（形は合う）の 404 の本文。知らないトークンが 404 になることは、ここで全部の行で見る
         $expected = (string) guestEntryGet(Tokens::generate())->assertNotFound()->getContent();
 
         $token = $break($seed);
@@ -161,7 +163,6 @@ describe('一律 404', function (): void {
             ->and((string) $response->getContent())->not->toContain('福島 庁舎改修現場')
             ->not->toContain('おんたけ弁当');
     })->with([
-        '知らないトークン' => [fn (array $seed): string => Tokens::generate()],
         '形の違うトークン（31 字）' => [fn (array $seed): string => substr($seed['token'], 0, 31)],
         '形の違うトークン（33 字）' => [fn (array $seed): string => $seed['token'].'A'],
         '止めた QR' => [function (array $seed): string {
@@ -198,7 +199,7 @@ describe('一律 404', function (): void {
         '売り手の版が先の日から' => [fn (array $seed): string => $seed['token'], 'future'],
     ]);
 
-    it('ほかの店の QR のトークンを 1 字替えても、別の QR に届かない', function (): void {
+    it('トークンを 1 字替えるか大文字と小文字を替えると 404（完全に一致したときだけ開く）', function (): void {
         $seed = guestEntrySeed();
         $last = $seed['token'][31];
 
@@ -234,6 +235,23 @@ describe('レート制限', function (): void {
         // 別の IP は止まらない
         guestEntryGet(Tokens::generate(), '198.51.100.7')->assertNotFound();
     });
+
+    it('ログインした要求でも、でたらめなトークンは止まる（anon_ip の代わりに user で数える）', function (string $guard): void {
+        config(['hirutasu.rate_limits.guest_qr' => 100, 'hirutasu.rate_limits.anon_ip' => 100, 'hirutasu.rate_limits.user' => 3]);
+        $seed = guestEntrySeed();
+        $user = $guard === 'kitchen'
+            ? KitchenAccount::factory()->create(['kitchen_id' => $seed['kitchen']->id])
+            : Operator::factory()->create();
+        test()->actingAs($user, $guard);
+
+        for ($i = 0; $i < 3; $i++) {
+            guestEntryGet(Tokens::generate())->assertNotFound();
+        }
+
+        guestEntryGet(Tokens::generate())->assertStatus(429);
+        // 同じ人なら IP を替えても止まる（IP でなく人で数える）
+        guestEntryGet(Tokens::generate(), '198.51.100.7')->assertStatus(429);
+    })->with(['オーナー' => 'kitchen', '運営者' => 'operator']);
 
     it('IP を先に数える。1 つの IP で止まった要求は QR の数えを使わない', function (): void {
         config(['hirutasu.rate_limits.guest_qr' => 4, 'hirutasu.rate_limits.anon_ip' => 2]);
@@ -277,10 +295,10 @@ describe('レート制限', function (): void {
         expect($tables())->toBe([]);
     });
 
-    it('/g/{token} は anon_ip を先に、guest_qr を後に付ける', function (): void {
+    it('/g/{token} は anon_ip・user を先に、guest_qr を後に付ける', function (): void {
         $route = Route::getRoutes()->getByName('public.guest.menu');
 
-        expect($route?->gatherMiddleware())->toBe(['web', 'throttle:anon_ip', 'throttle:guest_qr']);
+        expect($route?->gatherMiddleware())->toBe(['web', 'throttle:anon_ip', 'throttle:user', 'throttle:guest_qr']);
     });
 });
 
