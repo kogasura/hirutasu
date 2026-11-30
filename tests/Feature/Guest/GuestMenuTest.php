@@ -520,7 +520,8 @@ describe('申込みの内容と承諾の文', function (): void {
         $response->assertSee('<template x-for="order in orders">', false)
             ->assertSee('<li x-data="recentOrder">', false);
 
-        expect(guestMenuAttributes($dom, 'main [x-data]', 'x-data'))->toBe(['orderForm', 'orderItem', 'orderLine', 'recentOrders'])
+        // 「決済へ」の form は x-action-form（actionForm・M3 の計画 PR-8）
+        expect(guestMenuAttributes($dom, 'main [x-data]', 'x-data'))->toBe(['orderForm', 'orderItem', 'orderLine', 'actionForm', 'recentOrders'])
             // 直近の注文は JS が読めるまで隠す（JS が無ければ出す物が無い）
             ->and(guestMenuAttributes($dom, 'section[x-data="recentOrders"]', 'hidden'))->toBe([''])
             ->and(guestMenuAttributes($dom, 'section[x-data="recentOrders"]', 'data-order-url'))->toBe([url('/g/order')]);

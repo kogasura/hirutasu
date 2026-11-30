@@ -1,0 +1,51 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Order;
+
+use DateTimeImmutable;
+use DomainException;
+
+/**
+ * 注文を作らなかったときの例外（OrderPlacement・M3 の計画 PR-8）。どの理由でも、お金は動いていない。
+ * reason は下の定数のどれか。ENDED のときだけ orderingEndsAt（その日の受付終了・UTC）を持つ。
+ */
+final class OrderRefused extends DomainException
+{
+    /** Stripe の 3 つの env がそろっていない（M3 の計画 A-10。一律の「ただいま受け付けていません」） */
+    public const string UNAVAILABLE = 'unavailable';
+
+    /** その日の受付が終わった（受付終了＝締切の 15 分前を過ぎた・締めた） */
+    public const string ENDED = 'ended';
+
+    /** 受付中の日でない（営業しない日・休業日・今日より前・5 件より先） */
+    public const string NOT_ACCEPTING = 'not_accepting';
+
+    /** 選んだ品目に、その店のその日に頼めない物がある（休みにした・消した・別の店・日替わりの品名が無い） */
+    public const string MENU_CHANGED = 'menu_changed';
+
+    /** QR・現場・店・売り手の版が、もう有効でない（呼ぶ側は一律 404） */
+    public const string GONE = 'gone';
+
+    /** 決済画面を作れなかった（注文は EXPIRED にした） */
+    public const string CHECKOUT_FAILED = 'checkout_failed';
+
+    private function __construct(
+        public readonly string $reason,
+        public readonly string $serviceDate,
+        public readonly ?DateTimeImmutable $orderingEndsAt = null,
+    ) {
+        parent::__construct("注文を作りませんでした（{$reason}）。");
+    }
+
+    public static function because(string $reason, string $serviceDate): self
+    {
+        return new self($reason, $serviceDate);
+    }
+
+    public static function ended(string $serviceDate, DateTimeImmutable $orderingEndsAt): self
+    {
+        return new self(self::ENDED, $serviceDate, $orderingEndsAt);
+    }
+}

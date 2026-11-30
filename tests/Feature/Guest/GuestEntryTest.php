@@ -317,7 +317,8 @@ describe('画面の決まり', function (): void {
 
         $html = (string) guestEntryGet($seed['token'])->assertOk()->getContent();
 
-        $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'var(--kakegami-ink)', 'inherit', 'currentcolor'];
+        // --gray-900 は字の色（#1a1a1a・灰ではない）。「決済へ」の塗りのボタンの押せない形が使う
+        $allowed = ['var(--gray-900)', 'var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'var(--kakegami-ink)', 'inherit', 'currentcolor'];
 
         $colors = guestEntryTextColors($html);
 

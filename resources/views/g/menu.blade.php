@@ -5,7 +5,11 @@
   受付中の日が無いとき・品目のある日が無いときは、空の画面（m6）。品目の無い日を ?date= で直に開いたときは、その日の空の画面。下に直近の注文（端末の localStorage・JS があるときだけ）と、表記とプライバシー。
   数量・合計・申込みの内容は public/js/app.js の orderForm・orderItem・orderLine が端末の中で計算する。
   JS が無ければ合計は 0 のまま。数は打って送れる（送るのはサーバーが確かめる）。
-  「決済へ」の form と、受付終了の後に押した知らせ（m4）・数の誤り（m5）は M3 の計画 PR-8 で足す。
+  「決済へ」（M3 の計画 PR-8）: form は申込みの内容の下の 1 つ（id=g-order）。数の欄は form 属性でその form に入れる。
+  送る先は今の URL（action=""・トークンを画面に書かない）。押した瞬間に「送っています」にする（x-action-form・見本 m3）。
+  送るのは日付（service_date）・全部の品目の数（qty[品目の id]・0 は選んでいない）・承諾の文の版（consent_version）。
+  作れなかったときはメニューへ戻り、上に理由を出す（session の orderRefused・見本 m4）。
+  数の誤り（JS が無い端末で 120 など）は、打った数を残してその品目の下に出す（見本 m5）。数の誤りのほかは「決済へ」の上に出す。
   日のリンクは同じパスへの ?date=… だけ（トークンを画面に書かない）。
   <meta> の noindex は layouts.app が、X-Robots-Tag: noindex は MenuController が付ける（§9-10）。
 --}}
@@ -23,6 +27,9 @@
         <p class="g-maker">調理・お届け：{{ $kitchen->name }}</p>
     </header>
     <main class="content">
+        @if (is_string(session('orderRefused')))
+            <div class="notice notice--alert" role="alert"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span class="grow">{{ session('orderRefused') }}</span></div>
+        @endif
         @if ($menu['day'] === null)
             <div class="g-empty">
                 <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
@@ -53,6 +60,8 @@
                 <div class="g-submit" x-data="orderForm">
                     <ul class="list g-items">
                         @foreach ($menu['items'] as $item)
+                            @php($typed = old('qty.'.$item['id']))
+                            @php($qtyError = $errors->first('qty.'.$item['id']))
                             <li x-data="orderItem" data-item-id="{{ $item['id'] }}" data-price="{{ $item['price'] }}" x-bind:class="rowClass">
                                 @if ($item['photoUrl'] !== null)
                                     <img class="photo photo--md" src="{{ $item['photoUrl'] }}" alt="" loading="lazy">
@@ -64,10 +73,13 @@
                                     <span class="g-price"><span class="num">{{ number_format($item['price']) }}</span> 円</span>
                                     <div class="g-qty" role="group" aria-labelledby="g-item-{{ $item['id'] }}">
                                         <button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true" x-on:click="decrease" x-bind:aria-disabled="minusOff"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button>
-                                        <input class="g-qty-in" type="number" name="qty[{{ $item['id'] }}]" inputmode="numeric" min="0" max="99" value="0" aria-label="数" x-bind:value="countText" x-on:input="typed">
+                                        <input class="g-qty-in" type="number" name="qty[{{ $item['id'] }}]" form="g-order" inputmode="numeric" min="0" max="99" value="{{ is_string($typed) && $typed !== '' ? $typed : '0' }}" aria-label="数" @if ($qtyError !== '') aria-invalid="true" aria-describedby="g-item-{{ $item['id'] }}-err" @endif x-bind:value="countText" x-on:input="typed">
                                         <button class="g-qty-btn" type="button" aria-label="1 つ増やす" x-on:click="increase" x-bind:aria-disabled="plusOff"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
                                         <span class="g-unit">食</span>
                                     </div>
+                                    @if ($qtyError !== '')
+                                        <p class="error" id="g-item-{{ $item['id'] }}-err">＊{{ $qtyError }}</p>
+                                    @endif
                                 </div>
                             </li>
                         @endforeach
@@ -91,6 +103,14 @@
                         <p class="g-seller">販売：{{ $seller->trade_name }}／調理・お届け：{{ $kitchen->name }}</p>
                     </section>
                     <p class="g-consent">ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）</p>
+                    @php($orderError = $errors->first('qty') ?: $errors->first('service_date') ?: $errors->first('consent_version'))
+                    <x-action-form id="g-order" action="" submit="決済へ">
+                        <input type="hidden" name="service_date" value="{{ $day['date'] }}">
+                        <input type="hidden" name="consent_version" value="{{ config('hirutasu.consent.guest_notice_version') }}">
+                        @if ($orderError !== '')
+                            <p class="error" role="alert">＊{{ $orderError }}</p>
+                        @endif
+                    </x-action-form>
                 </div>
             @endif
         @endif
