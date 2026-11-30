@@ -132,10 +132,12 @@ it('service_days は無い店を指せず、お弁当の日のある店は消せ
 /*
 | ここから下は DDL を流す。DDL がトランザクションを確定させると、RefreshDatabase は次のテストの前に migrate:fresh を流し直す。
 | finally の up は、同じテストの中で後の検査を続けるための物。
+| orders が service_days(id, kitchen_id) を指すので、先に注文の表を外し、最後に戻す。
 */
 
 it('migration は 2 回流しても落ちない', function (): void {
     try {
+        SchemaAssertions::dropOrderTables();
         SchemaAssertions::loadMigration(SERVICE_DAYS_MIGRATION)->down();
         expect(Schema::hasTable('service_days'))->toBeFalse();
 
@@ -147,6 +149,7 @@ it('migration は 2 回流しても落ちない', function (): void {
         expect(SchemaAssertions::snapshot('service_days'))->toBe($before);
     } finally {
         SchemaAssertions::loadMigration(SERVICE_DAYS_MIGRATION)->up();
+        SchemaAssertions::restoreOrderTables();
     }
 });
 
@@ -154,6 +157,7 @@ it('migration は、途中で落ちて索引・外部キー・CHECK が無い表
     $before = SchemaAssertions::snapshot('service_days');
 
     try {
+        SchemaAssertions::dropOrderTables();
         DB::statement('ALTER TABLE service_days DROP CONSTRAINT service_days_status_check');
 
         // 外部キーが使う索引は、外部キーを先に外す
@@ -174,5 +178,6 @@ it('migration は、途中で落ちて索引・外部キー・CHECK が無い表
         expect(SchemaAssertions::snapshot('service_days'))->toBe($before);
     } finally {
         SchemaAssertions::loadMigration(SERVICE_DAYS_MIGRATION)->up();
+        SchemaAssertions::restoreOrderTables();
     }
 });

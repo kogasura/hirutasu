@@ -18,6 +18,11 @@
         <testsuite name="PHPStan">
             <directory>tests/PHPStan</directory>
         </testsuite>
+        <!-- 2 本の接続で行のロックを試す（設計書 §14-4）。行を確定させるので、各ファイルが DatabaseTruncation で片付ける。
+             ほかの組の後に走らせる（確定した行を、RefreshDatabase の組に残さない） -->
+        <testsuite name="Concurrency">
+            <directory>tests/Concurrency</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>

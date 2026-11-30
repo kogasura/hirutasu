@@ -29,6 +29,14 @@ final class SchemaAssertions
     ];
 
     /**
+     * 注文の表の migration（ファイル => 表）。流す順に並べる。order_lines が orders を指すので、消すときは逆の順。
+     */
+    public const array ORDER_MIGRATIONS = [
+        '2026_12_06_000002_create_orders_table.php' => 'orders',
+        '2026_12_06_000003_create_order_lines_table.php' => 'order_lines',
+    ];
+
+    /**
      * 前の版のコードが kitchens に書く列だけの行。
      */
     public const array KITCHEN_PREVIOUS_ROW = [
@@ -46,6 +54,27 @@ final class SchemaAssertions
         assert($migration instanceof Migration);
 
         return $migration;
+    }
+
+    /**
+     * 注文の表を外す（後の物から）。注文の表は service_days・site_qrs・sellers・menu_items を指すので、
+     * 相手の表を消す試験と、外部キーが使う相手の索引を外す試験は、先にこれを呼ぶ。
+     */
+    public static function dropOrderTables(): void
+    {
+        foreach (array_reverse(array_keys(self::ORDER_MIGRATIONS)) as $file) {
+            self::loadMigration($file)->down();
+        }
+    }
+
+    /**
+     * 注文の表を戻す（相手の表を戻した後に呼ぶ。up は何度流しても落ちない）。
+     */
+    public static function restoreOrderTables(): void
+    {
+        foreach (array_keys(self::ORDER_MIGRATIONS) as $file) {
+            self::loadMigration($file)->up();
+        }
     }
 
     /**
