@@ -12,9 +12,12 @@ use App\Models\Operator;
 use App\Models\Site;
 use App\Models\SiteQr;
 use App\Support\Crypto\Tokens;
+use App\Support\Qr\QrSvg;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -148,6 +151,33 @@ describe('出す', function (): void {
 
         // URL を session に置かない
         expect(json_encode(session()->all()))->not->toContain((string) $token);
+    });
+
+    it('札に QR の svg をインラインで埋め、URL は監査にもログにも出さない', function (): void {
+        $logged = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
+            $logged[] = $event->message.' '.json_encode($event->context);
+        });
+
+        $response = siteQrIssue($this->site, $this->kitchen->id)
+            ->assertOk()
+            // QR を載せた返事も残させない
+            ->assertHeader('Cache-Control', 'no-store, private');
+
+        $html = (string) $response->getContent();
+        $token = (string) siteQrTokenFrom($response);
+        $url = 'https://hirutasu.example.test/g/'.$token;
+
+        // 札の中に、その URL から作った svg がそのまま入る（img や外のファイルにしない）
+        expect($token)->not->toBe('')
+            ->and($html)->toMatch('#<article class="qr-card"[^>]*>.*<div class="qr-card__qr" role="img" aria-label="注文の QR"><svg .*</svg></div>.*</article>#s')
+            ->and($html)->toContain(QrSvg::render($url))
+            // 線のアイコンの svg（layouts）とは別に、QR の svg は 1 つだけ
+            ->and(substr_count($html, '<svg xmlns="http://www.w3.org/2000/svg"'))->toBe(1)
+            ->and($html)->not->toMatch('#<img[^>]+qr#i');
+
+        expect(json_encode(AuditLog::query()->get()->toArray()))->not->toContain($token)
+            ->and(implode("\n", $logged))->not->toContain($token);
     });
 
     it('同じ現場 × 店の 2 枚目は断り、行も監査も増やさない', function (): void {
@@ -456,14 +486,16 @@ describe('現場の詳細', function (): void {
             ->and(SiteQr::query()->count())->toBe(0);
     });
 
-    it('札の画面の URL は、詳細の画面に出さない', function (): void {
+    it('札の画面の URL と QR は、詳細の画面に出さない', function (): void {
         $kitchen = siteQrPublishedKitchen();
         $token = (string) siteQrTokenFrom(siteQrIssue($this->site, $kitchen->id)->assertOk());
 
         $this->get('/ops/sites/'.$this->site->id)
             ->assertOk()
             ->assertDontSee($token)
-            ->assertDontSee('/g/', false);
+            ->assertDontSee('/g/', false)
+            ->assertDontSee('qr-card__qr', false)
+            ->assertDontSee('<svg xmlns="http://www.w3.org/2000/svg"', false);
     });
 });
 
