@@ -36,7 +36,7 @@ const GUEST_MENU_NOW = '2026-12-02 01:28:00';
 /**
  * 掲載中の店・現場・QR・今効く売り手の版を置き、QR のトークンを返す。
  *
- * @return array{token: string, site: Site, kitchen: Kitchen}
+ * @return array{token: string, site: Site, kitchen: Kitchen, seller: Seller}
  */
 function guestMenuSeed(int $markup = 0): array
 {
@@ -53,9 +53,9 @@ function guestMenuSeed(int $markup = 0): array
         'kitchen_id' => $kitchen->id,
         'token_hash' => app(Tokens::class)->hash($token),
     ]);
-    Seller::factory()->create(['trade_name' => '昼タス', 'valid_from' => now()->subDay()]);
+    $seller = Seller::factory()->create(['trade_name' => '昼タス', 'valid_from' => now()->subDay()]);
 
-    return ['token' => $token, 'site' => $site, 'kitchen' => $kitchen];
+    return ['token' => $token, 'site' => $site, 'kitchen' => $kitchen, 'seller' => $seller];
 }
 
 /**
@@ -85,10 +85,12 @@ function guestMenuServiceDay(Kitchen $kitchen, string $date, string $cutoffUtc, 
 
 /**
  * お弁当の日に status の注文を 1 件、DB に直に足す（factory はまだ無い）。
+ * 売り手は guestMenuSeed で置いた版を使う（新しい版を作ると、今効く版が変わる）。
  */
-function guestMenuOrder(Kitchen $kitchen, int $serviceDayId, string $status): void
+function guestMenuOrder(Kitchen $kitchen, int $serviceDayId, string $status, Seller $seller): void
 {
     $site = Site::factory()->create();
+    // orders の (site_id, kitchen_id) は site_qrs を指す（外部キー）
     SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
     // PAID と、PAID から取り消した CANCELED は受取番号を持つ（CHECK）
     $receiptNo = in_array($status, ['PAID', 'CANCELED'], true)
@@ -108,7 +110,7 @@ function guestMenuOrder(Kitchen $kitchen, int $serviceDayId, string $status): vo
         'site_name_snapshot' => $site->name,
         'site_prefecture_snapshot' => $site->prefecture,
         'site_address_snapshot' => $site->address,
-        'seller_id' => Seller::factory()->create()->id,
+        'seller_id' => $seller->id,
         'stripe_account_id' => 'acct_1TestAccount',
         'access_token_hash' => hash('sha256', Str::random(16)),
         'notice_consent_version' => '2026-11-01',
@@ -250,8 +252,8 @@ describe('お弁当の日', function (): void {
         guestMenuItem($seed['kitchen']);
         // 12-05 は土曜（月〜金の店では営業しない曜日）。行と注文は曜日を外す前にできた形
         $dayId = guestMenuServiceDay($seed['kitchen'], '2026-12-05', '2026-12-04 03:00:00');
-        guestMenuOrder($seed['kitchen'], $dayId, 'EXPIRED');
-        guestMenuOrder($seed['kitchen'], $dayId, $status);
+        guestMenuOrder($seed['kitchen'], $dayId, 'EXPIRED', $seed['seller']);
+        guestMenuOrder($seed['kitchen'], $dayId, $status, $seed['seller']);
 
         $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-05')->assertOk());
 
@@ -271,7 +273,7 @@ describe('お弁当の日', function (): void {
         guestMenuItem($seed['kitchen']);
         guestMenuServiceDay($seed['kitchen'], '2026-12-05', '2026-12-04 03:00:00');
         $other = Kitchen::factory()->create();
-        guestMenuOrder($other, guestMenuServiceDay($other, '2026-12-05', '2026-12-04 03:00:00'), 'PAID');
+        guestMenuOrder($other, guestMenuServiceDay($other, '2026-12-05', '2026-12-04 03:00:00'), 'PAID', $seed['seller']);
 
         $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
 
