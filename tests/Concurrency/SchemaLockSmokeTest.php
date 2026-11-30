@@ -14,7 +14,7 @@ uses(TestCase::class, DatabaseTruncation::class);
 
 /*
 | 同時実行のテストの土台（設計書 §14-4）が走ることを見る 1 本。
-| 行を確定させ、2 本目の接続から見えること。2 本目がお弁当の日の行を FOR SHARE で握る間、1 本目の FOR UPDATE が 1205 になること。
+| 行を確定させ、2 本目の接続から見えて、2 本目がお弁当の日の行を FOR SHARE で握る間、1 本目の FOR UPDATE が 1205 になること。
 | 注文の作成・PAID のロックの順は、それを作る PR の試験が同じ形で見る。
 */
 
@@ -55,18 +55,13 @@ it('2 本目の接続は、同じテストの DB に既定の接続と同じ設�
         ->and($session($second))->toBe($session(DB::connection()));
 });
 
-it('1 本目で確定した行は、2 本目の接続から見える（tx で包まない）', function (): void {
-    $second = SecondConnection::open();
-
-    expect($second->table('service_days')->whereIn('id', [$this->day, $this->otherDay])->count())->toBe(2);
-});
-
 it('2 本目がお弁当の日の行を FOR SHARE で握る間、1 本目の FOR UPDATE は 1205 になり、別の日は握れて、離せば握れる', function (): void {
     $second = SecondConnection::open();
     SecondConnection::shortenLockWait(DB::connection());
 
     $second->beginTransaction();
-    $second->table('service_days')->where('id', $this->day)->sharedLock()->first();
+    // 1 本目で確定した行が 2 本目から見える（tx で包まない）。見えないと FOR SHARE が何も握らない
+    expect($second->table('service_days')->where('id', $this->day)->sharedLock()->first())->not->toBeNull();
 
     DB::beginTransaction();
     expect(fn () => DB::table('service_days')->where('id', $this->day)->lockForUpdate()->first())

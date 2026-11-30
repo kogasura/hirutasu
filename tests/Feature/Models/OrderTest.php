@@ -6,6 +6,7 @@ use App\Domain\Order\OrderStatus;
 use App\Domain\Order\RefundStatus;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
+use App\Models\MenuItem;
 use App\Models\Order;
 use App\Models\OrderLine;
 use App\Models\Seller;
@@ -17,6 +18,7 @@ use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -28,23 +30,18 @@ uses(RefreshDatabase::class);
 
 /**
  * 店の注文の行を DB に直に足す（お弁当の日と QR も作る）。id を返す。
- *
- * @param  array<string, mixed>  $values
  */
-function orderModelRow(Kitchen $kitchen, Site $site, Seller $seller, array $values = []): int
+function orderModelRow(Kitchen $kitchen, Site $site, Seller $seller): int
 {
-    $dayId = DB::table('service_days')->where('kitchen_id', $kitchen->id)->value('id')
-        ?? DB::table('service_days')->insertGetId([
-            'kitchen_id' => $kitchen->id,
-            'service_date' => '2026-12-10',
-            'cutoff_at' => '2026-12-09 03:00:00.000000',
-            'created_at' => '2026-12-06 00:00:00.000000',
-            'updated_at' => '2026-12-06 00:00:00.000000',
-        ]);
+    $dayId = DB::table('service_days')->insertGetId([
+        'kitchen_id' => $kitchen->id,
+        'service_date' => '2026-12-10',
+        'cutoff_at' => '2026-12-09 03:00:00.000000',
+        'created_at' => '2026-12-06 00:00:00.000000',
+        'updated_at' => '2026-12-06 00:00:00.000000',
+    ]);
 
-    if (! DB::table('site_qrs')->where(['site_id' => $site->id, 'kitchen_id' => $kitchen->id])->exists()) {
-        SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
-    }
+    SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
 
     return DB::table('orders')->insertGetId([
         'service_day_id' => $dayId,
@@ -57,11 +54,11 @@ function orderModelRow(Kitchen $kitchen, Site $site, Seller $seller, array $valu
         'site_address_snapshot' => $site->address,
         'seller_id' => $seller->id,
         'stripe_account_id' => 'acct_1TestAccount',
-        'access_token_hash' => hash('sha256', 'order-'.$kitchen->id),
+        // 呼ぶたびに違う値にする（一意の索引に当たらない）
+        'access_token_hash' => hash('sha256', Str::random(16)),
         'notice_consent_version' => '2026-12-01',
         'created_at' => '2026-12-08 01:00:00.000000',
         'updated_at' => '2026-12-08 01:00:00.000000',
-        ...$values,
     ]);
 }
 
@@ -116,13 +113,7 @@ describe('店 A の文脈で', function (): void {
     });
 
     it('明細を注文から引ける', function (): void {
-        $menuItemId = DB::table('menu_items')->insertGetId([
-            'kitchen_id' => $this->kitchenA->id,
-            'name' => '日替わり弁当',
-            'unit_price' => 600,
-            'created_at' => '2026-12-04 00:00:00.000000',
-            'updated_at' => '2026-12-04 00:00:00.000000',
-        ]);
+        $menuItemId = MenuItem::factory()->create(['kitchen_id' => $this->kitchenA->id])->id;
         $line = new OrderLine;
         $line->forceFill([
             'order_id' => $this->orderA,
