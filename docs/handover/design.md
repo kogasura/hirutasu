@@ -123,6 +123,7 @@
 | D-42 | 2026-11-30 | 注文の呼び名を持たない（入れる欄も `orders` の `nicknameEnc` も作らない）。届けるときは受取番号で見分ける。D-05 の「呼び名は任意」と D-30 の「呼び名（90 日）」はこれで外す。注文者の画面は見本 `ref/guest-mockup/` の形にし、見本で聞いた 8 点を決めた（§13-2）。店の電話は日本の番号の形で受ける（K-3）（ユーザーの決定） |
 | D-43 | 2026-11-30 | このプロジェクトではデプロイに承認を使わない。main へのマージで出す（CD・D-25 の Q-48 を変えた）。守り: 締切の前後 30 分は出さない・docs だけの変更は飛ばす・`/health` の版を確かめる・落ちたら GitHub のメールで知らせる（ユーザーの決定） |
 | D-44 | 2026-11-30 | Resend は Forge で送る。送信は us-east-1（米国の北バージニア・https://resend.com/docs/forge ）。東京の送信リージョン（§9-7・TS:93）から替えた。日本に置く決まりは D-35 で外しており、アカウントのデータは東京を選んでも米国に置かれるので、差は送り出す場所だけ（ユーザーの決定） |
+| D-45 | 2026-11-30 | 1 行の名前の欄（店名・氏名・品名・現場名）は改行・制御文字・字の向きを変える字を断り（絵文字をつなぐ ZWJ は通す）、文は「<欄>に使えない字が入っています」。整数の欄の断る文は「<欄>は <下限>〜<上限>（円）の整数で入れてください」。弁当屋のログイン画面の添え字は「お店の方」。現場の止める／再開の押し直しは「もう止めてあります」「もう再開してあります」と出す。PAID か PENDING の注文がある日は休業日にできない（断る文を出す）。営業する曜日を外しても注文のある日は受付を続けて届け、届けられないときは運営者が一括で返金する（M4）。休業日は M3 の PR-16 で入れる（ユーザーの決定・§6-2 K-9・§13-2・§13-3） |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -314,7 +315,7 @@ stateDiagram-v2
 | O-4 | QR の札の印刷 | 札は A5【決定 D-41】。札に サービス名・現場名・店名・QR・URL。札を出している間は次の発行を押せない | 【引継】AB:614 |
 | O-5 | 現場ごとの加算額 | 0〜10,000 円・既定 0・現場に 1 つ。QR の売値にだけ効く。運営の取り分で、売値の一部。作業員の画面・領収書・取り決めに「加算額」「配達料」と出さない | 【決定 D-08】・【引継】GC:28・AB:527・持ち方は Q-09・出し方は【方針 D-28】 |
 | O-6 | 店を止める・再開する | `APPROVED ⇄ SUSPENDED`。止めた店は QR のメニューに出ない。締め切った注文は店に送る。写真の配信は 404（P-12） | 【決定 D-09】（新しく作る）・細部は Q-20 |
-| O-7 | オーナーのログインを止める | 店を止めることとは別の操作 | 【v4 案】v4:937 |
+| O-7 | オーナーのログインを止める | 店を止めることとは別の操作。止めたら `loginVersion` を上げ、今のセッションも次の要求で切る（§11-4 の 9） | 【v4 案】v4:937 |
 | O-8 | 店の登録の知らせを受ける | 「お店を始める」で運営者にメール 1 通。本文は店の名前・日時・id だけ（オーナーの電話・メールは載せない）。送れなくても止めない（失敗はアラートへ） | 【決定 D-09】（新しく作る）・中身は【v4 案】v4:942 |
 | O-9 | 注文の一覧 | お弁当の日ごと・受取番号の順。500 件で打ち切り（`truncated`）。返金の失敗（`refundStatus=FAILED`）を目立たせる | 【引継】AB:616・BGA:61・目立たせるのは【おすすめ（未決）】 |
 | O-10 | 配達できなかった日の一括返金 | 発注を確定した日（DISPATCHED）だけ。返金の依頼はキューで 1 件ずつ（§12-1）。依頼し損ねた分の拾い直しは S-2。`FAILED` は O-20 | 【引継】AB:556。キューは【おすすめ（未決）】（Atlas は 3 件ずつ・BGA:67） |
@@ -341,9 +342,9 @@ stateDiagram-v2
 | K-4 | オーナーの氏名・電話 | 暗号化して持つ。blind index は作らない。SMS で確かめない（運営が後から電話する・O-16） | 【v4 案】v4:324・v4:966 |
 | K-5 | メニュー（品目） | 品名・単価（円・税込・整数）・税の区分（飲食料品／飲食料品でないもの〔お酒は出せません〕・既定は飲食料品）・写真。追加・更新・削除（soft delete）。画面に「酒類は出せません」（取り決めにも書く）。品目ごとの「出す／休み」は Q-43 | 【引継】SCH:887-888・AB:388・税の区分と酒は【方針 D-27・D-28】 |
 | K-6 | 日替わり | 枠（例: 日替わり A）を持ち、`日付 × 枠 → 品名` を月表で入れる。品名の無い日の枠は QR に出さない（枠の名前を品名に流用しない） | 【引継】AB:54・`backend/src/apps/bento/daily-menu.ts` |
-| K-7 | 品目の写真 | 1 品目 1 枚・1MB まで・JPEG だけ。ブラウザで長い辺 1200px の JPEG に縮め、サーバーで作り直して EXIF を落とす。認証なしの URL で配る | 【引継】AB:1139-1144・枠の数と置き場は Q-25 |
+| K-7 | 品目の写真 | 1 品目 1 枚・1MB まで・JPEG だけ。ブラウザで長い辺 1200px の JPEG に縮め、サーバーで作り直して EXIF を落とす。認証なしの URL で配る。運営が止めた写真は、オーナーが替えても消して上げ直しても止めたまま（品目の単位）。枠は消していない品目の写真を数える。止めた店・差し戻しの店のオーナーの写真の画面は「いまは配っていません」 | 【引継】AB:1139-1144・枠の数と置き場は Q-25 |
 | K-8 | （D-38 で外した）配達できる都道府県 | 持たない。割り当ては運営者が決める（O-3） | 【決定 D-38】 |
-| K-9 | 営業する曜日・休業日 | 営業する曜日と休業日（祝日・臨時休業）を kitchen の画面で入れる。祝日は `jp-holidays.ts` の表からまとめて休業日にする口を置く（Atlas は `MonthlyCycleSetup.tsx` だけ）。持ち方は Q-04 | 【おすすめ（未決）】・Q-04 |
+| K-9 | 営業する曜日・休業日 | 営業する曜日と休業日（祝日・臨時休業）を kitchen の画面で入れる。祝日は `jp-holidays.ts` の表からまとめて休業日にする口を置く（Atlas は `MonthlyCycleSetup.tsx` だけ）。持ち方は Q-04。PAID か PENDING の注文がある日は休業日にできない。曜日を外しても注文のある日は受付を続ける（D-45・M3 の PR-16。今のコードにはまだ無い） | 【おすすめ（未決）】・Q-04 |
 | K-10 | 次のお弁当の日と作る数 | ホームに「次のお弁当の日 11月26日（木）・32 食」の大きなボタン。その日の画面に品目ごとの数と合計を大きく | 【引継】H-10・AB:821-822 |
 | K-11 | 確かめた → 作り終えた → 届けた | 3 段。届けたは届け先ごと。押せるのはその時の 1 つだけ。取り消せるのは最後に押したものだけ・2 段階（1 回目で「もう一度押すと取り消します」・4 秒で戻る） | 【引継】H-06・AB:670-674・AB:830-843 |
 | K-12 | 届け先の画面 | 「n か所のうち m か所目」・届ける数・注文（受取番号・品目・数）・申し送り・住所・「届けました」・次へ | 【引継】AB:823 |
@@ -792,7 +793,7 @@ erDiagram
 | `operators`（運営者） | `id`・`email`（一意）・`password`（ハッシュ）・`passwordSetAt`・`rememberToken`・`displayName`・`disabledAt`・`lastLoginAt`・`createdAt` | guard `operator`。最初の 1 人は artisan、後は招待（§11-5）。招待は使えないパスワード（乱数のハッシュ）で作り、再設定と別の broker（`operator_invites`・期限 72 時間）でリンクを送る。`passwordSetAt` はパスワードを決めたときに立てる。`disabledAt` は `$fillable` に入れない。人数・権限分けは Q-10 | 新しく作る（v4 の `platform_operators` は使わない・A4） |
 | `kitchens`（店） | `id`・`name`・`status`（5 値）・`approvedVia`（`AUTO`／`OPERATOR`）・`publishedAt`・`suspendedAt`・`notifyEmail`（必須）・`notifyEmailsCc`（JSON）・`prefecture`・`address`・`phone`・`hours`・`closedDaysText`・`intro`・営業する曜日（Q-04）・`imageQuota`・`permitNo`・`permitExpiresOn`・`agreementVersion`・`agreementSignedAt`・`insuranceConfirmedAt`（5 列は NULL 可・D-39）・`deletedAt`・`createdAt` | オーナーがパスワードを決めたときに `DRAFT` で作る（店名は空・`notifyEmail` はログインのメール・§11-4）。CHECK: `status IN (5 値)`・`publishedAt IS NULL OR status IN ('APPROVED','SUSPENDED')`。状態と写真の枠の列は `$fillable` に入れず、`KitchenLifecycle` だけが書く（Q-27）。`publishedAt` を立て直せるのは `APPROVED` だけ（アプリで止める）。締め時刻などを店が持つなら列を足す（Q-03）。取り決め・許可・保険の 5 列は運営者だけが入れ（O-21）、QR の発行の関門が見る（O-2）【方針 D-27】 | Atlas `Supplier`（SCH:815-861）を作り直す・v4:499-509 |
 | （D-38 で外した）`kitchen_delivery_prefectures` | — | 作らない（K-8 を外した） | 【決定 D-38】 |
-| `kitchen_accounts`（ログイン） | `id`・`kitchenId`・`email`・`password`（ハッシュ）・`ownerNameEnc`・`ownerPhoneEnc`・`rememberToken`・`consentVersion`・`consentAt`・`disabledAt`・`deletedAt`・`lastLoginAt` | guard `kitchen`。1 店にオーナー 1 人・消していない行でメールが一意を、生成列と一意で守る（`activeKitchenKey = IF(deletedAt IS NULL, kitchenId, NULL)`・`activeEmailKey = IF(deletedAt IS NULL, email, NULL)`）。1 ログインに店は 1 つ。メールは平文（ログインに使う。`notifyEmail` と同じ扱い）【おすすめ（未決）】。`kitchenId`・`disabledAt`・`deletedAt` は `$fillable` に入れない（P-9）。`consentVersion`・`consentAt` は K-1 の同意の記録【方針 D-29】 | 【v4 案】v4:323-345・v4:440 を Laravel の認証に合わせた |
+| `kitchen_accounts`（ログイン） | `id`・`kitchenId`・`email`・`password`（ハッシュ）・`ownerNameEnc`・`ownerPhoneEnc`・`rememberToken`・`loginVersion`（O-7）・`consentVersion`・`consentAt`・`disabledAt`・`deletedAt`・`lastLoginAt` | guard `kitchen`。1 店にオーナー 1 人・消していない行でメールが一意を、生成列と一意で守る（`activeKitchenKey = IF(deletedAt IS NULL, kitchenId, NULL)`・`activeEmailKey = IF(deletedAt IS NULL, email, NULL)`）。1 ログインに店は 1 つ。メールは平文（ログインに使う。`notifyEmail` と同じ扱い）【おすすめ（未決）】。`kitchenId`・`disabledAt`・`deletedAt` は `$fillable` に入れない（P-9）。`consentVersion`・`consentAt` は K-1 の同意の記録【方針 D-29】 | 【v4 案】v4:323-345・v4:440 を Laravel の認証に合わせた |
 | `kitchen_signups`（登録のリンク） | `id`・`email`・`tokenHash`（一意）・`consentVersion`・`consentAt`・`expiresAt`・`usedAt`・`createdAt` | 登録で 1 行（同意のチェックの後だけ・K-1【方針 D-29】）。期限 24 時間【おすすめ（未決）・§19 U-21】。使ったら `usedAt`。期限から 1 日を過ぎた行は、使った行も使っていない行も片付けで消す（同意の写しは `kitchen_accounts` にある） | v4:741-748 の考え |
 | `sites`（届け先＝現場） | `id`・`name`・`prefecture`・`address`・`deliveryNote`・`markup`（CHECK `BETWEEN 0 AND 10000`）・`stoppedAt`・`createdAt` | 運営者が作る。会社のチャネルにぶら下げない。`stoppedAt` で止める（O-1b・扱いは Q-20）。使える期間は Q-24 | Atlas `DropOffPoint`（SCH:978-1012）から会社の列を外す |
 | `site_qrs`（QR） | `id`・`siteId`・`kitchenId`・`tokenHash`（null＝停止・一意・`ascii_bin`）・`issuedAt` | 一意 `(siteId, kitchenId)`。トークンは乱数だけ（24 バイト・base64url 32 文字）。DB はハッシュだけ | Atlas `GuestQr`（SCH:1230-1244）・`guest-token.ts` |
@@ -923,11 +924,11 @@ P-1〜P-4・P-6・P-14 は Atlas で起きた・塞いだこと。P-5・P-7〜P-
 2. **返事を先に返す**。返事は常に「メールを送りました」。メールの有無の確かめとメールはキューで後に回す（§9-7）。
 3. 後の処理: オーナーがもういれば「このメールはもう登録があります。`/kitchen/login` から入ってください。パスワードを忘れたときは `/kitchen/forgot` から決め直してください」を送る。運営者（`operators`）にあれば何もしない（同じメールで両方を作らない・§4-2）。どちらにも無ければ `kitchen_signups` に行（トークンのハッシュ・期限 24 時間）を作り、リンクを送る。
 4. 自前のレート制限を 3 段（IP・メールの HMAC・全体）で掛ける。
-5. **パスワードはリンクを開いた人が決める**。リンクは `/kitchen/welcome?token=…`。開いただけでは使わず、ボタン（POST）でトークンを確かめ、同じ画面でパスワードを決める（メールの安全の検査の GET で使い切られない）。
+5. **パスワードはリンクを開いた人が決める**。リンクは `/kitchen/welcome?token=…`。開いただけでは使わず、ボタン（POST）でトークンを確かめ、同じ画面でパスワードを決める（メールの安全の検査の GET で使い切られない）。パスワードは 12 字以上・72 バイト以下（bcrypt は 72 バイトより先を捨てる）。運営者も同じ。
 6. 決めたら 1 つの tx で `kitchens`（`DRAFT`）と `kitchen_accounts` を作り、`kitchen_signups.usedAt` を立て、ログインさせる。次は「はじめの情報」（`/kitchen/setup`）。トークンは 1 回きり。
 7. 再設定は Laravel の Password broker（`/kitchen/forgot`・`password_reset_tokens`）。リンクは `/kitchen/reset?token=…&email=…`。5 と同じくボタン（POST）で使う。メールの形が違う（@ が無いなど）ときは欄の誤りを出す。形が合えば、返事は登録の有無に関わらず同じ（形の誤りでは登録の有無が漏れない）。
 8. 登録・パスワードのメールは Resend で送る。
-9. ログイン: レート制限（メール × IP）・ログインしたらセッションの id を作り直す・`disabledAt` のあるログインは入れない。クッキーは `Secure`・`HttpOnly`・`SameSite=Lax`（名前は §11-1）。
+9. ログイン: レート制限（メール × IP）・ログインしたらセッションの id を作り直す・`disabledAt` のあるログインは入れない。ログインを止めたとき（O-7）とパスワードを決め直したときは `loginVersion` を上げ、要求のたびにセッションに写した版と照らして今のセッションも切る（`App\Auth\KitchenLoginVersion`）。クッキーは `Secure`・`HttpOnly`・`SameSite=Lax`（名前は §11-1）。
 10. スタブ認証（`AUTH_MODE=stub`）は持たない。テストは `actingAs($owner, 'kitchen')` で入る。
 
 ### 11-5. 運営者のアカウント
@@ -979,6 +980,7 @@ sequenceDiagram
 - 受取番号は `max(receiptNo)+1` をお弁当の日の行のロックの下で振る【引継・GCS:313-314】。
 - 決済代行を呼んでいる間、tx（ロック・接続）を持たない【引継・AB:579】。
 - 冪等キー: 作成は `guest-checkout:<注文 ID>`、返金は注文 ID。打ち切り 10 秒（つなぐのは 5 秒・メールの送り口と同じ）・再試行 1 回・最悪 20.5 秒【引継・`backend/src/apps/bento/stripe-gateway.ts:21-34`】。
+- 冪等キーと `metadata` は M3 の計画（`docs/plan/m3.md` §9）の A-19 の形に替え、Webhook が扱う条件は A-20 に従う。main のコードは上の形のまま（2026-11-30）。
 - API の版は別に持たない（config・env に置かない）。入れた stripe-php の版に固定された値（`Stripe\Util\ApiVersion::CURRENT`）を使う。Webhook の口の版も同じ値で作る（M3 の計画 A-11）。
 - 支払い方法は `allowed_payment_method_types`（カード・許したときの PayPay）。API 2026-09-30 の形（`stripe-gateway.ts:86-87` 付近）。SDK の版と合わせる。
 - `metadata` に注文 ID と app の印（例 `app: "hirutasu"`）を入れる。`metadata.tenantId` は持たない【おすすめ（未決）】。`kitchen_id`・`site_id`・`service_date` も入れる（D-36 でバックアップが無いので、DB が消えたときの手がかり・§9-14）【おすすめ（未決）・D-31 から残した】。
@@ -1087,7 +1089,7 @@ sequenceDiagram
 
 | 画面 | パス（案） | 中身 |
 |---|---|---|
-| ログイン | `/kitchen/login` | メール・パスワード |
+| ログイン | `/kitchen/login` | メール・パスワード。添え字は「お店の方」（D-45） |
 | 弁当屋の登録 | `/kitchen/signup` | メールと同意のチェック（K-1）→「メールを送りました」 |
 | 登録を続ける・パスワードを決める | `/kitchen/welcome` | POST でリンクを確かめる → パスワード（§11-4） |
 | パスワードの再設定 | `/kitchen/forgot` | — |
@@ -1099,7 +1101,7 @@ sequenceDiagram
 | 今日の届け | 同上 | 届け先の一覧・全部を回る道案内（K-13） |
 | 届け先 | `/kitchen/day/<日>?at=<届け先>` | 詰める数ほか（K-12）・道案内。料理の写真を出さない（D-41） |
 | メニュー | `/kitchen/menu` | 一覧・空のとき・弁当を直す（K-5・K-7）・日替わり（月表・K-6）・品目の出す／休み（Q-43） |
-| お店 | `/kitchen/shop` | お店の情報（K-3）・営業する曜日・いまのお店（公開を出す／外す・K-16・止められている）・運営の連絡先 |
+| お店 | `/kitchen/shop` | お店の情報（K-3）・営業する曜日・いまのお店（公開を出す／外す・K-16・止められている）・運営の連絡先。店の状態の字はオーナー向けに持つ（「始めています」「止められています」など・運営向けの字とは別） |
 | 休業日 | `/kitchen/closures` | 月表で休業日（祝日・臨時）・「この月の祝日を休業日にする」（`jp-holidays.ts`）（K-9・Q-04） |
 
 **運営者**（見本なし。スマホで作るか Q-11）
@@ -1125,6 +1127,8 @@ sequenceDiagram
 
 **作り方**
 - 状態を変える操作は例外なく route＋FormRequest＋サービスの PRG。読んだ状態を条件にした更新で冪等に（押し直しで二重に届け・返金しない）。
+- 何も変わらない直しと押し直しは、行も監査も書かない。押し直しは「もう止めてあります」「もう再開してあります」「もう始めています」のように出し分ける。
+- 1 行の名前の欄と整数の欄の断る文は D-45。壊れた UTF-8 は黙って空にせず「<欄>に使えない字が入っています」で断る。今そう断るのは `ShopRequest`・`DailyMenuRequest`・`SellerVersionRequest`・`KitchenComplianceRequest` だけ。`SetupRequest`・`MenuItemRequest`・`SiteRequest`・`OperatorInviteRequest` は `JpText::trim` で空にしてから「<欄>を入れてください」で断り、`SiteRequest` の `delivery_note` は黙って空で通す（どちらも未対応・試験も無い）。
 - JSON の口は G-02 の読み直しの GET 1 本だけ（API Resource で形を固定・間隔 2→10 秒・10 回・計 60 秒で止める・PAID で読み直す・`<noscript>` に meta refresh）。ほかの poll は作らない。
 - G-01 の数量・合計・申込みの内容は Alpine で計算。「決済へ」は普通の POST。JS が読めなくても注文できる。
 - 写真は canvas で長い辺 1200px の JPEG にし、input に入れ直して 1 回の multipart で送る（K-7）。
@@ -1342,6 +1346,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | M7 | 販売を始めた後 | 月の集計・精算・登録を確かめる仕組み・手数料と広告・店が手を挙げる口・メールプリント | — | — |
 
 - M1 と M2 は並べて進められ、M3 は M1（メニュー）と M2（QR）の両方が要る。
+- M3 の作る順と PR の分け方は `docs/plan/m3.md`。
 - M6 の手順書に入れる【方針 D-27〜D-30】: 月 1 回の書き出しと突き合わせ（§10-5）・事務処理規程（2027-02 末まで）・不審請求の対応（§12-1）・取り決めの後に QR を作ること（O-2・O-21）・事業譲渡の前の全部の書き出し。
 - 公開までにユーザーがすること（開業届・口座を分ける・Stripe と保健所と税理士と弁護士に聞く・通知に出す住所と電話・店との取り決め・契約と設定・鍵の控え）は `ref/m5-decision-2026-11-29.md` §4。そこの「M5 の前」は「M6 の前」、「トライアルの間でよいもの」は「販売を始めた後でよいもの」と読み替える（D-32）。バックアップの項目（10〜12・L-18 を含む）は D-36 で要らない。
 - 本番の鍵を入れる前に、公開の前の本番とテスト鍵で M3・M4 を通す（§9-10）。ステージングが無いので、試験も本番のドメイン（`hirutasu.web7.tokyo`・D-26）でする。
