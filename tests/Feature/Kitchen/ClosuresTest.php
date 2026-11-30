@@ -47,6 +47,15 @@ function closuresTestDom(string $html): HTMLDocument
     return HTMLDocument::createFromString($html, LIBXML_NOERROR);
 }
 
+/** 月表の、祝日をまとめて入れた知らせの字（口の下か見出しの下・無ければ null） */
+function closuresTestHolidaysNotice(HTMLDocument $dom): ?string
+{
+    $notice = $dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"] + .notice')
+        ?? $dom->querySelector('.notice[data-notice="closure-holidays"]');
+
+    return $notice === null ? null : trim((string) $notice->textContent);
+}
+
 /**
  * 監査の行の [操作, 人の種類, 人の id, 対象の種類, 対象の id, metadata] の一覧（id の順）。
  *
@@ -145,24 +154,37 @@ describe('月表', function (): void {
         '13 か月先' => ['month=2027-12'],
     ]);
 
-    it('この先の祝日がある月にだけ、まとめて休業日にする口を出す', function (string $month, bool $shown): void {
+    it('この先の祝日のうち、まだ休業日でない日がある月にだけ、まとめて休業日にする口を出す', function (string $month, array $closed, bool $shown): void {
+        foreach ($closed as $date) {
+            closuresTestClose($this->kitchen, $date);
+        }
+
         $dom = closuresTestDom((string) $this->get('/kitchen/closures?month='.$month)->assertStatus(200)->getContent());
 
         expect($dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"] input[name="month"][value="'.$month.'"]') !== null)->toBe($shown);
     })->with([
-        '11-23 が残る今月' => ['2026-11', true],
-        '祝日の無い 12 月' => ['2026-12', false],
-        '祝日の多い 5 月' => ['2027-05', true],
+        '11-23 が残る今月' => ['2026-11', [], true],
+        '11-23 がもう休業日の今月' => ['2026-11', ['2026-11-23'], false],
+        '祝日の無い 12 月' => ['2026-12', [], false],
+        '祝日の多い 5 月' => ['2027-05', [], true],
+        '5 月の祝日の 1 日だけが休業日' => ['2027-05', ['2027-05-04'], true],
+        '5 月の祝日が全部休業日' => ['2027-05', ['2027-05-03', '2027-05-04', '2027-05-05'], false],
     ]);
 
-    it('祝日の表に無い年の月も開け、まとめて入れる口は出さない', function (): void {
+    it('祝日の表に無い年の月も開け、祝日がまだ入っていないことを出し、まとめて入れる口は出さない', function (): void {
         $year = closuresTestUncoveredYear();
         $this->travelTo(CarbonImmutable::parse(($year - 1).'-06-10 03:00:00', 'UTC'));
 
-        $dom = closuresTestDom((string) $this->get('/kitchen/closures?month='.$year.'-01')->assertStatus(200)->getContent());
+        $response = $this->get('/kitchen/closures?month='.$year.'-01')->assertStatus(200);
+        $dom = closuresTestDom((string) $response->getContent());
 
         expect($dom->querySelectorAll('.list > li'))->toHaveCount(31)
-            ->and($dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"]'))->toBeNull();
+            ->and($dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"]'))->toBeNull()
+            ->and(trim((string) $dom->querySelector('details.tip .tip-box')?->textContent))->toBe('この年の祝日はまだ入っていません');
+
+        // 表にある年の、祝日の無い月には出さない
+        $this->get('/kitchen/closures?month='.($year - 1).'-06')->assertStatus(200)
+            ->assertDontSee('この年の祝日はまだ入っていません');
     });
 
     it('ほかの店の休業日は出ない', function (): void {
@@ -299,6 +321,12 @@ describe('祝日をまとめて休業日にする', function (): void {
         // 11-03 は過ぎているので入れない
         expect(closuresTestDates($this->kitchen))->toBe(['2026-11-23']);
 
+        // 入れ終えて口が無くなっても、知らせは見出しの下に出る
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures?month=2026-11')->assertStatus(200)->getContent());
+        expect($dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"]'))->toBeNull()
+            ->and(closuresTestHolidaysNotice($dom))->toBe('祝日を 1 日、休業日にしました')
+            ->and($dom->querySelector('.notice[data-notice="closure-holidays"] svg.ok'))->not->toBeNull();
+
         // JSON の列はキーを並べ替えるので、順を見ない
         expect(closuresTestAudits())->toEqual([
             ['kitchen.closure_holidays_added', ActorType::KitchenOwner, $this->owner->id, 'kitchen', (string) $this->kitchen->id, ['detail' => ['month' => '2026-11', 'count' => 1]]],
@@ -328,14 +356,47 @@ describe('祝日をまとめて休業日にする', function (): void {
 
         expect(closuresTestDates($this->kitchen))->toHaveCount(3)
             ->and(closuresTestAudits())->toHaveCount(1);
+
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures?month=2027-05')->assertStatus(200)->getContent());
+        expect(closuresTestHolidaysNotice($dom))->toBe('この月の祝日は、もう休業日です');
     });
 
-    it('祝日の無い月は何も書かない', function (): void {
-        $this->post('/kitchen/closures/holidays', ['month' => '2026-12'])
-            ->assertSessionHas('notice.text', 'この月の祝日は、もう休業日です');
+    it('この先の祝日が無い月は何も書かず、その旨を見出しの下に出す', function (string $now, string $month): void {
+        $this->travelTo(CarbonImmutable::parse($now, 'UTC'));
+
+        $this->post('/kitchen/closures/holidays', ['month' => $month])
+            ->assertRedirect(route('kitchen.closures', ['month' => $month]))
+            ->assertSessionHas('notice', [
+                'for' => 'closure-holidays',
+                'text' => 'この月に、これからの祝日はありません',
+                'undo' => null,
+                'tone' => 'quiet',
+            ]);
 
         expect(closuresTestDates($this->kitchen))->toBe([])
             ->and(closuresTestAudits())->toBe([]);
+
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures?month='.$month)->assertStatus(200)->getContent());
+        expect($dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"]'))->toBeNull()
+            ->and(closuresTestHolidaysNotice($dom))->toBe('この月に、これからの祝日はありません');
+    })->with([
+        '祝日の無い 12 月' => ['2026-11-09 15:30:00', '2026-12'],
+        // JST の 11-24。11 月の祝日（11-03・11-23）は全部過ぎた（古いタブから押した）
+        '祝日が全部過ぎた今月' => ['2026-11-23 15:30:00', '2026-11'],
+    ]);
+
+    it('まとめて入れた知らせは、口がある月では口の下にだけ出す', function (): void {
+        // 押した後に、ほかのタブで 1 日外した（口が出る月に戻った）
+        closuresTestClose($this->kitchen, '2027-05-04');
+        closuresTestClose($this->kitchen, '2027-05-05');
+        $this->withSession(['notice' => ['for' => 'closure-holidays', 'text' => '祝日を 2 日、休業日にしました', 'undo' => null, 'tone' => 'ok']]);
+
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures?month=2027-05')->assertStatus(200)->getContent());
+
+        expect($dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"]'))->not->toBeNull()
+            ->and(closuresTestHolidaysNotice($dom))->toBe('祝日を 2 日、休業日にしました')
+            ->and($dom->querySelector('.notice[data-notice="closure-holidays"]'))->toBeNull()
+            ->and($dom->querySelectorAll('.notice'))->toHaveCount(1);
     });
 
     it('ほかの店の行は変わらず、ほかの店の休業日は数えない', function (): void {

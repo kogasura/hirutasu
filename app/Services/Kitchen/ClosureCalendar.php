@@ -77,6 +77,21 @@ final class ClosureCalendar
     }
 
     /**
+     * その月の祝日のうち、今日より前でない日（'Y-m-d' の一覧）。祝日の表に無い年なら空。
+     *
+     * @return list<string>
+     */
+    public static function upcomingHolidays(string $month): array
+    {
+        $today = self::today();
+
+        return array_values(array_filter(
+            array_keys(self::holidays($month) ?? []),
+            static fn (string $date): bool => $date >= $today,
+        ));
+    }
+
+    /**
      * 月表の日ごとの行。
      *
      * @return list<array{date: string, label: string, closed: bool, holiday: string|null, businessDay: bool, past: bool}>
@@ -150,11 +165,7 @@ final class ClosureCalendar
      */
     public function addHolidays(KitchenAccount $actor, string $month): int
     {
-        $today = self::today();
-        $dates = array_values(array_filter(
-            array_keys(self::holidays($month) ?? []),
-            static fn (string $date): bool => $date >= $today,
-        ));
+        $dates = self::upcomingHolidays($month);
 
         return DB::transaction(function () use ($actor, $month, $dates): int {
             if ($dates === []) {

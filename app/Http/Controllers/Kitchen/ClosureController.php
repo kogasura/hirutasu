@@ -26,13 +26,18 @@ final class ClosureController extends Controller
         $month = $request->month();
         $days = $calendar->days($context->kitchen(), $month);
         $first = new DateTimeImmutable($month.'-01');
+        // まとめて入れる口は、この先の祝日のうち、まだ休業日でない日がある月だけに出す
+        $canAddHolidays = array_filter($days, static fn (array $day): bool => $day['holiday'] !== null && ! $day['past'] && ! $day['closed']) !== [];
 
         return view('kitchen.closures', [
             'heading' => $first->format('Y年n月'),
             'month' => $month,
             'days' => $days,
-            // まとめて入れる口は、この先の祝日がある月だけに出す
-            'canAddHolidays' => array_filter($days, static fn (array $day): bool => $day['holiday'] !== null && ! $day['past']) !== [],
+            'canAddHolidays' => $canAddHolidays,
+            // 口が無い月でも、まとめて入れた知らせは見出しの下に出す（口の下の知らせは <x-action-form> が出す）
+            'holidaysNotice' => $canAddHolidays ? null : self::holidaysNotice($request->session()->get('notice')),
+            // 祝日の表に無い年の月は、祝日が無いのか分からないことを出す
+            'holidaysKnown' => ClosureCalendar::holidays($month) !== null,
             'prevMonth' => $month > ClosureCalendar::firstMonth() ? ClosureCalendar::shiftMonth($month, -1) : null,
             'nextMonth' => $month < ClosureCalendar::lastMonth() ? ClosureCalendar::shiftMonth($month, 1) : null,
             'shopName' => $context->kitchen()->name,
@@ -66,13 +71,38 @@ final class ClosureController extends Controller
     {
         $month = $request->month();
         $count = $calendar->addHolidays($context->account(), $month);
+        // 0 日のときは、もう全部休業日か、この先の祝日が無い（過ぎた・祝日の無い月を古いタブから送った）かで文を分ける
+        $text = match (true) {
+            $count > 0 => '祝日を '.$count.' 日、休業日にしました',
+            ClosureCalendar::upcomingHolidays($month) === [] => 'この月に、これからの祝日はありません',
+            default => 'この月の祝日は、もう休業日です',
+        };
 
         return redirect()->route('kitchen.closures', ['month' => $month])->with('notice', [
             // 月表の祝日の form の notice と同じ名前
             'for' => 'closure-holidays',
-            'text' => $count > 0 ? '祝日を '.$count.' 日、休業日にしました' : 'この月の祝日は、もう休業日です',
+            'text' => $text,
             'undo' => null,
             'tone' => $count > 0 ? 'ok' : 'quiet',
         ]);
+    }
+
+    /**
+     * session の知らせのうち、祝日をまとめて入れた物（字と色）。ほかの知らせなら null。形は <x-action-form> と同じ。
+     *
+     * @return array{text: string, tone: 'ok'|'quiet'|'alert'}|null
+     */
+    private static function holidaysNotice(mixed $flash): ?array
+    {
+        if (! is_array($flash) || ($flash['for'] ?? null) !== 'closure-holidays' || ! is_string($flash['text'] ?? null)) {
+            return null;
+        }
+
+        $tone = $flash['tone'] ?? 'ok';
+
+        return [
+            'text' => $flash['text'],
+            'tone' => in_array($tone, ['ok', 'quiet', 'alert'], true) ? $tone : 'ok',
+        ];
     }
 }
