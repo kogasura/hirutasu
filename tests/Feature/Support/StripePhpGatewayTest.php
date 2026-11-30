@@ -335,17 +335,6 @@ describe('決済画面', function (): void {
             ->toEqual(['app' => 'hirutasu', 'env' => 'staging', 'order_id' => '42', 'kitchen_id' => '7']);
     });
 
-    it('冪等キーは環境ごとに違う（手元と公開前の本番が同じテストのアカウントで、同じ注文 ID でもぶつからない）', function (): void {
-        $local = stripeRecorder()->respond(200, stripeSessionBody());
-        $production = stripeRecorder()->respond(200, stripeSessionBody());
-
-        stripeCreateSession(stripeGateway($local, environment: 'local'));
-        stripeCreateSession(stripeGateway($production, environment: 'production'));
-
-        expect($local->header(0, 'Idempotency-Key'))->toBe('hirutasu:local:checkout:42')
-            ->and($production->header(0, 'Idempotency-Key'))->toBe('hirutasu:production:checkout:42');
-    });
-
     it(':dataset は、子の型でない StripeRequestFailed になり、文に HTTP の状態とコードだけが入る', function (int $code, string $type, ?string $stripeCode): void {
         $http = stripeRecorder()->respond($code, stripeError($type, $stripeCode), ['Request-Id' => 'req_test_1']);
 

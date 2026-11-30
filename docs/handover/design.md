@@ -467,7 +467,7 @@ Atlas の TypeScript のコードは使えない。引き継ぐのは、決ま�
 | DB | MySQL（InnoDB・utf8mb4） | 8.4（ロリポップの仕様・§9-2 C-6） | RLS は無い（§11-2・D-20）。CHECK 制約・生成列が使える。MariaDB は考えない |
 | ORM | Eloquent・Laravel の migration | — | 部分索引は無いので生成列と一意で作る（§10-4） |
 | 認証 | Laravel のセッション認証。guard を 2 つ（`kitchen`・`operator`） | — | Supabase Auth は使わない。パスワードは Laravel の既定のハッシュ（bcrypt）。登録とパスワードの手順は §11-4・§11-5 |
-| 決済 | `stripe/stripe-php`（Checkout のホスト型） | 入れるときの最新で固定（23.1.0）。API の版は別に持たず、入れた stripe-php の版に固定された値を使う（§12-1・M3 の計画 A-11） | 打ち切り 10 秒・再試行 1 回・冪等キーを Atlas から写す（§12-1） |
+| 決済 | `stripe/stripe-php`（Checkout のホスト型） | 入れるときの最新で固定（23.1.0）。API の版は別に持たず、入れた stripe-php の版に固定された値を使う（§12-1・M3 の計画 A-11） | 打ち切り 10 秒・再試行 1 回は Atlas から写す。冪等キーは §12-1（M3 の計画 A-19） |
 | メール | Laravel の `resend` の送り手（中は `resend/resend-php`・Resend の API・HTTPS） | 入れるときの最新で固定 | Laravel 13 に最初からある。キーは `services.resend.key`（`RESEND_API_KEY`）。SMTP は使わない（外向きの 587・465 が閉じていることがある）。キュー経由で送る（§9-7） |
 | キュー | Laravel のキュー（`database`） | — | 常駐の worker は置けない（未確認）。cron が 1 分ごとに `queue:work --stop-when-empty` を回す（§9-6） |
 | レート制限 | Laravel の RateLimiter（cache は `database`） | — | Upstash は使わない。値は Atlas から写す（§6-5） |
@@ -980,7 +980,8 @@ sequenceDiagram
 - PAID にするとき上限を判定しない（D-37）。既に PAID なら同じ受取番号を返す（冪等）【引継・GCS:245-325・AB:551】。
 - 受取番号は `max(receiptNo)+1` をお弁当の日の行のロックの下で振る【引継・GCS:313-314】。
 - 決済代行を呼んでいる間、tx（ロック・接続）を持たない【引継・AB:579】。
-- 冪等キー: 作成は `hirutasu:<APP_ENV>:checkout:<注文 ID>`、返金は `hirutasu:<APP_ENV>:refund:<注文 ID>`（手元と公開前の本番が同じテストのアカウントでも注文 ID でぶつからない・M3 の計画 A-19）。打ち切り 10 秒（つなぐのは 5 秒・メールの送り口と同じ）・再試行 1 回・最悪 20.5 秒【引継・`backend/src/apps/bento/stripe-gateway.ts:21-34`】。
+- 冪等キー: 作成は `hirutasu:<APP_ENV>:checkout:<注文 ID>`、返金は `hirutasu:<APP_ENV>:refund:<注文 ID>`（手元と公開前の本番が同じテストのアカウントでも注文 ID でぶつからない・M3 の計画 A-19）。
+- 打ち切り 10 秒（つなぐのは 5 秒・メールの送り口と同じ）・再試行 1 回・最悪 20.5 秒【引継・`backend/src/apps/bento/stripe-gateway.ts:21-34`】。
 - Webhook が扱う条件は M3 の計画（`docs/plan/m3.md` §9）の A-20 に従う。
 - API の版は別に持たない（config・env に置かない）。入れた stripe-php の版に固定された値（`Stripe\Util\ApiVersion::CURRENT`）を使う。Webhook の口の版も同じ値で作る（M3 の計画 A-11）。
 - 支払い方法は `allowed_payment_method_types`（カード・許したときの PayPay）。API 2026-09-30 の形（`stripe-gateway.ts:86-87` 付近）。SDK の版と合わせる。
