@@ -6,6 +6,8 @@ use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
+use App\Models\MenuItem;
+use App\Models\MenuItemImage;
 use App\Models\Operator;
 use App\Models\Seller;
 use App\Models\Site;
@@ -43,6 +45,8 @@ function guestEntrySeed(string $seller = 'current'): array
         'approved_via' => ApprovedVia::Auto,
         'published_at' => now(),
     ]);
+    // 販売と調理の行は申込みの内容の中に出るので、品目を 1 つ置く（中身は GuestMenuTest で見る）
+    MenuItem::factory()->create(['kitchen_id' => $kitchen->id]);
     $site = Site::factory()->create(['name' => '福島 庁舎改修現場']);
     $token = Tokens::generate();
     $qr = SiteQr::factory()->create([
@@ -308,16 +312,21 @@ describe('画面の決まり', function (): void {
     it('灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ）', function (bool $launched): void {
         config(['hirutasu.launched' => $launched]);
         $seed = guestEntrySeed();
+        // 写真のある品目も描かせる
+        MenuItemImage::factory()->forItem(MenuItem::factory()->create(['kitchen_id' => $seed['kitchen']->id]))->create();
 
         $html = (string) guestEntryGet($seed['token'])->assertOk()->getContent();
 
-        $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'inherit', 'currentcolor'];
+        $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'var(--kakegami-ink)', 'inherit', 'currentcolor'];
 
         $colors = guestEntryTextColors($html);
 
         expect($html)->not->toMatch('/\sstyle\s*=/i')
-            // 何も見ずに通らないように（下のリンクの色は必ず当たる）
-            ->and($colors)->toContain('.g-foot a => var(--key-900)');
+            // 何も見ずに通らないように（下のリンク・日のリンク・数量のボタン・掛け紙の帯の字の色は必ず当たる）
+            ->and($colors)->toContain('.g-foot a => var(--key-900)')
+            ->toContain('.g-day => var(--text-1)')
+            ->toContain('.g-qty-btn => var(--key-900)')
+            ->toContain('.kakegami => var(--kakegami-ink)');
 
         if (! $launched) {
             expect($colors)->toContain('.g-trial => var(--white)');

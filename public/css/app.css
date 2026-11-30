@@ -273,3 +273,66 @@ img.photo { object-fit: cover; }
 /* 見せ場: 受取番号 */
 .g-pickup { display: flex; flex-direction: column; padding: var(--s2) 0 0; }
 .g-pickup .hero-num span { font-size: var(--fs-28); }
+
+/* ==== 注文者の画面: メニュー（M3 の PR-7b・見本 docs/handover/ref/guest-mockup/guest.css）。接頭辞は g- ==== */
+/* お弁当の日を選ぶ（GET のリンク・3 列 2 段・選んだ日は aria-current） */
+.g-days { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.g-day { display: flex; align-items: center; justify-content: center; min-height: var(--tap); padding: var(--s1); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); color: var(--text-1); font-size: var(--fs-16); line-height: 1.3; text-decoration: none; white-space: nowrap; transition: background-color var(--dur) var(--ease); }
+.g-day:hover { border-color: var(--black); }
+.g-day[aria-current="date"] { border-color: var(--key-900); box-shadow: inset 0 0 0 1px var(--key-900); background: var(--key-50); font-weight: 700; }
+
+/* その日の受付終了と取消の期限（2 つを分けて） */
+.g-terms { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin: calc(var(--s2) * -1) 0 0; }
+.g-terms > div { display: flex; flex-direction: column; }
+.g-terms dt { font-size: var(--fs-14); line-height: 1.5; }
+.g-terms dd { margin: 0; font-size: var(--fs-17); font-weight: 700; line-height: 1.5; }
+
+/* 品目（写真｜品名・売値・数量）。数が 1 以上の品目は g-item--on */
+.g-items { overflow: hidden; }
+.g-items > li { align-items: flex-start; padding: var(--s4); }
+.g-items > li.g-item--on { background: var(--key-50); }
+.g-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.g-item-name { font-weight: 700; }
+.g-price { font-size: var(--fs-16); }
+.g-price .num { font-size: var(--fs-17); }
+
+/* 数量: 左右に 48px の −／＋、まん中は素の数の欄（JS が無くても入れられる） */
+.g-qty { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+.g-qty-btn { display: grid; place-items: center; width: var(--tap); height: var(--tap); flex: none; padding: 0; border: 1px solid var(--key-900); border-radius: var(--r-ctl); background: var(--white); color: var(--key-900); cursor: pointer; transition: background-color var(--dur) var(--ease); }
+.g-qty-btn:hover { background: var(--key-200); color: var(--key-1000); }
+.g-qty-btn[aria-disabled="true"] { border-color: var(--gray-420); background: var(--gray-50); color: var(--text-1); cursor: default; }
+.g-qty-in { width: 64px; height: var(--tap); padding: 0 var(--s1); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--white); color: var(--text-1); font: 700 var(--fs-20)/1 var(--font); letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.g-qty-in::-webkit-inner-spin-button, .g-qty-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.g-qty-in:hover { border-color: var(--black); }
+.g-unit { font-size: var(--fs-16); }
+
+/* 申込みの内容（特商法 12 条の 6）: 1 枚の白い面に、品目×数・合計・条件 */
+.g-summary { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
+.g-summary .section-label { margin: 0; }
+.g-lines { list-style: none; margin: 0; padding: 0; }
+.g-lines li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line); font-size: var(--fs-16); line-height: 1.5; }
+.g-lines li[hidden] { display: none; }  /* 選んでいない品目の行（display: flex が hidden に勝たないように） */
+.g-lines .num { white-space: nowrap; }
+.g-total { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 var(--s2); margin: 0; font-size: var(--fs-16); line-height: 1.5; }
+.g-total b { font-size: var(--fs-28); font-weight: 700; line-height: 1.2; }
+.g-total .g-total-label { margin-right: auto; font-weight: 700; }
+
+/* 項目と値（申込みの内容）。左 6em に項目、右に値 */
+.g-kv { display: flex; flex-direction: column; margin: 0; }
+.g-kv > div { display: grid; grid-template-columns: 6em 1fr; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--line); font-size: var(--fs-16); line-height: 1.6; }
+.g-kv dt { font-weight: 700; }
+.g-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* 品目・申込みの内容・承諾の文のまとまり（「決済へ」は PR-8 でここに足す） */
+.g-submit { display: flex; flex-direction: column; gap: var(--s3); }
+.g-consent { margin: 0; font-size: var(--fs-16); line-height: 1.7; word-break: auto-phrase; }
+
+/* 行ぜんたいを押せるリンクの一覧（直近の注文） */
+.g-links > li { padding: 0; min-height: 0; }
+.g-links a { display: flex; align-items: center; gap: var(--s3); flex: 1; min-width: 0; min-height: 56px; padding: var(--s2) var(--s4); color: inherit; text-decoration: none; border-radius: var(--r-card); }
+.g-links a:hover .grow { text-decoration: underline; text-underline-offset: 3px; }
+
+/* 受け付けていない（空の画面）: 40px のアイコンと 20px の文 */
+.g-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); padding: var(--s5) 0 var(--s2); }
+.g-empty .ico { width: 40px; height: 40px; stroke-width: 1.5; }
+.g-big { margin: 0; font-size: var(--fs-20); font-weight: 700; line-height: 1.5; word-break: auto-phrase; }
