@@ -347,7 +347,12 @@ describe('送り直し', function (): void {
 
         $this->post('/ops/operators/'.$target->id.'/resend')
             ->assertRedirect('/ops/operators')
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === $text && $notice['tone'] === 'alert');
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'operator-'.$target->id
+                && $notice['text'] === $text
+                && $notice['tone'] === 'alert');
+
+        // 断りの字は、その行の『戻す』や『止める』の下に出る
+        $this->get('/ops/operators')->assertOk()->assertSee($text);
 
         Mail::assertNothingQueued();
         expect(operatorsAudits())->toBe([])

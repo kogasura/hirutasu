@@ -53,7 +53,13 @@ final class OperatorController extends Controller
         try {
             $this->invitation->resend($operator, $me);
         } catch (InvitationRefused $e) {
-            return self::backToIndex('operator-resend-'.$operator->id, $e->getMessage(), 'alert');
+            // 送り直しのボタンは招待中の行にだけある。止めた人・パスワードを決めた人への断りは、その行の『戻す』や『止める』の下に出す
+            $operator->refresh();
+            $for = $operator->disabled_at === null && $operator->password_set_at === null
+                ? 'operator-resend-'.$operator->id
+                : 'operator-'.$operator->id;
+
+            return self::backToIndex($for, $e->getMessage(), 'alert');
         }
 
         return self::backToIndex('operator-resend-'.$operator->id, '招待を送り直しました');
