@@ -30,9 +30,9 @@ uses(RefreshDatabase::class);
 */
 
 /**
- * その店のその日にお弁当の日（無ければ作る）と、status の注文を 1 件足す。注文の id を返す。
+ * その店のその日にお弁当の日（無ければ作る）と、status の注文を 1 件足す。
  */
-function closuresWithOrdersAdd(Kitchen $kitchen, string $date, string $status): int
+function closuresWithOrdersAdd(Kitchen $kitchen, string $date, string $status): void
 {
     $dayId = DB::table('service_days')->where('kitchen_id', $kitchen->id)->where('service_date', $date)->value('id');
 
@@ -53,7 +53,7 @@ function closuresWithOrdersAdd(Kitchen $kitchen, string $date, string $status): 
         ? ((int) DB::table('orders')->where('service_day_id', $dayId)->max('receipt_no')) + 1
         : null;
 
-    return DB::table('orders')->insertGetId([
+    DB::table('orders')->insert([
         'service_day_id' => $dayId,
         'site_id' => $site->id,
         'kitchen_id' => $kitchen->id,

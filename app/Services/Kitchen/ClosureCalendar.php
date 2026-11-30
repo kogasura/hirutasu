@@ -193,16 +193,11 @@ final class ClosureCalendar
             $serviceDays = self::lockServiceDays($dates);
             $existing = self::datesOf(KitchenClosure::query()->whereIn('date', $dates)->lockForUpdate()->get());
             $withOrders = self::datesWithOrders($serviceDays);
+            $todo = array_diff($dates, $existing);
+            $skipped = count(array_intersect($todo, $withOrders));
             $count = 0;
-            $skipped = 0;
 
-            foreach (array_diff($dates, $existing) as $date) {
-                if (in_array($date, $withOrders, true)) {
-                    $skipped++;
-
-                    continue;
-                }
-
+            foreach (array_diff($todo, $withOrders) as $date) {
                 if (self::add($date) !== null) {
                     $count++;
                 }
@@ -249,14 +244,14 @@ final class ClosureCalendar
         }
 
         $ids = Order::query()
-            ->whereIn('service_day_id', array_values($serviceDays))
+            ->whereIn('service_day_id', $serviceDays)
             ->whereIn('status', [OrderStatus::Paid->value, OrderStatus::Pending->value])
             ->distinct()
             ->get(['service_day_id'])
             ->map(static fn (Order $order): int => $order->service_day_id)
             ->all();
 
-        return array_keys(array_filter($serviceDays, static fn (int $id): bool => in_array($id, $ids, true)));
+        return array_keys(array_intersect($serviceDays, $ids));
     }
 
     /**

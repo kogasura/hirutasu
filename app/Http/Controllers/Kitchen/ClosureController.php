@@ -87,12 +87,12 @@ final class ClosureController extends Controller
         ['added' => $count, 'skipped' => $skipped] = $calendar->addHolidays($context->account(), $month);
         $skippedText = '注文のある '.$skipped.' 日は休業日にできません';
         // 0 日のときは、注文のある日を飛ばしたか、もう全部休業日か、この先の祝日が無い（過ぎた・祝日の無い月を古いタブから送った）かで文を分ける
-        $text = match (true) {
-            $count > 0 && $skipped > 0 => '祝日を '.$count.' 日、休業日にしました。'.$skippedText,
-            $count > 0 => '祝日を '.$count.' 日、休業日にしました',
-            $skipped > 0 => $skippedText,
-            ClosureCalendar::upcomingHolidays($month) === [] => 'この月に、これからの祝日はありません',
-            default => 'この月の祝日は、もう休業日です',
+        [$text, $tone] = match (true) {
+            $count > 0 && $skipped > 0 => ['祝日を '.$count.' 日、休業日にしました。'.$skippedText, 'ok'],
+            $count > 0 => ['祝日を '.$count.' 日、休業日にしました', 'ok'],
+            $skipped > 0 => [$skippedText, 'alert'],
+            ClosureCalendar::upcomingHolidays($month) === [] => ['この月に、これからの祝日はありません', 'quiet'],
+            default => ['この月の祝日は、もう休業日です', 'quiet'],
         };
 
         return redirect()->route('kitchen.closures', ['month' => $month])->with('notice', [
@@ -100,11 +100,7 @@ final class ClosureController extends Controller
             'for' => 'closure-holidays',
             'text' => $text,
             'undo' => null,
-            'tone' => match (true) {
-                $count > 0 => 'ok',
-                $skipped > 0 => 'alert',
-                default => 'quiet',
-            },
+            'tone' => $tone,
         ]);
     }
 
