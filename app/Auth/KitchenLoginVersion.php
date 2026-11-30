@@ -14,7 +14,8 @@ use Illuminate\Contracts\Session\Session;
  * ログインを止めたとき・パスワードを決め直したときに版を上げると、前からのセッションは次の要求で切れる。
  *
  * 写すのはログインの知らせ（Login・App\Listeners\RememberKitchenLoginVersion）。「ログインしたまま」の cookie で入り直したときも届く。
- * 版を持たないセッション（この仕組みより前のセッション・テストの actingAs）は、今の版を写して通す。
+ * 版を持たないセッション（この仕組みより前のセッション・テストの actingAs・Login の知らせを通らないログイン）は版 0 とみなす。
+ * 一度も止めず・決め直していないアカウント（版 0）なら通し、版を上げた後なら切る（知らせを通らない道で版の照らしをすり抜けさせない）。
  */
 final class KitchenLoginVersion
 {
@@ -30,16 +31,10 @@ final class KitchenLoginVersion
     }
 
     /**
-     * セッションの版が今の版と同じか。版が無ければ今の版を写して true。
+     * セッションの版が今の版と同じか。版が無ければ 0 とみなして比べる。
      */
     public static function holds(Session $session, KitchenAccount $account): bool
     {
-        if (! $session->has(self::SESSION_KEY)) {
-            self::remember($session, $account);
-
-            return true;
-        }
-
-        return $session->get(self::SESSION_KEY) === $account->login_version;
+        return $session->get(self::SESSION_KEY, 0) === $account->login_version;
     }
 }

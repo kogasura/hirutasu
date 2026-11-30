@@ -362,6 +362,24 @@ describe('今のセッション', function (): void {
         expect(session()->has('kitchen_login_version'))->toBeFalse();
     });
 
+    it('版を持たないセッションは版 0 とみなす。止めて戻した後（版 1）は切り、版を写さない', function (): void {
+        // Login の知らせを通らないログイン（actingAs）は、セッションに版を持たない。版 0 のアカウントなら通す
+        $this->actingAs($this->owner, 'kitchen');
+        $this->get('/kitchen')->assertOk();
+        expect(session()->has('kitchen_login_version'))->toBeFalse();
+
+        olcOperatorPost($this, $this->operator, "/ops/kitchens/{$this->kitchen->id}/owner-login/disable");
+        olcOperatorPost($this, $this->operator, "/ops/kitchens/{$this->kitchen->id}/owner-login/enable");
+        expect($this->owner->refresh()->login_version)->toBe(1);
+
+        // 版を持たないまま要求が無い間に止める→戻すを済ませても、次の要求で切る（今の版を写して通さない）
+        session()->forget('kitchen_login_version');
+        $this->actingAs($this->owner, 'kitchen');
+        $this->get('/kitchen')->assertRedirect('/kitchen/login');
+        $this->assertGuest('kitchen');
+        expect(session()->has('kitchen_login_version'))->toBeFalse();
+    });
+
     it('ほかの店のオーナーのセッションは切らない', function (): void {
         $otherKitchen = Kitchen::factory()->create();
         $otherOwner = KitchenAccount::factory()->create(['kitchen_id' => $otherKitchen->id, 'email' => 'other@hirutasu.example.jp']);
