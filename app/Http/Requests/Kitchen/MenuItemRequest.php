@@ -54,9 +54,9 @@ final class MenuItemRequest extends FormRequest
             'name.max' => '品名は '.self::NAME_MAX.' 字までにしてください',
             'name.not_regex' => '品名に使えない字が入っています',
             'unit_price.required' => '値段を入れてください',
-            'unit_price.regex' => '値段を数字で入れてください',
-            'unit_price.numeric' => '値段を数字で入れてください',
-            'unit_price.between' => '値段は 0〜100,000 円にしてください',
+            'unit_price.regex' => '値段は 0〜100,000 円の整数で入れてください',
+            'unit_price.numeric' => '値段は 0〜100,000 円の整数で入れてください',
+            'unit_price.between' => '値段は 0〜100,000 円の整数で入れてください',
             'tax_category' => '税の区分を選んでください',
             'sort_order' => '並び順は 0〜9999 の数字で入れてください',
         ];

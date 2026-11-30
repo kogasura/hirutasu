@@ -225,7 +225,7 @@ describe('作る', function (): void {
             ->post('/ops/sites', sitesInput(['markup' => '10001', 'prefecture' => '99']));
 
         $this->get('/ops/sites/create')
-            ->assertSee('＊加算額は 0〜10,000 円にしてください')
+            ->assertSee('＊加算額は 0〜10,000 円の整数で入れてください')
             ->assertSee('＊都道府県を選んでください')
             ->assertSee('aria-invalid="true"', false);
     });
