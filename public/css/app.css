@@ -236,7 +236,6 @@ img.photo { object-fit: cover; }
 .g-doc p, .g-doc ul { margin: 0; font-size: var(--fs-16); line-height: 1.8; }
 .g-doc p { word-break: auto-phrase; }  /* 文の折り返しは文節で（notice と同じ） */
 .g-doc ul { padding-left: 1.2em; }
-.g-doc a { color: var(--key-900); text-underline-offset: 3px; }
 
 /* 表（項目と値）。項目が長い表（g-table--stack）は、スマホでは項目を上・値を下に積む */
 .g-table { width: 100%; border-collapse: collapse; font-size: var(--fs-16); line-height: 1.5; }

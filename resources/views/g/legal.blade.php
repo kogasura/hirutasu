@@ -25,7 +25,7 @@
                         @endif
                         <tr>
                             <th scope="row">住所・電話</th>
-                            @if ($seller->address_mode === \App\Domain\Seller\AddressMode::Shown && $seller->notice_address !== null && $seller->notice_phone !== null)
+                            @if ($seller->showsNoticeAddress())
                                 <td>{{ $seller->notice_address }}<br><span class="num">{{ $seller->notice_phone }}</span></td>
                             @else
                                 <td>請求があったら遅滞なく開示します</td>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Seller\AddressMode;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
+use App\Models\MenuItem;
 use App\Models\Operator;
 use App\Models\Seller;
 use App\Models\Site;
@@ -96,13 +97,13 @@ describe('トライアル（launched が true でない）', function (): void {
     });
 
     it('プライバシーは屋号と連絡先のメールを出し、氏名と住所は「お求めに応じて遅滞なく回答します」にする', function (): void {
-        legalTestSeller(['address_mode' => AddressMode::Shown]);
+        legalTestSeller(['address_mode' => AddressMode::Shown, 'trade_name' => '昼タス木曽']);
 
         $this->get('/g/privacy')
             ->assertOk()
             ->assertSee('<title>プライバシー｜昼タス</title>', false)
             ->assertSee('<meta name="robots" content="noindex">', false)
-            ->assertSee('昼タス。事業者の氏名と住所は、お求めに応じて遅滞なく回答します。')
+            ->assertSee('昼タス木曽。事業者の氏名と住所は、お求めに応じて遅滞なく回答します。')
             ->assertSee('連絡先は support@example.com です。')
             ->assertSee('開示・訂正・利用の停止のお求めと苦情は、上のメールへ。')
             ->assertSee('決済のとき Stripe の画面でメールとカードの情報を入れていただき')
@@ -113,13 +114,6 @@ describe('トライアル（launched が true でない）', function (): void {
             ->assertDontSee('丸の内')
             ->assertDontSee('050-1234-5678')
             ->assertSee('href="'.route('public.guest.legal').'"', false);
-    });
-
-    it('屋号は今の版から出す', function (): void {
-        legalTestSeller(['trade_name' => '昼タス木曽']);
-
-        $this->get('/g/privacy')->assertOk()
-            ->assertSee('昼タス木曽。事業者の氏名と住所は、お求めに応じて遅滞なく回答します。');
     });
 });
 
@@ -219,9 +213,10 @@ describe('404 の画面', function (): void {
 
     it('店のオーナーの 404 にもリンクを出す', function () use ($links): void {
         $kitchen = Kitchen::factory()->create();
+        $missing = MenuItem::factory()->create(['kitchen_id' => $kitchen->id])->id + 1;
         $this->actingAs(KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]), 'kitchen');
 
-        $this->get(route('kitchen.menu.edit', ['menuItem' => 999999]))
+        $this->get(route('kitchen.menu.edit', ['menuItem' => $missing]))
             ->assertNotFound()
             ->assertSeeInOrder($links(), false);
     });
@@ -254,12 +249,13 @@ describe('route と画面の決まり', function (): void {
 
         $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'inherit', 'currentcolor'];
 
-        expect($html)->not->toMatch('/\sstyle\s*=/i')
-            ->and($html)->toContain('class="g-')
-            // 何も見ずに通らないように（下のリンクの色は必ず当たる）
-            ->and(legalTestTextColors($html))->toContain('.g-foot a => var(--key-900)');
+        $colors = legalTestTextColors($html);
 
-        foreach (legalTestTextColors($html) as $color) {
+        expect($html)->not->toMatch('/\sstyle\s*=/i')
+            // 何も見ずに通らないように（下のリンクの色は必ず当たる）
+            ->and($colors)->toContain('.g-foot a => var(--key-900)');
+
+        foreach ($colors as $color) {
             expect(in_array(explode(' => ', $color)[1], $allowed, true))->toBeTrue($color);
         }
     })->with([
