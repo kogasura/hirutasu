@@ -275,15 +275,6 @@ describe('版を足す', function (): void {
         $this->get('/ops/legal')->assertSeeInOrder(['今の版', '屋号', '新しい屋号']);
     });
 
-    it('版が 1 つも無くても足せる（写す列は空）', function (): void {
-        $this->post('/ops/legal', opsLegalInput())->assertRedirect('/ops/legal');
-
-        $added = Seller::query()->sole();
-        expect($added->stripe_account_id)->toBeNull()
-            ->and($added->representative_name)->toBeNull()
-            ->and(opsLegalAudits())->toHaveCount(1);
-    });
-
     it('トライアルの間は、屋号と連絡先のメールだけの版を足せる', function (): void {
         $this->post('/ops/legal', opsLegalInput([
             'legal_name' => '',
@@ -298,7 +289,11 @@ describe('版を足す', function (): void {
             ->and($added->supervisor_name)->toBeNull()
             ->and($added->notice_address)->toBeNull()
             ->and($added->notice_phone)->toBeNull()
-            ->and($added->invoice_registration_no)->toBeNull();
+            ->and($added->invoice_registration_no)->toBeNull()
+            // 版が 1 つも無ければ、写す列は空
+            ->and($added->stripe_account_id)->toBeNull()
+            ->and($added->representative_name)->toBeNull()
+            ->and(opsLegalAudits())->toHaveCount(1);
     });
 
     it('前後の空白（全角を含む）を落とす', function (): void {
@@ -311,28 +306,37 @@ describe('版を足す', function (): void {
             ->and($added->email)->toBe('support@example.com');
     });
 
-    it('使い始める日の時点の版と同じ中身なら足さず、監査も書かない', function (): void {
+    it('使い始める日の時点の版と同じ中身なら足さず、監査も書かない', function (array $over): void {
         $this->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))->assertRedirect('/ops/legal');
         $before = opsLegalRows();
 
-        // 押し直し・日だけ後にした同じ中身
-        foreach (['2026-12-01', '2026-12-05'] as $date) {
-            $this->post('/ops/legal', opsLegalInput(['valid_from' => $date]))
-                ->assertRedirect('/ops/legal')
-                ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'legal' && $notice['text'] === '前の版と同じなので、足していません' && $notice['tone'] === 'quiet');
-        }
+        $this->post('/ops/legal', opsLegalInput($over))
+            ->assertRedirect('/ops/legal')
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'legal' && $notice['text'] === '前の版と同じなので、足していません' && $notice['tone'] === 'quiet');
 
         expect(opsLegalRows())->toBe($before)
             ->and(opsLegalAudits())->toHaveCount(1);
-    });
+    })->with([
+        '押し直し' => [['valid_from' => '2026-12-01']],
+        '日だけ後にした' => [['valid_from' => '2026-12-05']],
+        '前後の空白だけが違う' => [['valid_from' => '2026-12-01', 'trade_name' => ' 昼タス　']],
+    ]);
 
-    it('前後の空白だけが違う中身も、同じとみなす', function (): void {
-        $this->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))->assertRedirect('/ops/legal');
+    it('足したときと足さなかったときの知らせを、一覧に出す', function (): void {
+        $this->followingRedirects()
+            ->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))
+            ->assertOk()
+            ->assertSee('版を足しました')
+            ->assertSee('#i-check', false)
+            ->assertDontSee('notice--quiet', false);
 
-        $this->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01', 'trade_name' => ' 昼タス　']))->assertRedirect('/ops/legal');
-
-        expect(Seller::query()->count())->toBe(1)
-            ->and(opsLegalAudits())->toHaveCount(1);
+        // 同じ中身は、印の無い静かな知らせ
+        $this->followingRedirects()
+            ->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))
+            ->assertOk()
+            ->assertSee('前の版と同じなので、足していません')
+            ->assertSee('notice--quiet', false)
+            ->assertDontSee('#i-check', false);
     });
 
     it('1 欄でも違えば足す', function (string $field, string $value): void {

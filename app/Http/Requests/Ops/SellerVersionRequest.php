@@ -23,19 +23,6 @@ use Illuminate\Validation\Rule;
  */
 final class SellerVersionRequest extends FormRequest
 {
-    /** 前後の空白を JpText::trim で落とす項目 */
-    private const array TRIMMED_FIELDS = [
-        'legal_name',
-        'trade_name',
-        'supervisor_name',
-        'address_mode',
-        'notice_address',
-        'notice_phone',
-        'email',
-        'invoice_registration_no',
-        'valid_from',
-    ];
-
     /** 1 行の欄で断る字（制御文字・行と段の区切り・向きを変える字） */
     private const string FORBIDDEN_IN_LINE = '/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
 
@@ -109,7 +96,7 @@ final class SellerVersionRequest extends FormRequest
     {
         $trimmed = [];
 
-        foreach (self::TRIMMED_FIELDS as $field) {
+        foreach (array_keys($this->rules()) as $field) {
             $value = $this->input($field);
 
             if (is_string($value)) {
@@ -161,6 +148,7 @@ final class SellerVersionRequest extends FormRequest
                 return;
             }
 
+            // 仮の値（店名・宛先・品目の数）は、電話の外の判定を通すため。見るのは電話の判定だけ
             $result = (new KitchenReadiness)->check(new KitchenReadinessInput(
                 name: '-',
                 notifyEmail: 'phone-check@example.com',

@@ -76,17 +76,7 @@ final class SellerVersions
     private static function sameContent(Seller $seller, array $columns): bool
     {
         foreach ($columns as $column => $value) {
-            $existing = $seller->getAttribute($column);
-
-            if ($existing instanceof AddressMode) {
-                $existing = $existing->value;
-            }
-
-            if ($value instanceof AddressMode) {
-                $value = $value->value;
-            }
-
-            if ($existing !== $value) {
+            if ($seller->getAttribute($column) !== $value) {
                 return false;
             }
         }
