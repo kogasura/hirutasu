@@ -8,6 +8,8 @@
 @section('shopname', $shopName)
 
 @section('content')
+    <x-button variant="outline" :href="route('kitchen.daily')">日替わり</x-button>
+
     @if ($items->isEmpty())
         <p class="lead">まず、売る弁当を<br>1 つ足しましょう</p>
         <x-button :href="route('kitchen.menu.create')"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>弁当を足す</x-button>
