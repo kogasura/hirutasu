@@ -71,14 +71,8 @@ it('publicKey で写真を返す。JPEG・短めの public のキャッシュ・
         ->and($response->headers->getCookies())->toBe([]);
 });
 
-it('始める前の店（DRAFT）の写真も返す（オーナーが自分の写真を見る）', function (): void {
+it('始める前の店（DRAFT）でも、ほかの店のオーナーが開いても返す', function (): void {
     $image = photoServeSeed(['status' => KitchenStatus::Draft]);
-
-    photoServeGet($image->public_key)->assertStatus(200);
-});
-
-it('オーナーでログインしていても、店の文脈を張らずに返す', function (): void {
-    $image = photoServeSeed();
     $other = Kitchen::factory()->create();
     $this->actingAs(KitchenAccount::factory()->create(['kitchen_id' => $other->id]), 'kitchen');
 

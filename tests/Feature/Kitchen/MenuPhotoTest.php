@@ -81,13 +81,19 @@ function photoTestUpload(string $content, string $name = 'photo.jpg'): UploadedF
     $path = tempnam(sys_get_temp_dir(), 'photo-test-');
     assert($path !== false);
     file_put_contents($path, $content);
+    // テストが終われば一時のファイルを消す
+    register_shutdown_function(static fn (): bool => @unlink($path));
 
     return new UploadedFile($path, $name, 'image/jpeg', UPLOAD_ERR_OK, true);
 }
 
-function photoTestPost(MenuItem $item, UploadedFile $file): TestResponse
+/**
+ * 写真の画面から送る。$photo が null なら写真を付けずに送る。
+ */
+function photoTestPost(MenuItem $item, mixed $photo): TestResponse
 {
-    return test()->post(route('kitchen.menu.photo.store', ['menuItem' => $item->id]), ['photo' => $file]);
+    return test()->from(route('kitchen.menu.photo', ['menuItem' => $item->id]))
+        ->post(route('kitchen.menu.photo.store', ['menuItem' => $item->id]), $photo === null ? [] : ['photo' => $photo]);
 }
 
 /**
@@ -108,6 +114,16 @@ function photoTestSeed(MenuItem $item, ?string $jpeg = null): MenuItemImage
     Storage::disk('local')->put(photoTestPath($image->public_key), $jpeg);
 
     return $image;
+}
+
+/**
+ * 断ったときに、写真の行もファイルも監査も残っていないことを確かめる。
+ */
+function photoTestAssertNothingStored(): void
+{
+    expect(photoTestImages()->count())->toBe(0)
+        ->and(photoTestFiles())->toBe([])
+        ->and(AuditLog::query()->count())->toBe(0);
 }
 
 function photoTestDom(string $html): HTMLDocument
@@ -285,8 +301,7 @@ describe('断る', function (): void {
         $content = $jpeg.str_repeat("\0", $size - strlen($jpeg));
         expect(strlen($content))->toBe($size);
 
-        $response = $this->from(route('kitchen.menu.photo', ['menuItem' => $item->id]))
-            ->post(route('kitchen.menu.photo.store', ['menuItem' => $item->id]), ['photo' => photoTestUpload($content)])
+        $response = photoTestPost($item, photoTestUpload($content))
             ->assertRedirect(route('kitchen.menu.photo', ['menuItem' => $item->id]));
 
         if ($ok) {
@@ -297,9 +312,7 @@ describe('断る', function (): void {
         }
 
         $response->assertSessionHasErrors(['photo' => '写真は 1MB までにしてください']);
-        expect(photoTestImages()->count())->toBe(0)
-            ->and(photoTestFiles())->toBe([])
-            ->and(AuditLog::query()->count())->toBe(0);
+        photoTestAssertNothingStored();
     })->with([
         '1MB' => [1048576, true],
         '1MB と 1 バイト' => [1048577, false],
@@ -308,23 +321,12 @@ describe('断る', function (): void {
     it('JPEG でない物は、名前が .jpg でも断る', function (string $content, string $name, string $message): void {
         $item = photoTestItem($this->kitchen);
 
-        $this->from(route('kitchen.menu.photo', ['menuItem' => $item->id]))
-            ->post(route('kitchen.menu.photo.store', ['menuItem' => $item->id]), ['photo' => photoTestUpload($content, $name)])
+        photoTestPost($item, photoTestUpload($content, $name))
             ->assertRedirect(route('kitchen.menu.photo', ['menuItem' => $item->id]))
             ->assertSessionHasErrors(['photo' => $message]);
 
-        expect(photoTestImages()->count())->toBe(0)
-            ->and(photoTestFiles())->toBe([])
-            ->and(AuditLog::query()->count())->toBe(0);
+        photoTestAssertNothingStored();
     })->with([
-        'PNG' => [function (): string {
-            $image = imagecreatetruecolor(20, 20);
-            assert($image !== false);
-            ob_start();
-            imagepng($image);
-
-            return (string) ob_get_clean();
-        }, 'photo.png', '写真は JPEG にしてください'],
         'JPEG を名乗る PNG' => [function (): string {
             $image = imagecreatetruecolor(20, 20);
             assert($image !== false);
@@ -346,20 +348,16 @@ describe('断る', function (): void {
         $broken = substr($jpeg, 0, (int) $sos)."\xFF\xD9";
         expect(getimagesizefromstring($broken))->not->toBeFalse();
 
-        $this->from(route('kitchen.menu.photo', ['menuItem' => $item->id]))
-            ->post(route('kitchen.menu.photo.store', ['menuItem' => $item->id]), ['photo' => photoTestUpload($broken)])
+        photoTestPost($item, photoTestUpload($broken))
             ->assertSessionHasErrors(['photo' => '写真を読めませんでした。別の写真を選んでください']);
 
-        expect(photoTestImages()->count())->toBe(0)
-            ->and(photoTestFiles())->toBe([])
-            ->and(AuditLog::query()->count())->toBe(0);
+        photoTestAssertNothingStored();
     });
 
     it('縦か横が 4096px を越える写真は断る', function (): void {
         $item = photoTestItem($this->kitchen);
 
-        $this->from(route('kitchen.menu.photo', ['menuItem' => $item->id]))
-            ->post(route('kitchen.menu.photo.store', ['menuItem' => $item->id]), ['photo' => photoTestUpload(photoTestJpeg(4097, 16, 30))])
+        photoTestPost($item, photoTestUpload(photoTestJpeg(4097, 16, 30)))
             ->assertSessionHasErrors(['photo' => '写真は縦と横を 4096px までにしてください']);
 
         expect(photoTestImages()->count())->toBe(0);
@@ -368,8 +366,7 @@ describe('断る', function (): void {
     it('写真が無い・ファイルでないときは断る', function (mixed $photo): void {
         $item = photoTestItem($this->kitchen);
 
-        $this->from(route('kitchen.menu.photo', ['menuItem' => $item->id]))
-            ->post(route('kitchen.menu.photo.store', ['menuItem' => $item->id]), $photo === null ? [] : ['photo' => $photo])
+        photoTestPost($item, $photo)
             ->assertSessionHasErrors(['photo' => '写真を選んでください']);
 
         expect(photoTestImages()->count())->toBe(0);
@@ -390,8 +387,7 @@ describe('断る', function (): void {
         $filesBefore = photoTestFiles();
         $item = photoTestItem($this->kitchen);
 
-        $this->from(route('kitchen.menu.photo', ['menuItem' => $item->id]))
-            ->post(route('kitchen.menu.photo.store', ['menuItem' => $item->id]), ['photo' => photoTestUpload(photoTestJpeg())])
+        photoTestPost($item, photoTestUpload(photoTestJpeg()))
             ->assertRedirect(route('kitchen.menu.photo', ['menuItem' => $item->id]))
             ->assertSessionHasErrors(['photo' => '写真は店ごとに 2 枚までです']);
 

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Support\Images;
 
 use GdImage;
-use ValueError;
 
 /**
  * 品目の写真をサーバーで作り直す（設計書 §6-2 K-7・§9-9・§14）。
@@ -62,10 +61,6 @@ final class JpegReencoder
      */
     private static function decode(string $bytes): ?GdImage
     {
-        if ($bytes === '') {
-            return null;
-        }
-
         $info = @getimagesizefromstring($bytes);
 
         if ($info === false || $info[2] !== IMAGETYPE_JPEG) {
@@ -78,12 +73,8 @@ final class JpegReencoder
             return null;
         }
 
-        try {
-            // 壊れた JPEG で GD が出す警告は、読めない写真として null にする
-            $image = @imagecreatefromstring($bytes);
-        } catch (ValueError) {
-            return null;
-        }
+        // 壊れた JPEG で GD が出す警告は、読めない写真として null にする
+        $image = @imagecreatefromstring($bytes);
 
         return $image instanceof GdImage ? $image : null;
     }
@@ -116,23 +107,10 @@ final class JpegReencoder
 
     private static function encode(GdImage $image, int $quality): ?string
     {
-        $stream = fopen('php://memory', 'w+b');
+        ob_start();
+        $ok = imagejpeg($image, null, $quality);
+        $jpeg = (string) ob_get_clean();
 
-        if ($stream === false) {
-            return null;
-        }
-
-        try {
-            if (! imagejpeg($image, $stream, $quality)) {
-                return null;
-            }
-
-            rewind($stream);
-            $jpeg = stream_get_contents($stream);
-
-            return is_string($jpeg) && $jpeg !== '' ? $jpeg : null;
-        } finally {
-            fclose($stream);
-        }
+        return $ok && $jpeg !== '' ? $jpeg : null;
     }
 }
