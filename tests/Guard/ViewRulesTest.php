@@ -8,8 +8,8 @@ declare(strict_types=1);
 | 注釈（Blade の {{-- --}}・CSS と JS の囲みの注釈）は決まりを説明する字が入るので、行の数を保ったまま外してから見る。
 */
 
-/** fetch( を使ってよいファイル（根からの相対パス）。完了画面の読み直しの 1 か所だけ（M3 で足す）。 */
-const VIEW_RULES_FETCH_ALLOWED = [];
+/** fetch( を使ってよいファイル（根からの相対パス）。完了画面の読み直し（orderStatus）の 1 か所だけ（M3 の PR-10a）。 */
+const VIEW_RULES_FETCH_ALLOWED = ['public/js/app.js'];
 
 /** --gray-900 と同じ字の色（灰ではない）。白と黒も灰としない。 */
 const VIEW_RULES_NOT_GRAY_HEX = ['1a1a1a', '000000', 'ffffff'];
@@ -360,6 +360,14 @@ describe('画面のファイル', function (): void {
 
     it('(2) fetch( は許したファイルの外で使わない', function (): void {
         expect(viewRulesViolations([...viewRulesBlade(), ...viewRulesJs()], viewRulesFetch(...), VIEW_RULES_FETCH_ALLOWED))->toBe([]);
+    });
+
+    it('(2) 許したファイルの中でも fetch( は 1 か所だけ（完了画面の読み直し）', function (): void {
+        foreach (VIEW_RULES_FETCH_ALLOWED as $file) {
+            expect(viewRulesFetch((string) file_get_contents(viewRulesRoot().'/'.$file)))->toHaveCount(1, $file);
+        }
+
+        expect(VIEW_RULES_FETCH_ALLOWED)->toBe(['public/js/app.js']);
     });
 
     it('(3) x-data には名前だけを書く', function (): void {

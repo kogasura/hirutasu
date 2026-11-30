@@ -193,4 +193,68 @@ document.addEventListener('alpine:init', () => {
             form.querySelector('[data-submit-fallback]')?.click();
         },
     }));
+
+    /*
+     * ==== 注文者の完了画面の読み直し（G-02・M3 の PR-10a・設計書 §13-3） ====
+     * 確認中（PENDING）の画面だけが x-data="orderStatus" を持つ。状態の JSON（data-status-url）を GET で読み直す。
+     * 間隔は 2 秒から 10 秒へ延ばし、10 回・計 60 秒で止める。PENDING でなくなったら画面を読み直す（PAID なら受取番号が出る）。
+     * 読めなかった回（429・通信の切れ・形の違う返事）も 1 回に数えて次の回へ進む。10 回で止めたら「もう一度確かめる」を出す。
+     * 字は data-waiting（確かめている間）と data-exhausted（止めた後）から取る。
+     * fetch( はこのファイルのここ 1 か所だけ（設計書 §13-3・tests/Guard/ViewRulesTest.php が数える）。
+     */
+    const STATUS_POLL_DELAYS_MS = [2000, 2000, 3000, 3000, 5000, 5000, 10000, 10000, 10000, 10000];
+
+    Alpine.data('orderStatus', () => ({
+        exhausted: false,
+        timer: null,
+        url: '',
+        waitingLabel: '',
+        exhaustedLabel: '',
+
+        init() {
+            this.url = this.$el.dataset.statusUrl ?? '';
+            this.waitingLabel = this.$el.dataset.waiting ?? '';
+            this.exhaustedLabel = this.$el.dataset.exhausted ?? '';
+            this.schedule(0);
+        },
+
+        destroy() {
+            window.clearTimeout(this.timer);
+        },
+
+        get message() {
+            return this.exhausted ? this.exhaustedLabel : this.waitingLabel;
+        },
+
+        schedule(index) {
+            if (index >= STATUS_POLL_DELAYS_MS.length) {
+                this.exhausted = true;
+                return;
+            }
+            this.timer = window.setTimeout(() => {
+                this.check(index);
+            }, STATUS_POLL_DELAYS_MS[index]);
+        },
+
+        async check(index) {
+            try {
+                const response = await fetch(this.url, {
+                    headers: { Accept: 'application/json' },
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                });
+                if (response.ok) {
+                    const body = await response.json();
+                    const status = body?.data?.status;
+                    if (typeof status === 'string' && status !== 'PENDING') {
+                        window.location.reload();
+                        return;
+                    }
+                }
+            } catch {
+                // 読めなかった回は数えて次へ
+            }
+            this.schedule(index + 1);
+        },
+    }));
 });
