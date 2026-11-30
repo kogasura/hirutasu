@@ -231,6 +231,7 @@ final class StripePhpGateway implements StripeGateway
                 sessionId: self::optionalString($object, 'id'),
                 orderId: self::orderId(self::optionalString($metadata, 'order_id') ?? self::optionalString($object, 'client_reference_id')),
                 app: self::optionalString($metadata, 'app'),
+                env: self::optionalString($metadata, 'env'),
                 paymentStatus: self::optionalString($object, 'payment_status'),
                 paymentIntentId: self::idOf($object['payment_intent'] ?? null),
                 amountTotal: self::optionalInt($object, 'amount_total'),
