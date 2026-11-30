@@ -45,15 +45,15 @@ it('行き先は route があるものだけ出す', function (): void {
     $existing = array_values(array_filter($names, fn (string $name): bool => Route::has($name)));
     expect(substr_count($nav, '<a href="'))->toBe(count($existing));
 
-    // 現場の route はまだ無いので出ない。後から route を足すと出る
-    expect(Route::has('ops.sites.index'))->toBeFalse()
-        ->and($nav)->not->toContain('現場');
+    // 注文の route はまだ無いので出ない（M4 で足す）。後から route を足すと出る
+    expect(Route::has('ops.orders.index'))->toBeFalse()
+        ->and($nav)->not->toContain('注文');
 
-    Route::middleware(['web', 'auth:operator'])->get('/ops/__test-sites', fn () => 'sites')->name('ops.sites.index');
+    Route::middleware(['web', 'auth:operator'])->get('/ops/__test-orders', fn () => 'orders')->name('ops.orders.index');
     Route::getRoutes()->refreshNameLookups();
 
     $nav = opsHomeDestinations((string) $this->actingAs($operator, 'operator')->get('/ops')->assertOk()->getContent());
-    expect($nav)->toContain('<a href="'.url('/ops/__test-sites').'"><span class="grow"><span class="name">現場</span>')
+    expect($nav)->toContain('<a href="'.url('/ops/__test-orders').'"><span class="grow"><span class="name">注文</span>')
         ->and(substr_count($nav, '<a href="'))->toBe(count($existing) + 1);
 });
 
