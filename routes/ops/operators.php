@@ -1,0 +1,20 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Http\Controllers\Ops\OperatorController;
+use Illuminate\Support\Facades\Route;
+
+/*
+| 運営者の一覧・招待・招待の送り直し・止める／戻す（設計書 §13-2・§11-5）。
+| 運営者の組（routes/web.php が auth:operator・prefix /ops・name の頭 ops. を付ける）。
+| {operator} は id の数だけを受け、route のモデルの解決で引く（止めた運営者も引ける）。
+| 送り直しのメソッドは resend と名付けない。Resend の SDK のクラス（Resend）と同じ名前だと、Laravel がクラスと見て controller を付けない。
+*/
+Route::controller(OperatorController::class)->prefix('operators')->name('operators.')->whereNumber('operator')->group(function (): void {
+    Route::get('/', 'index')->name('index');
+    Route::post('/', 'store')->name('store');
+    Route::post('/{operator}/resend', 'resendInvite')->name('resend');
+    Route::post('/{operator}/disable', 'disable')->name('disable');
+    Route::post('/{operator}/enable', 'enable')->name('enable');
+});
