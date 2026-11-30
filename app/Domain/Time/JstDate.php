@@ -29,6 +29,16 @@ final class JstDate
     }
 
     /**
+     * その時刻の JST の日時を 'Y-m-d H:i' で返す（メールなどに出す字）。
+     */
+    public static function dateTimeOf(DateTimeInterface $instant): string
+    {
+        return DateTimeImmutable::createFromInterface($instant)
+            ->setTimezone(new DateTimeZone(self::TIMEZONE))
+            ->format('Y-m-d H:i');
+    }
+
+    /**
      * JST の日付（'Y-m-d'）の 00:00 の時刻を UTC で返す。形が違えば例外を投げる。
      * 例: '2026-11-30' は UTC の 2026-11-29 15:00:00。
      */

@@ -121,8 +121,9 @@ it('画面に今の値の入った form と、いまのお店を出す', functio
         ->assertSee('いまのお店')
         ->assertSee('準備中')
         ->assertSee('公開していない')
-        // 公開を出す／外す・お店を始めるは後の PR なので、ボタンを置かない
-        ->assertDontSee('お店を始める');
+        // 始める前の店には、お店を始めるへの口を置き、公開を出す切り替えは置かない（StartTest・PublishTest で詳しく見る）
+        ->assertSee('href="'.route('kitchen.start').'"', false)
+        ->assertDontSee('action="'.route('kitchen.shop.publish').'"', false);
 
     $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
     foreach ([1 => true, 2 => false, 3 => true, 4 => false, 5 => true, 6 => false, 7 => false] as $day => $checked) {

@@ -63,3 +63,10 @@ it('形の違う日付 :dataset は断る', function (string $date): void {
     '時刻つき' => ['2026-11-30 00:00:00'],
     '空' => [''],
 ])->throws(InvalidArgumentException::class);
+
+it('UTC の時刻を JST の日時（Y-m-d H:i）で返し、渡した値のタイムゾーンを変えない', function (): void {
+    $instant = Carbon::parse('2026-11-29 15:04:59', 'UTC');
+
+    expect(JstDate::dateTimeOf($instant))->toBe('2026-11-30 00:04')
+        ->and($instant->getTimezone()->getName())->toBe('UTC');
+});
