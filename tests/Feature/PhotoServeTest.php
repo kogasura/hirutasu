@@ -123,3 +123,27 @@ it('ファイルの名前を辿る形（.. や / や .）は route に当たら�
     '一時のファイル' => ['/p/sample.jpg.tmp'],
     'jpg でない' => ['/p/sample.png'],
 ]);
+
+it('写真が 2 枚あっても、publicKey ごとに自分の写真だけを返し、推した値で別の写真に届かない', function (): void {
+    $published = ['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto, 'published_at' => now()];
+    $first = photoServeSeed($published);
+    $secondJpeg = "\xFF\xD8\xFF\xE0もう 1 枚の写真\xFF\xD9";
+    $second = photoServeSeed($published, $secondJpeg);
+
+    expect(photoServeGet($first->public_key)->assertStatus(200)->getContent())->toBe(PHOTO_SERVE_JPEG)
+        ->and(photoServeGet($second->public_key)->assertStatus(200)->getContent())->toBe($secondJpeg);
+
+    // 1 枚目の publicKey を少し変えた値・行の id では、2 枚目の中身も返らない
+    $key = $first->public_key;
+    $guesses = [
+        substr($key, 0, 31).($key[31] === 'A' ? 'B' : 'A'),
+        substr($second->public_key, 0, 31).($second->public_key[31] === 'A' ? 'B' : 'A'),
+        (string) $second->id,
+    ];
+
+    foreach ($guesses as $guess) {
+        $response = photoServeGet($guess);
+        photoServeAssertNotFound($response);
+        expect((string) $response->getContent())->not->toContain('もう 1 枚の写真');
+    }
+});
