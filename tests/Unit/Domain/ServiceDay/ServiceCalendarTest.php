@@ -15,6 +15,12 @@ function serviceCalendarJst(string $time): DateTimeImmutable
     return new DateTimeImmutable($time, new DateTimeZone('Asia/Tokyo'));
 }
 
+/** UTC の時刻を作る。 */
+function serviceCalendarUtc(string $time): DateTimeImmutable
+{
+    return new DateTimeImmutable($time, new DateTimeZone('UTC'));
+}
+
 /**
  * 受付中の日を計算し、日付だけを返す。既定は月〜金（31）・休業日なし・作り済みの日なし。
  *
@@ -75,15 +81,17 @@ it('受付終了の前は明日を出し、受付終了ちょうどと締切ち�
 
 it('UTC の時刻を渡しても JST の今日から数える', function (): void {
     // UTC の 2026-11-30 15:30 は JST の 2026-12-01 00:30。12-01 は今日なので出さない。
-    $days = ServiceCalendar::acceptingDays(new DateTimeImmutable('2026-11-30 15:30:00', new DateTimeZone('UTC')), 31, [], []);
+    // 11-30 は UTC では今日だが JST では昨日なので、締切が先の行があっても出さない。
+    $created = [new CreatedServiceDay('2026-11-30', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN')];
+    $days = ServiceCalendar::acceptingDays(serviceCalendarUtc('2026-11-30 15:30:00'), 31, [], $created);
 
     expect($days[0]->serviceDate)->toBe('2026-12-02');
 });
 
-it('今日より前の日は、作り済みの行の締切がまだ先でも出さない', function (): void {
+it('今日より前の日は、作り済みの行の締切がまだ先でも出さない（毎日営業する店も 5 件で止まる）', function (): void {
     $created = [
-        new CreatedServiceDay('2026-11-29', new DateTimeImmutable('2026-12-31 03:00:00', new DateTimeZone('UTC')), 'OPEN'),
-        new CreatedServiceDay('2026-11-27', new DateTimeImmutable('2026-12-31 03:00:00', new DateTimeZone('UTC')), 'OPEN'),
+        new CreatedServiceDay('2026-11-29', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-11-27', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN'),
     ];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 127, [], $created))
@@ -103,15 +111,8 @@ it('営業する曜日だけを出す（水曜だけの店）', function (): voi
         ->toBe(['2026-12-02', '2026-12-09', '2026-12-16', '2026-12-23', '2026-12-30']);
 });
 
-it('5 件で止まる（毎日営業する店）', function (): void {
-    expect(serviceCalendarDates('2026-11-30 10:00:00', 127))
-        ->toBe(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
-});
-
 it('営業する曜日が 0 の店は空を返す', function (): void {
-    expect(serviceCalendarDates('2026-11-30 10:00:00', 0))->toBe([])
-        ->and(ServiceCalendar::SEARCH_DAYS)->toBe(60)
-        ->and(ServiceCalendar::MAX_DAYS)->toBe(5);
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 0))->toBe([]);
 });
 
 it('探すのは今日から 60 日（今日＋59 日）まで', function (): void {
@@ -146,7 +147,7 @@ it('作り済みの日は行の締切を使う（計算の締切より前でも�
 });
 
 it('作り済みの日は status が :dataset なら出さない', function (string $status): void {
-    $created = [new CreatedServiceDay('2026-12-01', new DateTimeImmutable('2026-11-30 03:00:00', new DateTimeZone('UTC')), $status)];
+    $created = [new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), $status)];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 31, [], $created))
         ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08']);
@@ -158,8 +159,8 @@ it('作り済みの日は status が :dataset なら出さない', function (str
 
 it('作り済みでも休業日と営業しない曜日は出さない', function (): void {
     $created = [
-        new CreatedServiceDay('2026-12-01', new DateTimeImmutable('2026-11-30 03:00:00', new DateTimeZone('UTC')), 'OPEN'),
-        new CreatedServiceDay('2026-12-05', new DateTimeImmutable('2026-12-04 03:00:00', new DateTimeZone('UTC')), 'OPEN'),
+        new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), 'OPEN'),
+        new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN'),
     ];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 31, ['2026-12-01'], $created))

@@ -56,7 +56,7 @@ final class ServiceCalendar
         $accepting = [];
 
         for ($offset = 0; $offset < self::SEARCH_DAYS && count($accepting) < self::MAX_DAYS; $offset++) {
-            // JST に夏時間は無いので、JST の 0:00 に 24 時間ずつ足すと次の日の 0:00 になる。
+            // UTC にも JST にも夏時間は無いので、今日の 0:00（JST）に n 日足すと n 日後の 0:00 になる。
             $date = JstDate::dateOf($todayStart->add(new DateInterval("P{$offset}D")));
 
             if (! $weekdays->has(JstDate::isoWeekdayOf($date)) || isset($closed[$date])) {
