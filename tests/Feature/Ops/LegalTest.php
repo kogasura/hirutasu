@@ -9,8 +9,10 @@ use App\Models\KitchenAccount;
 use App\Models\Operator;
 use App\Models\Seller;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -244,7 +246,7 @@ describe('版を足す', function (): void {
             ->and($added->notice_phone)->toBe('050-1234-5678')
             ->and($added->email)->toBe('support@example.com')
             ->and($added->invoice_registration_no)->toBe('T1234567890123')
-            // 画面で変えない列は今の版から写す
+            // 画面で変えない列は替わりになる版（ここでは今の版）から写す
             ->and($added->stripe_account_id)->toBe('acct_123')
             ->and($added->representative_name)->toBe('代表 花子')
             // JST の 2026-12-05 00:00 は UTC の 2026-12-04 15:00
@@ -372,6 +374,71 @@ describe('版を足す', function (): void {
             ->and(opsLegalAudits())->toHaveCount(3)
             ->and(Seller::current(CarbonImmutable::parse('2026-12-15 00:00:00', 'Asia/Tokyo'))?->trade_name)->toBe('昼タス');
     });
+
+    it('画面で変えない列は、今の版でなく、使い始める日の時点で効いている版から写す', function (): void {
+        $screen = array_diff_key(opsLegalInput(), ['valid_from' => true]);
+        Seller::factory()->create([...$screen, 'trade_name' => '今の屋号', 'stripe_account_id' => 'acct_now', 'representative_name' => '今の代表', 'valid_from' => CarbonImmutable::parse('2026-11-20 00:00:00', 'Asia/Tokyo')]);
+        // 12-10 から Stripe のアカウントを替える版（まだ来ていない）
+        Seller::factory()->create([...$screen, 'stripe_account_id' => 'acct_next', 'representative_name' => '次の代表', 'valid_from' => CarbonImmutable::parse('2026-12-10 00:00:00', 'Asia/Tokyo')]);
+
+        // 画面の欄が 12-10 の版と同じなら、足さない
+        $this->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-15']))
+            ->assertRedirect('/ops/legal')
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '前の版と同じなので、足していません');
+        expect(Seller::query()->count())->toBe(2);
+
+        // 欄を変えて足しても、12-10 で替えたアカウントと代表者を戻さない
+        $this->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-15', 'trade_name' => '新しい屋号']))
+            ->assertRedirect('/ops/legal')
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '版を足しました');
+
+        $added = Seller::current(CarbonImmutable::parse('2026-12-15 00:00:00', 'Asia/Tokyo'));
+        expect($added?->trade_name)->toBe('新しい屋号')
+            ->and($added?->stripe_account_id)->toBe('acct_next')
+            ->and($added?->representative_name)->toBe('次の代表')
+            ->and(opsLegalAudits())->toHaveCount(1);
+    });
+
+    it('今日の 0 時より後に効き始めた今の版があっても、今日の分を足せばすぐ今の版になる', function (): void {
+        // 今の版は JST の今日 10:00 から（時計は JST の 12:00）
+        Seller::factory()->create(['trade_name' => '前の屋号', 'valid_from' => CarbonImmutable::parse('2026-12-01 01:00:00', 'UTC')]);
+
+        $this->post('/ops/legal', opsLegalInput(['trade_name' => '新しい屋号', 'valid_from' => '2026-12-01']))
+            ->assertRedirect('/ops/legal')
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '版を足しました');
+
+        $current = Seller::current(CarbonImmutable::now());
+        expect($current?->trade_name)->toBe('新しい屋号')
+            // 今日の分は足した時刻から（0 時にさかのぼらない）
+            ->and($current?->getRawOriginal('valid_from'))->toBe('2026-12-01 03:00:00.000000');
+    });
+
+    it('同時に届いた同じ送信は、最後の版の行を握ってから比べ、後の側は足さない', function (): void {
+        Seller::factory()->create(['trade_name' => '前の屋号', 'stripe_account_id' => 'acct_1', 'representative_name' => '代表 花子', 'valid_from' => CarbonImmutable::parse('2026-11-20 00:00:00', 'Asia/Tokyo')]);
+
+        // 鍵を取った直後に、先の側が同じ中身の版を足し終えた形にする
+        $done = false;
+        DB::listen(static function (QueryExecuted $query) use (&$done): void {
+            if (! $done && str_contains($query->sql, 'from `sellers`') && str_contains($query->sql, 'for update')) {
+                $done = true;
+                Seller::factory()->create([
+                    ...array_diff_key(opsLegalInput(), ['valid_from' => true]),
+                    'address_mode' => AddressMode::OnRequest,
+                    'stripe_account_id' => 'acct_1',
+                    'representative_name' => '代表 花子',
+                    'valid_from' => CarbonImmutable::now('UTC'),
+                ]);
+            }
+        });
+
+        $this->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))
+            ->assertRedirect('/ops/legal')
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '前の版と同じなので、足していません');
+
+        expect($done)->toBeTrue()
+            ->and(Seller::query()->count())->toBe(2)
+            ->and(opsLegalAudits())->toBe([]);
+    });
 });
 
 describe('販売を始めた後', function (): void {
@@ -453,6 +520,24 @@ describe('入力の断り', function (): void {
         '使い始める日が昨日（JST）' => ['valid_from', '2026-11-30'],
         '使い始める日の形が違う' => ['valid_from', '2026/12/05'],
         '使い始める日が無い日' => ['valid_from', '2026-02-30'],
+    ]);
+
+    it('正しくない UTF-8 は空にせずに断り、行も監査も作らない', function (string $field, string $message): void {
+        $this->from('/ops/legal/create')
+            ->post('/ops/legal', opsLegalInput([$field => "\xFF\xFE昼タス"]))
+            ->assertRedirect('/ops/legal/create')
+            ->assertSessionHasErrors([$field => $message]);
+
+        expect(Seller::query()->count())->toBe(0)
+            ->and(opsLegalAudits())->toBe([]);
+    })->with([
+        ['legal_name', '氏名（戸籍上）に使えない字が入っています'],
+        ['trade_name', '屋号に使えない字が入っています'],
+        ['supervisor_name', '運営統括責任者に使えない字が入っています'],
+        ['notice_address', '通知用の住所に使えない字が入っています'],
+        ['notice_phone', '通知用の電話に使えない字が入っています'],
+        ['email', '連絡先のメールに使えない字が入っています'],
+        ['invoice_registration_no', '登録番号に使えない字が入っています'],
     ]);
 
     it('列の長さちょうどの字は通し、そのまま残す', function (string $field, string $value): void {

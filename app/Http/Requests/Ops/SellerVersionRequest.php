@@ -26,6 +26,17 @@ final class SellerVersionRequest extends FormRequest
     /** 1 行の欄で断る字（制御文字・行と段の区切り・向きを変える字） */
     private const string FORBIDDEN_IN_LINE = '/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
 
+    /** 字を入れる欄の名前（正しくない UTF-8 を「<欄>に使えない字が入っています」で断る） */
+    private const array LABELS = [
+        'legal_name' => '氏名（戸籍上）',
+        'trade_name' => '屋号',
+        'supervisor_name' => '運営統括責任者',
+        'notice_address' => '通知用の住所',
+        'notice_phone' => '通知用の電話',
+        'email' => '連絡先のメール',
+        'invoice_registration_no' => '登録番号',
+    ];
+
     /** 電話の形が違うときの字 */
     private const string PHONE_MESSAGE = '通知用の電話の番号を、市外局番から入れてください';
 
@@ -45,15 +56,15 @@ final class SellerVersionRequest extends FormRequest
         $today = JstDate::dateOf(CarbonImmutable::now('UTC'));
 
         return [
-            'legal_name' => [$mustOnLaunch, 'string', 'max:100', 'not_regex:'.self::FORBIDDEN_IN_LINE],
-            'trade_name' => ['required', 'string', 'max:100', 'not_regex:'.self::FORBIDDEN_IN_LINE],
-            'supervisor_name' => ['nullable', 'string', 'max:100', 'not_regex:'.self::FORBIDDEN_IN_LINE],
+            'legal_name' => [$mustOnLaunch, 'bail', 'string', 'encoding:UTF-8', 'max:100', 'not_regex:'.self::FORBIDDEN_IN_LINE],
+            'trade_name' => ['required', 'bail', 'string', 'encoding:UTF-8', 'max:100', 'not_regex:'.self::FORBIDDEN_IN_LINE],
+            'supervisor_name' => ['nullable', 'bail', 'string', 'encoding:UTF-8', 'max:100', 'not_regex:'.self::FORBIDDEN_IN_LINE],
             'address_mode' => ['required', 'string', Rule::enum(AddressMode::class)],
-            'notice_address' => [$mustOnLaunch, 'string', 'max:255', 'not_regex:'.self::FORBIDDEN_IN_LINE],
-            'notice_phone' => [$mustOnLaunch, 'string', 'max:20', self::phoneRule()],
+            'notice_address' => [$mustOnLaunch, 'bail', 'string', 'encoding:UTF-8', 'max:255', 'not_regex:'.self::FORBIDDEN_IN_LINE],
+            'notice_phone' => [$mustOnLaunch, 'bail', 'string', 'encoding:UTF-8', 'max:20', self::phoneRule()],
             // ASCII の字だけ。254 字は sellers.email の長さ
-            'email' => ['required', 'string', 'max:254', 'regex:/\A[\x21-\x7E]+\z/', 'email:filter'],
-            'invoice_registration_no' => ['nullable', 'string', 'regex:/\AT[0-9]{13}\z/'],
+            'email' => ['required', 'bail', 'string', 'encoding:UTF-8', 'max:254', 'regex:/\A[\x21-\x7E]+\z/', 'email:filter'],
+            'invoice_registration_no' => ['nullable', 'bail', 'string', 'encoding:UTF-8', 'regex:/\AT[0-9]{13}\z/'],
             'valid_from' => ['bail', 'required', 'string', 'date_format:Y-m-d', 'after_or_equal:'.$today],
         ];
     }
@@ -63,8 +74,14 @@ final class SellerVersionRequest extends FormRequest
      */
     public function messages(): array
     {
+        $encoding = [];
+        foreach (self::LABELS as $field => $label) {
+            $encoding[$field.'.encoding'] = $label.'に使えない字が入っています';
+        }
+
         // 「属性.規則」のキーが無い規則は、属性だけのキーの字になる
         return [
+            ...$encoding,
             'legal_name' => '氏名（戸籍上）を入れてください',
             'legal_name.max' => '氏名（戸籍上）は 100 字までにしてください',
             'legal_name.not_regex' => '氏名（戸籍上）に使えない字が入っています',
@@ -91,6 +108,7 @@ final class SellerVersionRequest extends FormRequest
 
     /**
      * 検証の前に、字の前後の空白を落とす。何も残らなければ空（null）にする。
+     * 正しくない UTF-8 は触らずに残し、規則の側で断る（JpText::trim は空にしてしまう）。
      */
     protected function prepareForValidation(): void
     {
@@ -99,7 +117,7 @@ final class SellerVersionRequest extends FormRequest
         foreach (array_keys($this->rules()) as $field) {
             $value = $this->input($field);
 
-            if (is_string($value)) {
+            if (is_string($value) && mb_check_encoding($value, 'UTF-8')) {
                 $value = JpText::trim($value);
                 $trimmed[$field] = $value === '' ? null : $value;
             }

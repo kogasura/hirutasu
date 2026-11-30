@@ -20,32 +20,37 @@ use Illuminate\Support\Facades\DB;
  */
 final class SellerVersions
 {
-    /** 画面で変えず、今の版から写す列 */
+    /** 画面で変えず、替わりになる版（使い始める日の時点で効いている版）から写す列 */
     private const array COPIED_COLUMNS = ['representative_name', 'stripe_account_id'];
 
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
      * 版を足す。使い始める日の時点で効いている版と中身が同じなら、足さずに null を返す（行も監査も書かない）。
-     * stripe_account_id と representative_name は今の版から写す。今の版が無ければ null。
+     * stripe_account_id と representative_name は、その版（新しい版が替わりになる版）から写す。無ければ null。
+     * 使い始める日が今日なら、valid_from は足した時刻にする（今日の 0 時にさかのぼらない）。
      *
      * @param  array{legal_name: string|null, trade_name: string, supervisor_name: string|null, address_mode: AddressMode, notice_address: string|null, notice_phone: string|null, email: string, invoice_registration_no: string|null}  $data
      * @param  string  $validFrom  使い始める日（JST の 'Y-m-d'）
      */
     public function add(array $data, string $validFrom, Operator $by): ?Seller
     {
-        $startsAt = JstDate::startOfDay($validFrom);
+        $now = CarbonImmutable::now('UTC');
+        $dayStart = JstDate::startOfDay($validFrom);
+        // 今日の 0 時のままだと、今日に足した今の版より前に並び、今の版にならないことがある
+        $startsAt = $dayStart > $now ? $dayStart : $now;
 
         return DB::transaction(function () use ($data, $validFrom, $startsAt, $by): ?Seller {
-            $current = Seller::current(CarbonImmutable::now('UTC'));
+            // 同時に届いた送信を 1 本ずつ並べる（最後の版の行を握ってから比べる）。表が空なら握る行は無い
+            Seller::query()->orderByDesc('id')->lockForUpdate()->first();
+
+            // 使い始める日の時点で効いている版（新しい版が替わりになる版）と比べ、そこから写す
+            $replaced = Seller::current($startsAt);
 
             $columns = $data;
             foreach (self::COPIED_COLUMNS as $column) {
-                $columns[$column] = $current?->getAttribute($column);
+                $columns[$column] = $replaced?->getAttribute($column);
             }
-
-            // 使い始める日の時点で効いている版（新しい版が替わりになる版）と比べる
-            $replaced = Seller::current($startsAt);
 
             if ($replaced !== null && self::sameContent($replaced, $columns)) {
                 return null;
