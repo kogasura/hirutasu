@@ -273,13 +273,15 @@ document.addEventListener('alpine:init', () => {
      * 数量・合計・申込みの内容を端末の中で計算する（G-01）。JS が無くても数は打って送れ、送った数はサーバーが確かめる。
      * orderForm: 品目・申込みの内容・承諾の文を囲む枠。数（打った字のまま）と売値を品目の id ごとに持つ。
      * orderItem: 品目の行（data-item-id・data-price）。−／＋ と数の欄。0 のとき −、99 以上のとき ＋ を押せない形にする。
+     *   99 を越えた数の − は 99 にする。行の印（1 以上で選んだ形）は、申込みの内容（1〜99 だけを数える）とわざと分けてある。
+     *   99 を越えた行の見せ方は、数の誤りの知らせ（見本 m5）と一緒に M3 の計画 PR-8 で決める。
      * orderLine: 申込みの内容の 1 行（data-item-id）。1〜99 の数の品目だけを出す。
      * 「決済へ」の送る側は M3 の計画 PR-8 で足す。
      */
     const ORDER_QTY_MAX = 99;
     const yen = (amount) => amount.toLocaleString('ja-JP');
-    // 打った字を整数にする（数字だけでなければ 0）
-    const typedCount = (text) => (/^\d{1,4}$/.test(String(text ?? '')) ? Number(text) : 0);
+    // 打った字を整数にする（数字だけでなければ 0。桁の数は問わない）
+    const typedCount = (text) => (/^\d+$/.test(String(text ?? '')) ? Number(text) : 0);
 
     Alpine.data('orderForm', () => ({
         counts: {},
@@ -368,7 +370,8 @@ document.addEventListener('alpine:init', () => {
 
     /*
      * 直近の注文（G-5）: 端末の localStorage から、完了画面のトークンを新しい順に 5 件まで読み、完了画面へのリンクにする。
-     * 保存の形は キー hirutasu.guestOrders.v1 に [{ token, serviceDate: 'Y-m-d' }, …]（新しい順）。書くのは完了画面（M3 の計画 PR-10a）。
+     * 保存の形は キー hirutasu.guestOrders.v1 に [{ token, serviceDate: 'Y-m-d' }, …]（新しい順）。この形を正とする。
+     * 書くのは完了画面（M3 の計画 PR-10a）: 開いたときに自分の { token, serviceDate } を先頭に足し、同じトークンの古い物を除き、5 件に切る。
      * 保存領域が使えない（プライベートブラウズ・設定で拒否）・中身が壊れているときは何も出さない（try/catch）。
      * 中身は端末の外から書き換えられうるので、トークンと日付の形を確かめ、合わない物は捨てる。
      * 完了画面の URL は data-order-url（/g/order）＋'/'＋トークン。
