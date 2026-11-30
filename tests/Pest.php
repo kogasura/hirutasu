@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Models\KitchenAccount;
+use App\Support\StateWrites;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -51,4 +53,12 @@ function uiFoundationErrorPage(TestCase $test, int $status, array $headers = [])
         })(),
         default => throw new InvalidArgumentException("用意の無い状態です: {$status}"),
     };
+}
+
+/**
+ * 店のオーナーのログインを止める（disabled_at を書く）。LoginTest と PasswordResetTest で使う。
+ */
+function kitchenDisable(KitchenAccount $account): void
+{
+    StateWrites::run(fn () => $account->forceFill(['disabled_at' => now()])->save());
 }
