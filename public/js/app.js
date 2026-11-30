@@ -1,7 +1,8 @@
 /*
  * 昼タスの画面の動き。Alpine.data() の登録だけを置く（設計書 §13-3）。
  * x-data には名前だけを書く。属性には式を書かず、ここの名前だけを書く（CSP 版の Alpine で動かす）。
- * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「写真を縮める」だけ。
+ * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「写真を縮める」
+ * 「注文の数と合計を数える」「直近の注文を読む」だけ。
  * このファイルは Alpine の本体より先に読む（alpine:init の登録が先に要る）。
  */
 document.addEventListener('alpine:init', () => {
@@ -263,6 +264,211 @@ document.addEventListener('alpine:init', () => {
                 window.clearTimeout(abortTimer);
             }
             this.schedule(index + 1);
+        },
+    }));
+
+    /* ==== 注文者のメニュー（G-01・M3 の PR-7b・設計書 §13-3） ==== */
+
+    /*
+     * 数量・合計・申込みの内容を端末の中で計算する（G-01）。JS が無くても数は打って送れ、送った数はサーバーが確かめる。
+     * orderForm: 品目・申込みの内容・承諾の文を囲む枠。数（打った字のまま）と売値を品目の id ごとに持つ。
+     * orderItem: 品目の行（data-item-id・data-price）。−／＋ と数の欄。0 のとき −、99 以上のとき ＋ を押せない形にする。
+     * orderLine: 申込みの内容の 1 行（data-item-id）。1〜99 の数の品目だけを出す。
+     * 「決済へ」（M3 の計画 PR-8）: 枠を form にして x-on:submit="submit" と data-submit-label・data-busy-label を付け、
+     * 送るボタンに x-bind:aria-disabled="cannotSubmit"・x-text="submitText"・x-bind:class="busyClass" を付ける。
+     * 1 つも選んでいない間と送っている間は送らせない。押せない形（aria-disabled）と送っている間（btn--busy）は分ける。
+     */
+    const ORDER_QTY_MAX = 99;
+    const yen = (amount) => amount.toLocaleString('ja-JP');
+    // 打った字を整数にする（数字だけでなければ 0）
+    const typedCount = (text) => (/^\d{1,4}$/.test(String(text ?? '')) ? Number(text) : 0);
+
+    Alpine.data('orderForm', () => ({
+        counts: {},
+        prices: {},
+        busy: false,
+        idleLabel: '',
+        busyLabel: '',
+
+        init() {
+            this.idleLabel = this.$el.dataset.submitLabel ?? '';
+            this.busyLabel = this.$el.dataset.busyLabel ?? '';
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted) {
+                    this.busy = false;
+                }
+            });
+        },
+
+        // 申込みの内容に数える数（1〜99 でなければ 0）
+        countOf(itemId) {
+            const count = typedCount(this.counts[itemId]);
+            return count <= ORDER_QTY_MAX ? count : 0;
+        },
+
+        get anyChosen() {
+            return Object.keys(this.counts).some((itemId) => this.countOf(itemId) > 0);
+        },
+
+        get totalText() {
+            const total = Object.keys(this.counts)
+                .reduce((sum, itemId) => sum + this.countOf(itemId) * (this.prices[itemId] ?? 0), 0);
+            return yen(total);
+        },
+
+        get cannotSubmit() {
+            return !this.anyChosen;
+        },
+
+        get submitText() {
+            return this.busy ? this.busyLabel : this.idleLabel;
+        },
+
+        get busyClass() {
+            return this.busy ? 'btn--busy' : '';
+        },
+
+        submit(event) {
+            if (this.busy || !this.anyChosen) {
+                event.preventDefault();
+                return;
+            }
+            this.busy = true;
+        },
+    }));
+
+    Alpine.data('orderItem', () => ({
+        itemId: '',
+
+        init() {
+            this.itemId = this.$el.dataset.itemId ?? '';
+            this.counts[this.itemId] = this.$el.querySelector('input')?.value ?? '0';
+            this.prices[this.itemId] = Number(this.$el.dataset.price ?? 0);
+        },
+
+        get countText() {
+            return this.counts[this.itemId] ?? '0';
+        },
+
+        get rowClass() {
+            return typedCount(this.counts[this.itemId]) > 0 ? 'g-item--on' : '';
+        },
+
+        get minusOff() {
+            return typedCount(this.counts[this.itemId]) <= 0;
+        },
+
+        get plusOff() {
+            return typedCount(this.counts[this.itemId]) >= ORDER_QTY_MAX;
+        },
+
+        typed(event) {
+            this.counts[this.itemId] = event.target.value;
+        },
+
+        decrease() {
+            if (this.minusOff) {
+                return;
+            }
+            this.counts[this.itemId] = String(Math.min(typedCount(this.counts[this.itemId]) - 1, ORDER_QTY_MAX));
+        },
+
+        increase() {
+            if (this.plusOff) {
+                return;
+            }
+            this.counts[this.itemId] = String(typedCount(this.counts[this.itemId]) + 1);
+        },
+    }));
+
+    Alpine.data('orderLine', () => ({
+        lineId: '',
+
+        init() {
+            this.lineId = this.$el.dataset.itemId ?? '';
+        },
+
+        get lineHidden() {
+            return this.countOf(this.lineId) === 0;
+        },
+
+        get lineCount() {
+            return String(this.countOf(this.lineId));
+        },
+
+        get lineAmount() {
+            return yen(this.countOf(this.lineId) * (this.prices[this.lineId] ?? 0));
+        },
+    }));
+
+    /*
+     * 直近の注文（G-5）: 端末の localStorage から、完了画面のトークンを新しい順に 5 件まで読み、完了画面へのリンクにする。
+     * 保存の形は キー hirutasu.guestOrders.v1 に [{ token, serviceDate: 'Y-m-d' }, …]（新しい順）。書くのは完了画面（M3 の計画 PR-10a）。
+     * 保存領域が使えない（プライベートブラウズ・設定で拒否）・中身が壊れているときは何も出さない（try/catch）。
+     * 中身は端末の外から書き換えられうるので、トークンと日付の形を確かめ、合わない物は捨てる。
+     * 完了画面の URL は data-order-url（/g/order）＋'/'＋トークン。
+     */
+    const RECENT_ORDERS_STORE = 'hirutasu.guestOrders.v1';
+    const RECENT_ORDERS_MAX = 5;
+    const RECENT_TOKEN = /^[A-Za-z0-9_-]{32}$/;
+    const RECENT_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+    const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+
+    // 'Y-m-d' を「12/3（木）」にする。暦の日付だけを見る（時刻と時差を通さない）。正しい日付でなければ null
+    const recentDateLabel = (date) => {
+        const match = RECENT_DATE.exec(date);
+        if (!match) {
+            return null;
+        }
+        const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+        const value = new Date(Date.UTC(year, month - 1, day));
+        if (value.getUTCFullYear() !== year || value.getUTCMonth() !== month - 1 || value.getUTCDate() !== day) {
+            return null;
+        }
+        return `${month}/${day}（${WEEKDAYS[value.getUTCDay()]}）`;
+    };
+
+    const loadRecentOrders = () => {
+        try {
+            const parsed = JSON.parse(window.localStorage.getItem(RECENT_ORDERS_STORE) ?? '[]');
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    };
+
+    Alpine.data('recentOrders', () => ({
+        orders: [],
+
+        init() {
+            const base = this.$el.dataset.orderUrl ?? '';
+            const orders = [];
+            for (const entry of loadRecentOrders()) {
+                if (orders.length >= RECENT_ORDERS_MAX) {
+                    break;
+                }
+                const token = typeof entry?.token === 'string' ? entry.token : '';
+                const label = recentDateLabel(typeof entry?.serviceDate === 'string' ? entry.serviceDate : '');
+                if (RECENT_TOKEN.test(token) && label !== null) {
+                    orders.push({ url: `${base}/${token}`, label: `${label}のお弁当` });
+                }
+            }
+            this.orders = orders;
+        },
+
+        get noOrders() {
+            return this.orders.length === 0;
+        },
+    }));
+
+    // 直近の注文の 1 行（recentOrders の x-for の中。order はその回の 1 件）
+    Alpine.data('recentOrder', () => ({
+        get orderHref() {
+            return this.order.url;
+        },
+
+        get orderLabel() {
+            return this.order.label;
         },
     }));
 });

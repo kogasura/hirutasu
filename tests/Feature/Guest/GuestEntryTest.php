@@ -6,6 +6,7 @@ use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
+use App\Models\MenuItem;
 use App\Models\Operator;
 use App\Models\Seller;
 use App\Models\Site;
@@ -43,6 +44,8 @@ function guestEntrySeed(string $seller = 'current'): array
         'approved_via' => ApprovedVia::Auto,
         'published_at' => now(),
     ]);
+    // 販売と調理の行は申込みの内容の中に出るので、品目を 1 つ置く（中身は GuestMenuTest で見る）
+    MenuItem::factory()->create(['kitchen_id' => $kitchen->id]);
     $site = Site::factory()->create(['name' => '福島 庁舎改修現場']);
     $token = Tokens::generate();
     $qr = SiteQr::factory()->create([
@@ -311,7 +314,7 @@ describe('画面の決まり', function (): void {
 
         $html = (string) guestEntryGet($seed['token'])->assertOk()->getContent();
 
-        $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'inherit', 'currentcolor'];
+        $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'var(--kakegami-ink)', 'inherit', 'currentcolor'];
 
         $colors = guestEntryTextColors($html);
 
