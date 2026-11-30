@@ -46,3 +46,20 @@ it('渡した値のタイムゾーンを変えない', function (): void {
 
     expect($instant->getTimezone()->getName())->toBe('UTC');
 });
+
+it('JST の日付の 00:00 を UTC の時刻で返す', function (): void {
+    $start = JstDate::startOfDay('2026-11-30');
+
+    expect($start->format('Y-m-d H:i:s.u'))->toBe('2026-11-29 15:00:00.000000')
+        ->and($start->getTimezone()->getName())->toBe('UTC')
+        ->and(JstDate::dateOf($start))->toBe('2026-11-30');
+});
+
+it('形の違う日付 :dataset は断る', function (string $date): void {
+    JstDate::startOfDay($date);
+})->with([
+    '無い日' => ['2026-02-30'],
+    '区切りが違う' => ['2026/11/30'],
+    '時刻つき' => ['2026-11-30 00:00:00'],
+    '空' => [''],
+])->throws(InvalidArgumentException::class);

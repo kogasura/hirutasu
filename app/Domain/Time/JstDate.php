@@ -7,6 +7,7 @@ namespace App\Domain\Time;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
+use InvalidArgumentException;
 
 /**
  * 時刻を JST の日付に直す 1 か所（設計書 §8）。
@@ -25,5 +26,20 @@ final class JstDate
         return DateTimeImmutable::createFromInterface($instant)
             ->setTimezone(new DateTimeZone(self::TIMEZONE))
             ->format('Y-m-d');
+    }
+
+    /**
+     * JST の日付（'Y-m-d'）の 00:00 の時刻を UTC で返す。形が違えば例外を投げる。
+     * 例: '2026-11-30' は UTC の 2026-11-29 15:00:00。
+     */
+    public static function startOfDay(string $date): DateTimeImmutable
+    {
+        $start = DateTimeImmutable::createFromFormat('!Y-m-d', $date, new DateTimeZone(self::TIMEZONE));
+
+        if ($start === false || $start->format('Y-m-d') !== $date) {
+            throw new InvalidArgumentException('日付は Y-m-d の形で渡してください。');
+        }
+
+        return $start->setTimezone(new DateTimeZone('UTC'));
     }
 }
