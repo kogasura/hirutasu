@@ -66,16 +66,16 @@ final class SiteController extends Controller
 
     public function stop(Request $request, Site $site): RedirectResponse
     {
-        $this->admin->stop($site, self::operator($request));
+        $changed = $this->admin->stop($site, self::operator($request));
 
-        return self::backToShow($site, '現場を止めました', 'quiet');
+        return self::backToShow($site, $changed ? '現場を止めました' : 'もう止めてあります', 'quiet');
     }
 
     public function resume(Request $request, Site $site): RedirectResponse
     {
-        $this->admin->resume($site, self::operator($request));
+        $changed = $this->admin->resume($site, self::operator($request));
 
-        return self::backToShow($site, '現場を再開しました');
+        return self::backToShow($site, $changed ? '現場を再開しました' : 'もう再開してあります');
     }
 
     /**

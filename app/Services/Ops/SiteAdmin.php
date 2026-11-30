@@ -79,34 +79,40 @@ final class SiteAdmin
 
     /**
      * 現場を止める。もう止めてあれば何もしない（押し直しで監査を重ねない）。
+     *
+     * @return bool 止めたら true・もう止めてあれば false
      */
-    public function stop(Site $site, Operator $by): void
+    public function stop(Site $site, Operator $by): bool
     {
-        $this->setStopped($site, $by, true);
+        return $this->setStopped($site, $by, true);
     }
 
     /**
      * 止めた現場を再開する。止めていなければ何もしない（押し直しで監査を重ねない）。
+     *
+     * @return bool 再開したら true・もう再開してあれば false
      */
-    public function resume(Site $site, Operator $by): void
+    public function resume(Site $site, Operator $by): bool
     {
-        $this->setStopped($site, $by, false);
+        return $this->setStopped($site, $by, false);
     }
 
-    /** stop が true なら止める・false なら再開する。もうその形なら何もしない */
-    private function setStopped(Site $site, Operator $by, bool $stop): void
+    /** stop が true なら止める・false なら再開する。もうその形なら何もせず false を返す */
+    private function setStopped(Site $site, Operator $by, bool $stop): bool
     {
-        DB::transaction(function () use ($site, $by, $stop): void {
+        return DB::transaction(function () use ($site, $by, $stop): bool {
             $target = Site::query()->lockForUpdate()->findOrFail($site->id);
 
             if (($target->stopped_at !== null) === $stop) {
-                return;
+                return false;
             }
 
             $target->forceFill(['stopped_at' => $stop ? CarbonImmutable::now('UTC') : null]);
             $target->save();
 
             $this->audit->write(ActorType::Operator, $by->id, $stop ? 'site.stopped' : 'site.resumed', 'site', $target->id);
+
+            return true;
         });
     }
 }

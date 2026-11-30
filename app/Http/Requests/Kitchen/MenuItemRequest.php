@@ -52,7 +52,7 @@ final class MenuItemRequest extends FormRequest
             'name.required' => '品名を入れてください',
             'name.string' => '品名を入れてください',
             'name.max' => '品名は '.self::NAME_MAX.' 字までにしてください',
-            'name.not_regex' => '品名は 1 行で入れてください',
+            'name.not_regex' => '品名に使えない字が入っています',
             'unit_price.required' => '値段を入れてください',
             'unit_price.regex' => '値段を数字で入れてください',
             'unit_price.numeric' => '値段を数字で入れてください',
