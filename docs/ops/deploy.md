@@ -1,26 +1,72 @@
 # デプロイ（本番に出す）
 
-- 設計書 §9-4。スクリプトは `scripts/deploy/build.sh`（成果物を作る）と `scripts/deploy/deploy.sh`（送って当てる）。Actions は `.github/workflows/deploy.yml`。
-- 本番は 1 台だけ。ステージングは無い（D-24）。**出す前に、毎回ユーザーの承認を得る。**
+- 設計書 §9-4。スクリプトは `scripts/deploy/should-deploy.sh`（出すかを決める）・`scripts/deploy/build.sh`（成果物を作る）・`scripts/deploy/deploy-window.sh`（出さない窓を待つ）・`scripts/deploy/deploy.sh`（送って当てる）。Actions は `.github/workflows/deploy.yml`。
+- 本番は 1 台だけ。ステージングは無い（D-24）。
+- **main へのマージで出る（CD）。** 出すのに承認は使わない（ユーザーの決定 2026-11-30・D-43）。手でも起こせる（最初の 1 回と出し直し）。
 - 成果物の一時フォルダは、サーバーのホームの `.hirutasu-release-<版>`（公開の根 `~/web` の外）。通っても落ちても、最後に消す。
-- main へのマージでは出ない。手で起こしたときだけ出る。
 - env の中身は `docs/ops/env.md`。
 
 ## いつ出すか
 
-- 締めの直前を避け、人の少ない時間に出す（§9-4）。締切の前後 30 分は出さない（出典は未確認）。
+- 締切の前後 30 分は出さない（D-43）。この「出さない窓」の中なら、`deploy-window.sh` が窓の終わりまで待ってから出す。
+  - 締切はお弁当の日ごとの値（既定は前日 12:00 JST・§6-5）。今はお弁当の日の表が無いので、窓は既定の締切の前後の JST 11:30〜12:30 の 1 つだけ。
+  - 窓の一覧は `deploy-window.sh` の `WINDOWS` の 1 か所にある。足すときはそこに足す。
+  - 窓の始まりの 10 分前からも待つ（余白・今は JST 11:20 から 12:30 まで待つ）。待たずに出た後の、送る・migrate・`/health` の確かめが窓の中に入らないようにするため。余白は `deploy-window.sh` の `MARGIN_SECONDS` の 1 か所にある。
+  - 待ちの上限は 90 分（余白も数える）。続く窓で 90 分を越えるときは、待たずに落ちる（窓の後に手で出し直す）。
 - 止まるのは数分（`down` から `up` まで）。その間は画面も Webhook も cron も止まる。
 
-## Actions から出す
+## CD の流れ（main へのマージ）
+
+1. PR を main にマージする（push が起こる）。
+2. 1 つ目の job（`changes`）で、出すかを決める（`should-deploy.sh`）。前のコミット（`github.event.before`）から今のコミットまでに変わったファイルを見る。判定が落ちたら、その job が落ちて出さない。
+3. 2 つ目の job（`check`）で CI と同じ検査を回す（`ci.yml` を呼ぶ）。
+4. 3 つ目の job（`deploy`）で成果物を作る → 出さない窓を待つ → 送って当てる。
+5. 最後に `deploy.sh` が `/health` の `revision` が出したコミットと同じかを見る。緑なら終わり。
+   `/health` は `{"status":"ok|stale|down","revision":"<コミットの短い id>","launched":true|false}` を返す。`revision` は成果物の `REVISION` のファイル（`build.sh` が書く）。`status` が `ok` でないと 503（心拍が古い・DB に繋げない）。版が合えば、503 でも警告だけで緑にする。
+6. 変えた画面を本番で 1 回見る（§9-10）。
+
+### 飛ばすとき
+
+- 変わったファイルが `docs/**`・`*.md`（どのフォルダでも）・`.claude/**` だけなら、検査も出すのも飛ばす（job は「skipped」になる）。
+- 名前を変えたファイルは、前の名前も数える（`app/` から `docs/` へ動かしたら出す）。
+- 次のときは飛ばさずに出す（出す側に倒す）: 前のコミットが取れない（0 の並び・空・履歴の書き換えで見つからない）・変わったファイルが取れない・変わったファイルが無い。
+- 手で起こしたときは、いつも出す。
+
+### 1 本ずつ
+
+デプロイは 1 本ずつ（`concurrency` の `deploy`）。走っている途中では止めない。
+走っている間に次のマージがあると、次の実行は待つ。待っている実行は 1 本だけで、さらにマージがあると、待っていた古い方は取り消されて新しい方が残る。
+新しい方が出すコミットは前の変更も含む。ただし、出すかは自分の push の差（`github.event.before` から）だけで決める。次のときは、前のコードの変更が本番に出ないまま、実行は緑か取り消しで終わる（落ちたのではないので、メールは来ない見込み・未確認）。
+
+- 待っていた実行（コードの変更）が取り消され、残った実行の差が docs だけだった（窓の待ちの間に docs だけの PR をマージしたときなど）。
+- 前の実行が落ちた（窓が 90 分を越えた・検査が落ちた）後に、docs だけの PR をマージした。
+
+このときは、下の「手で出す・出し直す」で出し直す。
+
+## 手で出す・出し直す（workflow_dispatch）
+
+最初の 1 回（下の「最初の 1 回」）と、落ちた後の出し直しに使う。
 
 1. GitHub の Actions → 「Deploy」→「Run workflow」。
 2. 「Use workflow from」は `main` のまま（既定）。`main` の先頭を検査して、同じコミットを出す。ほかのブランチやタグを選ぶと、理由を出して止まる（何も出さない）。
-3. 1 つ目の job で CI と同じ検査を回す。通れば 2 つ目の job で成果物を作って当てる。
-4. 最後に `/health` の `revision` が出したコミットと同じかを見る。緑なら終わり。
-   `/health` は `{"status":"ok|stale|down","revision":"<コミットの短い id>","launched":true|false}` を返す。`revision` は成果物の `REVISION` のファイル（`build.sh` が書く）。`status` が `ok` でないと 503（心拍が古い・DB に繋げない）。版が合えば、503 でも警告だけで緑にする。
-5. 変えた画面を本番で 1 回見る（§9-10）。
+3. あとは CD と同じ（出さない窓も待つ）。docs だけの変更でも飛ばさない。
 
-デプロイは 1 本ずつ。2 本目は前の実行が終わるまで待つ。
+## 落ちたときの知らせ
+
+GitHub は、workflow が落ちると、起こした人にメールを送る（既定の通知）。main へのマージで起きた実行は、マージした人に届く。
+切っていないことを、次の手順で確かめる（GitHub の個人の設定・画面の名前は未確認）。
+
+1. GitHub の右上のアイコン → Settings → Notifications。
+2. 「System」の「Actions」で、「Email」に印がある。
+3. 「Only notify for failed workflows」に印がある（緑の実行では送らない）。
+4. メールの届け先（Notifications の「Default notifications email」）が、読んでいるアドレスである。
+
+落ちたら、Actions の実行のログを読み、下の「止まったとき」を見る。
+
+## 止め方
+
+- CD を止める: Actions → 「Deploy」→ 右上の「…」→「Disable workflow」。マージしても出なくなる（手でも起こせなくなる）。戻すときは同じ所の「Enable workflow」。`gh workflow disable Deploy`・`gh workflow enable Deploy` でもよい。
+- 待っている実行を取り消す: 実行の画面の「Cancel workflow」。取り消してよいのは「送って当てる」の step より前（検査・成果物・出さない窓の待ち）だけ。上書きの途中で切ると、半端な形で残る（下の「止まったとき」）。
 
 ## 手元から出す（Actions から SSH で入れないとき・C-3）
 
@@ -99,7 +145,7 @@ gh variable set DEPLOY_SSH_PORT --body 2222
      storage/framework/sessions storage/framework/views storage/logs
    ```
 
-3. 上の手順でデプロイを流す。`deploy.sh` は、まだ `artisan` が無ければ、上書き先が空か `.env`・`storage`・`public` だけかを確かめ（ほかの物があれば上書きせずに止まる）、上書きしてから `down` する。最初の migrate はその中で当たる（`.env` の ★ のキーがそろっていないと止まる）。終わったら `/usr/local/php/8.5/bin/php artisan migrate:status` で全部 `Ran` かを見る。
+3. 「手で出す・出し直す」の手順でデプロイを流す。1 と 2 が済むまでは、コードの変わる PR を main にマージしない（マージの push で出ようとして落ちる）。`deploy.sh` は、まだ `artisan` が無ければ、上書き先が空か `.env`・`storage`・`public` だけかを確かめ（ほかの物があれば上書きせずに止まる）、上書きしてから `down` する。最初の migrate はその中で当たる（`.env` の ★ のキーがそろっていないと止まる）。終わったら `/usr/local/php/8.5/bin/php artisan migrate:status` で全部 `Ran` かを見る。
 4. ロリポップの cron に `<ホーム>/web/hirutasu/cron/schedule.sh` を 1 分ごとで登録する（本番の変更・C-5）。登録するまで心拍が進まず、`/health` は 503（`stale`）を返す。
 
 ## 止まったとき

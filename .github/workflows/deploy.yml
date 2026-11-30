@@ -1,12 +1,16 @@
-# 本番へ出す。手で起こしたときだけ動く（設計書 §9-4・D-25）。
-# main へのマージでは動かない。起こす前に、毎回ユーザーの承認を得る。
-# 出せるのは main だけ。ほかのブランチやタグから起こしたら、理由を出して止まる（戻すときは docs/ops/deploy.md）。
-# 1. CI と同じ検査（ci.yml を呼ぶ）→ 2. 成果物を作って送る（scripts/deploy/）。
-# 国外の IP から SSH で入れないとき（C-3）は、手元の PC から同じスクリプトを流す（docs/ops/deploy.md）。
+# 本番へ出す（設計書 §9-4）。main へのマージ（push）で出す。手でも起こせる（ユーザーの決定 2026-11-30）。
+# 出せるのは main だけ。ほかのブランチやタグから手で起こしたら、理由を出して止まる（戻すときは docs/ops/deploy.md）。
+# 1. 出すかを決める（docs だけの変更は飛ばす）→ 2. CI と同じ検査（ci.yml を呼ぶ）
+# → 3. 出さない窓（締切の前後 30 分・D-43）を待つ → 成果物を作って送る（scripts/deploy/）→ /health の版を確かめる。
+# 落ちたら、GitHub が起こした人にメールで知らせる（既定の通知・docs/ops/deploy.md）。
+# Actions から SSH で入れないときは、手元の PC から同じスクリプトを流す（docs/ops/deploy.md）。
 name: Deploy
 
-# 出すコミットは「Use workflow from」で選んだ main の先頭（github.sha）だけで決める。入力は持たない
+# 出すコミットは main の先頭（github.sha）だけで決める。入力は持たない
 on:
+  push:
+    branches: [main]
+  # 最初のデプロイと、手で出し直すため（「Use workflow from」で main を選ぶ）
   workflow_dispatch:
 
 # 読むだけ。書き込みの権限は渡さない
@@ -24,7 +28,7 @@ defaults:
     shell: bash
 
 jobs:
-  # main のほかから起こしたら、理由を出して落とす（下の 2 つは if で飛ぶ）
+  # main のほかから起こしたら、理由を出して落とす（下の job は if で飛ぶ）
   main-only:
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -35,19 +39,53 @@ jobs:
           echo "::error::出せるのは main だけです（今は ${GITHUB_REF}）。「Use workflow from」で main を選んでください。戻すときは main で revert するか、手元から前のコミットで deploy.sh を流します（docs/ops/deploy.md）。"
           exit 1
 
+  # push のとき、変わったファイルが docs だけなら出さない（下の 2 つは if で飛ぶ）。
+  # 前のコミットが取れないとき（新しいブランチ・履歴の書き換え）や、手で起こしたときは出す
+  changes:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.diff.outputs.deploy }}
+    steps:
+      # 前のコミット（github.event.before）と比べるため、全部の履歴を取る
+      - name: コードを取る（全部の履歴）
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # 決め方は scripts/deploy/should-deploy.sh（試験は tests/deploy/test-should-deploy.sh）。
+      # スクリプトが落ちたら、この job が落ちて、出さない（メールが来る）
+      - name: 出すかを決める
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" != push ]; then
+            echo "手で起こしたので出します。"
+            echo "deploy=true" >>"$GITHUB_OUTPUT"
+          else
+            scripts/deploy/should-deploy.sh "$BEFORE" "$SHA" >>"$GITHUB_OUTPUT"
+          fi
+
   # 検査を 2 か所に書かない。ci.yml をそのまま呼ぶ
   check:
-    if: github.ref == 'refs/heads/main'
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
     uses: ./.github/workflows/ci.yml
 
   deploy:
-    # main からだけ出す。検査が通らなければ動かない
-    if: github.ref == 'refs/heads/main'
-    needs: check
+    # main からだけ出す（changes が main のほかで飛ぶ）。docs だけの変更と、検査が通らないときは動かない
+    needs: [changes, check]
+    if: needs.changes.outputs.deploy == 'true'
     # ubuntu-latest は版が勝手に替わるので使わない
     runs-on: ubuntu-24.04
-    # 成果物を作る数分＋待ち（最大 3 分）＋上書きと migrate
-    timeout-minutes: 20
+    # 成果物を作る数分＋出さない窓の待ち（最大 90 分）＋処理の待ち（最大 3 分）＋上書きと migrate
+    timeout-minutes: 120
     steps:
       # 検査（ci.yml）と同じく、main の先頭（github.sha）を取る
       - name: コードを取る
@@ -60,6 +98,10 @@ jobs:
         env:
           DEPLOY_SHA: ${{ github.sha }}
         run: scripts/deploy/build.sh "$DEPLOY_SHA" "$RUNNER_TEMP/hirutasu.tar.gz"
+
+      # 締切の前後 30 分なら、窓が終わるまで待つ（最大 90 分・越えたら止める）。鍵を置く前に待つ
+      - name: 出さない窓を待つ
+        run: scripts/deploy/deploy-window.sh
 
       # 鍵と known_hosts は Secrets から一時ファイルに書く（umask 077 で権限 600）。値はログに出さない
       - name: SSH の鍵を置く
