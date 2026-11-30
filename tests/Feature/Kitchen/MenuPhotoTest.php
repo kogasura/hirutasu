@@ -395,8 +395,10 @@ describe('断る', function (): void {
         StateWrites::run(fn () => $this->kitchen->forceFill(['image_quota' => 2])->save());
         photoTestSeed(photoTestItem($this->kitchen, '焼き鮭弁当'));
         $deleted = photoTestItem($this->kitchen, '朴葉みそ弁当');
-        photoTestSeed($deleted);
-        $deleted->delete();
+        $deletedImage = photoTestSeed($deleted);
+        $this->delete(route('kitchen.menu.destroy', ['menuItem' => $deleted->id]))->assertRedirect(route('kitchen.menu'));
+        // 消した品目の写真は、枠から外れるときにファイルも消える（置き場は枠で頭打ち・P-13）
+        expect(Storage::disk('local')->exists(photoTestPath($deletedImage->public_key)))->toBeFalse();
         photoTestSeed(photoTestItem($this->otherKitchen, 'よその弁当'));
 
         // 数えるのは焼き鮭の 1 枚だけなので、2 枚目は入る
@@ -410,8 +412,8 @@ describe('断る', function (): void {
 
         expect(photoTestImages()->where('menu_item_id', $item->id)->exists())->toBeFalse()
             ->and(photoTestFiles())->toBe($filesBefore)
-            // 書いた監査は、2 枚目を入れたときの 1 行だけ
-            ->and(AuditLog::query()->count())->toBe(1);
+            // 書いた監査は、品目を消したときと 2 枚目を入れたときの 2 行だけ
+            ->and(AuditLog::query()->count())->toBe(2);
     });
 
     it('枠いっぱいでも、替えるのは通す', function (): void {
@@ -477,6 +479,48 @@ describe('消す', function (): void {
             ->assertSessionHas('notice', ['for' => 'menu-photo', 'text' => 'もう消してあります', 'undo' => null, 'tone' => 'quiet']);
 
         expect(AuditLog::query()->count())->toBe(0);
+    });
+});
+
+describe('品目を消す', function (): void {
+    it('写真の行とファイルも消す。監査は品目を消した 1 行だけ', function (): void {
+        $item = photoTestItem($this->kitchen);
+        photoTestSeed($item);
+        $other = photoTestSeed(photoTestItem($this->kitchen, '焼き鮭弁当'));
+
+        $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))->assertRedirect(route('kitchen.menu'));
+
+        expect(photoTestImages()->sole()->id)->toBe($other->id)
+            ->and(photoTestFiles())->toBe([photoTestPath($other->public_key)]);
+        photoTestAudit('menu_item.deleted', $this->owner, $item);
+    });
+
+    it('運営が止めた写真は、ファイルだけを消して止めた印の行を残す', function (): void {
+        $item = photoTestItem($this->kitchen);
+        $image = photoTestSeed($item);
+        $image->forceFill(['disabled_at' => now()])->save();
+
+        $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))->assertRedirect(route('kitchen.menu'));
+
+        $kept = photoTestImages()->sole();
+        expect($kept->id)->toBe($image->id)
+            ->and($kept->disabled_at)->not->toBeNull()
+            ->and(photoTestFiles())->toBe([]);
+    });
+
+    it('作る → 上げる → 消すを繰り返しても、置き場のファイルは増えない', function (): void {
+        StateWrites::run(fn () => $this->kitchen->forceFill(['image_quota' => 1])->save());
+
+        foreach (['一', '二', '三'] as $name) {
+            $item = photoTestItem($this->kitchen, $name.'の弁当');
+            photoTestPost($item, photoTestUpload(photoTestJpeg()))->assertSessionHasNoErrors();
+            expect(photoTestFiles())->toHaveCount(1);
+
+            $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))->assertRedirect(route('kitchen.menu'));
+            expect(photoTestFiles())->toBe([]);
+        }
+
+        expect(photoTestImages()->count())->toBe(0);
     });
 });
 

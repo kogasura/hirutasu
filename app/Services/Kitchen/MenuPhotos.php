@@ -68,7 +68,8 @@ final class MenuPhotos
                 $locked = MenuItem::query()->lockForUpdate()->findOrFail($item->id);
                 $image = MenuItemImage::query()->where('menu_item_id', $locked->id)->lockForUpdate()->first();
 
-                // 数えるのは文脈の店の、消していない品目の写真（止めた写真も品目に残るので数える）
+                // 数えるのは文脈の店の、消していない品目の写真（止めた写真も品目に残るので数える）。
+                // 消した品目の写真は、品目を消すときにファイルを消す（MenuService::delete）ので、数えなくても置き場は増えない
                 if ($image === null && MenuItemImage::query()->whereHas('menuItem')->count() >= $kitchen->image_quota) {
                     throw ValidationException::withMessages(['photo' => '写真は店ごとに '.$kitchen->image_quota.' 枚までです']);
                 }
@@ -138,6 +139,34 @@ final class MenuPhotos
         self::disk()->delete(self::path($key));
 
         return true;
+    }
+
+    /**
+     * 品目を消すトランザクションの中で、その品目の写真の行を片付ける（品目の行を握った後に呼ぶ）。
+     * 写真があれば publicKey を返す。ファイルは、確定の後に deleteFile で消す（戻ったときに写真を失わない）。
+     * 運営が止めた写真は、remove と同じく行を残す（止めた印を残す・Q-25）。消した品目の写真は枠に数えない（P-13）。
+     */
+    public static function detachFromDeletedItem(MenuItem $locked): ?string
+    {
+        $image = MenuItemImage::query()->where('menu_item_id', $locked->id)->lockForUpdate()->first();
+
+        if ($image === null) {
+            return null;
+        }
+
+        if ($image->disabled_at === null) {
+            $image->delete();
+        }
+
+        return $image->public_key;
+    }
+
+    /**
+     * 写真のファイルを消す（もう無くても落ちない）。トランザクションが確定した後に呼ぶ。
+     */
+    public static function deleteFile(string $publicKey): void
+    {
+        self::disk()->delete(self::path($publicKey));
     }
 
     /**
