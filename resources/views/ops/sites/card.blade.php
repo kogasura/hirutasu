@@ -2,7 +2,7 @@
     QR の札（A5）（設計書 §6-1 O-2・O-4・§13-2）。QR を出した POST の返事でだけ描く（PRG にしない・Cache-Control no-store）。
     URL（トークン）はこの画面でだけ出る。読み直しても、もう一度は出ない（同じ組の 2 枚目は断る）。
     札: サービス名・現場名・店名・URL。印刷はブラウザの印刷で、public/css/print.css が A5 の 1 枚にする。
-    QR の画像は後の PR で足す（composer の新しい依存を入れずに作る形が決まっていない）。今は URL を大きく出す。
+    QR の画像は後の PR で足す（composer の新しい依存を入れずに gd で作ると数百行になり、この PR の範囲を越える）。今は URL を大きく出す。
     layouts は変えない決まりなので、print.css は本文の中の link で読む（HTML の link rel="stylesheet" は body の中に置ける）。
 --}}
 @extends('layouts.ops')

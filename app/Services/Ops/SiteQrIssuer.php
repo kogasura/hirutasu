@@ -47,6 +47,8 @@ final class SiteQrIssuer
     public function issue(Site $site, int $kitchenId, Operator $by): array
     {
         $token = Tokens::generate();
+        // URL は書く前に組む。app.url の誤りで組めないときは、何も書かずに落とす（知られないトークンの QR を残さない）
+        $url = self::urlFor($token);
 
         $kitchen = DB::transaction(function () use ($site, $kitchenId, $by, $token): Kitchen {
             // 現場の行を先に握る。同じ現場への出すが重なっても、1 つずつ進む（一意に当たって落ちない）
@@ -92,7 +94,7 @@ final class SiteQrIssuer
             return $kitchen;
         });
 
-        return ['kitchen' => $kitchen, 'url' => self::urlFor($token)];
+        return ['kitchen' => $kitchen, 'url' => $url];
     }
 
     /**
@@ -204,8 +206,6 @@ final class SiteQrIssuer
      */
     private static function urlFor(#[\SensitiveParameter] string $token): string
     {
-        $base = config('app.url');
-
-        return rtrim(is_string($base) ? $base : '', '/').'/g/'.$token;
+        return rtrim(config()->string('app.url'), '/').'/g/'.$token;
     }
 }

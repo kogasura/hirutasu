@@ -235,6 +235,15 @@ describe('出す', function (): void {
             ->and(siteQrAudits())->toBe([]);
     });
 
+    it('app.url が字でない設定の誤りなら、URL の壊れた札を出さず、行も監査も書かない', function (): void {
+        config(['app.url' => null]);
+
+        siteQrIssue($this->site, $this->kitchen->id)->assertInternalServerError();
+
+        expect(SiteQr::query()->count())->toBe(0)
+            ->and(siteQrAudits())->toBe([]);
+    });
+
     it('無い現場は 404', function (): void {
         $this->post('/ops/sites/'.($this->site->id + 1).'/qrs', ['kitchen_id' => $this->kitchen->id])->assertNotFound();
 
@@ -389,8 +398,8 @@ describe('現場の詳細', function (): void {
         $html = (string) $this->get('/ops/sites/'.$this->site->id)->assertOk()->getContent();
 
         expect($html)->toContain('action="'.url('/ops/sites/'.$this->site->id.'/qrs').'"')
-            ->and($html)->toContain('<option value="'.$free->id.'">選べる弁当</option>')
-            ->and($html)->toContain('<option value="'.$reissue->id.'">出し直す弁当</option>')
+            ->and($html)->toMatch('#<option value="'.$free->id.'"\s*>選べる弁当</option>#')
+            ->and($html)->toMatch('#<option value="'.$reissue->id.'"\s*>出し直す弁当</option>#')
             ->and($html)->not->toContain('<option value="'.$taken->id.'"')
             ->and($html)->not->toContain('<option value="'.$draft->id.'"')
             ->and($html)->not->toContain('<option value="'.$hidden->id.'"');
@@ -428,6 +437,23 @@ describe('現場の詳細', function (): void {
             ->assertOk()
             ->assertSee('＊この店の QR はもう出してあります')
             ->assertSee('aria-invalid="true"', false);
+    });
+
+    it('断って戻したときは、選んだ店を選んだままにする', function (): void {
+        config(['hirutasu.launched' => true]);
+        $refused = siteQrPublishedKitchen(['name' => '断られる弁当']);
+        $other = siteQrPublishedKitchen(['name' => '選べる弁当']);
+
+        $html = (string) $this->followingRedirects()
+            ->from('/ops/sites/'.$this->site->id)
+            ->post('/ops/sites/'.$this->site->id.'/qrs', ['kitchen_id' => (string) $refused->id])
+            ->assertOk()
+            ->assertSee('＊取り決め・許可・保険がそろっていないので出せません')
+            ->getContent();
+
+        expect($html)->toMatch('#<option value="'.$refused->id.'"\s*selected\s*>断られる弁当</option>#')
+            ->and($html)->toMatch('#<option value="'.$other->id.'"\s*>選べる弁当</option>#')
+            ->and(SiteQr::query()->count())->toBe(0);
     });
 
     it('札の画面の URL は、詳細の画面に出さない', function (): void {

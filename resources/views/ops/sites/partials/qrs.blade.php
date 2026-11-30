@@ -3,6 +3,7 @@
     一覧: 店名・出した日・止めているか。有効な QR には止める（2 回押す）。止めた後の知らせは、止めたボタンが消えるので
     現場の止める／再開のボタンの下（notice の site）に出す。
     出す form: 掲載中の店のうち、この現場に有効な QR がまだ無い店を選ぶ。止めた現場では出さない。
+    断って戻したときは、選んだ店を選んだままにする（どの店で断られたかを読めるように）。
     出すと、その返事で札の画面（ops/sites/card）が開く。
 --}}
 @inject('siteQrs', 'App\Services\Ops\SiteQrIssuer')
@@ -61,7 +62,7 @@
             >
                 <option value="">選んでください</option>
                 @foreach ($assignable as $kitchen)
-                    <option value="{{ $kitchen->id }}">{{ KitchenDirectory::displayName($kitchen) }}</option>
+                    <option value="{{ $kitchen->id }}" @selected((string) old('kitchen_id') === (string) $kitchen->id)>{{ KitchenDirectory::displayName($kitchen) }}</option>
                 @endforeach
             </select>
             @if ($kitchenError !== '')

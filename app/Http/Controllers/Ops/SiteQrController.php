@@ -29,7 +29,10 @@ final class SiteQrController extends Controller
         try {
             $issued = $this->issuer->issue($site, $request->kitchenId(), $operator);
         } catch (DomainException $e) {
-            return redirect()->route('ops.sites.show', $site)->withErrors(['kitchen_id' => $e->getMessage()]);
+            // 選んだ店を戻す（詳細の select で選んだままにし、どの店で断られたかを読めるように）
+            return redirect()->route('ops.sites.show', $site)
+                ->withInput($request->only('kitchen_id'))
+                ->withErrors(['kitchen_id' => $e->getMessage()]);
         }
 
         return response()
