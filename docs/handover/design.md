@@ -688,7 +688,7 @@ flowchart LR
 
 - **公開の前（M0〜M5・お金を動かさないトライアルを含む・D-32）は、本番をそのまま試験の場にする**。`HIRUTASU_LAUNCHED=false` の間は Stripe のテスト鍵で動かす（live 鍵なら起動で止める）。M3・M4 の通し試験と cron も本番で回す。
   - QR の画面の上に「試験中（お金は動きません）」を出し、全部のページに `noindex` を付ける。
-  - トークンが URL に載るページ（`/g/<トークン>`・後の `/g/order/<トークン>`）は、公開の後も `X-Robots-Tag: noindex` を付ける（トークンを検索の索引に入れない）。
+  - トークンが URL に載るページ（`/g/<トークン>`・`/g/order/<トークン>` と読み直しの JSON）は、公開の後も `X-Robots-Tag: noindex` を付ける（トークンを検索の索引に入れない）。
   - 試験の店と現場は、宛先を運営のメールにして作る。本物の店に試験の発注の知らせを送らない（トライアルで本物の店が画面を確かめるときは、その店の宛先に送ってよい）。
   - **トライアル（M5）の間は、ユーザーの氏名・住所・電話を出さない**【決定 D-32】。`/g/legal` は「試験中のため、販売はしていません」だけを出す。`/g/privacy` は屋号「昼タス」と連絡先のメールを出し、事業者の氏名と住所は「お求めに応じて遅滞なく回答します」とする（個人情報保護法 32 条の「本人の知り得る状態」には、求めに応じて遅滞なく回答する場合を含む・U-83）。完了画面の承諾の通知と領収書（G-4）は `livemode=true` の注文にだけ出し、試験の注文には「試験の注文です（お金は動いていません）」と出す。
   - 試験の注文は消さない。注文に `livemode`（決済を作った鍵の種類）を控え、月の集計と精算（M7）では `livemode=false` を外す。公開のときに本番のデータを消す作業を作らない。試験の現場と QR は公開の前に止める。
@@ -872,7 +872,7 @@ erDiagram
 - v4 の「sub だけ」の組は無い（店の行はパスワードを決めたときに作る・§4-2・§11-4）。
 - 店の id を **入力で受けない**。行の id を受ける route は店の文脈で絞って引き、無ければ 404【v4 案・v4:414・v4:572-574・v4:880】。
 - 網羅の検査を `Route::getRoutes()` から作る: 全 route が 3 つの組のどれかに入る／公開の route の数を固定／オーナーの route の入力（FormRequest の規則と route の引数）に `kitchen_id` が 0 件【v4 案・v4:883-913】。
-- 公開の入口は理由を出し分けず一律 404（止めた現場・QR も・D-42）。QR の入口（`/g/<トークン>`）の条件は、知らないトークン（形の違いを含む）・止めた QR・止めた現場・掲載中でない店（`KitchenDirectory::isPublished`・消した店を含む）・今効いている `sellers` の版が無い、の 5 つ（`App\Services\Guest\GuestAccess`）。どれも同じ本文。悪いトークンの一律 404 は `tests/Guard/RouteCoverageTest.php` が `{token}` を持つ公開の GET の route の全部で見る。レート制限はトークンのハッシュをキーに、注文の表を引く前に掛ける（QR の入口は、でたらめなトークンを止めるため、その前に IP〔`anon_ip`〕でも数える。ログインした要求は `anon_ip` が数えないので、ユーザー〔`user`〕で数える）【引継・`backend/src/server/bento-guest-access.ts:22-27,47-48`】。
+- 公開の入口は理由を出し分けず一律 404（止めた現場・QR も・D-42）。QR の入口（`/g/<トークン>`）の条件は、知らないトークン（形の違いを含む）・止めた QR・止めた現場・掲載中でない店（`KitchenDirectory::isPublished`・消した店を含む）・今効いている `sellers` の版が無い、の 5 つ（`App\Services\Guest\GuestAccess`）。完了画面の入口（`/g/order/<トークン>`）の条件は、知らないトークン（形の違いを含む）と 200 日で消したトークン（§10-5）の 2 つ（`App\Services\Guest\GuestOrderView`）。止めた現場・QR・店と消した店の注文も開ける。どれも同じ本文。悪いトークンの一律 404 は `tests/Guard/RouteCoverageTest.php` が `{token}` を持つ公開の GET の route の全部で見る。レート制限はトークンのハッシュをキーに、注文の表を引く前に掛ける（QR の入口と完了画面は、でたらめなトークンを止めるため、その前に IP〔`anon_ip`〕でも数える。ログインした要求は `anon_ip` が数えないので、ユーザー〔`user`〕で数える）【引継・`backend/src/server/bento-guest-access.ts:22-27,47-48`】。
 - 注文者に返すのは本人の注文だけ【引継・BG:9】。
 - POST は全部 CSRF を見る。外すのは `/stripe/webhook` だけ。
 - クッキーの名前は `__Host-hirutasu_session`、`SESSION_DOMAIN` は空（§9-12）【方針 D-27】。
@@ -1135,7 +1135,7 @@ sequenceDiagram
 - 状態を変える操作は例外なく route＋FormRequest＋サービスの PRG。読んだ状態を条件にした更新で冪等に（押し直しで二重に届け・返金しない）。
 - 何も変わらない直しと押し直しは、行も監査も書かない。押し直しは「もう止めてあります」「もう再開してあります」「もう始めています」のように出し分ける。
 - 1 行の名前の欄と整数の欄の断る文は D-45。壊れた UTF-8 は黙って空にせず「<欄>に使えない字が入っています」で断る。今そう断るのは `ShopRequest`・`DailyMenuRequest`・`SellerVersionRequest`・`KitchenComplianceRequest` と、`SiteRequest` の `delivery_note`（「配達の申し送りに使えない字が入っています」）だけ。`SetupRequest`・`MenuItemRequest`・`OperatorInviteRequest` と `SiteRequest` の現場名・住所は `JpText::trim` で空にしてから「<欄>を入れてください」で断る（`SetupRequest` の電話だけは形の文・未対応・試験も無い）。
-- JSON の口は G-02 の読み直しの GET 1 本だけ（API Resource で形を固定・間隔 2→10 秒・10 回・計 60 秒で止める・PAID で読み直す・`<noscript>` に meta refresh）。ほかの poll は作らない。
+- JSON の口は G-02 の読み直しの GET 1 本だけ（API Resource で形を `{"data":{"status":"…"}}` に固定・間隔 2→10 秒・10 回・計 60 秒で止めて「もう一度確かめる」を出す・PENDING でなくなったら画面を読み直す・`<noscript>` に 10 秒の meta refresh。meta は本文の中に置く〔`<head>` は `layouts.app` が持つ〕ので、効くかは未確認）。ほかの poll は作らない。
 - G-01 の数量・合計・申込みの内容は Alpine で計算。「決済へ」は普通の POST。JS が読めなくても注文できる。
 - 写真は canvas で長い辺 1200px の JPEG にし、input に入れ直して 1 回の multipart で送る（K-7）。
 - 日替わりの月表は 1 つの form で 1 回 POST。未保存は印と `beforeunload`、下書きは localStorage。

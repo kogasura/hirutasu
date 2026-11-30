@@ -265,3 +265,11 @@ img.photo { object-fit: cover; }
 .g-maker { margin: 0; font-size: var(--fs-16); line-height: 1.5; }
 /* 販売と調理・お届けの行（特商法 12 条の 6） */
 .g-seller { margin: 0; font-size: var(--fs-16); font-weight: 700; line-height: 1.6; word-break: auto-phrase; }
+
+/* ==== 注文者の画面: 完了画面だけの部品（M3 の PR-10a・G-02・見本 docs/handover/ref/guest-mockup/guest.css）。接頭辞は g- ==== */
+/* g-big・g-empty・g-kv・g-total は G-01 と共有するので PR-7b の区画が持つ */
+/* 支払った時刻（状態の行の右） */
+.g-when { font-size: var(--fs-16); }
+/* 見せ場: 受取番号 */
+.g-pickup { display: flex; flex-direction: column; padding: var(--s2) 0 0; }
+.g-pickup .hero-num span { font-size: var(--fs-28); }
