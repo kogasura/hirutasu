@@ -4,14 +4,20 @@ declare(strict_types=1);
 
 namespace App\Services\Guest;
 
+use App\Domain\Menu\TaxCategory;
+use App\Domain\Order\OrderStatus;
+use App\Domain\Order\TaxRates;
 use App\Domain\Time\JstDate;
 use App\Models\Kitchen;
 use App\Models\Order;
 use App\Models\OrderLine;
 use App\Models\Scopes\KitchenScope;
+use App\Models\Seller;
 use App\Models\ServiceDay;
 use App\Support\Crypto\Tokens;
 use App\Support\Database\UnscopedAccess;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * 完了画面のトークンから、注文者の完了画面（G-02）の注文を引く（設計書 §6-3 G-4・§11-2 の 3・M3 の計画 PR-10a）。
@@ -21,6 +27,34 @@ use App\Support\Database\UnscopedAccess;
  * - お弁当の日から 200 日を過ぎてトークンを消した注文（access_token_hash が NULL なので引けない・§10-5）
  * 現場・QR・店を止めても、完了画面は開ける（直近の注文は完了画面のリンクから開ける・D-42 の 1）。
  * 消した店（SoftDeletes）の注文も開ける（承諾の通知と領収書を 200 日見せる・D-29）。
+ *
+ * 承諾の通知（resources/views/g/partials/notice.blade.php）と領収書（receipt.blade.php）の部品は、下の形の配列を受ける。
+ *
+ * @phpstan-type Notice array{
+ *     legalName: string|null,
+ *     tradeName: string,
+ *     address: string|null,
+ *     phone: string|null,
+ *     amount: int,
+ *     paidAt: string,
+ *     items: list<array{name: string, quantity: int}>,
+ *     serviceDate: string,
+ *     siteName: string,
+ *     receiptNo: int,
+ *     cancelUntil: string,
+ * }
+ * @phpstan-type Receipt array{
+ *     orderId: int,
+ *     lines: list<array{name: string, quantity: int, salePrice: int, amount: int, reduced: bool}>,
+ *     total: int,
+ *     grossByRate: array<int, int>,
+ *     reducedRates: list<int>,
+ *     paidDate: string,
+ *     serviceDate: string,
+ *     kitchenName: string,
+ *     issuerName: string,
+ *     issuerEmail: string,
+ * }
  */
 #[UnscopedAccess(reason: '公開の経路は店の文脈を張らず、完了画面のトークンのハッシュで引く（§11-2 の 3）')]
 final class GuestOrderView
@@ -52,6 +86,11 @@ final class GuestOrderView
      * 完了画面に出す値。日時は JST の字にする（「12/3（木）」「12/2（水）10:31」）。
      * お弁当の日と店は、注文の行の service_day_id・kitchen_id で引く（複合 FK があるので必ずある）。
      * 明細は注文を作ったときの写し（品名・売値・数）。金額は売値 × 数。
+     * 承諾の通知（notice）と領収書（receipt）は、出さない注文では null（M3 の計画 PR-10b・A-7・設計書 §6-3 G-4）:
+     * - 試験の注文（livemode=false）には、どちらも出さない（代わりに「試験の注文です」・§9-10）。
+     * - 承諾の通知は、受取番号を振った注文（PAID と、受けた後に取り消した CANCELED）に出す。取り消しても書き換えない。
+     * - 領収書は PAID だけ。取り消した注文では消す（D-42 の 5）。
+     * 売り手は注文の seller_id の版（注文を作ったときの版）から出す。版は書き換えないので、後で版を足しても変わらない。
      *
      * @return array{
      *     order: Order,
@@ -60,6 +99,8 @@ final class GuestOrderView
      *     serviceDate: string,
      *     paidAt: string|null,
      *     lines: list<array{name: string, quantity: int, amount: int}>,
+     *     notice: Notice|null,
+     *     receipt: Receipt|null,
      * }
      */
     public function present(Order $order): array
@@ -72,9 +113,10 @@ final class GuestOrderView
 
         $kitchen = Kitchen::withTrashed()->whereKey($order->kitchen_id)->firstOrFail();
 
-        $lines = array_values($order->lines()
-            ->orderBy('id')
-            ->get()
+        /** @var Collection<int, OrderLine> $orderLines */
+        $orderLines = $order->lines()->orderBy('id')->get();
+
+        $lines = array_values($orderLines
             ->map(fn (OrderLine $line): array => [
                 'name' => $line->name,
                 'quantity' => $line->quantity,
@@ -82,13 +124,100 @@ final class GuestOrderView
             ])
             ->all());
 
+        $serviceDate = JstDate::dateOf($day->service_date);
+        $paidAt = $order->paid_at;
+        $notice = null;
+        $receipt = null;
+
+        $receiptNo = $order->receipt_no;
+
+        // 受取番号は PAID にしたときに振る（PAID なら必ずある・表の CHECK）
+        if ($order->livemode && $paidAt !== null && $receiptNo !== null) {
+            $seller = Seller::query()->whereKey($order->seller_id)->firstOrFail();
+            $notice = self::notice($order, $receiptNo, $paidAt, $seller, $day, $orderLines);
+
+            if ($order->status === OrderStatus::Paid) {
+                $receipt = self::receipt($order, $paidAt, $seller, $kitchen, $serviceDate, $orderLines);
+            }
+        }
+
         return [
             'order' => $order,
             'siteName' => $order->site_name_snapshot,
             'kitchenName' => $kitchen->name,
-            'serviceDate' => self::shortDate(JstDate::dateOf($day->service_date)),
-            'paidAt' => $order->paid_at !== null ? self::shortDateTime(JstDate::dateTimeOf($order->paid_at)) : null,
+            'serviceDate' => self::shortDate($serviceDate),
+            'paidAt' => $paidAt !== null ? self::shortDateTime(JstDate::dateTimeOf($paidAt)) : null,
             'lines' => $lines,
+            'notice' => $notice,
+            'receipt' => $receipt,
+        ];
+    }
+
+    /**
+     * 承諾の通知（特商法 13 条・施行規則 37 条・設計書 §6-3 G-4 の (1)）に出す値。PAID にした時点の値だけから作る。
+     *
+     * @param  Collection<int, OrderLine>  $lines
+     * @return Notice
+     */
+    private static function notice(Order $order, int $receiptNo, CarbonImmutable $paidAt, Seller $seller, ServiceDay $day, Collection $lines): array
+    {
+        return [
+            'legalName' => $seller->legal_name,
+            'tradeName' => $seller->trade_name,
+            // 承諾の通知には、表記の出し方（address_mode）によらず通知用の住所と電話を出す（D-29）
+            'address' => $seller->notice_address,
+            'phone' => $seller->notice_phone,
+            'amount' => $order->amount,
+            'paidAt' => self::longDateTime(JstDate::dateTimeOf($paidAt)),
+            'items' => array_values($lines
+                ->map(fn (OrderLine $line): array => ['name' => $line->name, 'quantity' => $line->quantity])
+                ->all()),
+            'serviceDate' => self::longDate(JstDate::dateOf($day->service_date)),
+            'siteName' => $order->site_name_snapshot,
+            'receiptNo' => $receiptNo,
+            // 取消の期限は締切（お弁当の日の行に焼き込んだ値・CutoffPolicy）
+            'cancelUntil' => self::longDateTime(JstDate::dateTimeOf($day->cutoff_at)),
+        ];
+    }
+
+    /**
+     * 領収書（設計書 §6-3 G-4 の (2)・D-28）に出す値。発行者は売り手の屋号と連絡先のメール。宛名は置かない（D-42 の 6）。
+     * 税は率ごとの税込みの合計（「8% 対象 ○円」）だけを出す。登録番号と消費税額は、登録してから足す（Q-16）。
+     *
+     * @param  Collection<int, OrderLine>  $lines
+     * @return Receipt
+     */
+    private static function receipt(Order $order, CarbonImmutable $paidAt, Seller $seller, Kitchen $kitchen, string $serviceDate, Collection $lines): array
+    {
+        $reduced = $lines->filter(fn (OrderLine $line): bool => $line->tax_category === TaxCategory::Reduced);
+
+        return [
+            'orderId' => $order->id,
+            'lines' => array_values($lines
+                ->map(fn (OrderLine $line): array => [
+                    'name' => $line->name,
+                    'quantity' => $line->quantity,
+                    'salePrice' => $line->sale_price,
+                    'amount' => $line->sale_price * $line->quantity,
+                    'reduced' => $line->tax_category === TaxCategory::Reduced,
+                ])
+                ->all()),
+            'total' => $order->amount,
+            'grossByRate' => TaxRates::grossByRate(array_values($lines
+                ->map(fn (OrderLine $line): array => [
+                    'taxRate' => $line->tax_rate,
+                    'salePrice' => $line->sale_price,
+                    'quantity' => $line->quantity,
+                ])
+                ->all())),
+            'reducedRates' => array_values(array_unique(array_values($reduced
+                ->map(fn (OrderLine $line): int => $line->tax_rate)
+                ->all()))),
+            'paidDate' => self::longDate(JstDate::dateOf($paidAt)),
+            'serviceDate' => self::longDate($serviceDate),
+            'kitchenName' => $kitchen->name,
+            'issuerName' => $seller->trade_name,
+            'issuerEmail' => $seller->email,
         ];
     }
 
@@ -110,5 +239,23 @@ final class GuestOrderView
         [$date, $time] = explode(' ', $dateTime);
 
         return self::shortDate($date).$time;
+    }
+
+    /**
+     * JST の日付（'Y-m-d'）を年つきの「2026/12/3（木）」の字にする（承諾の通知と領収書は 200 日残す控えなので年を入れる）。
+     */
+    private static function longDate(string $date): string
+    {
+        return explode('-', $date)[0].'/'.self::shortDate($date);
+    }
+
+    /**
+     * JST の日時（'Y-m-d H:i'）を年つきの「2026/12/2（水）10:31」の字にする。
+     */
+    private static function longDateTime(string $dateTime): string
+    {
+        [$date, $time] = explode(' ', $dateTime);
+
+        return self::longDate($date).$time;
     }
 }

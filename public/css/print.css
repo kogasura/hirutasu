@@ -46,3 +46,23 @@
   .qr-card__qr { width: 70mm; }
   .qr-card__url { font-size: 16pt; }
 }
+
+/* ==== 注文者の完了画面: 承諾の通知と領収書（G-02・設計書 §6-3 G-4 の (1)(2)(5)・M3 の計画 PR-10b・見本 docs/handover/ref/guest-mockup/guest.css）。接頭辞は g- ====
+   resources/views/g/order.blade.php が、承諾の通知を出すときだけ本文の中の link で読む（札と同じ読み方）。
+   画面の形（欄・見出し・領収書の表の合計の行）と、印刷の形（操作と下のリンクを消す）を持つ。
+   紙の大きさは上の @page（A5 の縦）をそのまま使う。承諾の通知と領収書が 1 枚に収まらなければ 2 枚になる。 */
+/* 欄は箱に入れず、細線と余白で区切る */
+.g-sec { display: flex; flex-direction: column; gap: var(--s3); margin: 0; }
+.g-sec + .g-sec { border-top: 1px solid var(--line); padding-top: var(--s5); }
+.g-h2 { margin: 0; font-size: var(--fs-20); font-weight: 700; line-height: 1.5; }
+.g-text { margin: 0; font-size: var(--fs-16); line-height: 1.7; word-break: auto-phrase; }
+.g-note { margin: 0; font-size: var(--fs-14); line-height: 1.6; }
+/* 領収書の表の合計と率ごとの行は太く、上を濃い線で区切る */
+.g-table tfoot th, .g-table tfoot td { font-weight: 700; }
+.g-table tfoot tr:first-child > * { border-top: 1px solid var(--line-strong); }
+
+@media print {
+  .g-noprint { display: none !important; }
+  .g-sec { break-inside: avoid; }
+  .g-pickup .hero-num b { font-size: 40pt; }
+}
