@@ -73,8 +73,8 @@ final class ShopRequest extends FormRequest
             'name' => ['required', 'string', 'max:'.self::NAME_MAX, 'not_regex:'.self::NO_CONTROL],
             // ASCII の字だけ。254 字は kitchens.notify_email の長さ
             'notify_email' => ['required', 'string', 'max:254', 'regex:/\A[\x21-\x7E]+\z/', 'email:filter'],
-            // JIS のコード（1〜47）。数字の字だけを通す
-            'prefecture' => ['nullable', 'regex:/\A[0-9]{1,2}\z/', Rule::in(array_map(strval(...), Prefecture::codes()))],
+            // JIS のコード（1〜47）。in は字にして厳密に比べるので、01・20.0・配列は通らない
+            'prefecture' => ['nullable', Rule::in(Prefecture::codes())],
             // 20 字は kitchens.phone の長さ
             'phone' => ['nullable', 'string', 'max:20', self::phoneRule()],
             'intro' => ['nullable', 'string', 'not_regex:'.self::NO_CONTROL_BUT_LF, self::introLengthRule()],
@@ -103,7 +103,6 @@ final class ShopRequest extends FormRequest
             'notify_email.required' => '宛先のメールを入れてください',
             'prefecture' => '都道府県を選んでください',
             'phone' => self::PHONE_MESSAGE,
-            'intro' => '紹介文が長すぎます',
             'business_weekdays' => '営業する曜日を選んでください',
             'business_weekdays.*' => '営業する曜日を選んでください',
         ];
@@ -127,9 +126,9 @@ final class ShopRequest extends FormRequest
      */
     public function profile(): array
     {
-        $days = $this->input('business_weekdays');
-        // 値は検証で 1〜7 の数字の字だけになっている
-        $isoDays = is_array($days) ? array_values(array_map(static fn (mixed $day): int => is_numeric($day) ? (int) $day : 0, $days)) : [];
+        /** @var array<string> $days 値は検証で 1〜7 の数字の字だけになっている */
+        $days = (array) $this->input('business_weekdays', []);
+        $isoDays = array_values(array_map(intval(...), $days));
 
         return [
             'name' => $this->string('name')->toString(),

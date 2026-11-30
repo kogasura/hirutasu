@@ -10,6 +10,7 @@ use App\Domain\Text\JpText;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Kitchen\ShopRequest;
 use App\Services\Kitchen\ShopProfile;
+use App\Services\Ops\KitchenDirectory;
 use App\Support\Kitchen\KitchenContext;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -31,8 +32,8 @@ final class ShopController extends Controller
             'shopName' => JpText::isBlank($kitchen->name) ? null : $kitchen->name,
             'openDays' => array_values(array_filter(range(1, 7), $weekdays->has(...))),
             'statusLabel' => self::statusLabel($kitchen->status),
-            'statusClass' => self::statusClass($kitchen->status),
-            'published' => $kitchen->status === KitchenStatus::Approved && $kitchen->published_at !== null,
+            'statusClass' => KitchenDirectory::statusClass($kitchen->status),
+            'published' => KitchenDirectory::isPublished($kitchen),
             // 運営の連絡先。入っていなければ出さない
             'operatorEmail' => is_string($contact) && $contact !== '' ? $contact : null,
         ]);
@@ -61,18 +62,6 @@ final class ShopController extends Controller
             KitchenStatus::Approved => '始めています',
             KitchenStatus::Rejected => '差し戻し',
             KitchenStatus::Suspended => '止められています',
-        };
-    }
-
-    /**
-     * 状態の点の形（設計書 §13-3）。まだ＝白抜き・始めている＝緑・止められている／差し戻し＝赤い四角。
-     */
-    private static function statusClass(KitchenStatus $status): string
-    {
-        return match ($status) {
-            KitchenStatus::Draft, KitchenStatus::PendingReview => 'state--open',
-            KitchenStatus::Approved => 'state--done',
-            KitchenStatus::Suspended, KitchenStatus::Rejected => 'state--alert',
         };
     }
 }

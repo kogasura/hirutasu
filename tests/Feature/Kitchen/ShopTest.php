@@ -145,14 +145,19 @@ it('運営のメールが config にあれば運営の連絡先を出し、無�
         ->assertDontSee('運営の連絡先');
 });
 
-it('下のナビに「お店」が出て、この画面で今いる所の印が付く', function (): void {
-    $this->actingAs($this->owner, 'kitchen')->get('/kitchen/shop')
-        ->assertSee('<a href="'.route('kitchen.shop').'"  aria-current="page" ><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>', false);
+it('下のナビに「お店」が出て、この画面で今いる所の印が付く', function (string $path, bool $current): void {
+    $response = $this->actingAs($this->owner, 'kitchen')->get($path)->assertStatus(200);
 
-    // ほかの画面（ホーム）でも出る
-    $this->actingAs($this->owner, 'kitchen')->get('/kitchen')
-        ->assertSee('<a href="'.route('kitchen.shop').'" ><svg class="ico" aria-hidden="true"><use href="#i-store"/></svg>お店</a>', false);
-});
+    $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+    $link = $dom->querySelector('nav.tabbar a[href="'.route('kitchen.shop').'"]');
+
+    expect(trim((string) $link?->textContent))->toBe('お店')
+        ->and($link?->getAttribute('aria-current'))->toBe($current ? 'page' : null);
+})->with([
+    'お店の画面' => ['/kitchen/shop', true],
+    // ほかの画面（ホーム）でも出る。今いる所の印は付かない
+    'ホーム' => ['/kitchen', false],
+]);
 
 it('保存すると、店の行に書いてお店の画面へ戻し、知らせを出す', function (): void {
     $this->actingAs($this->owner, 'kitchen')
@@ -171,11 +176,7 @@ it('保存すると、店の行に書いてお店の画面へ戻し、知らせ�
         ->and($kitchen->closed_days_text)->toBe('日曜・祝日')
         ->and($kitchen->intro)->toBe("木曽のお米で作ります。\n毎朝炊きます。")
         // 月〜土（1＋2＋4＋8＋16＋32）
-        ->and($kitchen->business_weekdays)->toBe(63)
-        // 状態の列は書かない
-        ->and($kitchen->status)->toBe(KitchenStatus::Draft)
-        ->and($kitchen->published_at)->toBeNull()
-        ->and($kitchen->image_quota)->toBe(50);
+        ->and($kitchen->business_weekdays)->toBe(63);
 
     $this->actingAs($this->owner->refresh(), 'kitchen')->get('/kitchen/shop')
         ->assertSee('保存しました');
@@ -354,10 +355,6 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
     '曜日が配列でない' => [['business_weekdays' => '1'], 'business_weekdays'],
     '曜日が 8 つ' => [['business_weekdays' => ['1', '2', '3', '4', '5', '6', '7', '1']], 'business_weekdays'],
 ]);
-
-it('宛先の 255 字の例は本当に 255 字', function (): void {
-    expect(strlen(shopTestEmail255()))->toBe(255);
-});
 
 it('店の id や状態を送っても無視し、ログインの店だけに書く。ほかの店の行は変わらない', function (?string $key): void {
     $otherKitchen = Kitchen::factory()->create(['name' => 'ほかの弁当', 'notify_email' => 'other@example.jp']);

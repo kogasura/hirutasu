@@ -20,13 +20,13 @@ final class ShopProfile
 
     /**
      * 1 つの tx で店の行を書き、監査に 1 行書く。metadata は変えた欄の名前だけ（値は書かない）。
-     * 何も変わらなければ、行も監査も書かずに false を返す。
+     * 何も変わらなければ、行も監査も書かない。
      *
      * @param  array{name: string, notify_email: string, prefecture: int|null, address: string|null, phone: string|null, hours: string|null, closed_days_text: string|null, intro: string|null, business_weekdays: int}  $profile
      */
-    public function save(Kitchen $kitchen, KitchenAccount $actor, array $profile): bool
+    public function save(Kitchen $kitchen, KitchenAccount $actor, array $profile): void
     {
-        return DB::transaction(function () use ($kitchen, $actor, $profile): bool {
+        DB::transaction(function () use ($kitchen, $actor, $profile): void {
             // 店は文脈の店を引き直す。入力の店の id は使わない
             $locked = Kitchen::query()->lockForUpdate()->findOrFail($kitchen->id);
 
@@ -44,7 +44,7 @@ final class ShopProfile
             $changed = array_keys($locked->getDirty());
 
             if ($changed === []) {
-                return false;
+                return;
             }
 
             $locked->save();
@@ -57,8 +57,6 @@ final class ShopProfile
                 $locked->id,
                 ['detail' => ['changed' => $changed]],
             );
-
-            return true;
         });
     }
 }
