@@ -8,8 +8,10 @@ use App\Domain\Geo\Prefecture;
 use App\Domain\Kitchen\BusinessWeekdays;
 use App\Domain\Kitchen\KitchenReadiness;
 use App\Domain\Kitchen\KitchenReadinessInput;
+use App\Domain\Kitchen\KitchenStatus;
 use App\Domain\Kitchen\ReadinessItem;
 use App\Domain\Text\JpText;
+use App\Support\Kitchen\KitchenContext;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -20,6 +22,7 @@ use Illuminate\Validation\Rule;
  * 前後の改行と行末の空白だけを落とす。任意の欄は空なら null にする。
  * 正しくない UTF-8 は落とさずにそのまま確かめ、「<欄>に使えない字が入っています」で断る（黙って空にしない）。
  * 長さは kitchens の列に収まる形にする。店の名前は、はじめの情報と同じ 50 字まで。
+ * 電話は、お店を始めた後（DRAFT でない店）は必須（ユーザーの決定 2026-11-30）。店の状態は店の文脈（KitchenContext）から読む。
  */
 final class ShopRequest extends FormRequest
 {
@@ -80,8 +83,8 @@ final class ShopRequest extends FormRequest
             'notify_email' => ['required', 'string', self::utf8Rule('notify_email'), 'max:254', 'regex:/\A[\x21-\x7E]+\z/', 'email:filter'],
             // JIS のコード（1〜47）。in は字にして厳密に比べるので、01・20.0・配列は通らない
             'prefecture' => ['nullable', Rule::in(Prefecture::codes())],
-            // 20 字は kitchens.phone の長さ
-            'phone' => ['nullable', 'string', self::utf8Rule('phone'), 'max:20', self::phoneRule()],
+            // 20 字は kitchens.phone の長さ。お店を始めた後は必須。状態は確かめるときに文脈の店から読む
+            'phone' => ['nullable', Rule::requiredIf(fn (): bool => $this->kitchenStarted()), 'string', self::utf8Rule('phone'), 'max:20', self::phoneRule()],
             'intro' => ['nullable', 'string', self::utf8Rule('intro'), 'not_regex:'.self::NO_CONTROL_BUT_LF, self::introLengthRule()],
             // 営業する曜日は ISO の番号（月＝1〜日＝7）。1 つも選ばなければ送られない（どの曜日も休み）
             'business_weekdays' => ['nullable', 'array', 'max:7'],
@@ -110,6 +113,7 @@ final class ShopRequest extends FormRequest
             'notify_email.regex' => '宛先のメールの形が違います',
             'notify_email.email' => '宛先のメールの形が違います',
             'prefecture' => '都道府県を選んでください',
+            'phone.required' => '電話を入れてください',
             'phone.string' => self::PHONE_MESSAGE,
             'phone.max' => self::PHONE_MESSAGE,
             'business_weekdays' => '営業する曜日を選んでください',
@@ -172,6 +176,14 @@ final class ShopRequest extends FormRequest
         }
 
         $this->merge($merge);
+    }
+
+    /**
+     * 文脈の店が、お店を始めた後か（DRAFT でない）。店の id は入力から受けない。
+     */
+    private function kitchenStarted(): bool
+    {
+        return $this->container->make(KitchenContext::class)->kitchen()->status !== KitchenStatus::Draft;
     }
 
     private function optional(string $key): ?string

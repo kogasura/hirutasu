@@ -66,6 +66,22 @@ function shopTestEmail255(): string
     return str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 59).'.jp';
 }
 
+/**
+ * お店を始めた後の店の列（公開している／始めたが公開していない／止められている）。
+ *
+ * @return array<string, mixed>
+ */
+function shopTestStarted(string $state): array
+{
+    $now = CarbonImmutable::now('UTC');
+
+    return match ($state) {
+        'published' => ['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto, 'published_at' => $now],
+        'approved' => ['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto],
+        'suspended' => ['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => $now],
+    };
+}
+
 it('ログインしていないと、画面も保存も /kitchen/login へ戻し、何も書かない', function (): void {
     $before = shopTestRow($this->kitchen);
 
@@ -273,6 +289,83 @@ it('任意の欄を空にすると NULL にし、曜日を 1 つも選ばない�
         ->and($row['intro'])->toBeNull()
         ->and($row['business_weekdays'])->toBe(0);
 });
+
+it('お店を始めた後の店は、電話を空にすると断り、行を変えない', function (string $state, array $over, bool $drop): void {
+    $kitchen = Kitchen::factory()->create([
+        'name' => 'おんたけ弁当',
+        'notify_email' => 'order@ontake.example.jp',
+        'phone' => '0264-12-3456',
+        ...shopTestStarted($state),
+    ]);
+    $owner = KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
+    $before = shopTestRow($kitchen);
+
+    $input = shopTestInput(['name' => 'おんたけ弁当（本店）', ...$over]);
+    if ($drop) {
+        unset($input['phone']);
+    }
+
+    $this->actingAs($owner, 'kitchen')
+        ->from('/kitchen/shop')
+        ->put('/kitchen/shop', $input)
+        ->assertRedirect('/kitchen/shop')
+        ->assertSessionHasErrors(['phone' => '電話を入れてください']);
+
+    expect(shopTestRow($kitchen))->toBe($before)
+        ->and(AuditLog::query()->count())->toBe(0);
+})->with([
+    '公開している' => ['published'],
+    '始めたが公開していない' => ['approved'],
+    '止められている' => ['suspended'],
+])->with([
+    '空' => [['phone' => ''], false],
+    '全角の空白だけ' => [['phone' => '　'], false],
+    '送らない' => [[], true],
+]);
+
+it('お店を始めた後の店も、電話が入っていれば保存する', function (string $state): void {
+    $kitchen = Kitchen::factory()->create(['name' => 'おんたけ弁当', 'notify_email' => 'order@ontake.example.jp', ...shopTestStarted($state)]);
+    $owner = KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
+
+    $this->actingAs($owner, 'kitchen')
+        ->put('/kitchen/shop', shopTestInput(['phone' => '090-1234-5678']))
+        ->assertRedirect(route('kitchen.shop'))
+        ->assertSessionHasNoErrors();
+
+    expect(shopTestRow($kitchen)['phone'])->toBe('090-1234-5678');
+})->with([
+    '始めている' => ['approved'],
+    '止められている' => ['suspended'],
+]);
+
+it('準備中（DRAFT）の店は、電話を空にできる', function (array $over, bool $drop): void {
+    // 電話のほかは入力と同じ値にしておき、変わるのが電話だけになるようにする
+    $this->kitchen->forceFill([
+        'prefecture' => 20,
+        'address' => '木曽郡木曽町福島 1-2',
+        'phone' => '0264-12-3456',
+        'hours' => '6:00〜14:00',
+        'closed_days_text' => '日曜・祝日',
+        'intro' => "木曽のお米で作ります。\n毎朝炊きます。",
+        'business_weekdays' => 63,
+    ])->save();
+    expect($this->kitchen->status)->toBe(KitchenStatus::Draft);
+
+    $input = shopTestInput($over);
+    if ($drop) {
+        unset($input['phone']);
+    }
+
+    $this->actingAs($this->owner, 'kitchen')->put('/kitchen/shop', $input)
+        ->assertRedirect(route('kitchen.shop'))
+        ->assertSessionHasNoErrors();
+
+    expect(shopTestRow($this->kitchen)['phone'])->toBeNull()
+        ->and(AuditLog::query()->sole()->metadata)->toBe(['detail' => ['changed' => ['phone']]]);
+})->with([
+    '空' => [['phone' => ''], false],
+    '送らない' => [[], true],
+]);
 
 it('紹介文は行頭の字下げと途中の空の行を残し、前後の改行と行末の空白だけを落とす', function (string $input, ?string $saved): void {
     $this->actingAs($this->owner, 'kitchen')->put('/kitchen/shop', shopTestInput(['intro' => $input]))
