@@ -21,7 +21,7 @@
 | # | 結果 | 中身 |
 |---|---|---|
 | C-1 | 一部済み | CLI の `/usr/local/php/8.5/bin/php` は 8.5.13。Web 側も 8.5.13（`PHP_SAPI=litespeed`）。cron 側の版は未確認 |
-| C-2 | 一部未確認 | 2026-11-29 に見た拡張は CLI と Web の両方に全部ある（`pdo_mysql`・`mbstring`・`openssl`・`curl`・`gd`（JPEG・PNG）・`intl`・`fileinfo`・`ctype`・`tokenizer`・`xml`・`dom`・`sodium`）。`proc_open` は使える。`disable_functions` は空。**`xmlwriter`・`iconv`（札の QR で 2026-11-30 に足した）は CLI も Web も未確認**（下の「まだ確かめていない拡張」） |
+| C-2 | 満たす | 2026-11-29 に見た拡張は CLI と Web の両方に全部ある（`pdo_mysql`・`mbstring`・`openssl`・`curl`・`gd`（JPEG・PNG）・`intl`・`fileinfo`・`ctype`・`tokenizer`・`xml`・`dom`・`sodium`）。`proc_open` は使える。`disable_functions` は空。`xmlwriter`・`iconv`（札の QR で足した）も 2026-11-30 に CLI と Web の両方にあった（下の「札の QR の拡張」） |
 | C-3 | 満たす | SSH は通る。`composer` は 8.2 の物がある（使わない）。`git`・`rsync`・`tar`・`unzip` がある。2026-11-30 に GitHub Actions（米国・Microsoft のネットワーク）から `ssh.lolipop.jp:2222` にデプロイ専用の鍵で入れた（`whoami` は `main.jp-yuuki-okubo`・PHP 8.5.13）。サーバーの `~/.ssh/authorized_keys` にデプロイの鍵を 1 行足した（写しは `~/.ssh/authorized_keys.bak-20261130`） |
 | C-4 | 要注意 | 公開フォルダは `~/web/` の下にしか置けない。アプリは `~/web/hirutasu/` に置くことになる（設計書の `~/hirutasu/` とは違う）。`~/web/` そのものを公開しているドメインがあると、`.env` が外から読める。`https://web7.tokyo/hirutasu/` は 404 だった。ユーザーの話では、公開フォルダが空欄（`~/web/` 全体）のドメインは無い（2026-11-29）。2026-11-30 の実測: `/.env`・`/.git/config` は 403（ロリポップが `.` で始まるファイルを断る）。`/vendor/`・`/composer.json`・`/artisan`・`/storage/logs` は 404 |
 | C-5 | 満たす | 2026-11-30・1 分ごとの cron で `/health` が ok になった。`crontab` コマンドは無い（cron は管理画面で登録） |
@@ -42,13 +42,14 @@
 - 2026-11-29 16:27 ごろ、ユーザーの承認を得て、版と設定の値だけを出す PHP（名前に乱数を付けた物）を `~/web/hirutasu/public/` に置き、HTTP で 1 回読んで、すぐ消した。消した後は 404。
 - `expose_php=1` で、返事に `X-Powered-By` が付く。php.ini は変えられないので、アプリの側で外す。
 
-## まだ確かめていない拡張（C-2・札の QR）
+## 札の QR の拡張（C-2）
 
 - `bacon/bacon-qr-code`（札の QR の SVG）が `xmlwriter` と `iconv` を使う。無いと QR の発行が全部 500 になる（行も監査も書かない）。
 - 札の QR をマージする前に、CLI と Web の両方で確かめる。サーバーに触るので、毎回ユーザーの承認を得る。
 - CLI: `/usr/local/php/8.5/bin/php -r 'foreach (["xmlwriter", "iconv"] as $e) { echo $e, "=", extension_loaded($e) ? "yes" : "no", PHP_EOL; }'`（読むだけ・秘密は出ない）。
 - Web: 上の「Web 側の確かめ方」と同じ形で、`extension_loaded()` の 2 つの結果だけを出す PHP を置き、1 回読んで、すぐ消す。
 - 確かめたら、上の C-2 の行と設計書 §9-2 C-2・§8 の「QR の生成」の行を直す。
+- 結果（2026-11-30・SSH で読むだけ）: CLI（`/usr/local/php/8.5/bin/php`・php.ini は `/usr/local/php/8.5/etc/php.ini`）で `extension_loaded('xmlwriter')`・`extension_loaded('iconv')` が両方 true。Web の LiteSpeed 版（`/usr/local/php/8.5/bin/lsphp`・PHP 8.5.13 (litespeed)・同じ php.ini）の `-i` で「XMLWriter => enabled」「iconv support => enabled」。`php-cgi -m` にも 2 つとも出る。
 
 ## バックアップに関わる道具（U-73）
 
