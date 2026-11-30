@@ -39,11 +39,14 @@ uses(RefreshDatabase::class);
 /** 組の名前の頭 */
 const ROUTE_COVERAGE_GROUPS = ['public.', 'kitchen.', 'ops.'];
 
-/** CSRF の検査を外してよい route の名前。外すのは Stripe の Webhook だけ（M3 で public.stripe.webhook を足す）。 */
-const ROUTE_COVERAGE_CSRF_EXEMPT = [];
+/** CSRF の検査を外してよい route の名前。外すのは Stripe の Webhook だけ（署名で確かめる・設計書 §11-1）。 */
+const ROUTE_COVERAGE_CSRF_EXEMPT = ['public.stripe.webhook'];
 
-/** throttle を外してよい公開の route の名前。/health は監視の口。public.dev.* は手元（APP_ENV=local）だけの見本の部品。 */
-const ROUTE_COVERAGE_THROTTLE_EXEMPT = ['public.health', 'public.dev.ui', 'public.dev.ui.send'];
+/**
+ * throttle を外してよい公開の route の名前。/health は監視の口。public.dev.* は手元（APP_ENV=local）だけの見本の部品。
+ * Stripe の Webhook は 429 を返さない（返す 4xx は署名の 400 だけ・設計書 §12-1）。
+ */
+const ROUTE_COVERAGE_THROTTLE_EXEMPT = ['public.health', 'public.dev.ui', 'public.dev.ui.send', 'public.stripe.webhook'];
 
 /** 吸い込みの検査で URI の引数に入れる例の値。形の決まり（where）に合う最初の物を使う。 */
 const ROUTE_COVERAGE_SAMPLE_VALUES = ['1', 'sample', 'Sample0123456789abcdef', '2026-11-30'];

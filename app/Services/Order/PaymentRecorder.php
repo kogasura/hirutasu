@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Order;
+
+use App\Domain\Audit\ActorType;
+use App\Domain\Kitchen\KitchenStatus;
+use App\Domain\Order\OrderStatus;
+use App\Domain\Order\PaymentArrival;
+use App\Domain\Order\RefundStatus;
+use App\Domain\ServiceDay\ServiceDayStatus;
+use App\Models\Kitchen;
+use App\Models\Order;
+use App\Models\Scopes\KitchenScope;
+use App\Models\ServiceDay;
+use App\Services\Audit\AuditLogger;
+use App\Support\Alert;
+use App\Support\Database\UnscopedAccess;
+use App\Support\StateWrites;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * 支払いが届いた注文を、PAID にするか、取り消して返金するかを決めて書く（設計書 §12-1・§5-3・M3 の計画 PR-11a）。
+ * 呼ぶのは Webhook（StripeEventHandler）と、片付けの払い済みの枝（PR-14）。呼ぶ側は payment_status が paid なのを確かめてから呼ぶ。
+ * Stripe を呼んでいる間に tx を持たない（返金の依頼は tx を閉じてから）。
+ *
+ * 順（§12-1）:
+ * 1. tx の外で、注文 ID から注文のお弁当の日と店を引く（tx の中で、日の行より先に注文の行を読まない）。
+ * 2. tx の最初の読みで、お弁当の日の行を FOR UPDATE → 注文の行を FOR UPDATE。
+ * 3. 決済画面の ID と PaymentIntent が注文の行と一致するか（行がまだ持っていなければ通す・A-20）。違えば何もしない。
+ * 4. 金額（amount_total）と通貨（jpy）を注文の amount と照らす（A-13）。違えば PAID にせず、監査を書き、tx の後にアラート。
+ * 5. PaymentArrival で判定する。判定は締切の時刻を見ず、ロックの下で読んだ「日が OPEN か」と「店が SUSPENDED か」だけ（Q-20）。
+ *    - PAID にする: 受取番号はその日の max(receipt_no)+1（日の行のロックの下で読む）・paid_at。
+ *    - 取り消して返金: 締めた後・店が SUSPENDED・取消済みに届いた。返金の状態がまだ無ければ PENDING。
+ *    - 既に PAID: 何も変えない（同じ受取番号のまま・冪等）。
+ *    PAID と返金の両方の枝で、PaymentIntent を同じ tx で書く（返金の依頼に要る）。
+ * 6. 返金の枝は、tx を閉じてから RefundRequester で頼む（もう頼んであれば、RefundRequester が何もしない）。
+ *
+ * 監査（A-16）: PAID・自動の CANCELED・金額の食い違いに 1 行ずつ。metadata に PII と決済の ID を書かない。
+ * ログとアラートに出すのは注文 ID と金額だけ。決済の ID と customer_details を出さない。
+ */
+#[UnscopedAccess(reason: 'Webhook と片付けは店の文脈を張らず、注文 ID で注文の行を引き、その kitchen_id で絞る（§11-2 の 3・計画 A-4）')]
+final class PaymentRecorder
+{
+    /** 受ける通貨 */
+    public const string CURRENCY = 'jpy';
+
+    public function __construct(
+        private readonly RefundRequester $refunds,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * 支払いが届いた注文を書く。注文が無い・この注文の支払いでなければ何もしない。
+     *
+     * @param  ?int  $amountTotal  決済画面の合計（円）
+     * @param  ActorType  $actor  呼んだ側（Webhook は WEBHOOK・片付けは CRON）。監査の行と返金の依頼に渡す
+     */
+    public function record(
+        int $orderId,
+        string $sessionId,
+        ?string $paymentIntentId,
+        ?int $amountTotal,
+        ?string $currency,
+        ActorType $actor,
+    ): void {
+        // tx の外で、注文からお弁当の日を知る
+        $found = self::orders()->whereKey($orderId)->first(['id', 'service_day_id', 'kitchen_id']);
+
+        if ($found === null) {
+            Log::info('支払いが届いた注文が見つかりません。');
+
+            return;
+        }
+
+        $outcome = DB::transaction(fn (): ?string => $this->apply(
+            $found->service_day_id,
+            $found->kitchen_id,
+            $orderId,
+            $sessionId,
+            $paymentIntentId,
+            $amountTotal,
+            $currency,
+            $actor,
+        ));
+
+        if ($outcome === 'refund') {
+            $this->refunds->requestById($orderId, $actor);
+        }
+
+        if ($outcome === 'mismatch') {
+            Alert::send(
+                "支払いの金額が注文と合いません（注文 {$orderId}）",
+                "注文 {$orderId} に届いた支払いの金額か通貨が注文と違うので、支払い済みにしませんでした（金額は監査の記録にあります）。"
+                .'Stripe のダッシュボードで支払いを確かめ、人の手で返金などを決めてください。',
+            );
+        }
+    }
+
+    /**
+     * ロックの下で決めて書く。tx の後にすること（返金・アラート）を返す。
+     *
+     * @return 'refund'|'mismatch'|null
+     */
+    private function apply(
+        int $dayId,
+        int $kitchenId,
+        int $orderId,
+        string $sessionId,
+        ?string $paymentIntentId,
+        ?int $amountTotal,
+        ?string $currency,
+        ActorType $actor,
+    ): ?string {
+        $day = ServiceDay::query()
+            ->withoutGlobalScope(KitchenScope::class)
+            ->whereKey($dayId)
+            ->where('kitchen_id', $kitchenId)
+            ->lockForUpdate()
+            ->first();
+        $order = self::orders()->whereKey($orderId)->where('kitchen_id', $kitchenId)->lockForUpdate()->first();
+
+        if ($day === null || $order === null) {
+            return null;
+        }
+
+        if (! self::sameOrUnset($order->checkout_session_id, $sessionId)
+            || ! self::sameOrUnset($order->payment_intent_id, $paymentIntentId)) {
+            Log::info('届いた支払いの決済画面か PaymentIntent が注文と違うので、扱いませんでした。');
+
+            return null;
+        }
+
+        if ($amountTotal !== $order->amount || $currency === null || strtolower($currency) !== self::CURRENCY) {
+            $this->audit->write($actor, null, 'order.payment_amount_mismatch', 'order', $order->id, [
+                'detail' => ['orderAmount' => $order->amount, 'amountTotal' => $amountTotal, 'currency' => $currency],
+            ]);
+
+            return 'mismatch';
+        }
+
+        $dayIsOpen = $day->status === ServiceDayStatus::Open;
+        $kitchenSuspended = Kitchen::query()->withTrashed()->whereKey($kitchenId)->value('status') === KitchenStatus::Suspended;
+        $intent = $order->payment_intent_id ?? $paymentIntentId;
+
+        return match (PaymentArrival::decide($order->status, $dayIsOpen, $kitchenSuspended)) {
+            PaymentArrival::MarkPaid => $this->markPaid($order, $day, $intent, $actor),
+            PaymentArrival::CancelAndRefund => $this->cancel($order, $intent, $dayIsOpen ? 'kitchen_suspended' : 'day_not_open', $actor),
+            PaymentArrival::Keep => null,
+        };
+    }
+
+    private function markPaid(Order $order, ServiceDay $day, ?string $intent, ActorType $actor): null
+    {
+        $max = self::orders()->where('service_day_id', $day->id)->where('kitchen_id', $day->kitchen_id)->max('receipt_no');
+        $receiptNo = (is_numeric($max) ? (int) $max : 0) + 1;
+        $from = $order->status;
+
+        StateWrites::run(fn (): bool => $order->forceFill([
+            'status' => OrderStatus::Paid,
+            'receipt_no' => $receiptNo,
+            'paid_at' => CarbonImmutable::now('UTC'),
+            'payment_intent_id' => $intent,
+        ])->save());
+
+        $this->audit->write($actor, null, 'order.paid', 'order', $order->id, [
+            'detail' => ['from' => $from->value, 'receiptNo' => $receiptNo],
+        ]);
+
+        return null;
+    }
+
+    /**
+     * 取り消して返金に回す。もう CANCELED なら状態は変えない（監査も書かない）。
+     *
+     * @param  'day_not_open'|'kitchen_suspended'  $reason  監査に書く理由（もう CANCELED のときは使わない）
+     * @return 'refund'
+     */
+    private function cancel(Order $order, ?string $intent, string $reason, ActorType $actor): string
+    {
+        $from = $order->status;
+        $changes = array_filter([
+            'status' => $from === OrderStatus::Canceled ? null : OrderStatus::Canceled,
+            'refund_status' => $order->refund_status === null ? RefundStatus::Pending : null,
+            'payment_intent_id' => $order->payment_intent_id === null ? $intent : null,
+        ], static fn (mixed $value): bool => $value !== null);
+
+        if ($changes !== []) {
+            StateWrites::run(fn (): bool => $order->forceFill($changes)->save());
+        }
+
+        if ($from !== OrderStatus::Canceled) {
+            $this->audit->write($actor, null, 'order.canceled', 'order', $order->id, [
+                'detail' => ['from' => $from->value, 'reason' => $reason],
+            ]);
+        }
+
+        return 'refund';
+    }
+
+    /**
+     * 注文の行の値がまだ無いか、届いた値と同じか。
+     */
+    private static function sameOrUnset(?string $stored, ?string $incoming): bool
+    {
+        return $stored === null || $stored === $incoming;
+    }
+
+    /**
+     * @return Builder<Order>
+     */
+    private static function orders(): Builder
+    {
+        return Order::query()->withoutGlobalScope(KitchenScope::class);
+    }
+}
