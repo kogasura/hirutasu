@@ -405,6 +405,38 @@ describe('止める・戻す', function (): void {
             ->and(operatorsAudits())->toHaveCount(1);
     });
 
+    it('招待中の人を止めると招待のリンクを消し、戻しても前のリンクは使えない。ほかの人の招待は残す', function (): void {
+        $this->post('/ops/operators', operatorsInput())->assertRedirect('/ops/operators');
+        $this->post('/ops/operators', operatorsInput(['email' => 'other-ops@hirutasu.example.jp']))->assertRedirect('/ops/operators');
+        $target = Operator::query()->where('email', 'new-ops@hirutasu.example.jp')->sole();
+
+        $mails = Mail::queued(InviteMail::class, fn (InviteMail $mail): bool => $mail->hasTo('new-ops@hirutasu.example.jp'))->values();
+        expect($mails)->toHaveCount(1);
+        /** @var InviteMail $mail */
+        $mail = $mails[0];
+        $link = opsLinkFromUrl($mail->inviteUrl);
+
+        $this->post('/ops/operators/'.$target->id.'/disable')
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '止めました');
+
+        expect(DB::table('operator_invites')->where('email', 'new-ops@hirutasu.example.jp')->count())->toBe(0)
+            ->and(DB::table('operator_invites')->where('email', 'other-ops@hirutasu.example.jp')->count())->toBe(1);
+
+        $this->post('/ops/operators/'.$target->id.'/enable')
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '戻しました');
+        Auth::forgetGuards();
+
+        // 戻した後も、前のリンクではパスワードを決められない
+        opsLinkPost('/ops/welcome/check', $link)
+            ->assertOk()
+            ->assertSee('このリンクは使えません')
+            ->assertDontSee('name="password"', false);
+        opsLinkPost('/ops/welcome', $link, ['password' => 'first-password']);
+
+        expect($target->refresh()->password_set_at)->toBeNull()
+            ->and($target->disabled_at)->toBeNull();
+    });
+
     it('戻すと disabled_at を外し、監査を 1 行書く。押し直しても重ねない。ほかの人は変えない', function (): void {
         $target = Operator::factory()->create();
         $other = Operator::factory()->create();

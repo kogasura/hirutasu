@@ -11,15 +11,22 @@ use App\Services\Audit\AuditLogger;
 use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use DomainException;
+use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password;
+use LogicException;
 
 /**
  * 運営者の一覧と、止める・戻す（設計書 §11-5 の 5・§4-2・Q-10）。招待と送り直しは OperatorInvitation。
  * 止めた運営者は、次の要求でログインしていない扱いになる（ActiveEloquentUserProvider が止めた行を返さない）。
+ * 招待中の人を止めると、招待のリンク（operator_invites の token）も消す。戻した後は送り直す。
  * 監査の metadata にメールと表示名を書かない。
  */
 final class OperatorAdmin
 {
+    /** 招待の broker の名前（config/auth.php） */
+    private const string INVITE_BROKER = 'operator_invites';
+
     /** 監査で招待の日を引く action（最初の招待と送り直し） */
     private const array INVITE_ACTIONS = ['operator.invited', 'operator.invite_resent'];
 
@@ -72,6 +79,7 @@ final class OperatorAdmin
 
     /**
      * 運営者を止める。もう止めてあれば何もしない（押し直しで監査を重ねない）。
+     * 招待中の人なら、招待のリンクも消す。
      *
      * @throws DomainException 自分を止めようとしたとき・有効な運営者が 1 人だけになるとき
      */
@@ -104,6 +112,11 @@ final class OperatorAdmin
             }
 
             $this->setDisabled($target, $by, true);
+
+            // 止めている間に戻されても、前の招待のリンクを生き返らせない（同じ tx で消す）
+            if ($target->password_set_at === null) {
+                self::inviteBroker()->deleteToken($target);
+            }
         });
     }
 
@@ -138,5 +151,17 @@ final class OperatorAdmin
             'operator',
             $target->id,
         );
+    }
+
+    /** 招待の broker（operator_invites・72 時間） */
+    private static function inviteBroker(): PasswordBroker
+    {
+        $broker = Password::broker(self::INVITE_BROKER);
+
+        if (! $broker instanceof PasswordBroker) {
+            throw new LogicException('パスワードの broker の形が違います。');
+        }
+
+        return $broker;
     }
 }
