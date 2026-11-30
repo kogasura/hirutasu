@@ -27,7 +27,15 @@ it(':dataset なら問題は無い', function (array $overrides): void {
     '本番の正しい値' => [[]],
     'SESSION_DOMAIN が空文字' => [['session.domain' => '']],
     'LOG_DAILY_DAYS を .env に書いた文字列の 14' => [['logging.channels.daily.max_files' => '14']],
-    'HIRUTASU_LAUNCHED が true' => [['hirutasu.launched' => true]],
+    'HIRUTASU_LAUNCHED が true で、鍵が live' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'rk_live_not_a_real_key']],
+    '公開の前で、STRIPE_SECRET が空' => [['services.stripe.secret' => '']],
+    '公開の前で、STRIPE_WEBHOOK_SECRET が無い' => [['services.stripe.webhook_secret' => null]],
+    '公開の前で、STRIPE_ACCOUNT_ID が空' => [['services.stripe.account_id' => '']],
+    '公開の前で、Stripe の 3 つが全部空（鍵を書く前の本番）' => [[
+        'services.stripe.secret' => null,
+        'services.stripe.webhook_secret' => null,
+        'services.stripe.account_id' => null,
+    ]],
 ]);
 
 it(':dataset なら、その 1 件だけが問題に出る', function (array $overrides, string $name): void {
@@ -79,7 +87,67 @@ it(':dataset なら、その 1 件だけが問題に出る', function (array $ov
     'OPERATOR_NOTIFY_EMAIL が無い' => [['hirutasu.operator_notify_email' => null], 'OPERATOR_NOTIFY_EMAIL'],
     'OPERATOR_NOTIFY_EMAIL が空' => [['hirutasu.operator_notify_email' => ''], 'OPERATOR_NOTIFY_EMAIL'],
     'OPERATOR_NOTIFY_EMAIL がメールの形でない' => [['hirutasu.operator_notify_email' => 'operator@'], 'OPERATOR_NOTIFY_EMAIL'],
+    '公開の前で、STRIPE_SECRET が live の鍵' => [['services.stripe.secret' => 'rk_live_not_a_real_key'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_SECRET が制限なしの test の鍵' => [['services.stripe.secret' => 'sk_test_not_a_real_key'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_SECRET が頭だけ' => [['services.stripe.secret' => 'rk_test_'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_SECRET に空白' => [['services.stripe.secret' => 'rk_test_abc def'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_WEBHOOK_SECRET の頭が違う' => [['services.stripe.webhook_secret' => 'wh_not_a_real_secret'], 'STRIPE_WEBHOOK_SECRET'],
+    '公開の前で、STRIPE_ACCOUNT_ID の頭が違う' => [['services.stripe.account_id' => 'acc_notarealaccount'], 'STRIPE_ACCOUNT_ID'],
+    '公開の前で、STRIPE_ACCOUNT_ID が文字列でない' => [['services.stripe.account_id' => true], 'STRIPE_ACCOUNT_ID'],
+    '公開の後で、STRIPE_SECRET が test の鍵' => [['hirutasu.launched' => true], 'STRIPE_SECRET'],
+    '公開の後で、STRIPE_SECRET が制限なしの live の鍵' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'sk_live_not_a_real_key'], 'STRIPE_SECRET'],
+    '公開の後で、STRIPE_SECRET が空' => [['hirutasu.launched' => true, 'services.stripe.secret' => ''], 'STRIPE_SECRET'],
+    '公開の後で、STRIPE_WEBHOOK_SECRET が無い' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'rk_live_not_a_real_key', 'services.stripe.webhook_secret' => null], 'STRIPE_WEBHOOK_SECRET'],
+    '公開の後で、STRIPE_ACCOUNT_ID が空' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'rk_live_not_a_real_key', 'services.stripe.account_id' => ''], 'STRIPE_ACCOUNT_ID'],
+    '公開の後で、STRIPE_WEBHOOK_SECRET の頭が違う' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'rk_live_not_a_real_key', 'services.stripe.webhook_secret' => 'rk_live_x'], 'STRIPE_WEBHOOK_SECRET'],
 ]);
+
+it('公開の後で Stripe の 3 つが全部空なら、3 つとも問題に出る', function (): void {
+    $problems = ProductionEnvCheck::problems(productionConfig([
+        'hirutasu.launched' => true,
+        'services.stripe.secret' => null,
+        'services.stripe.webhook_secret' => null,
+        'services.stripe.account_id' => null,
+    ]));
+
+    expect($problems)->toHaveCount(3)
+        ->and($problems[0])->toContain('STRIPE_SECRET')
+        ->and($problems[1])->toContain('STRIPE_WEBHOOK_SECRET')
+        ->and($problems[2])->toContain('STRIPE_ACCOUNT_ID');
+});
+
+it('HIRUTASU_LAUNCHED が true か false でなければ、Stripe は公開の前として見る（空でも Stripe の問題は出ない）', function (): void {
+    $problems = ProductionEnvCheck::problems(productionConfig([
+        'hirutasu.launched' => 'yes',
+        'services.stripe.secret' => null,
+        'services.stripe.webhook_secret' => null,
+        'services.stripe.account_id' => null,
+    ]));
+
+    expect($problems)->toHaveCount(1)
+        ->and($problems[0])->toContain('HIRUTASU_LAUNCHED');
+});
+
+it('Stripe の問題の文に、鍵・秘密・アカウントの値が入らない', function (): void {
+    $secret = 'sk_live_'.bin2hex(random_bytes(8));
+    $webhookSecret = 'whsec '.bin2hex(random_bytes(8));
+    $accountId = 'acct '.bin2hex(random_bytes(8));
+
+    $problems = ProductionEnvCheck::problems(productionConfig([
+        'services.stripe.secret' => $secret,
+        'services.stripe.webhook_secret' => $webhookSecret,
+        'services.stripe.account_id' => $accountId,
+    ]));
+
+    expect($problems)->toHaveCount(3);
+    $message = implode(PHP_EOL, $problems);
+    foreach ([$secret, $webhookSecret, $accountId] as $value) {
+        expect($message)->not->toContain($value);
+    }
+    foreach ([substr($secret, 8), substr($webhookSecret, 6), substr($accountId, 5)] as $tail) {
+        expect($message)->not->toContain($tail);
+    }
+});
 
 it('問題が 2 つ以上あれば、assertReady の例外 1 回に全部が入る', function (): void {
     $config = productionConfig([

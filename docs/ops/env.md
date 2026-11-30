@@ -82,13 +82,18 @@ $PHP artisan migrate:status
 | `ALERT_EMAIL` ★ | 運用アラートの宛先 | 運営のアドレス | 同上 | `grep -cE '^ALERT_EMAIL=.+@.+' .env` |
 | `OPERATOR_NOTIFY_EMAIL` ★ | 店の登録の知らせの宛先（アラートと別） | 運営のアドレス | 同上 | `grep -cE '^OPERATOR_NOTIFY_EMAIL=.+@.+' .env` |
 
-## Stripe（まだコードが使わない・M3 で起動の確かめに足す）
+## Stripe
+
+- 公開の前（`HIRUTASU_LAUNCHED=false`）は、3 つとも空でも起動する（鍵を書く前のデプロイも通る）。空の間は注文を受けず、Webhook は 503 を返す。値を書いたら、その値の形を起動の確かめで見る。
+- 公開の後（`true`）は 3 つとも必須（★）。
+- 鍵は制限付きキー（`rk_`）だけ。`sk_` の鍵は止まる。公開の前の本番で live の鍵、公開の後で test の鍵も止まる（設計書 §9-8）。
+- Stripe の API の版は env に持たない。入れた stripe-php の版に決まった値を使う。
 
 | キー | 意味 | 本番の値の形 | 無い・違うと | 確かめ方 |
 |---|---|---|---|---|
-| `STRIPE_SECRET_KEY`（秘密） | 運営の Stripe の制限付きキー | 公開の前は `rk_test_`・公開の後は `rk_live_` で始まる | 決済が作れない | `grep -oE '^STRIPE_SECRET_KEY=rk_[a-z]+_' .env`（頭だけ出る） |
-| `STRIPE_WEBHOOK_SECRET`（秘密） | Webhook の署名の秘密 | `whsec_` で始まる | Webhook が全部断られ、支払いが注文に届かない | `grep -cE '^STRIPE_WEBHOOK_SECRET=whsec_.+' .env` |
-| `STRIPE_PAYPAY` | PayPay を許す | 許すなら `on`。許さないなら書かない | — | `grep -E '^STRIPE_PAYPAY=' .env` |
+| `STRIPE_SECRET` ★（秘密） | 運営の Stripe の制限付きキー（Checkout Sessions と Refunds の書き込み） | 公開の前は `rk_test_`・公開の後は `rk_live_` で始まる | 公開の前: 空なら注文を受けない。形が違うと止まる。公開の後: 空・形が違うと止まる | `grep -oE '^STRIPE_SECRET=rk_[a-z]+_' .env`（頭だけ出る） |
+| `STRIPE_WEBHOOK_SECRET` ★（秘密） | Webhook の署名の秘密 | `whsec_` で始まる | 公開の前: 空なら Webhook が 503 になり、支払いが注文に届かない。形が違うと止まる。公開の後: 空・形が違うと止まる | `grep -cE '^STRIPE_WEBHOOK_SECRET=whsec_.+' .env` |
+| `STRIPE_ACCOUNT_ID` ★ | 運営の Stripe のアカウント。注文に写し、返金の前に今のアカウントと比べる | `acct_` で始まる | 公開の前: 空なら注文を受けない。形が違うと止まる。公開の後: 空・形が違うと止まる | `grep -oE '^STRIPE_ACCOUNT_ID=acct_' .env`（頭だけ出る） |
 
 ## 鍵の作り方と控え
 
