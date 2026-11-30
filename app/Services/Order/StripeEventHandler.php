@@ -31,7 +31,7 @@ final class StripeEventHandler
     public function __construct(
         private readonly StripeGateway $stripe,
         private readonly PaymentRecorder $recorder,
-        #[Config('app.env')] private readonly ?string $environment = null,
+        #[Config('app.env')] private readonly string $environment,
     ) {}
 
     public function handle(WebhookEvent $event): void
@@ -46,7 +46,7 @@ final class StripeEventHandler
         $reason = match (true) {
             $event->livemode !== $this->stripe->livemode() => 'livemode が今の鍵と違う',
             $event->app !== StripeGateway::APP => 'app の印が違う',
-            $this->environment === null || $event->env !== $this->environment => 'env が違う',
+            $event->env !== $this->environment => 'env が違う',
             $event->paymentStatus !== 'paid' => '支払いが済んでいない',
             default => null,
         };

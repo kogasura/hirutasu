@@ -245,14 +245,6 @@ describe('PAID にする', function (): void {
         '期限切れの EXPIRED' => ['EXPIRED', 'checkout.session.completed'],
     ]);
 
-    it('決済画面の ID をまだ書いていない注文（作成の tx2 の前に届いた）も PAID にする', function (): void {
-        $id = webhookOrder();
-
-        webhookSend(webhookPayload($id))->assertOk();
-
-        expect(webhookState($id))->toMatchArray(['status' => 'PAID', 'receipt_no' => 1, 'payment_intent_id' => PI]);
-    });
-
     it('同じ日の受取番号は 1 から順に振り、別の日・別の店は 1 から振る', function (): void {
         $kitchen = Kitchen::factory()->create();
         $first = webhookOrder(['checkout_session_id' => 'cs_test_a'], kitchen: $kitchen);
@@ -310,7 +302,7 @@ describe('PAID にする', function (): void {
 
         webhookSend(webhookPayload($id))->assertOk();
 
-        expect(webhookState($id)['status'])->toBe('PAID');
+        expect(webhookState($id))->toMatchArray(['status' => 'PAID', 'receipt_no' => 1, 'payment_intent_id' => PI]);
     });
 });
 

@@ -246,7 +246,6 @@ final class StripePhpGateway implements StripeGateway
                 livemode: $livemode,
                 orderId: self::orderId(self::optionalString($metadata, 'order_id')),
                 app: self::optionalString($metadata, 'app'),
-                env: self::optionalString($metadata, 'env'),
                 paymentIntentId: self::idOf($object['payment_intent'] ?? null),
                 refundId: self::optionalString($object, 'id'),
                 refundStatus: self::optionalString($object, 'status'),

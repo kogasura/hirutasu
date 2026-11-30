@@ -27,11 +27,7 @@ final class StripeWebhookController extends Controller
             return response('', 503);
         }
 
-        $signature = $request->header('Stripe-Signature');
-
-        if (! is_string($signature) || $signature === '') {
-            return response('', 400);
-        }
+        $signature = (string) $request->headers->get('Stripe-Signature');
 
         try {
             $event = $stripe->constructWebhookEvent($request->getContent(), $signature);

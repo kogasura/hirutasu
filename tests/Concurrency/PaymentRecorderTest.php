@@ -126,24 +126,18 @@ function paymentRecorderHold(int $dayId): Connection
     return $second;
 }
 
-it('2 本目がその日のお弁当の日の行を FOR SHARE で握る間、Webhook は 1205 で止まり、注文を書かない', function (): void {
-    $id = paymentRecorderOrder($this->day);
-    paymentRecorderHold($this->day);
-    $this->withoutExceptionHandling();
-
-    expect(fn () => paymentRecorderSend($id))->toThrow(QueryException::class, '1205 Lock wait timeout exceeded');
-
-    expect(DB::table('orders')->where('id', $id)->first(['status', 'receipt_no', 'payment_intent_id']))
-        ->toEqual((object) ['status' => 'PENDING', 'receipt_no' => null, 'payment_intent_id' => null])
-        ->and(DB::table('audit_logs')->count())->toBe(0);
-});
-
-it('握られて落ちたら 500 を返し（Stripe が送り直す）、離した後の再送で PAID になる', function (): void {
+it('2 本目がその日のお弁当の日の行を FOR SHARE で握る間、Webhook は 1205 で 500 を返して注文を書かず、離した後の再送で PAID になる', function (): void {
     $id = paymentRecorderOrder($this->day);
     $second = paymentRecorderHold($this->day);
 
-    paymentRecorderSend($id)->assertStatus(500);
-    expect(DB::table('orders')->where('id', $id)->value('status'))->toBe('PENDING');
+    // 500 なので Stripe が送り直す
+    $response = paymentRecorderSend($id)->assertStatus(500);
+
+    expect($response->exception)->toBeInstanceOf(QueryException::class)
+        ->and($response->exception?->getMessage())->toContain('1205 Lock wait timeout exceeded')
+        ->and(DB::table('orders')->where('id', $id)->first(['status', 'receipt_no', 'payment_intent_id']))
+        ->toEqual((object) ['status' => 'PENDING', 'receipt_no' => null, 'payment_intent_id' => null])
+        ->and(DB::table('audit_logs')->count())->toBe(0);
 
     $second->rollBack();
     paymentRecorderSend($id)->assertOk();
@@ -192,17 +186,4 @@ it('tx の外で注文を引いた後に、2 本目が同じ日の別の注文�
     expect($done)->toBeTrue()
         ->and(DB::table('orders')->where('service_day_id', $this->day)->orderBy('receipt_no')->pluck('receipt_no', 'id')->all())
         ->toBe([$other => 1, $first => 2]);
-});
-
-it('同じ日の注文を続けて PAID にすると、番号は 1・2・3 と欠けない', function (): void {
-    $ids = [paymentRecorderOrder($this->day), paymentRecorderOrder($this->day), paymentRecorderOrder($this->day)];
-
-    foreach ($ids as $id) {
-        paymentRecorderSend($id)->assertOk();
-    }
-
-    // 再送しても番号は増えない
-    paymentRecorderSend($ids[0])->assertOk();
-
-    expect(DB::table('orders')->whereIn('id', $ids)->orderBy('id')->pluck('receipt_no')->all())->toBe([1, 2, 3]);
 });

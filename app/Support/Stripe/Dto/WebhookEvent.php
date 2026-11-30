@@ -10,7 +10,7 @@ namespace App\Support\Stripe\Dto;
  * 項目はイベントの種類で埋まる物が違い、使わない種類では null。
  *
  * - checkout.session.*: sessionId・orderId・app・env・paymentStatus・paymentIntentId・amountTotal・currency
- * - refund.*: refundId・refundStatus・paymentIntentId・orderId・app・env（返金の metadata から）・amount（返金の額）
+ * - refund.*: refundId・refundStatus・paymentIntentId・orderId・app（返金の metadata から）・amount（返金の額）
  * - charge.refunded: paymentIntentId・refundId（あれば）・amount（返金の累計 amount_refunded）
  */
 final readonly class WebhookEvent

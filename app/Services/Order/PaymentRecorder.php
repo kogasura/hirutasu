@@ -47,7 +47,13 @@ use Illuminate\Support\Facades\Log;
 final class PaymentRecorder
 {
     /** 受ける通貨 */
-    public const string CURRENCY = 'jpy';
+    private const string CURRENCY = 'jpy';
+
+    /** tx の後に返金を頼む */
+    private const string AFTER_REFUND = 'refund';
+
+    /** tx の後に金額の食い違いのアラートを出す */
+    private const string AFTER_MISMATCH = 'mismatch';
 
     public function __construct(
         private readonly RefundRequester $refunds,
@@ -88,11 +94,11 @@ final class PaymentRecorder
             $actor,
         ));
 
-        if ($outcome === 'refund') {
+        if ($outcome === self::AFTER_REFUND) {
             $this->refunds->requestById($orderId, $actor);
         }
 
-        if ($outcome === 'mismatch') {
+        if ($outcome === self::AFTER_MISMATCH) {
             Alert::send(
                 "支払いの金額が注文と合いません（注文 {$orderId}）",
                 "注文 {$orderId} に届いた支払いの金額か通貨が注文と違うので、支払い済みにしませんでした（金額は監査の記録にあります）。"
@@ -104,7 +110,7 @@ final class PaymentRecorder
     /**
      * ロックの下で決めて書く。tx の後にすること（返金・アラート）を返す。
      *
-     * @return 'refund'|'mismatch'|null
+     * @return self::AFTER_*|null
      */
     private function apply(
         int $dayId,
@@ -140,21 +146,26 @@ final class PaymentRecorder
                 'detail' => ['orderAmount' => $order->amount, 'amountTotal' => $amountTotal, 'currency' => $currency],
             ]);
 
-            return 'mismatch';
+            return self::AFTER_MISMATCH;
         }
 
         $dayIsOpen = $day->status === ServiceDayStatus::Open;
         $kitchenSuspended = Kitchen::query()->withTrashed()->whereKey($kitchenId)->value('status') === KitchenStatus::Suspended;
-        $intent = $order->payment_intent_id ?? $paymentIntentId;
+        $decision = PaymentArrival::decide($order->status, $dayIsOpen, $kitchenSuspended);
 
-        return match (PaymentArrival::decide($order->status, $dayIsOpen, $kitchenSuspended)) {
-            PaymentArrival::MarkPaid => $this->markPaid($order, $day, $intent, $actor),
-            PaymentArrival::CancelAndRefund => $this->cancel($order, $intent, $dayIsOpen ? 'kitchen_suspended' : 'day_not_open', $actor),
+        if ($decision === PaymentArrival::MarkPaid) {
+            $this->markPaid($order, $day, $paymentIntentId, $actor);
+
+            return null;
+        }
+
+        return match ($decision) {
+            PaymentArrival::CancelAndRefund => $this->cancel($order, $paymentIntentId, $dayIsOpen ? 'kitchen_suspended' : 'day_not_open', $actor),
             PaymentArrival::Keep => null,
         };
     }
 
-    private function markPaid(Order $order, ServiceDay $day, ?string $intent, ActorType $actor): null
+    private function markPaid(Order $order, ServiceDay $day, ?string $intent, ActorType $actor): void
     {
         $max = self::orders()->where('service_day_id', $day->id)->where('kitchen_id', $day->kitchen_id)->max('receipt_no');
         $receiptNo = (is_numeric($max) ? (int) $max : 0) + 1;
@@ -170,28 +181,24 @@ final class PaymentRecorder
         $this->audit->write($actor, null, 'order.paid', 'order', $order->id, [
             'detail' => ['from' => $from->value, 'receiptNo' => $receiptNo],
         ]);
-
-        return null;
     }
 
     /**
      * 取り消して返金に回す。もう CANCELED なら状態は変えない（監査も書かない）。
      *
      * @param  'day_not_open'|'kitchen_suspended'  $reason  監査に書く理由（もう CANCELED のときは使わない）
-     * @return 'refund'
+     * @return self::AFTER_REFUND
      */
     private function cancel(Order $order, ?string $intent, string $reason, ActorType $actor): string
     {
         $from = $order->status;
-        $changes = array_filter([
-            'status' => $from === OrderStatus::Canceled ? null : OrderStatus::Canceled,
-            'refund_status' => $order->refund_status === null ? RefundStatus::Pending : null,
-            'payment_intent_id' => $order->payment_intent_id === null ? $intent : null,
-        ], static fn (mixed $value): bool => $value !== null);
 
-        if ($changes !== []) {
-            StateWrites::run(fn (): bool => $order->forceFill($changes)->save());
-        }
+        // 変わった列が無ければ、save() は UPDATE も updated_at の書き換えもしない
+        StateWrites::run(fn (): bool => $order->forceFill([
+            'status' => OrderStatus::Canceled,
+            'refund_status' => $order->refund_status ?? RefundStatus::Pending,
+            'payment_intent_id' => $intent,
+        ])->save());
 
         if ($from !== OrderStatus::Canceled) {
             $this->audit->write($actor, null, 'order.canceled', 'order', $order->id, [
@@ -199,7 +206,7 @@ final class PaymentRecorder
             ]);
         }
 
-        return 'refund';
+        return self::AFTER_REFUND;
     }
 
     /**
