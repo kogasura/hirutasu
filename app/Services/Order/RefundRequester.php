@@ -1,0 +1,182 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Order;
+
+use App\Domain\Audit\ActorType;
+use App\Domain\Order\OrderStatus;
+use App\Domain\Order\RefundStatus;
+use App\Models\Order;
+use App\Models\Scopes\KitchenScope;
+use App\Services\Audit\AuditLogger;
+use App\Support\Alert;
+use App\Support\Database\UnscopedAccess;
+use App\Support\StateWrites;
+use App\Support\Stripe\Exceptions\AlreadyRefunded;
+use App\Support\Stripe\Exceptions\StripeIdempotencyConflict;
+use App\Support\Stripe\Exceptions\StripeRequestFailed;
+use App\Support\Stripe\StripeGateway;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * 注文の返金を Stripe に頼む、ただ 1 つの口（設計書 §12-1・M3 の計画 A-6・PR-9）。
+ * 取消（RequestRefund のジョブ）・支払いが届いたときの自動の返金・片付けの拾い直し・一括返金が、みな同じこれを呼ぶ。
+ * 冪等キーは hirutasu:<APP_ENV>:refund:<注文 ID>、metadata は app・env・order_id（StripeGateway が付ける・A-19）。
+ *
+ * 呼ぶのはトランザクションの外（Stripe を呼んでいる間に tx を持たない）。渡された注文は古いかもしれないので、
+ * 注文の行を引き直してから、次の順に決める:
+ * 1. 返金が済んでいる（refund_status=SUCCEEDED）か、もう頼んである（refund_id あり）なら何もしない。
+ *    Webhook の再送で同じ注文に 2 回来ても、頼むのは 1 回だけ（PaymentArrival の CancelAndRefund の注）。
+ * 2. CANCELED でなければ何もしない（返金するのは取り消した注文だけ）。
+ * 3. payment_intent_id が無ければ頼まず、アラートを出す。
+ * 4. Stripe の鍵がそろっていなければ頼まない（依頼し損ねとして、片付けの拾い直しに任せる）。
+ * 5. 注文の stripe_account_id が今のアカウントと違えば頼まず、アラートを出す（D-27）。
+ * 6. 頼む。結果は refund_status <> 'SUCCEEDED' を条件に、StateWrites::run の中で書く（先に届いた Webhook の SUCCEEDED を戻さない）。
+ *    failed・canceled なら FAILED にしてアラートを出す（自動ではやり直さない・O-20）。
+ *
+ * 頼み損ねても例外を外へ出さない（取消は確定させ、拾い直しに任せる・§12-1）:
+ * - 「返金済み」の返事は失敗にしない。状態は書き換えず、返金の Webhook に任せる。
+ * - 同じ冪等キーの 409・打ち切り・そのほかの失敗は、状態を変えずに「依頼し損ね」として残す。
+ *
+ * ログとアラートに出すのは注文 ID と Stripe のコードだけ。PII と決済の ID を出さない。
+ */
+#[UnscopedAccess(reason: '返金はジョブ・Webhook・定期実行から店の文脈を張らずに呼ばれ、注文の ID で引く（計画 A-4・A-6）')]
+final class RefundRequester
+{
+    public function __construct(
+        private readonly StripeGateway $stripe,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * 注文の返金を頼む。
+     *
+     * @param  ActorType  $actor  呼んだ側（取消は GUEST・自動の返金は WEBHOOK・拾い直しは CRON・一括返金は OPERATOR）。監査の行に書く（A-16）
+     */
+    public function request(Order $order, ActorType $actor): void
+    {
+        $this->requestById($order->id, $actor);
+    }
+
+    /**
+     * 注文 ID で返金を頼む（ジョブは店の文脈を持たないので、モデルでなく ID を運ぶ）。中身は request と同じ。
+     */
+    public function requestById(int $orderId, ActorType $actor): void
+    {
+        $order = self::orders()->whereKey($orderId)->first();
+
+        if ($order === null || $order->refund_status === RefundStatus::Succeeded || $order->refund_id !== null) {
+            return;
+        }
+
+        if ($order->status !== OrderStatus::Canceled) {
+            Log::warning('取り消していない注文の返金は頼みません。', ['order_id' => $order->id]);
+
+            return;
+        }
+
+        if ($order->payment_intent_id === null) {
+            Alert::send(
+                "返金を頼めません（注文 {$order->id}）",
+                "注文 {$order->id} は支払いの ID（payment_intent_id）が無いので、返金を頼めませんでした。Stripe のダッシュボードで支払いを確かめ、人の手で返金してください。",
+            );
+
+            return;
+        }
+
+        if (! $this->stripe->isConfigured()) {
+            Log::warning('Stripe の鍵がそろっていないので、返金を頼みませんでした（拾い直しに任せます）。', ['order_id' => $order->id]);
+
+            return;
+        }
+
+        if (! hash_equals($this->stripe->accountId(), $order->stripe_account_id)) {
+            Alert::send(
+                "返金を頼めません（注文 {$order->id}）",
+                "注文 {$order->id} は今と違う Stripe のアカウントで払われたので、返金を頼みませんでした。払われたアカウントのダッシュボードで返金してください。",
+            );
+
+            return;
+        }
+
+        try {
+            $refund = $this->stripe->createRefund($order->id, $order->payment_intent_id);
+        } catch (AlreadyRefunded $e) {
+            Log::info('Stripe の返事では返金済みでした。状態は返金の Webhook に任せます。', ['order_id' => $order->id, ...$e->context()]);
+
+            return;
+        } catch (StripeIdempotencyConflict $e) {
+            Log::warning('同じ冪等キーの返金がまだ処理中でした（依頼し損ねとして拾い直しに任せます）。', ['order_id' => $order->id, ...$e->context()]);
+
+            return;
+        } catch (StripeRequestFailed $e) {
+            Log::warning('返金を頼めませんでした（依頼し損ねとして拾い直しに任せます）。', [
+                'order_id' => $order->id,
+                'exception' => $e::class,
+                ...$e->context(),
+            ]);
+
+            return;
+        }
+
+        $status = self::statusOf($refund->status);
+        $written = $this->record($order->id, $refund->id, $status, $actor);
+
+        if ($written && $status === RefundStatus::Failed) {
+            Alert::send(
+                "返金が失敗しました（注文 {$order->id}）",
+                "注文 {$order->id} の返金を Stripe が {$refund->status} にしました。自動ではやり直しません。運営者の注文の一覧で確かめ、人の手で返金してください。",
+            );
+        }
+    }
+
+    /**
+     * 頼んだ結果を書く。もう SUCCEEDED なら書かない（影響行数 0）。書いたら監査を 1 行書く。
+     *
+     * @return bool 書いたら true
+     */
+    private function record(int $orderId, string $refundId, RefundStatus $status, ActorType $actor): bool
+    {
+        return DB::transaction(function () use ($orderId, $refundId, $status, $actor): bool {
+            $affected = StateWrites::run(fn (): int => self::orders()
+                ->whereKey($orderId)
+                ->where(fn (Builder $query): Builder => $query
+                    ->whereNull('refund_status')
+                    ->orWhere('refund_status', '<>', RefundStatus::Succeeded->value))
+                ->update(['refund_id' => $refundId, 'refund_status' => $status->value]));
+
+            if ($affected !== 1) {
+                return false;
+            }
+
+            $this->audit->write($actor, null, 'order.refund_requested', 'order', $orderId, [
+                'detail' => ['refundStatus' => $status->value],
+            ]);
+
+            return true;
+        });
+    }
+
+    /**
+     * Stripe の返金の状態を、注文の返金の状態にする。知らない値は決めずに PENDING（Webhook が後で決める）。
+     */
+    private static function statusOf(string $stripeStatus): RefundStatus
+    {
+        return match ($stripeStatus) {
+            'succeeded' => RefundStatus::Succeeded,
+            'failed', 'canceled' => RefundStatus::Failed,
+            default => RefundStatus::Pending,
+        };
+    }
+
+    /**
+     * @return Builder<Order>
+     */
+    private static function orders(): Builder
+    {
+        return Order::query()->withoutGlobalScope(KitchenScope::class);
+    }
+}
