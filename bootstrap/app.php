@@ -46,6 +46,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // 先に解決すると、文脈が無いまま店の持ち物を引き、KitchenContextMissing で落ちる（別の店の行の id に 404 を返せない）。
         $middleware->appendToPriorityList(AuthenticatesRequests::class, SetKitchenContext::class);
 
+        // 紹介文（複数行の欄）は、行頭の全角の空白（字下げ）を残すので、前後を落とす middleware から外す。
+        // 前後の改行と行末の空白は FormRequest（Kitchen\ShopRequest）で落とす。
+        $middleware->trimStrings(except: ['intro']);
+
         // ログインしていない人の戻り先。/ops の組は運営者の、ほかは店のオーナーのログインへ。
         $middleware->redirectGuestsTo(
             static fn (Request $request): string => $request->is('ops', 'ops/*') ? '/ops/login' : '/kitchen/login',
