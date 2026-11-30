@@ -14,6 +14,7 @@ use App\Models\KitchenClosure;
 use App\Services\Audit\AuditLogger;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -80,11 +81,14 @@ final class ClosureCalendar
      *
      * @return list<array{date: string, label: string, closed: bool, holiday: string|null, businessDay: bool, past: bool}>
      */
-    public function days(Kitchen $kitchen, string $month, string $today): array
+    public function days(Kitchen $kitchen, string $month): array
     {
+        $today = self::today();
         $first = self::firstDay($month);
         $last = $first->modify('last day of this month');
-        $closed = array_flip(self::closedDates($first->format('Y-m-d'), $last->format('Y-m-d')));
+        $closed = array_flip(self::datesOf(
+            KitchenClosure::query()->whereBetween('date', [$first->format('Y-m-d'), $last->format('Y-m-d')])->get(),
+        ));
         $holidays = self::holidays($month) ?? [];
         $weekdays = BusinessWeekdays::fromBits($kitchen->business_weekdays);
         $days = [];
@@ -144,8 +148,9 @@ final class ClosureCalendar
      * その月の祝日のうち、今日より前でなく、まだ休業日でない日を休業日にする。足した日の数を返す。
      * 1 日も足さなければ何も書かない。祝日の表に無い年は呼ぶ側が断る。
      */
-    public function addHolidays(KitchenAccount $actor, string $month, string $today): int
+    public function addHolidays(KitchenAccount $actor, string $month): int
     {
+        $today = self::today();
         $dates = array_values(array_filter(
             array_keys(self::holidays($month) ?? []),
             static fn (string $date): bool => $date >= $today,
@@ -156,9 +161,7 @@ final class ClosureCalendar
                 return 0;
             }
 
-            $existing = KitchenClosure::query()->whereIn('date', $dates)->lockForUpdate()->get()
-                ->map(static fn (KitchenClosure $row): string => JstDate::dateOf($row->date))
-                ->all();
+            $existing = self::datesOf(KitchenClosure::query()->whereIn('date', $dates)->lockForUpdate()->get());
             $count = 0;
 
             foreach (array_diff($dates, $existing) as $date) {
@@ -197,15 +200,14 @@ final class ClosureCalendar
     }
 
     /**
-     * 文脈の店の、その期間の休業日（'Y-m-d' の一覧）。
+     * 休業日の行を 'Y-m-d' の一覧にする。
      *
+     * @param  Collection<int, KitchenClosure>  $rows
      * @return list<string>
      */
-    private static function closedDates(string $from, string $to): array
+    private static function datesOf(Collection $rows): array
     {
-        return array_values(KitchenClosure::query()->whereBetween('date', [$from, $to])->orderBy('date')->get()
-            ->map(static fn (KitchenClosure $row): string => JstDate::dateOf($row->date))
-            ->all());
+        return array_values($rows->map(static fn (KitchenClosure $row): string => JstDate::dateOf($row->date))->all());
     }
 
     private static function firstDay(string $month): DateTimeImmutable

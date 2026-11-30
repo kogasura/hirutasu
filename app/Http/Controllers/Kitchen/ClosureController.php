@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Kitchen;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Kitchen\ClosureMonthRequest;
+use App\Http\Requests\Kitchen\ClosureHolidaysRequest;
+use App\Http\Requests\Kitchen\ClosureIndexRequest;
+use App\Http\Requests\Kitchen\ClosureToggleRequest;
 use App\Services\Kitchen\ClosureCalendar;
 use App\Support\Kitchen\KitchenContext;
 use DateTimeImmutable;
@@ -19,11 +21,10 @@ use Illuminate\Http\RedirectResponse;
  */
 final class ClosureController extends Controller
 {
-    public function index(ClosureMonthRequest $request, KitchenContext $context, ClosureCalendar $calendar): View
+    public function index(ClosureIndexRequest $request, KitchenContext $context, ClosureCalendar $calendar): View
     {
         $month = $request->month();
-        $holidays = ClosureCalendar::holidays($month);
-        $days = $calendar->days($context->kitchen(), $month, ClosureCalendar::today());
+        $days = $calendar->days($context->kitchen(), $month);
         $first = new DateTimeImmutable($month.'-01');
 
         return view('kitchen.closures', [
@@ -31,7 +32,7 @@ final class ClosureController extends Controller
             'month' => $month,
             'days' => $days,
             // まとめて入れる口は、この先の祝日がある月だけに出す
-            'canAddHolidays' => $holidays !== null && array_filter($days, static fn (array $day): bool => $day['holiday'] !== null && ! $day['past']) !== [],
+            'canAddHolidays' => array_filter($days, static fn (array $day): bool => $day['holiday'] !== null && ! $day['past']) !== [],
             'prevMonth' => $month > ClosureCalendar::firstMonth() ? ClosureCalendar::shiftMonth($month, -1) : null,
             'nextMonth' => $month < ClosureCalendar::lastMonth() ? ClosureCalendar::shiftMonth($month, 1) : null,
             'shopName' => $context->kitchen()->name,
@@ -42,7 +43,7 @@ final class ClosureController extends Controller
      * 1 日を休業日にする・外す。日の下に知らせと「取り消す」（前の形に戻す）を出す。
      * もうその形だった（古いタブ・押し直し）ときは、前の形が分からないので「取り消す」を出さない。
      */
-    public function toggle(ClosureMonthRequest $request, KitchenContext $context, ClosureCalendar $calendar): RedirectResponse
+    public function toggle(ClosureToggleRequest $request, KitchenContext $context, ClosureCalendar $calendar): RedirectResponse
     {
         $date = $request->closureDate();
         $closed = $request->closed();
@@ -61,10 +62,10 @@ final class ClosureController extends Controller
     /**
      * その月の祝日をまとめて休業日にする。押し直しても増えない。
      */
-    public function holidays(ClosureMonthRequest $request, KitchenContext $context, ClosureCalendar $calendar): RedirectResponse
+    public function holidays(ClosureHolidaysRequest $request, KitchenContext $context, ClosureCalendar $calendar): RedirectResponse
     {
         $month = $request->month();
-        $count = $calendar->addHolidays($context->account(), $month, ClosureCalendar::today());
+        $count = $calendar->addHolidays($context->account(), $month);
 
         return redirect()->route('kitchen.closures', ['month' => $month])->with('notice', [
             // 月表の祝日の form の notice と同じ名前
