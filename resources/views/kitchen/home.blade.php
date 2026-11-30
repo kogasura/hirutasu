@@ -1,7 +1,7 @@
 {{--
     オーナーのホーム（設計書 §13-2・K-10・K-15・D-41）。下のナビの 1 番目。
     次のお弁当の日と月の個数は、お弁当の日と注文ができるまで「まだありません」の空の形。
-    はじめの情報が済んでいなければ、/kitchen/setup への帯を出す。
+    はじめの情報が済んでいなければ、/kitchen/setup への帯を出す。済んでいて、まだお店を始めていなければ（DRAFT）、/kitchen/start への帯を出す。
     知らせ（session の flash 'notice' の for が setup の物）は <x-action-form> の知らせと同じ形で出す。
 --}}
 @extends('layouts.kitchen')
@@ -24,12 +24,17 @@
         </div>
     @endif
 
-    @unless ($setupDone)
+    @if (! $setupDone)
         <div class="notice notice--quiet" data-setup-band>
             <span class="grow">はじめの情報がまだです</span>
             <a class="btn btn--text" href="{{ route('kitchen.setup') }}">入れる</a>
         </div>
-    @endunless
+    @elseif ($startable)
+        <div class="notice notice--quiet" data-start-band>
+            <span class="grow">お店をまだ始めていません</span>
+            <a class="btn btn--text" href="{{ route('kitchen.start') }}">始める</a>
+        </div>
+    @endif
 
     <section aria-labelledby="home-next">
         <h2 class="section-label" id="home-next">次のお弁当の日</h2>

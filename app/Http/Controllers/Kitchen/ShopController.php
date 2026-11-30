@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Kitchen;
 
 use App\Domain\Kitchen\BusinessWeekdays;
 use App\Domain\Kitchen\KitchenStatus;
+use App\Domain\Kitchen\KitchenTransitions;
 use App\Domain\Text\JpText;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Kitchen\ShopRequest;
@@ -34,6 +35,8 @@ final class ShopController extends Controller
             'statusLabel' => self::statusLabel($kitchen->status),
             'statusClass' => KitchenDirectory::statusClass($kitchen->status),
             'published' => KitchenDirectory::isPublished($kitchen),
+            'canPublish' => KitchenTransitions::canPublish($kitchen->status),
+            'publishNotice' => PublishController::NOTICE,
             // 運営の連絡先。入っていなければ出さない
             'operatorEmail' => is_string($contact) && $contact !== '' ? $contact : null,
         ]);
