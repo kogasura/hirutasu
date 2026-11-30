@@ -7,6 +7,7 @@ use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\MenuItem;
+use App\Models\MenuItemImage;
 use App\Models\Operator;
 use App\Models\Seller;
 use App\Models\Site;
@@ -311,6 +312,8 @@ describe('画面の決まり', function (): void {
     it('灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ）', function (bool $launched): void {
         config(['hirutasu.launched' => $launched]);
         $seed = guestEntrySeed();
+        // 写真のある品目も描かせる
+        MenuItemImage::factory()->forItem(MenuItem::factory()->create(['kitchen_id' => $seed['kitchen']->id]))->create();
 
         $html = (string) guestEntryGet($seed['token'])->assertOk()->getContent();
 
@@ -319,8 +322,11 @@ describe('画面の決まり', function (): void {
         $colors = guestEntryTextColors($html);
 
         expect($html)->not->toMatch('/\sstyle\s*=/i')
-            // 何も見ずに通らないように（下のリンクの色は必ず当たる）
-            ->and($colors)->toContain('.g-foot a => var(--key-900)');
+            // 何も見ずに通らないように（下のリンク・日のリンク・数量のボタン・掛け紙の帯の字の色は必ず当たる）
+            ->and($colors)->toContain('.g-foot a => var(--key-900)')
+            ->toContain('.g-day => var(--text-1)')
+            ->toContain('.g-qty-btn => var(--key-900)')
+            ->toContain('.kakegami => var(--kakegami-ink)');
 
         if (! $launched) {
             expect($colors)->toContain('.g-trial => var(--white)');

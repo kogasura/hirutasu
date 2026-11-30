@@ -65,13 +65,7 @@ final class GuestMenu
             return ['days' => [], 'day' => null, 'items' => []];
         }
 
-        $selected = $accepting[0];
-
-        foreach ($accepting as $day) {
-            if ($day->serviceDate === $requestedDate) {
-                $selected = $day;
-            }
-        }
+        $selected = array_find($accepting, fn (AcceptingServiceDay $day): bool => $day->serviceDate === $requestedDate) ?? $accepting[0];
 
         $days = array_map(fn (AcceptingServiceDay $day): array => [
             'date' => $day->serviceDate,
@@ -95,7 +89,7 @@ final class GuestMenu
     /**
      * JST の日付（'Y-m-d'）を「12/3（木）」の形にする。
      */
-    public static function dateLabel(string $date): string
+    private static function dateLabel(string $date): string
     {
         [, $month, $day] = explode('-', $date);
 
@@ -105,7 +99,7 @@ final class GuestMenu
     /**
      * 時刻を JST の「12/2（水）11:45」の形にする。
      */
-    public static function dateTimeLabel(DateTimeInterface $instant): string
+    private static function dateTimeLabel(DateTimeInterface $instant): string
     {
         return self::dateLabel(JstDate::dateOf($instant)).substr(JstDate::dateTimeOf($instant), 11);
     }

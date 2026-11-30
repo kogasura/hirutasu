@@ -295,7 +295,6 @@ img.photo { object-fit: cover; }
 .g-item-name { font-weight: 700; }
 .g-price { font-size: var(--fs-16); }
 .g-price .num { font-size: var(--fs-17); }
-.g-item-body .error { margin-top: var(--s1); }
 
 /* 数量: 左右に 48px の −／＋、まん中は素の数の欄（JS が無くても入れられる） */
 .g-qty { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); }
@@ -305,7 +304,6 @@ img.photo { object-fit: cover; }
 .g-qty-in { width: 64px; height: var(--tap); padding: 0 var(--s1); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--white); color: var(--text-1); font: 700 var(--fs-20)/1 var(--font); letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
 .g-qty-in::-webkit-inner-spin-button, .g-qty-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .g-qty-in:hover { border-color: var(--black); }
-.g-qty-in[aria-invalid="true"] { border-color: var(--error); box-shadow: inset 0 0 0 1px var(--error); }
 .g-unit { font-size: var(--fs-16); }
 
 /* 申込みの内容（特商法 12 条の 6）: 1 枚の白い面に、品目×数・合計・条件 */

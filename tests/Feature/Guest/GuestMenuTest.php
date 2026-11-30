@@ -25,7 +25,7 @@ uses(RefreshDatabase::class);
 /*
 | 注文者のメニュー（G-01 の中身・設計書 §13-2・§6-5・M3 の計画 PR-7b）を HTTP で確かめる。ログインしない。
 | 受付中のお弁当の日（近い順に 5 件・受付終了を過ぎた日・休業日・作り済みの日）・選ぶ日・品目（別の店・休み・日替わり・消した品目）・
-| 売値（店の価格＋加算額）・写真・申込みの内容・承諾の文・灰色の字が無いことを見る。
+| 売値（店の価格＋加算額）・写真・申込みの内容・承諾の文を見る（灰色の字が無いことは GuestEntryTest で同じ画面を見る）。
 | 時刻は 2026-12-02（水）10:28（JST）に止める（見本の場面）。営業する曜日は既定の月〜金。
 */
 
@@ -88,13 +88,20 @@ function guestMenuGet(string $token, string $query = ''): TestResponse
 }
 
 /**
+ * 応答の HTML を DOM に読む（1 つのテストで 1 回）。
+ */
+function guestMenuDom(TestResponse $response): HTMLDocument
+{
+    return HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+}
+
+/**
  * 画面の要素を CSS のセレクタで引き、字（前後の空白を除く）を並べる。
  *
  * @return list<string>
  */
-function guestMenuTexts(TestResponse $response, string $selector): array
+function guestMenuTexts(HTMLDocument $dom, string $selector): array
 {
-    $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
     $texts = [];
 
     foreach ($dom->querySelectorAll($selector) as $element) {
@@ -109,9 +116,8 @@ function guestMenuTexts(TestResponse $response, string $selector): array
  *
  * @return list<string|null>
  */
-function guestMenuAttributes(TestResponse $response, string $selector, string $attribute): array
+function guestMenuAttributes(HTMLDocument $dom, string $selector, string $attribute): array
 {
-    $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
     $values = [];
 
     foreach ($dom->querySelectorAll($selector) as $element) {
@@ -119,44 +125,6 @@ function guestMenuAttributes(TestResponse $response, string $selector, string $a
     }
 
     return $values;
-}
-
-/**
- * app.css の規則のうち、ページで使う class を含む物の color の値。注釈は外して見る。
- *
- * @return list<string> 「セレクタ => 値」
- */
-function guestMenuTextColors(string $html): array
-{
-    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-    $classes = [];
-
-    foreach ($dom->querySelectorAll('[class]') as $element) {
-        foreach (preg_split('/\s+/', trim((string) $element->getAttribute('class'))) ?: [] as $class) {
-            $classes[$class] = true;
-        }
-    }
-
-    $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('css/app.css')));
-    preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
-
-    $colors = [];
-
-    foreach ($rules as [, $selector, $body]) {
-        preg_match_all('/\.([\w-]+)/', $selector, $used);
-
-        if (array_intersect($used[1], array_keys($classes)) === []) {
-            continue;
-        }
-
-        preg_match_all('/(?<![\w-])color\s*:\s*([^;]+)/', $body, $values);
-
-        foreach ($values[1] as $value) {
-            $colors[] = trim($selector).' => '.strtolower(trim($value));
-        }
-    }
-
-    return $colors;
 }
 
 beforeEach(function (): void {
@@ -169,14 +137,15 @@ describe('お弁当の日', function (): void {
         guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当']);
 
         $response = guestMenuGet($seed['token'])->assertOk();
+        $dom = guestMenuDom($response);
 
-        expect(guestMenuTexts($response, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）'])
-            ->and(guestMenuAttributes($response, '.g-days a', 'href'))->toBe([
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）'])
+            ->and(guestMenuAttributes($dom, '.g-days a', 'href'))->toBe([
                 '?date=2026-12-03', '?date=2026-12-04', '?date=2026-12-07', '?date=2026-12-08', '?date=2026-12-09',
             ])
-            ->and(guestMenuAttributes($response, '.g-days a', 'aria-current'))->toBe(['date', null, null, null, null])
-            ->and(guestMenuTexts($response, '.kakegami'))->toBe(['12/3（木）明日'])
-            ->and(guestMenuTexts($response, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限12/2（水）12:00']);
+            ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe(['date', null, null, null, null])
+            ->and(guestMenuTexts($dom, '.kakegami'))->toBe(['12/3（木）明日'])
+            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限12/2（水）12:00']);
 
         // トークンを画面に出さない
         $response->assertDontSee($seed['token'], false);
@@ -186,10 +155,10 @@ describe('お弁当の日', function (): void {
         $seed = guestMenuSeed();
         guestMenuItem($seed['kitchen']);
 
-        $response = guestMenuGet($seed['token'], $query)->assertOk();
+        $dom = guestMenuDom(guestMenuGet($seed['token'], $query)->assertOk());
 
-        expect(guestMenuTexts($response, '.g-days a[aria-current="date"]'))->toBe([$current])
-            ->and(guestMenuTexts($response, '.kakegami'))->toBe([$kakegami]);
+        expect(guestMenuTexts($dom, '.g-days a[aria-current="date"]'))->toBe([$current])
+            ->and(guestMenuTexts($dom, '.kakegami'))->toBe([$kakegami]);
     })->with([
         '受付中の日' => ['?date=2026-12-04', '12/4（金）', '12/4（金）あさって'],
         '3 日より先（呼び方を出さない）' => ['?date=2026-12-08', '12/8（火）', '12/8（火）'],
@@ -205,10 +174,10 @@ describe('お弁当の日', function (): void {
         $seed = guestMenuSeed();
         guestMenuItem($seed['kitchen']);
 
-        $response = guestMenuGet($seed['token'], '?date=2026-12-03')->assertOk();
+        $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-03')->assertOk());
 
-        expect(guestMenuTexts($response, '.g-days a')[0])->toBe($first)
-            ->and(guestMenuTexts($response, '.g-days a[aria-current="date"]'))->toBe([$first]);
+        expect(guestMenuTexts($dom, '.g-days a')[0])->toBe($first)
+            ->and(guestMenuTexts($dom, '.g-days a[aria-current="date"]'))->toBe([$first]);
     })->with([
         '受付終了の 1 秒前（11:44:59）' => ['2026-12-02 02:44:59', '12/3（木）'],
         '受付終了ちょうど（11:45）' => ['2026-12-02 02:45:00', '12/4（金）'],
@@ -223,10 +192,10 @@ describe('お弁当の日', function (): void {
         // 行に焼き込んだ締切（前日 11:00 JST）が正
         guestMenuServiceDay($seed['kitchen'], '2026-12-08', '2026-12-07 02:00:00');
 
-        $response = guestMenuGet($seed['token'], '?date=2026-12-08')->assertOk();
+        $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-08')->assertOk());
 
-        expect(guestMenuTexts($response, '.g-days a'))->toBe(['12/3（木）', '12/8（火）', '12/9（水）', '12/10（木）', '12/11（金）'])
-            ->and(guestMenuTexts($response, '.g-terms > div'))->toBe(['受付終了12/7（月）10:45', '取消の期限12/7（月）11:00']);
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/8（火）', '12/9（水）', '12/10（木）', '12/11（金）'])
+            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/7（月）10:45', '取消の期限12/7（月）11:00']);
     });
 
     it('別の店の休業日と作り済みの日は効かない', function (): void {
@@ -236,9 +205,9 @@ describe('お弁当の日', function (): void {
         KitchenClosure::factory()->create(['kitchen_id' => $other->id, 'date' => '2026-12-03']);
         guestMenuServiceDay($other, '2026-12-04', '2026-12-03 03:00:00', 'CLOSED');
 
-        $response = guestMenuGet($seed['token'])->assertOk();
+        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
 
-        expect(guestMenuTexts($response, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）']);
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）']);
     });
 
     it('受付中の日が無ければ、空の画面にし、品目と申込みの内容を出さない', function (): void {
@@ -267,8 +236,9 @@ describe('品目', function (): void {
         guestMenuItem($other, ['name' => '別の店の弁当']);
 
         $response = guestMenuGet($seed['token'])->assertOk();
+        $dom = guestMenuDom($response);
 
-        expect(guestMenuTexts($response, '.g-item-name'))->toBe(['唐揚げ弁当', '焼き鮭弁当'])
+        expect(guestMenuTexts($dom, '.g-item-name'))->toBe(['唐揚げ弁当', '焼き鮭弁当'])
             ->and((string) $response->getContent())->not->toContain('休みの弁当')
             ->not->toContain('消した弁当')
             ->not->toContain('別の店の弁当');
@@ -287,27 +257,28 @@ describe('品目', function (): void {
         DailyMenu::factory()->forItem($otherDaily)->create(['service_date' => '2026-12-03', 'name' => '別の店の日替わり']);
 
         $response = guestMenuGet($seed['token'], '?date=2026-12-03')->assertOk();
+        $dom = guestMenuDom($response);
 
-        expect(guestMenuTexts($response, '.g-item-name'))->toBe(['朴葉みそ弁当'])
-            ->and(guestMenuTexts($response, '.g-price'))->toBe(['700 円'])
+        expect(guestMenuTexts($dom, '.g-item-name'))->toBe(['朴葉みそ弁当'])
+            ->and(guestMenuTexts($dom, '.g-price'))->toBe(['700 円'])
             ->and((string) $response->getContent())->not->toContain('日替わり A')
             ->not->toContain('日替わり B')
             ->not->toContain('生姜焼き弁当')
             ->not->toContain('別の店の日替わり');
 
-        $next = guestMenuGet($seed['token'], '?date=2026-12-04')->assertOk();
+        $nextDom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-04')->assertOk());
 
-        expect(guestMenuTexts($next, '.g-item-name'))->toBe(['生姜焼き弁当', 'あさっての B']);
+        expect(guestMenuTexts($nextDom, '.g-item-name'))->toBe(['生姜焼き弁当', 'あさっての B']);
     });
 
     it('売値は店の価格＋現場の加算額', function (int $markup, string $price): void {
         $seed = guestMenuSeed($markup);
         guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'unit_price' => 650]);
 
-        $response = guestMenuGet($seed['token'])->assertOk();
+        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
 
-        expect(guestMenuTexts($response, '.g-price'))->toBe([$price.' 円'])
-            ->and(guestMenuAttributes($response, '.g-items > li', 'data-price'))->toBe([str_replace(',', '', $price)]);
+        expect(guestMenuTexts($dom, '.g-price'))->toBe([$price.' 円'])
+            ->and(guestMenuAttributes($dom, '.g-items > li', 'data-price'))->toBe([str_replace(',', '', $price)]);
     })->with([
         '加算額 0' => [0, '650'],
         '加算額 50' => [50, '700'],
@@ -323,28 +294,29 @@ describe('品目', function (): void {
         $stopped = MenuItemImage::factory()->forItem($disabled)->create(['disabled_at' => now()]);
 
         $response = guestMenuGet($seed['token'])->assertOk();
+        $dom = guestMenuDom($response);
 
-        expect(guestMenuAttributes($response, '.g-items img.photo', 'src'))->toBe([route('public.photo', ['token' => $image->public_key])])
-            ->and(guestMenuAttributes($response, '.g-items img.photo', 'alt'))->toBe([''])
+        expect(guestMenuAttributes($dom, '.g-items img.photo', 'src'))->toBe([route('public.photo', ['token' => $image->public_key])])
+            ->and(guestMenuAttributes($dom, '.g-items img.photo', 'alt'))->toBe([''])
             ->and($response->getContent())->not->toContain($stopped->public_key)
-            ->and(guestMenuAttributes($response, '.g-items span.photo', 'aria-hidden'))->toBe(['true', 'true']);
+            ->and(guestMenuAttributes($dom, '.g-items span.photo', 'aria-hidden'))->toBe(['true', 'true']);
     });
 
     it('品目の行に数量の −／＋ と 0〜99 の数の欄を出す（JS が無くても数を打てる）', function (): void {
         $seed = guestMenuSeed();
         $item = guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当']);
 
-        $response = guestMenuGet($seed['token'])->assertOk();
+        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
 
-        expect(guestMenuAttributes($response, '.g-qty-in', 'name'))->toBe(['qty['.$item->id.']'])
-            ->and(guestMenuAttributes($response, '.g-qty-in', 'min'))->toBe(['0'])
-            ->and(guestMenuAttributes($response, '.g-qty-in', 'max'))->toBe(['99'])
-            ->and(guestMenuAttributes($response, '.g-qty-in', 'value'))->toBe(['0'])
-            ->and(guestMenuAttributes($response, '.g-qty-btn', 'aria-label'))->toBe(['1 つ減らす', '1 つ増やす'])
-            ->and(guestMenuAttributes($response, '.g-qty-btn', 'type'))->toBe(['button', 'button'])
+        expect(guestMenuAttributes($dom, '.g-qty-in', 'name'))->toBe(['qty['.$item->id.']'])
+            ->and(guestMenuAttributes($dom, '.g-qty-in', 'min'))->toBe(['0'])
+            ->and(guestMenuAttributes($dom, '.g-qty-in', 'max'))->toBe(['99'])
+            ->and(guestMenuAttributes($dom, '.g-qty-in', 'value'))->toBe(['0'])
+            ->and(guestMenuAttributes($dom, '.g-qty-btn', 'aria-label'))->toBe(['1 つ減らす', '1 つ増やす'])
+            ->and(guestMenuAttributes($dom, '.g-qty-btn', 'type'))->toBe(['button', 'button'])
             // 0 のときは − を押せない形
-            ->and(guestMenuAttributes($response, '.g-qty-btn', 'aria-disabled'))->toBe(['true', null])
-            ->and(guestMenuAttributes($response, '.g-qty', 'aria-labelledby'))->toBe(['g-item-'.$item->id]);
+            ->and(guestMenuAttributes($dom, '.g-qty-btn', 'aria-disabled'))->toBe(['true', null])
+            ->and(guestMenuAttributes($dom, '.g-qty', 'aria-labelledby'))->toBe(['g-item-'.$item->id]);
     });
 
     it('受付中の日に出す品目が無ければ、日は出し、品目と申込みの内容は出さない', function (): void {
@@ -366,37 +338,37 @@ describe('申込みの内容と承諾の文', function (): void {
         $karaage = guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'unit_price' => 650, 'sort_order' => 1]);
         $sake = guestMenuItem($seed['kitchen'], ['name' => '焼き鮭弁当', 'unit_price' => 700, 'sort_order' => 2]);
 
-        $response = guestMenuGet($seed['token'])->assertOk();
+        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
 
-        expect(guestMenuTexts($response, '.g-summary .section-label'))->toBe(['申込みの内容'])
-            ->and(guestMenuTexts($response, '.g-lines li'))->toBe(['まだ選んでいません', '唐揚げ弁当 × 00 円', '焼き鮭弁当 × 00 円'])
+        expect(guestMenuTexts($dom, '.g-summary .section-label'))->toBe(['申込みの内容'])
+            ->and(guestMenuTexts($dom, '.g-lines li'))->toBe(['まだ選んでいません', '唐揚げ弁当 × 00 円', '焼き鮭弁当 × 00 円'])
             // 選んでいない品目の行は隠しておき、端末の中で数を入れたら出す（orderLine）
-            ->and(guestMenuAttributes($response, '.g-lines li[x-data="orderLine"]', 'hidden'))->toBe(['', ''])
-            ->and(guestMenuAttributes($response, '.g-lines li[x-data="orderLine"]', 'data-item-id'))->toBe([(string) $karaage->id, (string) $sake->id])
-            ->and(guestMenuTexts($response, '.g-total'))->toBe(['合計0円（税込・送料込み）'])
-            ->and(guestMenuTexts($response, '.g-kv > div'))->toBe([
+            ->and(guestMenuAttributes($dom, '.g-lines li[x-data="orderLine"]', 'hidden'))->toBe(['', ''])
+            ->and(guestMenuAttributes($dom, '.g-lines li[x-data="orderLine"]', 'data-item-id'))->toBe([(string) $karaage->id, (string) $sake->id])
+            ->and(guestMenuTexts($dom, '.g-total'))->toBe(['合計0円（税込・送料込み）'])
+            ->and(guestMenuTexts($dom, '.g-kv > div'))->toBe([
                 '数量1 品目 1〜99 食',
                 '支払カードで前払い',
                 'お届け12/3（木）の午前中・この現場',
                 '受付終了12/2（水）11:45',
                 '取消12/2（水）12:00 まで・全額を返金',
             ])
-            ->and(guestMenuTexts($response, '.g-summary .g-seller'))->toBe(['販売：昼タス／調理・お届け：おんたけ弁当'])
-            ->and(guestMenuTexts($response, '.g-consent'))->toBe(['ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）']);
+            ->and(guestMenuTexts($dom, '.g-summary .g-seller'))->toBe(['販売：昼タス／調理・お届け：おんたけ弁当'])
+            ->and(guestMenuTexts($dom, '.g-consent'))->toBe(['ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）']);
 
         // 法で出す文は ⓘ に入れない（地の字で出す・D-41）
-        expect(guestMenuTexts($response, 'details'))->toBe([]);
+        expect(guestMenuTexts($dom, 'details'))->toBe([]);
     });
 
     it('選んだ日の受付終了と取消の期限を申込みの内容にも出す', function (): void {
         $seed = guestMenuSeed();
         guestMenuItem($seed['kitchen']);
 
-        $response = guestMenuGet($seed['token'], '?date=2026-12-07')->assertOk();
+        $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-07')->assertOk());
 
         // 締切は暦の前日 12:00（営業しない日曜でも前日）
 
-        expect(guestMenuTexts($response, '.g-kv > div'))->toContain('お届け12/7（月）の午前中・この現場')
+        expect(guestMenuTexts($dom, '.g-kv > div'))->toContain('お届け12/7（月）の午前中・この現場')
             ->toContain('受付終了12/6（日）11:45')
             ->toContain('取消12/6（日）12:00 まで・全額を返金');
     });
@@ -406,15 +378,16 @@ describe('申込みの内容と承諾の文', function (): void {
         guestMenuItem($seed['kitchen']);
 
         $response = guestMenuGet($seed['token'])->assertOk();
+        $dom = guestMenuDom($response);
 
         // x-for の <template> の中（recentOrder）は DOM の木の外なので、字で見る
         $response->assertSee('<template x-for="order in orders">', false)
             ->assertSee('<li x-data="recentOrder">', false);
 
-        expect(guestMenuAttributes($response, '[x-data]', 'x-data'))->toBe(['orderForm', 'orderItem', 'orderLine', 'recentOrders'])
+        expect(guestMenuAttributes($dom, 'main [x-data]', 'x-data'))->toBe(['orderForm', 'orderItem', 'orderLine', 'recentOrders'])
             // 直近の注文は JS が読めるまで隠す（JS が無ければ出す物が無い）
-            ->and(guestMenuAttributes($response, 'section[x-data="recentOrders"]', 'hidden'))->toBe([''])
-            ->and(guestMenuAttributes($response, 'section[x-data="recentOrders"]', 'data-order-url'))->toBe([url('/g/order')]);
+            ->and(guestMenuAttributes($dom, 'section[x-data="recentOrders"]', 'hidden'))->toBe([''])
+            ->and(guestMenuAttributes($dom, 'section[x-data="recentOrders"]', 'data-order-url'))->toBe([url('/g/order')]);
 
         $js = (string) file_get_contents(public_path('js/app.js'));
 
@@ -422,29 +395,4 @@ describe('申込みの内容と承諾の文', function (): void {
             expect($js)->toContain("Alpine.data('{$name}'");
         }
     });
-});
-
-describe('画面の決まり', function (): void {
-    it('灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ）', function (bool $launched): void {
-        config(['hirutasu.launched' => $launched]);
-        $seed = guestMenuSeed();
-        $item = guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当']);
-        MenuItemImage::factory()->forItem($item)->create();
-
-        $html = (string) guestMenuGet($seed['token'])->assertOk()->getContent();
-
-        $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'var(--kakegami-ink)', 'inherit', 'currentcolor'];
-
-        $colors = guestMenuTextColors($html);
-
-        expect($html)->not->toMatch('/\sstyle\s*=/i')
-            // 何も見ずに通らないように（日のリンク・数量のボタン・掛け紙の帯の字の色は必ず当たる）
-            ->and($colors)->toContain('.g-day => var(--text-1)')
-            ->toContain('.g-qty-btn => var(--key-900)')
-            ->toContain('.kakegami => var(--kakegami-ink)');
-
-        foreach ($colors as $color) {
-            expect(in_array(explode(' => ', $color)[1], $allowed, true))->toBeTrue($color);
-        }
-    })->with(['トライアル' => false, '販売を始めた後' => true]);
 });

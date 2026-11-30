@@ -274,9 +274,7 @@ document.addEventListener('alpine:init', () => {
      * orderForm: 品目・申込みの内容・承諾の文を囲む枠。数（打った字のまま）と売値を品目の id ごとに持つ。
      * orderItem: 品目の行（data-item-id・data-price）。−／＋ と数の欄。0 のとき −、99 以上のとき ＋ を押せない形にする。
      * orderLine: 申込みの内容の 1 行（data-item-id）。1〜99 の数の品目だけを出す。
-     * 「決済へ」（M3 の計画 PR-8）: 枠を form にして x-on:submit="submit" と data-submit-label・data-busy-label を付け、
-     * 送るボタンに x-bind:aria-disabled="cannotSubmit"・x-text="submitText"・x-bind:class="busyClass" を付ける。
-     * 1 つも選んでいない間と送っている間は送らせない。押せない形（aria-disabled）と送っている間（btn--busy）は分ける。
+     * 「決済へ」の送る側は M3 の計画 PR-8 で足す。
      */
     const ORDER_QTY_MAX = 99;
     const yen = (amount) => amount.toLocaleString('ja-JP');
@@ -286,19 +284,6 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('orderForm', () => ({
         counts: {},
         prices: {},
-        busy: false,
-        idleLabel: '',
-        busyLabel: '',
-
-        init() {
-            this.idleLabel = this.$el.dataset.submitLabel ?? '';
-            this.busyLabel = this.$el.dataset.busyLabel ?? '';
-            window.addEventListener('pageshow', (event) => {
-                if (event.persisted) {
-                    this.busy = false;
-                }
-            });
-        },
 
         // 申込みの内容に数える数（1〜99 でなければ 0）
         countOf(itemId) {
@@ -314,26 +299,6 @@ document.addEventListener('alpine:init', () => {
             const total = Object.keys(this.counts)
                 .reduce((sum, itemId) => sum + this.countOf(itemId) * (this.prices[itemId] ?? 0), 0);
             return yen(total);
-        },
-
-        get cannotSubmit() {
-            return !this.anyChosen;
-        },
-
-        get submitText() {
-            return this.busy ? this.busyLabel : this.idleLabel;
-        },
-
-        get busyClass() {
-            return this.busy ? 'btn--busy' : '';
-        },
-
-        submit(event) {
-            if (this.busy || !this.anyChosen) {
-                event.preventDefault();
-                return;
-            }
-            this.busy = true;
         },
     }));
 
