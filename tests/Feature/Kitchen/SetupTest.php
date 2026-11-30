@@ -178,6 +178,46 @@ it('保存すると監査に 1 行書き、metadata に PII を書かない', fu
     }
 });
 
+it('同じ値でもう一度保存しても、行も監査も書かない', function (): void {
+    $this->actingAs($this->owner, 'kitchen')->post('/kitchen/setup', setupInput())
+        ->assertRedirect(route('kitchen.home'));
+    $before = setupRows($this->kitchen, $this->owner);
+
+    // 書けば updated_at が変わるように、時を進めてから同じ値を送る（前後の空白は落として比べる）
+    $this->travel(1)->minutes();
+    $this->actingAs($this->owner->refresh(), 'kitchen')->post('/kitchen/setup', setupInput(['owner_phone' => ' 090-1234-5678　']))
+        ->assertRedirect(route('kitchen.home'))
+        ->assertSessionHasNoErrors();
+
+    // 暗号文も書き直さない
+    expect(setupRows($this->kitchen, $this->owner))->toBe($before)
+        ->and(AuditLog::query()->where('action', 'kitchen.setup_saved')->count())->toBe(1);
+});
+
+it('1 つでも変われば保存し、監査を 1 行足す', function (array $over): void {
+    $this->actingAs($this->owner, 'kitchen')->post('/kitchen/setup', setupInput())
+        ->assertRedirect(route('kitchen.home'));
+
+    $this->travel(1)->minutes();
+    $this->actingAs($this->owner->refresh(), 'kitchen')->post('/kitchen/setup', setupInput($over))
+        ->assertRedirect(route('kitchen.home'))
+        ->assertSessionHasNoErrors();
+
+    $kitchen = Kitchen::query()->findOrFail($this->kitchen->id);
+    $owner = KitchenAccount::query()->findOrFail($this->owner->id);
+    $expected = setupInput($over);
+    expect($kitchen->name)->toBe($expected['name'])
+        ->and($kitchen->notify_email)->toBe($expected['notify_email'])
+        ->and($owner->owner_name)->toBe($expected['owner_name'])
+        ->and($owner->owner_phone)->toBe($expected['owner_phone'])
+        ->and(AuditLog::query()->where('action', 'kitchen.setup_saved')->count())->toBe(2);
+})->with([
+    '店の名前' => [['name' => 'ひのき弁当']],
+    '宛先' => [['notify_email' => 'order2@ontake.example.jp']],
+    'お名前' => [['owner_name' => '木曽 たろう']],
+    '電話' => [['owner_phone' => '0264-12-3456']],
+]);
+
 it('形の違う入力は断り、何も書かない', function (array $over, string $field): void {
     $before = setupRows($this->kitchen, $this->owner);
 

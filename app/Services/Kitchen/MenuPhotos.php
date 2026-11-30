@@ -12,6 +12,7 @@ use App\Models\MenuItemImage;
 use App\Services\Audit\AuditLogger;
 use App\Support\Crypto\Tokens;
 use App\Support\Images\JpegReencoder;
+use App\Support\Kitchen\MenuPhotoCount;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -68,9 +69,8 @@ final class MenuPhotos
                 $locked = MenuItem::query()->lockForUpdate()->findOrFail($item->id);
                 $image = MenuItemImage::query()->where('menu_item_id', $locked->id)->lockForUpdate()->first();
 
-                // 数えるのは文脈の店の、消していない品目の写真（止めた写真も品目に残るので数える）。
-                // 消した品目の写真は、品目を消すときにファイルを消す（MenuService::delete）ので、数えなくても置き場は増えない
-                if ($image === null && MenuItemImage::query()->whereHas('menuItem')->count() >= $kitchen->image_quota) {
+                // 数えるのは消していない品目の写真（数え方は MenuPhotoCount の 1 か所）
+                if ($image === null && MenuPhotoCount::of($kitchen->id) >= $kitchen->image_quota) {
                     throw ValidationException::withMessages(['photo' => '写真は店ごとに '.$kitchen->image_quota.' 枚までです']);
                 }
 
