@@ -1,0 +1,43 @@
+/* QR の札（A5）の CSS（設計書 §6-1 O-4・D-41）。札の画面（resources/views/ops/sites/card.blade.php）だけが読む。
+   画面では札の形を見せ、印刷では A5 の 1 枚に札だけを刷る（appbar・ⓘ・戻るのボタンは刷らない）。
+   色と字の段は app.css の token から取る。字は全部 --text-1（灰にしない）。ダークの指定を書かない。 */
+.qr-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s5);
+  background: var(--surface);
+  border: 2px solid var(--text-1);
+  border-radius: var(--r-card);
+  text-align: center;
+}
+.qr-card p, .qr-card h2 { margin: 0; }
+.qr-card__service { font-size: var(--t-h1); line-height: var(--lh-h1); font-weight: 700; }
+.qr-card__site { font-size: var(--t-title); line-height: var(--lh-title); font-weight: 700; }
+.qr-card__shop { font-size: var(--t-h2); line-height: var(--lh-h2); font-weight: 700; }
+/* URL は長い 1 語なので、どこででも折り返す */
+.qr-card__url { font-size: var(--t-label); line-height: var(--lh-label); font-weight: 700; overflow-wrap: anywhere; word-break: break-all; }
+.qr-card-tools { display: flex; flex-direction: column; gap: var(--s4); }
+
+/* A5 の縦。余白は四方 12mm（札の中身は 124mm × 186mm に収める） */
+@page { size: A5 portrait; margin: 12mm; }
+
+@media print {
+  body { background: var(--white); }
+  .screen { max-width: none; min-height: 0; }
+  .appbar, .qr-card-tools { display: none; }
+  .content { padding: 0; }
+  .qr-card {
+    justify-content: center;
+    gap: 10mm;
+    min-height: 186mm;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    break-inside: avoid;
+  }
+  .qr-card__service { font-size: 20pt; }
+  .qr-card__site { font-size: 32pt; }
+  .qr-card__shop { font-size: 20pt; }
+  .qr-card__url { font-size: 16pt; }
+}
