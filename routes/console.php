@@ -18,6 +18,8 @@ Artisan::command('inspire', function () {
 | 後で足す締め（hirutasu:cutoff）は、queue:work と片付け（hirutasu:order-sweep）より後に定義する。
 | メンテナンスの間は動かさない（evenInMaintenanceMode を付けない）。
 | withoutOverlapping のロックの期限は間隔より短くする（既定の 24 時間だと、止まったときに丸 1 日飛ぶ）。
+| withoutOverlapping は全部のスケジュールに付ける。デプロイはこのロックで動いているタスクを見る
+| （hirutasu:deploy-idle・tests/Guard/ScheduleOverlapTest.php）。
 */
 
 // メールの送り出しと一括返金の依頼。外に出して、ほかのタスクを待たせない
