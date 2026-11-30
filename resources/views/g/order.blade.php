@@ -1,8 +1,14 @@
 {{--
   注文者の完了画面（G-02・/g/order/<完了画面のトークン>・設計書 §13-2・§6-3 G-4・見本 ref/guest-mockup の o1〜o7）。
-  この PR は状態の部分: 確認中（o1・o2）・支払い済み（o3 の受取番号と中身）・試験の注文（o4・計画 A-7）・時間切れ（o5）・
+  状態の部分（M3 の計画 PR-10a）: 確認中（o1・o2）・支払い済み（o3 の受取番号と中身）・試験の注文（o4・計画 A-7）・時間切れ（o5）・
   受け付けられなかった支払い（o6・受取番号の無い CANCELED）。
-  承諾の通知・領収書・印刷は M3 の計画 PR-10b、取消（c1〜c5）は PR-12 で足す。受取番号のある CANCELED はここでは状態と返金だけ。
+  承諾の通知と領収書（PR-10b）: g/partials の 2 つの部品を置く。出すかは GuestOrderView が決め、出さないときは $notice・$receipt が null。
+  承諾の通知は受取番号のある注文（取り消した後も残す・c4）、領収書は PAID だけ。試験の注文はどちらも出さない（§9-10・A-7）。
+  時間切れ（o5）と受け付けられなかった支払い（o6）に「メニューへ戻る」は置かない（注文は QR のトークンをハッシュでしか持たず、
+  メニューの URL を組めない・ユーザーの決定 2026-11-30）。
+  印刷（o7・G-4 の (5)）: public/css/print.css を本文の中の link で読み（QR の札と同じ読み方・layouts は変えない）、
+  印刷では g-noprint の物（下のリンク）を消す。印刷のボタンは置かない（public/js/app.js を要し、PR-10b の割り当ての外）。ブラウザの印刷で刷る。
+  取消（c1〜c5）は PR-12 で足す。受取番号のある CANCELED はここでは状態と返金と承諾の通知だけ。
   確認中の間だけ orderStatus（public/js/app.js）が状態の JSON を読み直し、PENDING でなくなったら画面を読み直す。
   JS が動かない端末は <noscript> の meta refresh で 10 秒ごとに読み直す（§13-3）。
   この meta は本来 <head> に置く物だが、<head> は layouts.app が持ち、この PR では触らない（M3 の計画 PR-10a の割り当ての外）。
@@ -13,6 +19,7 @@
 @extends('layouts.app')
 @use('App\Domain\Order\OrderStatus')
 @use('App\Domain\Order\RefundStatus')
+@use('App\Support\Assets')
 
 @section('title', 'ご注文')
 
@@ -92,7 +99,17 @@
             <div class="notice notice--quiet"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="grow">試験の注文です（お金は動いていません）</span></div>
         @endif
 
-        <footer class="g-foot">
+        @if ($notice !== null || $receipt !== null)
+            <link rel="stylesheet" href="{{ Assets::url('css/print.css') }}">
+        @endif
+        @if ($notice !== null)
+            @include('g.partials.notice', ['notice' => $notice])
+        @endif
+        @if ($receipt !== null)
+            @include('g.partials.receipt', ['receipt' => $receipt])
+        @endif
+
+        <footer class="g-foot g-noprint">
             <a href="{{ route('public.guest.legal') }}">特定商取引法に基づく表記</a>
             <a href="{{ route('public.guest.privacy') }}">プライバシー</a>
             <p>昼タス</p>

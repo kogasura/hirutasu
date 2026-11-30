@@ -294,7 +294,8 @@ describe('受け付けられなかった支払い（受取番号の無い CANCEL
                 '<span class="state state--fixed">返金済み</span>',
             ], false)
             ->assertDontSee('お受けできませんでした')
-            ->assertDontSee('受取番号');
+            // 受取番号の見せ場は出さない（承諾の通知の「受取番号」の行は残す・PR-10b の OrderReceiptTest）
+            ->assertDontSee('class="g-pickup"', false);
     });
 });
 
