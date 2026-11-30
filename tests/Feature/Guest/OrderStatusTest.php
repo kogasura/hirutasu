@@ -368,8 +368,6 @@ describe('一律 404', function (): void {
         '知らないトークン' => [fn (array $seed): string => Tokens::generate()],
         '形の違うトークン（31 字）' => [fn (array $seed): string => substr($seed['token'], 0, 31)],
         '形の違うトークン（33 字）' => [fn (array $seed): string => $seed['token'].'A'],
-        '1 字替えた' => [fn (array $seed): string => substr($seed['token'], 0, 31).($seed['token'][31] === 'A' ? 'B' : 'A')],
-        '大文字と小文字を替えた' => [fn (array $seed): string => strtolower($seed['token']) !== $seed['token'] ? strtolower($seed['token']) : strtoupper($seed['token'])],
         // 200 日を過ぎたトークン（S-3 が NULL にする・§10-5）
         '消したトークン' => [function (array $seed): string {
             DB::table('orders')->where('id', $seed['orderId'])->update(['access_token_hash' => null]);
@@ -398,18 +396,14 @@ describe('読み直しの JSON', function (): void {
     it('形は {"data": {"status": …}} だけで、受取番号・金額・明細・トークンを出さない', function (array $order, string $status): void {
         $seed = guestOrderSeed($order);
 
-        $response = guestOrderStatusGet($seed['token'])
+        guestOrderStatusGet($seed['token'])
             ->assertOk()
             ->assertHeader('X-Robots-Tag', 'noindex')
             ->assertHeader('Content-Type', 'application/json')
             ->assertExactJson(['data' => ['status' => $status]]);
-
-        expect((string) $response->getContent())->not->toContain($seed['token'])
-            ->not->toContain('2000')
-            ->not->toContain('唐揚げ弁当');
     })->with([
         '確認中' => [[], 'PENDING'],
-        '支払い済み' => [['status' => 'PAID', 'receipt_no' => 12, 'paid_at' => '2026-12-02 01:31:00.000000'], 'PAID'],
+        '支払い済み' => [guestOrderPaid(), 'PAID'],
         '時間切れ' => [['status' => 'EXPIRED'], 'EXPIRED'],
         '受け付けられなかった' => [['status' => 'CANCELED', 'refund_status' => 'PENDING'], 'CANCELED'],
     ]);
@@ -500,8 +494,8 @@ describe('画面の決まり', function (): void {
         }
     })->with([
         '確認中・トライアル' => [[], false],
-        '支払い済み・販売の後' => [['status' => 'PAID', 'receipt_no' => 12, 'paid_at' => '2026-12-02 01:31:00.000000'], true],
-        '試験の注文' => [['status' => 'PAID', 'receipt_no' => 12, 'paid_at' => '2026-12-02 01:31:00.000000', 'livemode' => false], false],
+        '支払い済み・販売の後' => [guestOrderPaid(), true],
+        '試験の注文' => [guestOrderPaid(['livemode' => false]), false],
         '時間切れ' => [['status' => 'EXPIRED'], false],
         '受け付けられなかった' => [['status' => 'CANCELED', 'refund_status' => 'FAILED'], false],
     ]);

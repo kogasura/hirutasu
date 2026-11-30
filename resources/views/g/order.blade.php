@@ -5,22 +5,28 @@
   承諾の通知・領収書・印刷は M3 の計画 PR-10b、取消（c1〜c5）は PR-12 で足す。受取番号のある CANCELED はここでは状態と返金だけ。
   確認中の間だけ orderStatus（public/js/app.js）が状態の JSON を読み直し、PENDING でなくなったら画面を読み直す。
   JS が動かない端末は <noscript> の meta refresh で 10 秒ごとに読み直す（§13-3）。
+  この meta は本来 <head> に置く物だが、<head> は layouts.app が持ち、この PR では触らない（M3 の計画 PR-10a の割り当ての外）。
+  そのため確認中の本文の中に置く（主なブラウザは body の中の meta refresh も効かせるはず・未確認）。
   試験中の帯は launched が true でない間だけ。<meta> の noindex は layouts.app が同じ条件で付ける（§9-10）。
   トークンが URL に載るので、公開の後も OrderStatusController が X-Robots-Tag: noindex を付ける。
 --}}
 @extends('layouts.app')
+@use('App\Domain\Order\OrderStatus')
+@use('App\Domain\Order\RefundStatus')
 
 @section('title', 'ご注文')
 
 @section('body')
     @php
         $status = $order->status;
-        $pending = $status === \App\Domain\Order\OrderStatus::Pending;
-        $paid = $status === \App\Domain\Order\OrderStatus::Paid;
+        $pending = $status === OrderStatus::Pending;
+        $paid = $status === OrderStatus::Paid;
+        $expired = $status === OrderStatus::Expired;
+        $canceled = $status === OrderStatus::Canceled;
         $refund = match ($order->refund_status) {
-            \App\Domain\Order\RefundStatus::Pending => ['label' => '返金の手続き中', 'class' => 'state--fixed'],
-            \App\Domain\Order\RefundStatus::Succeeded => ['label' => '返金済み', 'class' => 'state--fixed'],
-            \App\Domain\Order\RefundStatus::Failed => ['label' => '返金できていません', 'class' => 'state--alert'],
+            RefundStatus::Pending => ['label' => '返金の手続き中', 'class' => 'state--fixed'],
+            RefundStatus::Succeeded => ['label' => '返金済み', 'class' => 'state--fixed'],
+            RefundStatus::Failed => ['label' => '返金できていません', 'class' => 'state--alert'],
             null => null,
         };
     @endphp
@@ -46,7 +52,7 @@
                 <p class="hero-label">受取番号</p>
                 <div class="hero-num"><span>No.</span><b>{{ $order->receipt_no }}</b></div>
             </div>
-        @elseif ($status === \App\Domain\Order\OrderStatus::Expired)
+        @elseif ($expired)
             <div class="staterow">
                 <span class="state state--fixed">時間切れ</span>
                 <x-tip label="時間切れのこと">決済の画面は 10 分で閉じます。お金は動いていません。</x-tip>
@@ -55,7 +61,7 @@
                 <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
                 <p class="g-big">時間切れです</p>
             </div>
-        @elseif ($status === \App\Domain\Order\OrderStatus::Canceled)
+        @elseif ($canceled)
             @if ($order->receipt_no === null)
                 {{-- 受取番号を振る前に取り消した＝支払いが届いたが受けられなかった（締めの後・止めた店など・自動の返金） --}}
                 <div class="staterow"><span class="state state--fixed">お受けできませんでした</span></div>
@@ -81,7 +87,7 @@
             <p class="g-total"><span class="g-total-label">合計</span><b class="num">{{ number_format($order->amount) }}</b><span>円（税込・送料込み）</span></p>
         @endif
 
-        @if (! $order->livemode && ! $pending && $status !== \App\Domain\Order\OrderStatus::Expired)
+        @if (! $order->livemode && ! $pending && ! $expired)
             {{-- 試験の注文（livemode=false）には、承諾の通知と領収書の代わりにこの 1 行を出す（§9-10・計画 A-7） --}}
             <div class="notice notice--quiet"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="grow">試験の注文です（お金は動いていません）</span></div>
         @endif

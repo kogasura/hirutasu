@@ -72,8 +72,7 @@ final class GuestOrderView
 
         $kitchen = Kitchen::withTrashed()->whereKey($order->kitchen_id)->firstOrFail();
 
-        $lines = array_values(OrderLine::query()
-            ->where('order_id', $order->id)
+        $lines = array_values($order->lines()
             ->orderBy('id')
             ->get()
             ->map(fn (OrderLine $line): array => [

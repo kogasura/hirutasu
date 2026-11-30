@@ -212,9 +212,9 @@ document.addEventListener('alpine:init', () => {
         exhaustedLabel: '',
 
         init() {
-            this.url = this.$el.dataset.statusUrl ?? '';
-            this.waitingLabel = this.$el.dataset.waiting ?? '';
-            this.exhaustedLabel = this.$el.dataset.exhausted ?? '';
+            this.url = this.$el.dataset.statusUrl;
+            this.waitingLabel = this.$el.dataset.waiting;
+            this.exhaustedLabel = this.$el.dataset.exhausted;
             this.schedule(0);
         },
 

@@ -16,11 +16,10 @@ use Illuminate\Support\Facades\Route;
 */
 Route::middleware(['throttle:anon_ip', 'throttle:user', 'throttle:guest_order'])
     ->prefix('g/order')
+    ->where(['token' => '[A-Za-z0-9_-]+'])
     ->group(function (): void {
         Route::get('/{token}', [OrderStatusController::class, 'show'])
-            ->where('token', '[A-Za-z0-9_-]+')
             ->name('guest.order');
         Route::get('/{token}/status', [OrderStatusController::class, 'status'])
-            ->where('token', '[A-Za-z0-9_-]+')
             ->name('guest.order.status');
     });
