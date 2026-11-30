@@ -120,6 +120,51 @@ describe('出す・外す', function (): void {
         '休んでいる店が外す' => ['approved', '/kitchen/shop/unpublish', 'もう休みにしてあります'],
     ]);
 
+    it('JS が動かずチェックを変えずに「保存する」を押したとき（:dataset）は、口の向きでなく値で決め、行も監査も書かない', function (string $state, string $path, string $value, string $text): void {
+        [$kitchen, $owner] = publishTestKitchen($state);
+        $before = publishTestRow($kitchen);
+
+        $this->actingAs($owner, 'kitchen')->post($path, ['published' => $value])
+            ->assertRedirect(route('kitchen.shop'))
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === $text && $notice['undo'] === null);
+
+        expect(publishTestRow($kitchen))->toBe($before)
+            ->and(AuditLog::query()->count())->toBe(0);
+    })->with([
+        '出している店' => ['published', '/kitchen/shop/unpublish', '1', 'もう出してあります'],
+        '休んでいる店' => ['approved', '/kitchen/shop/publish', '0', 'もう休みにしてあります'],
+    ]);
+
+    it('切り替えて送った値（:dataset）は、その形にして「取り消す」を出す', function (string $state, string $path, string $value, string $text, string $undo, string $action): void {
+        [$kitchen, $owner] = publishTestKitchen($state);
+
+        $this->actingAs($owner, 'kitchen')->post($path, ['published' => $value])
+            ->assertRedirect(route('kitchen.shop'))
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === $text && $notice['undo'] === route($undo));
+
+        expect($kitchen->fresh()?->published_at === null)->toBe($value === '0')
+            ->and(AuditLog::query()->sole()->action)->toBe($action);
+    })->with([
+        '出している店が休みに' => ['published', '/kitchen/shop/unpublish', '0', 'お店を休みにしました', 'kitchen.shop.publish', 'kitchen.unpublished'],
+        '休んでいる店が出す' => ['approved', '/kitchen/shop/publish', '1', 'お店を出しました', 'kitchen.shop.unpublish', 'kitchen.published'],
+    ]);
+
+    it('published が 0・1 でない（:dataset）と 422 で、何も書かない', function (mixed $value): void {
+        [$kitchen, $owner] = publishTestKitchen('approved');
+        $before = publishTestRow($kitchen);
+
+        foreach (['/kitchen/shop/publish', '/kitchen/shop/unpublish'] as $path) {
+            $this->actingAs($owner, 'kitchen')->post($path, ['published' => $value])->assertStatus(422);
+        }
+
+        expect(publishTestRow($kitchen))->toBe($before)
+            ->and(AuditLog::query()->count())->toBe(0);
+    })->with([
+        '2' => ['2'],
+        '字' => ['yes'],
+        '配列' => [['1']],
+    ]);
+
     it(':dataset の店は出すも外すも断り、行も監査も書かない', function (string $state, string $text): void {
         [$kitchen, $owner] = publishTestKitchen($state);
         $before = publishTestRow($kitchen);
