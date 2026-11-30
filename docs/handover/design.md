@@ -1127,7 +1127,8 @@ sequenceDiagram
 - JSON の口は G-02 の読み直しの GET 1 本だけ（API Resource で形を固定・間隔 2→10 秒・10 回・計 60 秒で止める・PAID で読み直す・`<noscript>` に meta refresh）。ほかの poll は作らない。
 - G-01 の数量・合計・申込みの内容は Alpine で計算。「決済へ」は普通の POST。JS が読めなくても注文できる。
 - 写真は canvas で長い辺 1200px の JPEG にし、input に入れ直して 1 回の multipart で送る（K-7）。
-- 日替わりの月表・休業日は 1 つの form で 1 回 POST。未保存は印と `beforeunload`、下書きは localStorage。
+- 日替わりの月表は 1 つの form で 1 回 POST。未保存は印と `beforeunload`、下書きは localStorage。
+- 休業日の月表は日ごとの `<x-toggle-form>` でその場で保存する（1 日ずつ POST・監査も 1 日ずつ）。
 - QR の発行は POST の応答で札を描く。トークンの URL はその応答だけ（`no-store`）。
 
 **部品**（最初に作る。画面ごとの独自の書き方を許さない）
