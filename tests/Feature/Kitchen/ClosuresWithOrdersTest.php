@@ -252,3 +252,36 @@ describe('祝日をまとめて休業日にする', function (): void {
             ->and(closuresWithOrdersDates($this->otherKitchen))->toBe([]);
     });
 });
+
+describe('営業する曜日を外す', function (): void {
+    it('注文のある日の曜日を外しても断らず保存し、その日のお弁当の日と注文は触らない', function (): void {
+        // 12-04 は金曜。金曜を外す
+        closuresWithOrdersAdd($this->kitchen, '2026-12-04', 'PAID');
+        $before = [
+            DB::table('service_days')->where('kitchen_id', $this->kitchen->id)->get()->map(fn ($row): array => (array) $row)->all(),
+            DB::table('orders')->where('kitchen_id', $this->kitchen->id)->get()->map(fn ($row): array => (array) $row)->all(),
+        ];
+
+        $this->from('/kitchen/shop')->put('/kitchen/shop', [
+            'name' => 'おんたけ弁当',
+            'notify_email' => 'order@ontake.example.jp',
+            'prefecture' => '20',
+            'address' => '木曽郡木曽町福島 1-2',
+            'phone' => '0264-12-3456',
+            'hours' => '6:00〜14:00',
+            'closed_days_text' => '金曜・土曜・日曜',
+            'intro' => '木曽のお米で作ります。',
+            'business_weekdays' => ['1', '2', '3', '4'],
+        ])
+            ->assertRedirect(route('kitchen.shop'))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('notice.text', '保存しました');
+
+        expect(Kitchen::query()->findOrFail($this->kitchen->id)->business_weekdays)->toBe(15)
+            ->and([
+                DB::table('service_days')->where('kitchen_id', $this->kitchen->id)->get()->map(fn ($row): array => (array) $row)->all(),
+                DB::table('orders')->where('kitchen_id', $this->kitchen->id)->get()->map(fn ($row): array => (array) $row)->all(),
+            ])->toBe($before)
+            ->and(closuresWithOrdersDates($this->kitchen))->toBe([]);
+    });
+});
