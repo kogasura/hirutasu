@@ -37,14 +37,12 @@ function olcAudits(): array
 
 /**
  * ログインの画面を開いてから、パスワードで入る。
- *
- * @param  array<string, string>  $extra
  */
-function olcLogin(TestCase $test, array $extra = []): void
+function olcLogin(TestCase $test): void
 {
     Auth::forgetGuards();
     $test->get('/kitchen/login')->assertOk();
-    $test->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password', ...$extra])->assertRedirect('/kitchen');
+    $test->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password'])->assertRedirect('/kitchen');
 }
 
 /**
@@ -116,12 +114,8 @@ describe('止める・戻す', function (): void {
             ->and($audits[0]->actor_type)->toBe(ActorType::Operator)
             ->and($audits[0]->actor_id)->toBe($this->operator->id)
             ->and($audits[0]->target_id)->toBe((string) $this->owner->id)
+            // metadata は店の id だけ（メール・氏名・電話を書かない）
             ->and($audits[0]->metadata)->toBe(['detail' => ['kitchenId' => $this->kitchen->id]]);
-
-        // metadata にメール・氏名・電話を書かない
-        expect(json_encode($audits[0]->metadata))->not->toContain(OLC_EMAIL)
-            ->not->toContain('山田')
-            ->not->toContain('090-1234-5678');
     });
 
     it('戻すと disabled_at を外し、監査を 1 行書く。ログインの版は戻さない', function (): void {
@@ -219,12 +213,6 @@ describe('詳細の画面', function (): void {
 });
 
 describe('今のセッション', function (): void {
-    it('ログインのときにログインの版をセッションへ写す', function (): void {
-        olcLogin($this);
-
-        expect(session('kitchen_login_version'))->toBe(0);
-    });
-
     it('止めると、ログインしているオーナーの次の要求は /kitchen/login へ。戻しても前のセッションでは入れず、ログインし直せば入れる', function (): void {
         olcLogin($this);
         $this->get('/kitchen')->assertOk();
@@ -273,6 +261,42 @@ describe('今のセッション', function (): void {
         Auth::forgetGuards();
         $this->withCookie($recaller, $value)->get('/kitchen')->assertRedirect('/kitchen/login');
         $this->assertGuest('kitchen');
+    });
+
+    it('前の版のセッションを切っても、入り直した別の端末の「ログインしたまま」は消さない', function (): void {
+        $recaller = Auth::guard('kitchen')->getRecallerName();
+
+        // 端末 A: 止める前にログインしたセッション（版 0）
+        olcLogin($this);
+        $sessionA = session()->all();
+
+        olcOperatorPost($this, $this->operator, "/ops/kitchens/{$this->kitchen->id}/owner-login/disable");
+        olcOperatorPost($this, $this->operator, "/ops/kitchens/{$this->kitchen->id}/owner-login/enable");
+
+        // 端末 C: 戻した後に「ログインしたまま」で入る（版 1）
+        session()->flush();
+        Auth::forgetGuards();
+        $this->get('/kitchen/login')->assertOk();
+        $login = $this->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password', 'remember' => '1'])
+            ->assertRedirect('/kitchen');
+        $cookie = $login->getCookie($recaller);
+        expect($cookie)->not->toBeNull();
+        $value = (string) $cookie?->getValue();
+        $rememberC = $this->owner->refresh()->remember_token;
+
+        // 端末 A の古いセッションで 1 回要求する → A だけが切れる
+        session()->flush();
+        session()->put($sessionA);
+        Auth::forgetGuards();
+        $this->get('/kitchen')->assertRedirect('/kitchen/login');
+        $this->assertGuest('kitchen');
+        expect($this->owner->refresh()->remember_token)->toBe($rememberC);
+
+        // 端末 C は cookie だけで入れる（セッションを捨てても入れる）
+        session()->flush();
+        Auth::forgetGuards();
+        $this->withCookie($recaller, $value)->get('/kitchen')->assertOk();
+        $this->assertAuthenticatedAs($this->owner, 'kitchen');
     });
 
     it('パスワードを決め直すと、ログインの版を上げ、前からのセッションは /kitchen/login へ', function (): void {

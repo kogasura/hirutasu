@@ -31,8 +31,17 @@ final class SetKitchenContext
     {
         $account = Auth::guard('kitchen')->user();
 
-        if (! $account instanceof KitchenAccount || ! self::isActive($account) || ! KitchenLoginVersion::holds($request->session(), $account)) {
+        if (! $account instanceof KitchenAccount || ! self::isActive($account)) {
             Auth::guard('kitchen')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect('/kitchen/login');
+        }
+
+        // 版が違うときは、この端末だけを切る。logout() は remember_token を作り直し、入り直した別の端末の「ログインしたまま」まで消すため
+        if (! KitchenLoginVersion::holds($request->session(), $account)) {
+            Auth::guard('kitchen')->logoutCurrentDevice();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
