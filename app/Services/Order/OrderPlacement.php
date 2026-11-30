@@ -6,16 +6,14 @@ namespace App\Services\Order;
 
 use App\Domain\Audit\ActorType;
 use App\Domain\Menu\TaxCategory;
+use App\Domain\Order\ChargeableAmount;
 use App\Domain\Order\CheckoutWindow;
 use App\Domain\Order\OrderStatus;
 use App\Domain\Order\SalePrice;
 use App\Domain\Order\TaxRates;
 use App\Domain\ServiceDay\AcceptingServiceDay;
-use App\Domain\ServiceDay\CreatedServiceDay;
 use App\Domain\ServiceDay\CutoffPolicy;
-use App\Domain\ServiceDay\ServiceCalendar;
 use App\Domain\ServiceDay\ServiceDayStatus;
-use App\Domain\Time\JstDate;
 use App\Models\DailyMenu;
 use App\Models\Kitchen;
 use App\Models\KitchenClosure;
@@ -36,7 +34,6 @@ use App\Support\Stripe\Exceptions\StripeRequestFailed;
 use App\Support\Stripe\StripeGateway;
 use Carbon\CarbonImmutable;
 use Closure;
-use DateInterval;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -48,8 +45,9 @@ use PDOException;
  * 店と現場は QR の行から決める。入力の日付は、その店の受付中の日と照らすだけで、お弁当の日の id は受けない。
  *
  * 順（§12-1・Stripe を呼んでいる間に tx を持たない）:
- * 1. tx の前: Stripe の 3 つの env がそろっているか（A-10）→ ServiceCalendar でその日が受付中か →
+ * 1. tx の前: Stripe の 3 つの env がそろっているか（A-10）→ その日が受付中か（AcceptingDays・メニューと同じ判定）→
  *    選んだ品目がその店のその日に頼める物か（ロックを取らない読み。誤りやでたらめの品目で日の行を作らない。tx1 でも確かめ直す）→
+ *    合計の金額が受ける範囲か（ChargeableAmount・Stripe の JPY の限度。tx1 でも確かめ直す）→
  *    お弁当の日の行がまだ無ければ 1 文で作る（INSERT … ON DUPLICATE KEY UPDATE id = id・A-1。
  *    INSERT IGNORE・firstOrCreate は共有ロックから上げる形でデッドロックしうるので使わない）。締切は CutoffPolicy の値を焼き込む。
  * 2. tx1: 最初の文でお弁当の日の行を FOR UPDATE（A-5）→ 受付終了の前か・OPEN か（行の締切と status が正）→
@@ -57,7 +55,7 @@ use PDOException;
  *    休業日にする側の数え直し〔ClosureCalendar〕とロックの向きが逆なので 1213 が出うる。そのときはどちらか 1 本が戻る。
  *    作る側が戻ったら tx1 を 1 回だけやり直す〔外への副作用が無いので安全。休業日が先に確定していれば、2 回目は休業日を見て断る〕。
  *    やり直しても 1213・ロック待ちの切れ〔1205。待ちが長いのでやり直さない〕なら BUSY で断る〔注文の行は残らない〕）→
- *    QR・現場・店・売り手の版がまだ有効か → 明細を写す（品名・店の価格・売値・区分・率）→
+ *    QR・現場・店・売り手の版がまだ有効か → 明細を写す（品名・店の価格・売値・区分・率）→ 合計の金額が受ける範囲か →
  *    PENDING（期限＝今＋10 分・CheckoutWindow）・売り手の版・Stripe のアカウント・livemode・完了画面のトークンのハッシュ。
  * 3. tx の外: 決済画面を作る（expires_at＝期限＋21 分・カードだけ・冪等キーと metadata の app・env は StripeGateway が付ける）。
  * 4. tx2: 決済画面の ID を書く。作れなければ PENDING を条件に EXPIRED にし、監査を 1 行（GUEST・A-16）。
@@ -89,6 +87,7 @@ final class OrderPlacement
      *
      * @param  SiteQr  $qr  入口（GuestAccess）で開けると決まった QR
      * @param  Kitchen  $kitchen  その QR の店（入口で引いた行）
+     * @param  Site  $site  その QR の現場（入口で引いた行。tx の前の金額の見積りに加算額を使う。tx1 で引き直す）
      * @param  string  $serviceDate  お弁当の日（JST の 'Y-m-d'・形は OrderRequest が確かめた）
      * @param  array<int, int>  $quantities  品目の id => 数（1〜99・1〜20 種類は OrderRequest が確かめた）
      * @param  string  $consentVersion  出した承諾の文の版
@@ -96,13 +95,13 @@ final class OrderPlacement
      *
      * @throws OrderRefused
      */
-    public function place(SiteQr $qr, Kitchen $kitchen, string $serviceDate, array $quantities, string $consentVersion, string $cancelUrl): string
+    public function place(SiteQr $qr, Kitchen $kitchen, Site $site, string $serviceDate, array $quantities, string $consentVersion, string $cancelUrl): string
     {
         if (! $this->stripe->isConfigured()) {
             throw OrderRefused::because(OrderRefused::UNAVAILABLE, $serviceDate);
         }
 
-        $this->prepareServiceDay($kitchen, $serviceDate, $quantities);
+        $this->prepareServiceDay($kitchen, $site, $serviceDate, $quantities);
 
         $accessToken = Tokens::generate();
         $placed = $this->runTx1(fn (): array => $this->createPending($qr, $serviceDate, $quantities, $consentVersion, $accessToken), $serviceDate);
@@ -185,33 +184,24 @@ final class OrderPlacement
     }
 
     /**
-     * tx の前: その日が受付中かと、選んだ品目がその日に頼めるかを見て、お弁当の日の行がまだ無ければ 1 文で作る（A-1）。
+     * tx の前: その日が受付中か・選んだ品目がその日に頼めるか・合計の金額が受ける範囲かを見て、お弁当の日の行がまだ無ければ 1 文で作る（A-1）。
      *
      * @param  array<int, int>  $quantities
      *
-     * @throws OrderRefused 受付中の日でないとき・頼めない品目があるとき（どちらも行を作らない）
+     * @throws OrderRefused 受付中の日でないとき・頼めない品目があるとき・金額が範囲の外のとき（どれも行を作らない）
      */
-    private function prepareServiceDay(Kitchen $kitchen, string $serviceDate, array $quantities): void
+    private function prepareServiceDay(Kitchen $kitchen, Site $site, string $serviceDate, array $quantities): void
     {
         $now = CarbonImmutable::now('UTC');
         $kitchenId = $kitchen->id;
-        $today = JstDate::dateOf($now);
-        $until = JstDate::dateOf(JstDate::startOfDay($today)->add(new DateInterval('P'.ServiceCalendar::SEARCH_DAYS.'D')));
-        $created = $this->createdDays($kitchenId, $today, $until);
-
-        $accepting = ServiceCalendar::acceptingDays(
-            $now,
-            $kitchen->business_weekdays,
-            $this->closedDates($kitchenId, $today, $until),
-            array_values($created),
-        );
+        ['accepting' => $accepting, 'created' => $created] = AcceptingDays::of($kitchen, $now);
 
         if (! array_any($accepting, fn (AcceptingServiceDay $day): bool => $day->serviceDate === $serviceDate)) {
             throw self::refusal($serviceDate, $created[$serviceDate]->cutoffAt ?? CutoffPolicy::cutoffAt($serviceDate), $now);
         }
 
-        // 品目の誤りやでたらめの id で、注文の無い日の行を作らない（行がある日は ServiceCalendar が曜日を見ずに受付中とする）
-        $this->orderableItems($kitchenId, $serviceDate, $quantities);
+        // 品目の誤りやでたらめの id・範囲の外の金額で、注文の無い日の行を作らない（行がある日は ServiceCalendar が曜日を見ずに受付中とする）
+        self::assertChargeable($this->lines($kitchenId, $site, $serviceDate, $quantities), $serviceDate);
 
         if (isset($created[$serviceDate])) {
             return;
@@ -264,6 +254,8 @@ final class OrderPlacement
 
         [$site, $seller] = $this->stillOpen($qr, $now) ?? throw OrderRefused::because(OrderRefused::GONE, $serviceDate);
         $lines = $this->lines($qr->kitchen_id, $site, $serviceDate, $quantities);
+        // tx の前の見積りの後に、値段か加算額が変わっていても、範囲の外の注文を作らない
+        $amount = self::assertChargeable($lines, $serviceDate);
 
         $order = new Order;
         $order->forceFill([
@@ -274,7 +266,7 @@ final class OrderPlacement
             'hold_expires_at' => CheckoutWindow::holdExpiresAt($now),
             'livemode' => $this->stripe->livemode(),
             'access_token_hash' => $this->tokens->hash($accessToken),
-            'amount' => array_sum(array_map(static fn (array $line): int => $line['sale_price'] * $line['quantity'], $lines)),
+            'amount' => $amount,
             'site_name_snapshot' => $site->name,
             'site_prefecture_snapshot' => $site->prefecture,
             'site_address_snapshot' => $site->address,
@@ -430,42 +422,21 @@ final class OrderPlacement
     }
 
     /**
-     * 今日から探す範囲の休業日（JST の 'Y-m-d'）。
+     * 明細の合計の金額（売値 × 数）。受ける範囲（ChargeableAmount）の外なら断る。
      *
-     * @return list<string>
-     */
-    private function closedDates(int $kitchenId, string $today, string $until): array
-    {
-        return array_values(KitchenClosure::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->where('kitchen_id', $kitchenId)
-            ->where('date', '>=', $today)
-            ->where('date', '<', $until)
-            ->get()
-            ->map(static fn (KitchenClosure $closure): string => JstDate::dateOf($closure->date))
-            ->all());
-    }
-
-    /**
-     * 今日から探す範囲の作り済みのお弁当の日（日付 => 値）。
+     * @param  list<array{sale_price: int, quantity: int, ...}>  $lines
      *
-     * @return array<string, CreatedServiceDay>
+     * @throws OrderRefused
      */
-    private function createdDays(int $kitchenId, string $today, string $until): array
+    private static function assertChargeable(array $lines, string $serviceDate): int
     {
-        $created = [];
+        $amount = array_sum(array_map(static fn (array $line): int => $line['sale_price'] * $line['quantity'], $lines));
 
-        foreach (ServiceDay::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->where('kitchen_id', $kitchenId)
-            ->where('service_date', '>=', $today)
-            ->where('service_date', '<', $until)
-            ->get() as $day) {
-            $date = JstDate::dateOf($day->service_date);
-            $created[$date] = new CreatedServiceDay(serviceDate: $date, cutoffAt: $day->cutoff_at, status: $day->status->value);
+        if (! ChargeableAmount::accepts($amount)) {
+            throw OrderRefused::because(OrderRefused::AMOUNT_OUT_OF_RANGE, $serviceDate);
         }
 
-        return $created;
+        return $amount;
     }
 
     /**

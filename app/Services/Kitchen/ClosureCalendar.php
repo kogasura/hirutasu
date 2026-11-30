@@ -7,7 +7,6 @@ namespace App\Services\Kitchen;
 use App\Domain\Audit\ActorType;
 use App\Domain\Calendar\JpHolidays;
 use App\Domain\Kitchen\BusinessWeekdays;
-use App\Domain\Order\OrderStatus;
 use App\Domain\Time\JstDate;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
@@ -15,6 +14,7 @@ use App\Models\KitchenClosure;
 use App\Models\Order;
 use App\Models\ServiceDay;
 use App\Services\Audit\AuditLogger;
+use App\Services\Order\AcceptingDays;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use Illuminate\Database\Eloquent\Collection;
@@ -272,13 +272,8 @@ final class ClosureCalendar
             return [];
         }
 
-        $ids = Order::query()
-            ->whereIn('service_day_id', $serviceDays)
-            ->whereIn('status', [OrderStatus::Paid->value, OrderStatus::Pending->value])
-            ->distinct()
-            ->get(['service_day_id'])
-            ->map(static fn (Order $order): int => $order->service_day_id)
-            ->all();
+        // 数え方は注文者のメニューと注文の作成と同じ（AcceptingDays）。注文は文脈の店の物だけ（BelongsToKitchen の scope）
+        $ids = AcceptingDays::serviceDayIdsWithLiveOrders(Order::query(), array_values($serviceDays));
 
         return array_keys(array_intersect($serviceDays, $ids));
     }

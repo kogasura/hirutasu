@@ -276,7 +276,7 @@ document.addEventListener('alpine:init', () => {
      *   99 を越えた数の − は 99 にする。行の印（1 以上で選んだ形）は、申込みの内容（1〜99 だけを数える）とわざと分けてある。
      *   99 を越えた行の見せ方は、数の誤りの知らせ（見本 m5）と一緒に M3 の計画 PR-8 で決める。
      * orderLine: 申込みの内容の 1 行（data-item-id）。1〜99 の数の品目だけを出す。
-     * 「決済へ」の送る側は M3 の計画 PR-8 で足す。
+     * 「決済へ」は form（id=g-order・x-action-form の actionForm）が送る。JS が無くても送れる（M3 の計画 PR-8）。
      */
     const ORDER_QTY_MAX = 99;
     const yen = (amount) => amount.toLocaleString('ja-JP');

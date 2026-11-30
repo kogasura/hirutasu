@@ -98,7 +98,7 @@ function orderPlacementLockPost(array $seed): TestResponse
 const ORDER_PLACEMENT_LOCK_BUSY = '決済の画面を開けませんでした。もう一度お試しください。お金は動いていません';
 
 /**
- * 断ってメニュー（12/3 を選んだ画面）へ戻し、理由を出したか。
+ * 断ってメニュー（12/3 を選んだ画面）へ戻し、理由を出し、打った数だけを残したか（押し直せる断り）。
  *
  * @param  array{token: string, kitchen: Kitchen, item: MenuItem}  $seed
  */
@@ -106,6 +106,8 @@ function orderPlacementLockAssertBusy(TestResponse $response, array $seed): void
 {
     $response->assertRedirect(route('public.guest.menu', ['token' => $seed['token'], 'date' => '2026-12-03']))
         ->assertSessionHas('orderRefused', ORDER_PLACEMENT_LOCK_BUSY);
+
+    expect(session()->getOldInput())->toBe(['qty' => [$seed['item']->id => '2']]);
 }
 
 /**

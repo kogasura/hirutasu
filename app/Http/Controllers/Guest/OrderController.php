@@ -20,11 +20,15 @@ use Illuminate\Http\RedirectResponse;
  * 開けない QR は、入力にかかわらず、理由を出し分けず一律 404（D-42・GuestAccess）。店と現場は QR から決める。
  * 作れたら 303 で Stripe の決済画面へ移す。作らなかったら、メニューへ戻して理由を出す（見本 m4）。
  * 戻り先はその日を選んだメニュー（受付が終わった日なら、メニューが近い日を選ぶ）。数の誤りは OrderRequest がメニューへ戻す（見本 m5）。
+ * 選び直さずに押し直せる断り（KEEPS_INPUT）だけ、打った数を残して戻す。
  */
 final class OrderController extends Controller
 {
     /** 曜日の字（ISO の番号 → 字） */
     private const array WEEKDAYS = [1 => '月', 2 => '火', 3 => '水', 4 => '木', 5 => '金', 6 => '土', 7 => '日'];
+
+    /** 打った数を残して戻す断り（品目も日も変わっていない） */
+    private const array KEEPS_INPUT = [OrderRefused::CHECKOUT_FAILED, OrderRefused::UNAVAILABLE, OrderRefused::BUSY];
 
     public function store(#[\SensitiveParameter] string $token, GuestAccess $access, OrderPlacement $placement, Container $container): RedirectResponse
     {
@@ -41,13 +45,15 @@ final class OrderController extends Controller
         $menu = route('public.guest.menu', ['token' => $token, 'date' => $serviceDate]);
 
         try {
-            $checkoutUrl = $placement->place($entry['qr'], $entry['kitchen'], $serviceDate, $request->quantities(), $request->consentVersion(), $menu);
+            $checkoutUrl = $placement->place($entry['qr'], $entry['kitchen'], $entry['site'], $serviceDate, $request->quantities(), $request->consentVersion(), $menu);
         } catch (OrderRefused $refused) {
             if ($refused->reason === OrderRefused::GONE) {
                 abort(404);
             }
 
-            return redirect()->to($menu)->with('orderRefused', self::message($refused));
+            $back = redirect()->to($menu)->with('orderRefused', self::message($refused));
+
+            return in_array($refused->reason, self::KEEPS_INPUT, true) ? $back->withInput($request->only('qty')) : $back;
         }
 
         return redirect()->away($checkoutUrl, 303);
@@ -68,6 +74,7 @@ final class OrderController extends Controller
         return match ($refused->reason) {
             OrderRefused::UNAVAILABLE => 'ただいま受け付けていません',
             OrderRefused::MENU_CHANGED => '選んだお弁当に、いま頼めない物があります。選び直してください。お金は動いていません',
+            OrderRefused::AMOUNT_OUT_OF_RANGE => '合計の金額が受け付けられる範囲を外れています。お金は動いていません',
             // ロックの取り合い（BUSY）も、決済の画面を開けなかった点は同じなので同じ文
             OrderRefused::CHECKOUT_FAILED, OrderRefused::BUSY => '決済の画面を開けませんでした。もう一度お試しください。お金は動いていません',
             default => $day.'の注文は受け付けていません。お金は動いていません',

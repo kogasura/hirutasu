@@ -25,6 +25,9 @@ final class OrderRefused extends DomainException
     /** 選んだ品目に、その店のその日に頼めない物がある（休みにした・消した・別の店・日替わりの品名が無い） */
     public const string MENU_CHANGED = 'menu_changed';
 
+    /** 合計の金額が受ける範囲（ChargeableAmount・50〜99,999,999 円）の外 */
+    public const string AMOUNT_OUT_OF_RANGE = 'amount_out_of_range';
+
     /** QR・現場・店・売り手の版が、もう有効でない（呼ぶ側は一律 404） */
     public const string GONE = 'gone';
 
