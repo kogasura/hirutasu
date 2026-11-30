@@ -72,7 +72,7 @@
         <li>塗りのボタンは 1 画面に 1 つ（決済へ・メニューへ戻る）。取消は枠のボタンで 2 回押す</li>
         <li>押したら字だけ「送っています」。押せない形（灰の地）とは分ける</li>
         <li>法で出す文（申込みの内容・承諾の文・承諾の通知・表記）は ⓘ に入れず地の字で出す（D-41）</li>
-        <li>ⓘ は補足だけ（呼び名・時間切れ）。details と summary の 1 つの形</li>
+        <li>ⓘ は補足だけ（時間切れ）。details と summary の 1 つの形</li>
         <li>回る印は使わない。確認中は白抜きの点と字だけ</li>
         <li>試験中は画面のいちばん上に黒い帯（D-32）</li>
       </ol>
@@ -113,12 +113,6 @@
                 <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m1-n3">生姜焼き弁当</span><span class="g-price"><span class="num">650</span> 円</span><div class="g-qty" role="group" aria-labelledby="m1-n3"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[13]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
                 <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m1-n4">朴葉みそ弁当</span><span class="g-price"><span class="num">750</span> 円</span><div class="g-qty" role="group" aria-labelledby="m1-n4"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[14]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
               </ul>
-              <div class="field">
-                <div class="g-label-row"><label class="label" for="m1-nick">呼び名<span class="req">任意・20 文字まで</span></label>
-                  <details class="tip"><summary class="info"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="sr">呼び名のこと</span></summary><p class="tip-box tip-box--float">お店には伝えません。</p></details>
-                </div>
-                <input class="input" id="m1-nick" name="nickname" maxlength="20" autocomplete="off">
-              </div>
               <section class="g-summary" aria-labelledby="m1-sum">
                 <h2 class="section-label" id="m1-sum">申込みの内容</h2>
                 <ul class="g-lines"><li><span>まだ選んでいません</span></li></ul>
@@ -180,12 +174,6 @@
                 <li><span class="photo photo--md photo--shoga" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m2-n3">生姜焼き弁当</span><span class="g-price"><span class="num">650</span> 円</span><div class="g-qty" role="group" aria-labelledby="m2-n3"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[13]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
                 <li><span class="photo photo--md photo--hoba" aria-hidden="true"></span><div class="g-item-body"><span class="name g-item-name" id="m2-n4">朴葉みそ弁当</span><span class="g-price"><span class="num">750</span> 円</span><div class="g-qty" role="group" aria-labelledby="m2-n4"><button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="g-qty-in" type="number" name="qty[14]" inputmode="numeric" min="0" max="99" value="0" aria-label="数"><button class="g-qty-btn" type="button" aria-label="1 つ増やす"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="g-unit">食</span></div></div></li>
               </ul>
-              <div class="field">
-                <div class="g-label-row"><label class="label" for="m2-nick">呼び名<span class="req">任意・20 文字まで</span></label>
-                  <details class="tip" open><summary class="info"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="sr">呼び名のこと</span></summary><p class="tip-box tip-box--float">お店には伝えません。</p></details>
-                </div>
-                <input class="input" id="m2-nick" name="nickname" maxlength="20" autocomplete="off" value="たなか">
-              </div>
               <section class="g-summary" aria-labelledby="m2-sum">
                 <h2 class="section-label" id="m2-sum">申込みの内容</h2>
                 <ul class="g-lines">
@@ -209,7 +197,7 @@
           <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
         </div>
       </div>
-      <figcaption>選んだ（唐揚げ 2・焼き鮭 1・呼び名の ⓘ を開いた・直近の注文が無い端末）</figcaption>
+      <figcaption>選んだ（唐揚げ 2・焼き鮭 1・直近の注文が無い端末）</figcaption>
     </figure>
 
     <!-- m3. 決済へを押した直後（一部） -->
@@ -328,7 +316,7 @@
           <footer class="g-foot"><a href="#g-legal">特定商取引法に基づく表記</a><a href="#g-privacy">プライバシー</a><p>昼タス</p></footer>
         </div>
       </div>
-      <figcaption>止めた現場（運営が現場を止めた・O-1b）。出すかは README の問い 1。止めた QR は一律 404</figcaption>
+      <figcaption>止めた現場（運営が現場を止めた・O-1b）。D-42 で作らないことにした（止めた QR と同じ一律 404）</figcaption>
     </figure>
 
     <!-- m8. 試験中 -->
@@ -787,7 +775,6 @@
             <table class="g-table g-table--stack">
               <tbody>
                 <tr><th scope="row">注文の中身（品目・数・お弁当の日）</th><td>作る・届ける・返金する・記録を残すため</td></tr>
-                <tr><th scope="row">呼び名（任意）</th><td>〔使い道〕。お店には伝えません</td></tr>
                 <tr><th scope="row">この端末に残す注文の手がかり</th><td>受取番号の画面を開き直すため。この端末の中だけに残します</td></tr>
               </tbody>
             </table>
@@ -798,14 +785,13 @@
               <thead><tr><th scope="col">会社</th><th scope="col" class="nw">国</th><th scope="col">預けるもの</th></tr></thead>
               <tbody>
                 <tr><td>Stripe</td><td class="nw">米国</td><td>お支払いの情報</td></tr>
-                <tr><td>Resend</td><td class="nw">米国</td><td>お店への注文の知らせ（呼び名は載せません）</td></tr>
+                <tr><td>Resend</td><td class="nw">米国</td><td>お店への注文の知らせ</td></tr>
               </tbody>
             </table>
             <p>〔各社の措置と米国の制度の文（M6 の前に専門家の答えで入れる）〕</p>
             <h2>残す期間</h2>
             <table class="g-table">
               <tbody>
-                <tr><td>呼び名</td><td class="r">お弁当の日から 90 日</td></tr>
                 <tr><td>受取番号の画面</td><td class="r">お弁当の日から 200 日</td></tr>
                 <tr><td>注文の記録</td><td class="r">8 年目の 4/1 まで</td></tr>
               </tbody>

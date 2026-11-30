@@ -120,6 +120,7 @@
 | D-39 | 2026-11-29 | 店の取り決め・営業許可の番号と期限・保険を確かめた日（O-21 の 5 列）は、法律で記録を求められた物ではなく、運営を守るための確かめ（D-27）。`HIRUTASU_LAUNCHED=true`（販売を始めた後）のときだけ必須にし、QR の発行の関門（O-2）で見る。`false`（トライアル）の間は空でも QR を出せる（ユーザーの決定） |
 | D-40 | 2026-11-29 | 決済画面の期限を 35 分から 10 分にする。Stripe は `expires_at` に 30 分未満を指定できないので、Stripe には最短（30 分）に 1 分の余裕を足した 31 分を渡し、10 分を過ぎたら片付け（1 分ごと）がこちらから決済画面を閉じる。新規の注文の受付終了は締切の 15 分前（10 分＋余裕 5 分）にする（ユーザーの決定。10 分を越えて払い直す人はいない見込みで、こちらの方が簡単） |
 | D-41 | 2026-11-29 | 画面の土台で次を決めた。日替わりは K-6 の「月表で、日 × 枠に品名を入れる」形を正にする（見本の「週 × 品目に印」は写さない・M-8）。QR の札は A5（O-4）。運営者の画面は下のナビを置かず、ホームに行き先の一覧を並べる。kitchen の下のナビの 1 番目はホーム（次のお弁当の日・K-10）。「作り終えた」の印は朱を足さず、見本の緑の点にそろえる。注意の色（黄・橙）は持たない（暖かい地の上で 4.5:1 に届かないため）。法で出す文（特商法の表記・承諾の通知など）は ⓘ に隠さず地の字で出す。届け先の画面（K-12）に料理の写真を出さない（ユーザーの決定） |
+| D-42 | 2026-11-30 | 注文の呼び名を持たない（入れる欄も `orders` の `nicknameEnc` も作らない）。届けるときは受取番号で見分ける。D-05 の「呼び名は任意」と D-30 の「呼び名（90 日）」はこれで外す。注文者の画面は見本 `ref/guest-mockup/` の形にし、見本で聞いた 8 点を決めた（§13-2）。店の電話は日本の番号の形で受ける（K-3）（ユーザーの決定） |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -131,7 +132,7 @@
 | H-02 | 2026-10-28 | 決済は Stripe で直接受ける。Connect は使わない | AB:509 |
 | H-03 | 2026-11-01 | QR は **現場 × 弁当屋** で 1 枚。読むと届け先と店が両方決まる。作業員に現場も店も選ばせない | AB:514 |
 | H-04 | 2026-11-03 | （D-37 で外した）1 回の注文の数量の上限は既定で無制限（店ごとに入れられる） | GC:17-22・AB:628 |
-| H-05 | Atlas の §11-8（日付は未確認） | 呼び名は任意・お弁当の日から 90 日で消す | GC:26・AB:630 |
+| H-05 | Atlas の §11-8（日付は未確認） | （D-42 で外した）呼び名は任意・お弁当の日から 90 日で消す | GC:26・AB:630 |
 | H-06 | 2026-11-24 | 作る数を確かめる・作り終えたは **その日 1 回**、届けたは **届け先ごと** | mem `bento-trial-2026-12.md` |
 | H-07 | 2026-11-24 | 道案内は Google マップの URL だけ（API キーなし）。回る順は届ける時間の順 | mem `bento-trial-2026-12.md` |
 | H-08 | 2026-11-25 | 配送料はシステムに入れない（店の単価に含める） | AB:517 |
@@ -195,8 +196,8 @@
 
 | ロール | 入り方 | できること | できないこと |
 |---|---|---|---|
-| **運営者** | メール＋パスワード。最初の 1 人はスクリプト、後は招待で作る（公開の登録の口なし・§11-5）【決定 D-25・Q-10】 | 現場を作る・直す・止める／現場に kitchen を割り当てる／QR の発行・再発行・停止・札の印刷／加算額を決める／店を止める・再開する／オーナーのログインを止める／オーナーの氏名・電話を見る（閲覧を監査）／店の登録の知らせを受ける／注文の一覧と領収書を見る／締まらなかった日を手で締める・発注を送り直す／配達できなかった日の一括返金／`sellers` の版を足す（特商法の表記・承諾の通知・領収書の元）／店の取り決め・営業許可・保険を記録する／決済の準備状況・店の進みを見る | 店を作る（弁当屋さん自身だけ・D-09）／店のメニュー・お店の情報を書き換える／注文者の呼び名を見る（Atlas の運営の一覧でも出さない・AB:616） |
-| **kitchen のオーナー** | 自分で登録（メール → リンク → パスワード）。1 つのログインは 1 店だけ | 登録・「お店を始める」／お店の情報・メニュー・日替わり・写真を直す／締めの後の作る数を見る／確かめた → 作り終えた → 届けた／道案内を開く／月の個数を見る／公開を出す・外す（K-16） | 他の店を見る・書く／店の状態（認める・止める）を変える（「お店を始める」の自動の認めを除く）・止められた店を再開する／ログインを足す（D-11）／呼び名を見る（H-09） |
+| **運営者** | メール＋パスワード。最初の 1 人はスクリプト、後は招待で作る（公開の登録の口なし・§11-5）【決定 D-25・Q-10】 | 現場を作る・直す・止める／現場に kitchen を割り当てる／QR の発行・再発行・停止・札の印刷／加算額を決める／店を止める・再開する／オーナーのログインを止める／オーナーの氏名・電話を見る（閲覧を監査）／店の登録の知らせを受ける／注文の一覧と領収書を見る／締まらなかった日を手で締める・発注を送り直す／配達できなかった日の一括返金／`sellers` の版を足す（特商法の表記・承諾の通知・領収書の元）／店の取り決め・営業許可・保険を記録する／決済の準備状況・店の進みを見る | 店を作る（弁当屋さん自身だけ・D-09）／店のメニュー・お店の情報を書き換える |
+| **kitchen のオーナー** | 自分で登録（メール → リンク → パスワード）。1 つのログインは 1 店だけ | 登録・「お店を始める」／お店の情報・メニュー・日替わり・写真を直す／締めの後の作る数を見る／確かめた → 作り終えた → 届けた／道案内を開く／月の個数を見る／公開を出す・外す（K-16） | 他の店を見る・書く／店の状態（認める・止める）を変える（「お店を始める」の自動の認めを除く）・止められた店を再開する／ログインを足す（D-11） |
 | **現場の注文者** | QR を読む。アカウントなし | メニューを見る／注文して先に払う／受取番号を受け取る／締切まで取り消す（全額返金）／直近の注文を端末で開き直す／完了画面で承諾の通知と領収書を見る／特商法の表記・プライバシーを見る | 他の人の注文を見る／締切の後に取り消す・変える／現場や店を選ぶ（QR で決まる・H-03） |
 
 - 止められた店のオーナーも入れ、締め切った注文の確認と「届けた」を続けられる。できないのは公開と「お店を始める」だけ【v4 案・v4:901・v4:1431】。
@@ -313,7 +314,7 @@ stateDiagram-v2
 | O-6 | 店を止める・再開する | `APPROVED ⇄ SUSPENDED`。止めた店は QR のメニューに出ない。締め切った注文は店に送る。写真の配信は 404（P-12） | 【決定 D-09】（新しく作る）・細部は Q-20 |
 | O-7 | オーナーのログインを止める | 店を止めることとは別の操作 | 【v4 案】v4:937 |
 | O-8 | 店の登録の知らせを受ける | 「お店を始める」で運営者にメール 1 通。本文は店の名前・日時・id だけ（オーナーの電話・メールは載せない）。送れなくても止めない（失敗はアラートへ） | 【決定 D-09】（新しく作る）・中身は【v4 案】v4:942 |
-| O-9 | 注文の一覧 | お弁当の日ごと・受取番号の順。呼び名は出さない。500 件で打ち切り（`truncated`）。返金の失敗（`refundStatus=FAILED`）を目立たせる | 【引継】AB:616・BGA:61・目立たせるのは【おすすめ（未決）】 |
+| O-9 | 注文の一覧 | お弁当の日ごと・受取番号の順。500 件で打ち切り（`truncated`）。返金の失敗（`refundStatus=FAILED`）を目立たせる | 【引継】AB:616・BGA:61・目立たせるのは【おすすめ（未決）】 |
 | O-10 | 配達できなかった日の一括返金 | 発注を確定した日（DISPATCHED）だけ。返金の依頼はキューで 1 件ずつ（§12-1）。依頼し損ねた分の拾い直しは S-2。`FAILED` は O-20 | 【引継】AB:556。キューは【おすすめ（未決）】（Atlas は 3 件ずつ・BGA:67） |
 | O-11 | 店の進みを見る | まだ見ていません → 数を確かめました → 作り終えました → 届けています n/m か所 → 全部届けました。「最新にする」で取り直す（自動ではしない） | 【引継】AB:908-927 |
 | O-12 | 特商法の表記（売り手の版を足す） | `sellers` に新しい版を足す（行は書き換えない）。項目: 氏名（戸籍上）・屋号・運営統括責任者・住所と電話の出し方（`addressMode`）・通知用の住所と電話・メール・登録番号〔任意〕・使い始める日。表記（`/g/legal`）・承諾の通知・領収書はこの行から出す | 【方針 D-27・D-29】・Atlas は 4 項目（AB:615） |
@@ -334,7 +335,7 @@ stateDiagram-v2
 |---|---|---|---|
 | K-1 | 登録・ログイン | 自分で登録する（§11-4）。登録の画面に同意のチェックを 1 つ（「利用の取り決めとプライバシーに同意」・Resend の説明へのリンク）。`consentVersion`・`consentAt` を記録。登録のメールは同意の後にだけ送る | 【決定 D-09】・同意は【方針 D-29】 |
 | K-2 | お店を始める | 最低限の項目がそろうかを純関数で見てから押せる。押すと自動で `APPROVED`・公開。運営者に知らせる | 【決定 D-09】・項目は Q-21 |
-| K-3 | お店の情報 | 店名・発注の知らせの宛先（必須）・都道府県・所在地・電話・営業時間・定休日・紹介文。店の連絡先は公開する法人の情報として平文。定休日は表示の文字だけ（休業日・締めにつながない） | 【引継】AB:1072-1077・SCH:815-861 のコメント・QR に出すかは Q-23 |
+| K-3 | お店の情報 | 店名・発注の知らせの宛先（必須）・都道府県・所在地・電話・営業時間・定休日・紹介文。電話は日本の番号（0 で始まる 10〜11 桁・ハイフンは数字の間だけ・`App\Domain\Kitchen\KitchenReadiness` と同じ・D-42）。店の連絡先は公開する法人の情報として平文。定休日は表示の文字だけ（休業日・締めにつながない） | 【引継】AB:1072-1077・SCH:815-861 のコメント・QR に出すかは Q-23 |
 | K-4 | オーナーの氏名・電話 | 暗号化して持つ。blind index は作らない。SMS で確かめない（運営が後から電話する・O-16） | 【v4 案】v4:324・v4:966 |
 | K-5 | メニュー（品目） | 品名・単価（円・税込・整数）・税の区分（飲食料品／飲食料品でないもの〔お酒は出せません〕・既定は飲食料品）・写真。追加・更新・削除（soft delete）。画面に「酒類は出せません」（取り決めにも書く）。品目ごとの「出す／休み」は Q-43 | 【引継】SCH:887-888・AB:388・税の区分と酒は【方針 D-27・D-28】 |
 | K-6 | 日替わり | 枠（例: 日替わり A）を持ち、`日付 × 枠 → 品名` を月表で入れる。品名の無い日の枠は QR に出さない（枠の名前を品名に流用しない） | 【引継】AB:54・`backend/src/apps/bento/daily-menu.ts` |
@@ -343,9 +344,9 @@ stateDiagram-v2
 | K-9 | 営業する曜日・休業日 | 営業する曜日と休業日（祝日・臨時休業）を kitchen の画面で入れる。祝日は `jp-holidays.ts` の表からまとめて休業日にする口を置く（Atlas は `MonthlyCycleSetup.tsx` だけ）。持ち方は Q-04 | 【おすすめ（未決）】・Q-04 |
 | K-10 | 次のお弁当の日と作る数 | ホームに「次のお弁当の日 11月26日（木）・32 食」の大きなボタン。その日の画面に品目ごとの数と合計を大きく | 【引継】H-10・AB:821-822 |
 | K-11 | 確かめた → 作り終えた → 届けた | 3 段。届けたは届け先ごと。押せるのはその時の 1 つだけ。取り消せるのは最後に押したものだけ・2 段階（1 回目で「もう一度押すと取り消します」・4 秒で戻る） | 【引継】H-06・AB:670-674・AB:830-843 |
-| K-12 | 届け先の画面 | 「n か所のうち m か所目」・届ける数・注文（受取番号・品目・数）・申し送り・住所・「届けました」・次へ。呼び名は出さない | 【引継】AB:823・H-09 |
+| K-12 | 届け先の画面 | 「n か所のうち m か所目」・届ける数・注文（受取番号・品目・数）・申し送り・住所・「届けました」・次へ | 【引継】AB:823 |
 | K-13 | 道案内 | Google マップの URL だけ。届け先ごとに「ここへの道案内」、作り終えた後に「全部を回る道案内」（4 か所ずつに分ける） | 【引継】H-07・AB:929-944 |
-| K-14 | 発注の知らせ | 締めの後にメール（受取番号・品目・数）。呼び名は載せない | 【決定 D-25・Q-18】 |
+| K-14 | 発注の知らせ | 締めの後にメール（受取番号・品目・数） | 【決定 D-25・Q-18】 |
 | K-15 | 月の個数 | 月を切り替えて食数・金額・お弁当の日数。既定は受注がある最新の月 | 【引継】AB:181 |
 | K-16 | 公開を出す・外す | `publishedAt` を立てる・null にする（状態は変えない）。`kitchen_submit` と別の経路。立て直せるのは `APPROVED` の店だけ。外したときの注文は Q-20 | 【おすすめ（未決）】・v4:963・v4:543-545 |
 
@@ -354,7 +355,7 @@ stateDiagram-v2
 | # | 機能 | 値・決まり | 出典・しるし |
 |---|---|---|---|
 | G-1 | QR を読んでメニューを見る | `/g/<QR トークン>`。現場名・受付中のお弁当の日（§6-5）・「注文の受付終了」と「取消の期限」を分けて・品目と売値・写真・「調理・お届け：〇〇屋」。下に「特定商取引法に基づく表記」と「プライバシー」へのリンク | 【引継】BG:81・BG:240-299・AB:611・店の出し方とリンクは【方針 D-27・D-29】 |
-| G-2 | 選んで注文する | 品目と数量（1〜99・D-37）。呼び名は任意（20 文字まで）。1 回の品目は §6-5。決済へ進む前に同じ画面に申込みの内容（品目×数・「合計 ○円（税込・送料込み）」・数量の範囲（1〜99）・支払・お届け・受付終了・取消・「販売：昼タス／調理・お届け：〇〇屋」）を出す（特商法 12 条の 6）。電子の通知への承諾の文（「ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）」）を出し、押したら `noticeConsentVersion` を記録【方針 D-29】。作成の tx で `serviceDayId` がその QR の店のものかを確かめ、違えば一律 404（DB でも複合 FK・§10-3） | 【決定 D-05・D-37】・【引継】BG:123-133・GC:24・AB:611・お弁当の日の照らしは【おすすめ（未決）】（Atlas は id とテナントだけで引く・BG:319） |
+| G-2 | 選んで注文する | 品目と数量（1〜99・D-37）。呼び名は持たない（D-42）。1 回の品目は §6-5。決済へ進む前に同じ画面に申込みの内容（品目×数・「合計 ○円（税込・送料込み）」・数量の範囲（1〜99）・支払・お届け・受付終了・取消・「販売：昼タス／調理・お届け：〇〇屋」）を出す（特商法 12 条の 6）。電子の通知への承諾の文（「ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）」）を出し、押したら `noticeConsentVersion` を記録【方針 D-29】。作成の tx で `serviceDayId` がその QR の店のものかを確かめ、違えば一律 404（DB でも複合 FK・§10-3） | 【決定 D-05・D-37】・【引継】BG:123-133・GC:24・AB:611・お弁当の日の照らしは【おすすめ（未決）】（Atlas は id とテナントだけで引く・BG:319） |
 | G-3 | 払う | Stripe のホスト型の決済画面。カード（Apple Pay・Google Pay を含む）。その場で確定する方法だけ（後払い・コンビニ・振込は出さない）。支払ボタンの上にもお届けと取消の条件。追加の文に返品の特約の要点（返品不可・取消の期限・不着や品違いは全額返金）【方針 D-29】。PayPay は Q-35 | 【決定 D-05】・【引継】AB:525・AB:554・AB:578 |
 | G-4 | 受取番号を受け取る | `/g/order/<完了画面用トークン>`。確認中は自動で読み直す（10 回・間隔 2〜10 秒・合計 60 秒）。完了で受取番号を大きく。トークンの期限は §6-5。足す欄: (1) 承諾の通知（特商法 13 条・施行規則 37 条: 承諾する旨・`sellers` の氏名・住所（`noticeAddress`）・電話（`noticePhone`）・金額（`amount`）と日時（`paidAt`）・品目と数・お届けの日（「お弁当の日の午前中」）・受取番号・取消の方法）。PAID にした時点の値から作り、書き換えない。取消・返金は別の欄 (2) 領収書（発行者は `sellers` の屋号と連絡先・店名・品目 × 数 × 売値・軽減の品目に「※」・「8% 対象 ○円」・お支払いの日とお弁当の日。登録していない間は登録番号と消費税額を出さない） (3) 受け付けられなかった支払い（自動の返金）は「お申込みはお受けできませんでした。代金は直ちにお支払いのカードに返金します」 (4) 試験の注文（`livemode=false`）と取消の注文の出し分け (5) 印刷用の表示 | 【引継】AB:612・`frontend/src/core/bento/GuestOrder.tsx:34-36`・足す欄とトークンの日数は【方針 D-28・D-29】 |
 | G-5 | 直近の注文を開き直す | 端末（localStorage）に完了画面用トークンを新しい順に 5 件。昼タスはメールを集めない（Stripe の画面では入れる・§6-5） | 【引継】AB:612・`frontend/src/core/bento/guest-recent-orders.ts:14` |
@@ -367,7 +368,7 @@ stateDiagram-v2
 |---|---|---|---|
 | S-1 | 自動の締めと発注の知らせ | 15 分ごと。送らない側の柵を全部持つ（下の 7 つ） | 【引継】VJ・CS:7-22 |
 | S-2 | 期限切れの片付け・返金の拾い直し | 1 分ごと。期限（10 分）を過ぎた PENDING は、先に決済画面を閉じて（`checkout.sessions.expire`）から状態を見る。支払い済みなら PAID で受ける。依頼が通らなかった返金（CANCELED・`refundStatus=PENDING`・`refundId` なし）は 5 分後に依頼し直す。`FAILED` は拾わない（O-20）。50 件ずつ・時刻で打ち切る。既に完了・期限切れで断られた `expire` は握って状態を引き直す。まだ開いている・完了なのに未払いの物は触らない。片付かなかった注文は `updatedAt` を進めて列の後ろへ回す（詰まった 1 件で時間を使い切らない）。最後の受けは Stripe の期限（31 分）と `checkout.session.expired` の Webhook | 【引継】AB:648・`bento-guest-sweep.ts:6・17-18・199-201`・`stripe-gateway.ts:108-114`・`backend/src/server/bento-guest-sweep.ts:51-58`・間隔と期限は【決定 D-40】（Atlas は 15 分ごと・期限から 10 分後） |
-| S-3 | 記録の整理（`hirutasu:retention`） | お弁当の日から、呼び名は 90 日・完了画面のトークンは 200 日で NULL にする。日に 1 回（UTC 18:45＝JST 03:45）。監査 1 行（件数だけ）。§10-5 | 【引継】H-05・VJ・AB:630・トークンの段は【方針 D-30】 |
+| S-3 | 記録の整理（`hirutasu:retention`） | お弁当の日から 200 日で完了画面のトークンを NULL にする。日に 1 回（UTC 18:45＝JST 03:45）。監査 1 行（件数だけ）。§10-5 | 【方針 D-30】・Atlas の呼び名の段（H-05・AB:630）は D-42 で外した |
 | S-4 | お弁当の日を用意する | 誰がどう開くかは Q-02 | Q-02 |
 | S-5 | 心拍 | 定期実行ごとに最後に成功した時刻を記録し、古ければアラート（Atlas は通常のリクエストから見るので人の来ない日に遅れる・`cron-heartbeat.ts:18-22`）。外からの監視は Q-40 | 【引継】`backend/src/server/cron-heartbeat.ts:1-20` |
 | S-6 | （D-36 で外した）バックアップ | 持たない（§9-14） | 【決定 D-36】 |
@@ -404,9 +405,7 @@ stateDiagram-v2
 | 税率 | 品目の税の区分（`REDUCED`＝飲食料品・既定／`STANDARD`＝飲食料品でないもの）× お弁当の日 → 率。コードの 1 か所の関数で決める。今は `REDUCED`＝8・`STANDARD`＝10。明細に区分と率を写して固める。CHECK `taxRate IN (1,8,10)`。飲食料品 1% の期間（2027-04-01〜2029-03-31）は法の成立を確かめてから率の表に足す（U-69） | 【方針 D-28】・Atlas は 8 か 10 だけ（SCH:888・`internals.ts:347`） |
 | 加算額の税区分 | 売値の一部。品目の率に従う（飲食料品なら加算額を含めて全体が 8%）。分けて見せない | 【方針 D-28】・T-2 で確かめる（Q-16） |
 | 税額の端数 | 注文 1 件・税率ごとに 1 回・切捨て（`intdiv(gross*r, 100+r)`・問 57）。インボイスに登録した後に出す値 | 【方針 D-28】 |
-| 呼び名 | 任意・20 文字まで・暗号化して保存 | 【決定 D-05】・【引継】GC:24・AB:569 |
-| 呼び名の保持 | お弁当の日から 90 日で消す | 【引継】H-05・GC:26 |
-| 呼び名を出す先 | 店の画面・運営者の一覧・発注メールには出さない | 【引継】H-09・AB:616・メールは【決定 D-25・Q-18】 |
+| 呼び名 | 持たない。届けるときは受取番号で見分ける | 【決定 D-42】・Atlas は任意・20 文字・90 日（GC:24・GC:26・H-05） |
 | 持たない情報 | 注文者の電話・カード情報・IP。メールは昼タスのサーバーに保存しない。決済のとき Stripe の画面でメールとカードを入れ、Stripe と運営の Stripe アカウントに残る（「メールを集めない」とは書かない・U-63）。Webhook の `customer_details` は保存もログもしない | 【引継】AB:603・メールと IP は【方針 D-29・D-30】 |
 | 完了画面のトークンの期限 | お弁当の日から 200 日（承諾の通知を 6 か月、書き換えずに見せる・施行規則 39 条）。過ぎたら NULL（S-3） | 【方針 D-29・D-30】 |
 | 記録の保持 | 注文・明細・お弁当の日・発注・届けた記録・監査は、年 Y のお弁当の日の分を Y+8 年の 4 月 1 日まで（§10-5） | 【方針 D-30】 |
@@ -432,7 +431,7 @@ stateDiagram-v2
 |---|---|---|
 | 置き場 | 画面・DB・写真・定期実行はレンタルサーバー 1 台（§9）。データセンターの場所は未確認（C-10）。Resend は送信リージョン東京。バックアップは持たない（§9-14） | 【決定 D-19】・TS:99・バックアップは【決定 D-36】（D-31 は D-36 で外した）・D-18（日本に置く）は D-35 で外した |
 | 機密 | 業務メールに機微を載せない（Resend の API 経路の所在が未確認・TS:99） | 【引継】TS:99・「全データ機密」（D-18）は D-35 で外した |
-| PII の暗号化 | 呼び名・オーナーの氏名と電話は AES-256-GCM でフィールド暗号化。店の連絡先（公開する法人の情報）は平文 | 【引継】`backend/src/platform/crypto/pii-crypto.ts`・v4:324 |
+| PII の暗号化 | オーナーの氏名と電話は AES-256-GCM でフィールド暗号化。店の連絡先（公開する法人の情報）は平文 | 【引継】`backend/src/platform/crypto/pii-crypto.ts`・v4:324 |
 | soft delete | PII を持つ行は消さずに `deletedAt` | 【引継】Atlas CLAUDE.md の Critical Rules 2 |
 | 監査 | 全 CUD と、受注・届け先の住所を読む操作を記録する。業務の tx の中で書く経路を持ち、書けなければ業務ごと戻す（締め・注文の出来事）。書けなかったらアラート | 【引継】Atlas CLAUDE.md の Critical Rules 3（S-5）・v4:898-899 |
 | 保持 | 期間は §6-5。IP は注文にも監査にも持たない。監査の `metadata` に PII と IP を書かない。バックアップは持たない（§9-14） | 【方針 D-30】・バックアップは【決定 D-36】 |
@@ -628,7 +627,7 @@ flowchart LR
 |---|---|---|---|
 | `hirutasu:cutoff` | 15 分ごと | 自動の締め・発注の知らせ（§6-4 S-1） | `/api/cron/bento-cutoff`（作り直す） |
 | `hirutasu:order-sweep` | 1 分ごと（`runInBackground()`・D-40） | 期限切れの片付け・返金の拾い直し（S-2） | `/api/cron/bento-guest-sweep` |
-| `hirutasu:retention` | 毎日 03:45（JST） | 記録の整理（呼び名 90 日・完了画面のトークン 200 日・S-3・§10-5） | `/api/cron/bento-guest-nickname-purge`（`hirutasu:nickname-purge` を替えた） |
+| `hirutasu:retention` | 毎日 03:45（JST） | 記録の整理（完了画面のトークン 200 日・S-3・§10-5） | `/api/cron/bento-guest-nickname-purge`（`hirutasu:nickname-purge` を替えた） |
 | `hirutasu:kitchen-signups-prune` | 毎日 04:40（JST・`runInBackground()`・`withoutOverlapping(10)`・心拍なし） | 期限から 1 日を過ぎた登録の行を消す（§10-3） | — |
 | `queue:prune-failed --hours=720` | 毎日 | 失敗したジョブを 30 日で片付ける（§10-5） | — |
 | `hirutasu:cache-prune` | 毎時（`runInBackground()`） | 期限の切れた database の cache の行を消す（§10-5・レート制限の行が残り続けるため） | — |
@@ -722,7 +721,7 @@ flowchart LR
 | `APP_ENV` / `APP_DEBUG` | `production` / `false`。本番で `APP_DEBUG=true` なら起動で止める | 必須 | — | Laravel |
 | `APP_URL` | 正のドメイン。決済画面の戻り先・メールのリンク | 必須 | — | ENV:73（Atlas は `APP_BASE_URL`） |
 | `DB_CONNECTION` / `DB_HOST` / `DB_PORT` / `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD` | DB の接続 | 必須 | パスワードは ○ | Laravel |
-| `PII_ENCRYPTION_KEY` | 呼び名・オーナーの氏名と電話の暗号鍵（base64・32 byte・`APP_KEY` と別） | 必須 | ○ | ENV:32 |
+| `PII_ENCRYPTION_KEY` | オーナーの氏名と電話の暗号鍵（base64・32 byte・`APP_KEY` と別） | 必須 | ○ | ENV:32 |
 | `PII_INDEX_KEY` | トークンのハッシュの鍵（base64・32 byte・暗号鍵と別）。QR・完了画面・写真・登録のリンク。失うと発行した QR が全部効かなくなる | 必須 | ○ | ENV:33・`pii-crypto.ts:100-107` |
 | `SESSION_DRIVER` / `SESSION_SECURE_COOKIE` | `database` / `true` | 必須 | — | Laravel |
 | `SESSION_COOKIE` / `SESSION_DOMAIN` | `__Host-hirutasu_session` / 空 | 必須 | — | 新規（D-27・§11-1） |
@@ -799,12 +798,12 @@ erDiagram
 | `daily_menus` | `id`・`menuItemId`・`serviceDate`・`name` | 一意 `(menuItemId, serviceDate)` | SCH:939-954 |
 | `kitchen_closures`（休業日） | `kitchenId`・`date` | 営業しない曜日は `kitchens` の曜日で判定し、祝日・臨時休業だけを行に持つ。一意 `(kitchenId, date)` | Atlas `BentoNonBusinessDay`（SCH:1185-1197）・Q-04 |
 | `service_days`（お弁当の日） | `id`・`kitchenId`・`serviceDate`（`DATE`・JST の日付）・`status`（`OPEN`・`CLOSED`・`DISPATCHED`）・`cutoffAt`（作るときに焼き込む） | 一意 `(kitchenId, serviceDate)`（Q-01 の おすすめ）と一意 `(id, kitchenId)`（`orders` の複合 FK の相手）。**この行が、その店のその日の注文・支払い・取消・締めのロックの的**（§12-1） | Atlas `OrderCycle`（SCH:1015-1033）・`cycle.ts:112` |
-| `orders`（注文） | `id`・`serviceDayId`・`siteId`・`kitchenId`・`status`・`holdExpiresAt`・`checkoutSessionId`（一意）・`livemode`（boolean・決済を作った鍵の種類。集計で試験の注文を外す・§9-10）・`paymentIntentId`（一意）・`accessTokenHash`（一意）・`receiptNo`・`amount`・`nicknameEnc`・`refundStatus`・`refundId`・`siteNameSnapshot`・`siteAddressSnapshot`・`sellerId`（NOT NULL）・`stripeAccountId`（`acct_…`・NOT NULL）・`paidAt`・`noticeConsentVersion`（G-2 で出した文の版・文字列）・`createdAt`・`updatedAt` | CHECK: `status IN ('PENDING','PAID','CANCELED','EXPIRED')`・`refundStatus IS NULL OR refundStatus IN ('PENDING','SUCCEEDED','FAILED')`・`amount >= 0`・`receiptNo IS NULL OR receiptNo >= 1`・**`status <> 'PAID' OR receiptNo IS NOT NULL`**・**`receiptNo IS NULL OR status IN ('PAID','CANCELED')`**。一意 `(serviceDayId, receiptNo)`（null は重なってよい）。索引 `(serviceDayId, kitchenId, status)`。複合 FK: `(serviceDayId, kitchenId)` → `service_days(id, kitchenId)`、`(siteId, kitchenId)` → `site_qrs(siteId, kitchenId)`（店 A の QR で店 B のお弁当の日に入れない・P-6）【おすすめ（未決）】。現場名・住所の控えで、現場を直しても過去の注文が書き換わらない（AB:516）【決定 D-25・Q-24】。`sellerId`・`stripeAccountId` は作ったときの売り手の版とアカウント（返金の前に確かめる・§12-1）。`paidAt` は PAID にした時刻、承諾の時刻は `createdAt`。`accessTokenHash` はお弁当の日から 200 日で NULL（§10-5）【方針 D-27・D-29・D-30】 | Atlas `GuestOrder`（SCH:1281-1310）・migration `20261028120000_bento_guest_order:94-136` |
+| `orders`（注文） | `id`・`serviceDayId`・`siteId`・`kitchenId`・`status`・`holdExpiresAt`・`checkoutSessionId`（一意）・`livemode`（boolean・決済を作った鍵の種類。集計で試験の注文を外す・§9-10）・`paymentIntentId`（一意）・`accessTokenHash`（一意）・`receiptNo`・`amount`・`refundStatus`・`refundId`・`siteNameSnapshot`・`siteAddressSnapshot`・`sellerId`（NOT NULL）・`stripeAccountId`（`acct_…`・NOT NULL）・`paidAt`・`noticeConsentVersion`（G-2 で出した文の版・文字列）・`createdAt`・`updatedAt` | CHECK: `status IN ('PENDING','PAID','CANCELED','EXPIRED')`・`refundStatus IS NULL OR refundStatus IN ('PENDING','SUCCEEDED','FAILED')`・`amount >= 0`・`receiptNo IS NULL OR receiptNo >= 1`・**`status <> 'PAID' OR receiptNo IS NOT NULL`**・**`receiptNo IS NULL OR status IN ('PAID','CANCELED')`**。一意 `(serviceDayId, receiptNo)`（null は重なってよい）。索引 `(serviceDayId, kitchenId, status)`。複合 FK: `(serviceDayId, kitchenId)` → `service_days(id, kitchenId)`、`(siteId, kitchenId)` → `site_qrs(siteId, kitchenId)`（店 A の QR で店 B のお弁当の日に入れない・P-6）【おすすめ（未決）】。現場名・住所の控えで、現場を直しても過去の注文が書き換わらない（AB:516）【決定 D-25・Q-24】。`sellerId`・`stripeAccountId` は作ったときの売り手の版とアカウント（返金の前に確かめる・§12-1）。`paidAt` は PAID にした時刻、承諾の時刻は `createdAt`。`accessTokenHash` はお弁当の日から 200 日で NULL（§10-5）【方針 D-27・D-29・D-30】 | Atlas `GuestOrder`（SCH:1281-1310）・migration `20261028120000_bento_guest_order:94-136` |
 | `order_lines`（明細） | `id`・`orderId`・`menuItemId`・`name`・`unitPrice`（店の価格）・`salePrice`（売値）・`taxCategory`・`taxRate`・`quantity` | CHECK: `quantity >= 1`・`unitPrice >= 0`・**`salePrice >= unitPrice`**・`taxRate IN (1,8,10)`。`ON DELETE CASCADE`。店の価格・売値・区分・率を写して固める（取り分と税率ごとの合計を後から同じ値で出せる）。追記だけ（更新を止めるテストを置く）【方針 D-28】 | Atlas `GuestOrderLine`（SCH:1313-1327） |
 | `kitchen_day_progress`（進み具合） | `serviceDayId`・`kitchenId`・`checkedAt`・`madeAt`・`checkedBy`・`madeBy` | 書くときに「そのお弁当の日の、この店か」を確かめ、複合 FK `(serviceDayId, kitchenId)` → `service_days(id, kitchenId)` でも止める | Atlas `SupplierDayProgress`（SCH:1144-1162）・v4:463 |
 | `kitchen_deliveries`（届けた） | `serviceDayId`・`kitchenId`・`siteId`・`deliveredAt`・`deliveredBy` | 書くときに「そのお弁当の日に、この店が届ける届け先か」を確かめる。複合 FK を 2 本（お弁当の日・QR） | Atlas `SupplierDelivery`（SCH:1166-1183）・`20261124120000_bento_supplier_progress:110-130`・v4:469 |
 | `dispatches`（発注の知らせ） | `serviceDayId`（一意）・`mailStatus`（`UNKNOWN`・`SENT`・`FAILED`）・`attemptedAt`・`dispatchedAt` | 送る前に `UNKNOWN` を書く。読んだときの状態を条件に更新する（二重発注を防ぐ）。成功だけ `dispatchedAt` | `internals.ts:1401-1476` の規律 |
-| `audit_logs`（監査） | `id`・`actorType`（`OPERATOR`・`KITCHEN_OWNER`・`GUEST`・`WEBHOOK`・`CRON`）・`actorId`（null 可）・`action`・`targetType`・`targetId`・`metadata`（JSON: `event`・`eventId`・`detail`）・`createdAt` | 実行者を 1 つの人の表に縛らない（AB:605）。1 つにするか分けるかは Q-28。`metadata` に PII（呼び名・電話・メール）と IP を書かない（テストで固める）【方針 D-30】 | `backend/src/server/bento-guest-payment.ts:80-123`・SCH:641-660 |
+| `audit_logs`（監査） | `id`・`actorType`（`OPERATOR`・`KITCHEN_OWNER`・`GUEST`・`WEBHOOK`・`CRON`）・`actorId`（null 可）・`action`・`targetType`・`targetId`・`metadata`（JSON: `event`・`eventId`・`detail`）・`createdAt` | 実行者を 1 つの人の表に縛らない（AB:605）。1 つにするか分けるかは Q-28。`metadata` に PII（電話・メール）と IP を書かない（テストで固める）【方針 D-30】 | `backend/src/server/bento-guest-payment.ts:80-123`・SCH:641-660 |
 | `cron_heartbeats` | `name`・`lastSuccessAt` | 定期実行ごとに 1 行 | `cron-heartbeat.ts` |
 | `sellers`（売り手） | `id`・`legalName`・`tradeName`・`supervisorName`（運営統括責任者）・`representativeName`（法人のときの代表者・null 可）・`addressMode`（`SHOWN`／`ON_REQUEST`）・`noticeAddress`・`noticePhone`（承諾の通知に必ず出す実際の値）・`email`・`invoiceRegistrationNo`（null 可）・`stripeAccountId`・`validFrom`・`createdAt` | 追記だけ（行を書き換えず版を足す・更新を止めるテストを置く）。`/ops/legal` が版を足す（O-12）。表記・承諾の通知・領収書はこの表から出す（`operator_settings`（特商法の 4 項目）を置き換えた）【方針 D-27】。トライアル（M5）の間は屋号と連絡先のメールだけの版でよい（`legalName`・`noticeAddress`・`noticePhone` は空でよい）。M6 の前にこの 3 つの版を足す。`HIRUTASU_LAUNCHED=true` で起動するとき、今の版に 3 つが無ければ止める【決定 D-32】 | Atlas `BentoSetting`（SCH:1201-1224）の特商法の部分を作り直す |
 | Laravel の表 | `sessions`・`cache`・`cache_locks`・`jobs`・`failed_jobs`・`password_reset_tokens`（オーナーと運営者で 1 つずつ） | Laravel の既定の migration で作る | Laravel |
@@ -827,7 +826,7 @@ erDiagram
 | もの | 残す期間 | 消し方 |
 |---|---|---|
 | 注文・明細・お弁当の日・発注・届けた記録・監査 | 年 Y のお弁当の日の分を Y+8 年の 4 月 1 日まで（最初の期限は 2034-04-01） | 当面は消さない。行を消すコードも持たない（注文の行の消去は 2033 年中に作る・U-82） |
-| 呼び名 | お弁当の日から 90 日（今のまま・H-05） | `hirutasu:retention` が NULL にする |
+| 呼び名 | 持たない（D-42） | — |
 | 完了画面のトークン（`accessTokenHash`） | お弁当の日から 200 日（特商法 13 条の通知を 6 か月残す） | `hirutasu:retention` が NULL にする |
 | 退会した店のオーナーの個人情報 | 最後のお弁当の日から 1 年 | 後で作る（最初の退会から 1 年以内・U-82） |
 | IP | 持たない（注文にも監査にも） | — |
@@ -838,7 +837,7 @@ erDiagram
 | 振込で返金するとき（O-20）に聞いた口座 | 返し終えるまで | 返し終えたら消す |
 | バックアップ | 持たない（D-36・§9-14） | — |
 
-- 監査の `metadata` と `failed_jobs` に、呼び名・電話・メール・IP を入れない（テストで固める）。
+- 監査の `metadata` と `failed_jobs` に、電話・メール・IP を入れない（テストで固める）。
 - レート制限の鍵を HMAC にはしない（既定のハッシュかは U-78）。
 - **お金の動きは Stripe、注文の中身は DB を正にする**。月 1 回、Stripe の手数料の適格請求書・残高レポートと注文の CSV を手元に落とし、決まった名前で残す。始めの数か月は SQL を手で出し、CSV の画面は M7 で作る。事務処理規程（国税庁の見本）は 2027-02 末までに手順書に置く。
 - DB のほかに 7 年以上残すもの: 店との取り決めの写し（紙か PDF）・店への支払いの明細（システムの外）・Stripe の書類。
@@ -846,10 +845,10 @@ erDiagram
 
 **作り**
 
-- `hirutasu:retention`（`hirutasu:nickname-purge` を替えた・毎日 03:45 JST・§9-6）。段は「呼び名 90 日」と「トークン 200 日」。冪等・500 件ずつ・打ち切りの時刻・`withoutOverlapping(14)`・監査 1 行（件数だけ）・心拍。`--pretend` で件数だけを出し、M6 の前に本番の試験のデータで 1 回流す。
+- `hirutasu:retention`（`hirutasu:nickname-purge` を替えた・毎日 03:45 JST・§9-6）。段は「トークン 200 日」だけ（呼び名の段は D-42 で外した）。冪等・500 件ずつ・打ち切りの時刻・`withoutOverlapping(14)`・監査 1 行（件数だけ）・心拍。`--pretend` で件数だけを出し、M6 の前に本番の試験のデータで 1 回流す。
 - 日数は `config/hirutasu.php` の `retention.*`（env にしない）。下限はテストで固める。
 - `Prunable`／`MassPrunable`／`model:prune` は使わない（Larastan のルールか arch のテストで止める）。中身は `app/Services/Retention/` の条件付きの `UPDATE` で書き、§11-2 の 2 の「scope を外してよい所」に足す。
-- 確かめること: 事業所得か雑所得か・何年残すか（T-7）・電子取引の検索の要件の免除（T-8・U-76）・事業譲渡の後の保存の義務（T-9）・呼び名を消した後の注文の行を残すことの告知（L-17）。
+- 確かめること: 事業所得か雑所得か・何年残すか（T-7）・電子取引の検索の要件の免除（T-8・U-76）・事業譲渡の後の保存の義務（T-9）。L-17（呼び名を消した後の告知）は D-42 で要らない。
 
 ---
 
@@ -868,8 +867,8 @@ erDiagram
 - v4 の「sub だけ」の組は無い（店の行はパスワードを決めたときに作る・§4-2・§11-4）。
 - 店の id を **入力で受けない**。行の id を受ける route は店の文脈で絞って引き、無ければ 404【v4 案・v4:414・v4:572-574・v4:880】。
 - 網羅の検査を `Route::getRoutes()` から作る: 全 route が 3 つの組のどれかに入る／公開の route の数を固定／オーナーの route の入力（FormRequest の規則と route の引数）に `kitchen_id` が 0 件【v4 案・v4:883-913】。
-- 公開の入口は理由を出し分けず一律 404。レート制限はトークンのハッシュをキーに、注文の表を引く前に掛ける【引継・`backend/src/server/bento-guest-access.ts:22-27,47-48`】。
-- 注文者に返すのは本人の注文だけ。呼び名は返さない【引継・BG:9】。
+- 公開の入口は理由を出し分けず一律 404（止めた現場・QR も・D-42）。レート制限はトークンのハッシュをキーに、注文の表を引く前に掛ける【引継・`backend/src/server/bento-guest-access.ts:22-27,47-48`】。
+- 注文者に返すのは本人の注文だけ【引継・BG:9】。
 - POST は全部 CSRF を見る。外すのは `/stripe/webhook` だけ。
 - クッキーの名前は `__Host-hirutasu_session`、`SESSION_DOMAIN` は空（§9-12）【方針 D-27】。
 - QR と長く使うリンクに署名付き URL を使わず、トークンのハッシュで引く（§9-11）【方針 D-27】。
@@ -952,7 +951,7 @@ sequenceDiagram
   participant A as 昼タス
   participant DB as MySQL
   participant S as Stripe
-  G->>A: 注文（品目・数・呼び名）
+  G->>A: 注文（品目・数）
   A->>DB: tx1: お弁当の日の行をロック → 受付中かを確かめて PENDING（期限＝今＋10 分）
   A->>S: tx の外: 決済画面を作る（expires_at＝期限＋21 分・Stripe の最短 30 分＋余裕 1 分・冪等キー）
   A->>DB: tx2: 決済画面の ID を記録（作れなければ EXPIRED にする）
@@ -1007,7 +1006,7 @@ sequenceDiagram
 
 | 送るもの | 宛先 | 中身 | 出典・しるし |
 |---|---|---|---|
-| 発注の知らせ | 店の `notifyEmail`（CC あり） | 締めの後。件名と本文は `composeOrderEmail` の QR の節を写す（受取番号順・`No.<番号> 品目×数` の 1 件 1 行）。番号が店をまたいで重なるなら店名を並べる（Q-06）。呼び名は載せない【決定 D-25・Q-18】。差出人は運営 | 【引継】`backend/src/apps/bento/order-email.ts:84-92,110-162`・`backend/src/server/bento-guest-order-email.ts:60-68` |
+| 発注の知らせ | 店の `notifyEmail`（CC あり） | 締めの後。件名と本文は `composeOrderEmail` の QR の節を写す（受取番号順・`No.<番号> 品目×数` の 1 件 1 行）。番号が店をまたいで重なるなら店名を並べる（Q-06）【決定 D-25・Q-18】。差出人は運営 | 【引継】`backend/src/apps/bento/order-email.ts:84-92,110-162`・`backend/src/server/bento-guest-order-email.ts:60-68` |
 | 登録の知らせ | 運営者（`OPERATOR_NOTIFY_EMAIL`） | 店の名前・日時・id だけ | 【決定 D-09】・v4:942 |
 | 登録・再設定 | kitchen のオーナー | こちらのページのリンク（§11-4） | 【v4 案】v4:736-740 |
 | もう登録がある | 同上 | 「`/kitchen/login` から入る。パスワードを決めていない・忘れたときは `/kitchen/forgot`」 | 【v4 案】v4:735・v4:747 |
@@ -1036,6 +1035,7 @@ sequenceDiagram
 | 見本 | 場所 | 中身 |
 |---|---|---|
 | 弁当屋の画面（正） | 見本 `ref/kitchen-mockup/hirutasu-vendor.html`（1,833 行）・`shared.css`（167 行）・`head.html`・`icons.html`・`photos.css`・`page-*.html`・`g-*.html`・`sys.html` | kitchen の画面の **見た目と部品の正**（§0）。項目・状態・操作は本文が正。組: 決まり・明日の数（受付中・確定・作ります）・今日の数・今日の届け・届け先（詳細・詰める数）・メニュー（一覧・弁当を直す・日替わり・空のとき）・お店（お店の情報・お昼の配達・お店の準備・そろえるもの・いまのお店・止められている・運営の連絡先）・入口（ログイン・弁当屋の登録・メールを送りました・登録を続ける・パスワードを決める・はじめの情報） |
+| 注文者の画面 | 見本 `ref/guest-mockup/index.html`・`guest.css`・`README.md`（`board.css` は台紙） | G-01〜G-03・表記・プライバシー・一律 404。部品は kitchen の `shared.css` から取る。決めた点は §13-2（D-42） |
 | 見た目の方向 3 案と「表の設計」 | `ref/vendor-screens.html` | 厨房の伝票・**木曽の山の店**・すっきり帳場。表は kitchen の側だけ §10 に使った |
 | 昼タス 弁当屋の画面（参考） | https://claude.ai/artifact/MGBnmRSZqGnD9D3S2sRTKw | 2026-11-27 更新。正は手元 |
 | 昼タスの弁当屋の画面（参考） | https://claude.ai/artifact/2Y3ghCwgtnwEUN97yH5cLT | 同上 |
@@ -1062,12 +1062,21 @@ sequenceDiagram
 
 | 画面 | パス | 中身 |
 |---|---|---|
-| G-01 メニュー・注文 | `/g/<QR トークン>` | 現場名・店名・受付中のお弁当の日・受付終了と取消の期限・品目（写真・売値）（G-1）・数量・呼び名・申込みの内容・承諾の文（G-2）・決済へ・直近の注文（G-5）・表記とプライバシーへのリンク |
+| G-01 メニュー・注文 | `/g/<QR トークン>` | 現場名・店名・受付中のお弁当の日・受付終了と取消の期限・品目（写真・売値）（G-1）・数量・申込みの内容・承諾の文（G-2）・決済へ・直近の注文（G-5）・表記とプライバシーへのリンク |
 | G-02 完了・受取番号 | `/g/order/<完了画面用トークン>` | 確認中 → 受取番号を大きく（店をまたいで重なるなら店名も・Q-06）・注文の中身・取消への入口・承諾の通知・領収書・受け付けられなかったときの文・試験と取消の出し分け・印刷用（G-4）・期限切れ（EXPIRED）は「時間切れです」とメニューへ戻るボタン【おすすめ（未決）】 |
 | G-03 取消 | G-02 の中 | 確かめてから取消・全額返金（G-6） |
 | 特商法の表記 | `/g/legal` | `sellers` と文の版から出す（G-7） |
 | プライバシー | `/g/privacy` | 32 条の公表事項・Stripe がメールとカードを受けること・外国の会社・保持の期間・事業の承継（G-7） |
 
+- 見本（§13-1）で決めた 8 点（D-42）:
+  1. 止めた現場も、止めた QR と同じ一律 404（§11-1）。直近の注文は完了画面のリンクから開ける。
+  2. 試験中の帯は黒の地に白い字。
+  3. 受取番号は 64px。
+  4. 支払い済みの画面にメニューへ戻る入口を置く。
+  5. 取消済みの注文では領収書を消し、返金の文を出す。
+  6. 領収書には注文の番号を置き、宛名は置かない。
+  7. お弁当の日のリンクは 3 列 2 段。
+  8. 一律 404 の画面に表記とプライバシーへのリンクを置く。
 - Atlas の G-01〜G-03 の灰色の字（`var(--muted)`）4 か所（`GuestMenu.tsx` 2・`GuestOrder.tsx` 1・`GuestLegalNotice.tsx` 1）は濃い字に直す。
 
 **kitchen のオーナー**（見本の組に合わせる）
@@ -1181,12 +1190,12 @@ TypeScript は写せない（D-19）。引き継ぐのは **決まり・境界�
 | 元（Atlas のパス） | 行数（テスト） | 直す所 |
 |---|---|---|
 | `backend/src/server/bento-guest-capacity.ts` | 325（実 DB 11 本） | ロックの的は MySQL の形（§12-1）。写す: 作成（GCS:164-230・上限と advisory lock を抜く）・PAID と受取番号（GCS:245-325・GCS:313-314）。写さない: 上限・押さえ枠（`holdsCapacity`・:59-80・:220）と試験（D-37）。試験の本数は合わない |
-| `backend/src/apps/bento/guest-capacity.ts` | 158（22 本） | Domain に。写す: 決済画面の期限 10 分（Atlas 35 分・GC:31-35・D-40）・受付終了 `checkGuestOrderingOpen` 15 分前（Atlas 40 分前・GC:36-40・D-40）・呼び名 20 文字（GC:24）・保持 90 日（GC:26）・加算額の上限 10,000 円（GC:28）・`nextReceiptNo` の max+1（GC:156-158）。写さない: 1 日・1 回の上限・押さえ枠（GC:10-22・GC:30）と試験（D-37）。試験の本数は合わない |
+| `backend/src/apps/bento/guest-capacity.ts` | 158（22 本） | Domain に。写す: 決済画面の期限 10 分（Atlas 35 分・GC:31-35・D-40）・受付終了 `checkGuestOrderingOpen` 15 分前（Atlas 40 分前・GC:36-40・D-40）・加算額の上限 10,000 円（GC:28）・`nextReceiptNo` の max+1（GC:156-158）。写さない: 1 日・1 回の上限・押さえ枠（GC:10-22・GC:30）と試験（D-37）・呼び名 20 文字と保持 90 日（GC:24・GC:26・D-42）。試験の本数は合わない |
 | `backend/src/server/bento-guest-payment.ts` | 417（実 DB 16 本） | テナントの照合・entitlement を外す。監査は新しい表。遷移を表で持つ（§5-3） |
 | `backend/src/apps/bento/stripe-webhook.ts`・`stripe-gateway.ts`・`payment-gateway.ts` | 121（11 本）・141（7 本）・62 | `stripe/stripe-php` で。返すコード（503・400・200・500）・7 つのイベント・冪等キー・打ち切り 10 秒と再試行 1 回・`metadata.tenantId` → app の印 |
 | `backend/src/server/bento-guest-sweep.ts` | 298（実 DB 15 本） | `tenantId` を落とす。決済画面を閉じてから状態を見る順は保つ。`GUEST_EXPIRE_GRACE_MINUTES`（Atlas 10 分・:51）は 0（D-40）。試験の時刻も直す |
 | `backend/src/server/routers/bento-guest.ts` | 534（実 DB 19 本） | Controller と Services に分ける。お弁当の日は `{ id, kitchenId: QR の kitchenId }` で引き、無ければ一律 404（Atlas は `{ id, tenantId }`・:319）。特商法は `sellers` |
-| `backend/src/server/bento-guest-nickname-purge.ts` | 127 | テナントのループを外し、1 本の更新に。`hirutasu:retention` の呼び名の段（§10-5） |
+| `backend/src/server/bento-guest-nickname-purge.ts` | 127 | 写さない（呼び名を持たない・D-42） |
 | `backend/src/apps/bento/cycle.ts`・`types.ts` | 121（33 本）・28 | `serviceDateFloorJst`・`pastServiceDayNoonJst`（CS:268-279）を Domain の JST の日付へ |
 | `backend/src/apps/bento/shop-progress.ts` | 105（4 本） | 訂正（`isCheckStale`）は Q-19 次第 |
 | `backend/src/apps/bento/daily-menu.ts`・`guest-menu.ts`・`pricing.ts`・`guest-checkout-text.ts` | 104・101（3 本）・50・45（2 本） | `pricing.ts` は未読（§19 U-24）。文言は新しい画面に |
@@ -1357,7 +1366,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | Q-15 | 手数料・広告の取り方 | 【決定 D-25】今回は作らない（明細に店の価格と売値を分けて残す） | 決まった |
 | Q-16 | 加算額の税区分・インボイスを誰が出すか | 【方針 D-28】作業員に見せるのは品目ごとの税込の売値 1 つだけ（加算額・配達料・手数料を分けない）。だから全体が飲食料品の譲渡で 8%、飲食料品でない品目は 10%。率は区分 × お弁当の日で決め、明細に写す（§6-5）。領収書は完了画面（G-4）。インボイスを出すのは売り手の運営 1 人。登録するかはユーザーと税理士が決め、登録しない形で M6 まで作る。登録したら `sellers` に登録番号の版を足し、領収書に登録番号と消費税額の 2 行を出し、`order_tax_totals` などの表を足す。専門家: T-1（最初）・T-2・T-3（M6 の前・目安は 2 週間前）・T-4〜T-6（販売の後） | 方針で進める（M6 の前に専門家に確かめる） |
 | Q-17 | 特商法の表記とプライバシーの告知の文・資金決済法での扱い | 【方針 D-29】`/g/legal`（G-7）の販売業者と運営統括責任者は戸籍上の氏名（屋号「昼タス」）。M5 の間は氏名・住所・電話を出さない（D-32・§9-10）。住所と電話は「出す」か「請求で開示」かを選べる。送料は「商品の価格に含みます」。前払いの承諾の通知（13 条）は完了画面に出し、住所と電話を必ず出す（バーチャルオフィスと 050 の番号をすすめる。自宅を出すかはユーザーが決める）。電子の通知への承諾は G-2 で取る。トークンは 200 日。返金は注文の全額だけ。プライバシーには Stripe がメールを集めることを書き、Resend は DPA を根拠にする。資金決済法は形 A で受ける（店への支払いは仕入れの代金・D-27）。L-5 で足りなければ受付を「次のお弁当の日」に絞る。専門家: L-1・L-3・L-5・L-14・H-2（M6 の前）・L-4・L-6・L-7（販売の後） | 方針で進める（M6 の前に専門家に確かめる） |
-| Q-18 | 発注メールを残すか・呼び名を載せるか（TS:99・AB:617） | 【決定 D-25】残す（受取番号・品目・数）。呼び名はメールにも店の画面にも出さない（H-09） | 決まった |
+| Q-18 | 発注メールを残すか・呼び名を載せるか（TS:99・AB:617） | 【決定 D-25】残す（受取番号・品目・数）。呼び名は持たない（D-42） | 決まった |
 | Q-19 | 訂正発注を作るか | 【決定 D-25】作らない（受付終了が締切より前なので、締めの後に数が変わらない）。会社の注文を足すときに考える | 決まった |
 | Q-20 | 止めたときの注文の扱い。止め方は 4 つ: 店を止める（SUSPENDED）・店が公開を外す（K-16）・現場を止める（O-1b）・QR を止める | 【決定 D-25】どれも QR のメニューと新しい注文を止める（公開の入口だけで見る）。決済中の支払いは店が SUSPENDED のときだけ返金し、ほかの止め方では返金しない（Webhook は既に PAID かを先に見る・§14-1）。払い済みは締めて届け、届けないなら一括返金（P-8・O-10・O-19） | 決まった |
 | Q-21 | 「お店を始める」の最低限の項目 | 【決定 D-25】店名・発注の知らせの宛先・電話・品目 1 つ以上（v4:961・D-38） | 決まった |
@@ -1380,7 +1389,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | Q-38 | Atlas から弁当を消す時期 | 【決定 D-25】トライアルが動いた後 | 決まった |
 | Q-39 | 店の登録の知らせの宛先を分けるか | 【決定 D-25】分ける（`OPERATOR_NOTIFY_EMAIL`・§9-12） | 決まった |
 | Q-40 | 監視 | 【決定 D-25】`/health`（心拍が古ければ 503）を外形監視が 5 分ごとに見る（§9-6） | 決まった |
-| Q-41 | 注文・決済の記録の保持期間 | 【方針 D-30】注文・明細・お弁当の日・発注・届けた記録・監査は、年 Y のお弁当の日の分を Y+8 年の 4 月 1 日まで残す（最初の期限は 2034-04-01・当面は消さない）。呼び名は 90 日、完了画面のトークンは 200 日で消し、IP は持たない。お金の動きは Stripe、注文の中身は DB を正にし、月に 1 回書き出す（§10-5）。答えで変わるのは手元の写しの年数と手順書だけ。専門家: T-7〜T-9・L-17（販売の後） | 方針で進める（専門家には販売の後に確かめる） |
+| Q-41 | 注文・決済の記録の保持期間 | 【方針 D-30】注文・明細・お弁当の日・発注・届けた記録・監査は、年 Y のお弁当の日の分を Y+8 年の 4 月 1 日まで残す（最初の期限は 2034-04-01・当面は消さない）。完了画面のトークンは 200 日で消し、IP は持たない。お金の動きは Stripe、注文の中身は DB を正にし、月に 1 回書き出す（§10-5）。答えで変わるのは手元の写しの年数と手順書だけ。専門家: T-7〜T-9（販売の後・L-17 は D-42 で要らない） | 方針で進める（専門家には販売の後に確かめる） |
 | Q-42 | 配達エリアの粒度（K-8・M-2） | 【決定 D-38】配達エリアを持たない（D-25 の案は外した） | 決まった |
 | Q-43 | 品目ごとの「出す／休み」（M-5） | 【決定 D-25】作る。`menu_items` に休みの印を足し、休みの品目は QR に出さない（K-6 とは別） | 決まった |
 | Q-44 | 「お店を始める」を取り消せるか（M-6） | 【決定 D-25】状態は戻さず、「取り消す」は公開を外す（K-16） | 決まった |
