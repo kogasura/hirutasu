@@ -100,3 +100,15 @@ it('措置の文は ⓘ に入れず、本文の地の字（.g-doc の段落と�
 
     expect($items)->toBe(PRIVACY_MEASURES_SAFETY);
 });
+
+it('ビューの頭のコメントに、措置の文が M6 の前に専門家の答えで直す仮の文だと書いてある', function (): void {
+    $source = (string) file_get_contents(resource_path('views/g/privacy.blade.php'));
+
+    expect(preg_match('/\A\{\{--(.*?)--\}\}/s', $source, $m))->toBe(1);
+
+    $head = $m[1];
+    expect($head)->toContain('仮')
+        ->and($head)->toContain('M6 の前に専門家の答えで直す')
+        ->and($head)->toContain('安全管理の措置')
+        ->and($head)->toContain('外国の会社');
+});
