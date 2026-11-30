@@ -239,10 +239,13 @@ it('site_qrs は無い現場・無い店を指せず、QR のある現場と店�
 /*
 | ここから下は DDL を流す。DDL がトランザクションを確定させると、RefreshDatabase は次のテストの前に migrate:fresh を流し直す。
 | finally の up は、同じテストの中で後の検査を続けるための物。
+| orders が site_qrs(site_id, kitchen_id) と sellers を指すので、先に注文の表を外し、最後に戻す。
 */
 
 it('3 本の migration は 2 回流しても落ちない', function (array $files): void {
     try {
+        SchemaAssertions::dropOrderTables();
+
         foreach (array_reverse($files, true) as $file => $table) {
             SchemaAssertions::loadMigration($file)->down();
             expect(Schema::hasTable($table))->toBeFalse();
@@ -262,6 +265,7 @@ it('3 本の migration は 2 回流しても落ちない', function (array $file
         foreach (array_keys($files) as $file) {
             SchemaAssertions::loadMigration($file)->up();
         }
+        SchemaAssertions::restoreOrderTables();
     }
 })->with('ops migrations');
 
@@ -269,6 +273,8 @@ it('migration は、途中で落ちて索引・外部キー・CHECK が無い表
     $before = array_map(SchemaAssertions::snapshot(...), $files);
 
     try {
+        SchemaAssertions::dropOrderTables();
+
         foreach (['sites', 'sellers'] as $table) {
             foreach (SchemaAssertions::checkConstraints($table) as $check) {
                 DB::statement('ALTER TABLE '.$table.' DROP CONSTRAINT '.$check);
@@ -301,5 +307,6 @@ it('migration は、途中で落ちて索引・外部キー・CHECK が無い表
         foreach (array_keys($files) as $file) {
             SchemaAssertions::loadMigration($file)->up();
         }
+        SchemaAssertions::restoreOrderTables();
     }
 })->with('ops migrations');

@@ -310,10 +310,13 @@ it('menu_items・kitchen_closures は無い店を指せず、休業日のある�
 /*
 | ここから下は DDL を流す。DDL がトランザクションを確定させると、RefreshDatabase は次のテストの前に migrate:fresh を流し直す。
 | finally の up は、同じテストの中で後の検査を続けるための物。
+| order_lines が menu_items を指すので、表を消す試験は先に注文の表を外し、最後に戻す。
 */
 
 it('4 本の migration は 2 回流しても落ちない', function (array $files): void {
     try {
+        SchemaAssertions::dropOrderTables();
+
         foreach (array_reverse($files, true) as $file => $table) {
             SchemaAssertions::loadMigration($file)->down();
             expect(Schema::hasTable($table))->toBeFalse();
@@ -333,6 +336,7 @@ it('4 本の migration は 2 回流しても落ちない', function (array $file
         foreach (array_keys($files) as $file) {
             SchemaAssertions::loadMigration($file)->up();
         }
+        SchemaAssertions::restoreOrderTables();
     }
 })->with('menu migrations');
 

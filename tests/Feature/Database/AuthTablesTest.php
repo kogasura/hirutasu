@@ -379,6 +379,9 @@ it('6 本の migration は 2 回流しても落ちない', function (array $file
     ]);
 
     try {
+        // 注文の表は service_days・menu_items・site_qrs を指すので、いちばん先に外して、いちばん後に戻す
+        SchemaAssertions::dropOrderTables();
+
         foreach ($dependents as $dependent) {
             $dependent->down();
         }
@@ -406,6 +409,7 @@ it('6 本の migration は 2 回流しても落ちない', function (array $file
         foreach (array_reverse($dependents) as $dependent) {
             $dependent->up();
         }
+        SchemaAssertions::restoreOrderTables();
     }
 })->with('auth migrations');
 
