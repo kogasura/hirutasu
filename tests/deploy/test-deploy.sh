@@ -11,6 +11,7 @@
 # 偽物の php（サーバーの artisan の代わり・DEPLOY_PHP に渡す）は、artisan list --raw に FAKE_ARTISAN_LIST を出し
 # （FAKE_LIST_RC を渡すと、その終了コードで落ちる）、artisan hirutasu:deploy-idle に FAKE_IDLE_RCS の終了コードを
 # 呼ばれた順に返す（空白で区切る・使い切ったら最後の値を返し続ける）。
+# FAKE_PHP_BROKEN=1 なら、上書き（rsync）を打つ前の php は全部 255 で落ちる（前の回の写しかけで artisan が動かない形）。
 #
 # 実行: bash tests/deploy/test-deploy.sh
 
@@ -79,6 +80,10 @@ EOF
 
 cat >"$FAKE/php" <<'EOF'
 #!/usr/bin/env bash
+if [ "${FAKE_PHP_BROKEN:-0}" = 1 ] && ! grep -qF "rsync -a" "$SSH_LOG"; then
+    echo "PHP Fatal error: 写しかけの vendor" >&2
+    exit 255
+fi
 case "$*" in
     "artisan list --raw")
         [ "${FAKE_LIST_RC:-0}" -eq 0 ] || exit "$FAKE_LIST_RC"
@@ -134,7 +139,7 @@ set_env() {
     export DEPLOY_APP_DIR=/home/u/web/hirutasu
     export DEPLOY_PHP=/usr/local/php/8.5/bin/php
     export APP_URL=https://hirutasu.example.test
-    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_FAIL_ONCE FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_ARTISAN_LIST FAKE_LIST_RC FAKE_IDLE_RCS FAKE_CURL_BODY FAKE_CURL_CODE
+    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_FAIL_ONCE FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_ARTISAN_LIST FAKE_LIST_RC FAKE_IDLE_RCS FAKE_PHP_BROKEN FAKE_CURL_BODY FAKE_CURL_CODE
 }
 
 # run_deploy <引数…>: 出力を $OUT、終了コードを $RC に入れる。ssh の記録は毎回空にする
@@ -473,17 +478,68 @@ set_env
 export FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="artisan down"
 run_deploy "$ART"
 if [ "$RC" -ne 0 ] && grep -qF "rsync -a" "$SSH_LOG" && ! did_up && ! grep -qF "artisan migrate" "$SSH_LOG"; then ok; else ng "上書きの後の down が落ちたのに先へ進んだ・up した（rc=$RC）" "$(cat "$SSH_LOG")"; fi
-# 印があって queue:restart が落ちても、待ちは確かめる（確かめられなければ上書きしない）
+# 印がある回の待ち。待ちの ssh だけ、偽物の php で手元の bash で流す
+# marker_wait <説明> <期待: fallback / busy / stop> [理由の文]
+marker_wait() {
+    local what="$1" want="$2" why="${3:-}"
+    mkdir -p "$TMP/srv/app"
+    export DEPLOY_APP_DIR="$TMP/srv/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_DEPLOYING=1
+    export FAKE_SSH_EXEC="${FAKE_SSH_EXEC:-artisan list --raw|artisan hirutasu:deploy-idle}"
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    run_deploy "$ART"
+    local log
+    log="$(cat "$SSH_LOG")"
+    case "$want" in
+        fallback)
+            # 120 秒待ってから上書きへ進み、最後まで通して up し、印を消す
+            local n_list n_rsync
+            n_list="$(grep -nF "artisan list --raw" <<<"$log" | head -n 1 | cut -d: -f1)"
+            n_rsync="$(grep -nF "rsync -a" <<<"$log" | head -n 1 | cut -d: -f1)"
+            if [ "$RC" -eq 0 ] && [ -n "$n_list" ] && [ -n "$n_rsync" ] && [ "$n_list" -lt "$n_rsync" ] && grep -qxF 120 "$SLEEP_LOG" \
+                && did_up && grep -qF "rm -f '$TMP/srv/app/storage/framework/deploying'" <<<"$log" && grep -qF "$why" <<<"$OUT" && grep -qF "前の回は上書きの前に待ちを済ませています" <<<"$OUT"; then ok; else ng "$what: 120 秒待って上書きまで届いていない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+            ;;
+        busy)
+            if [ "$RC" -ne 0 ] && ! grep -qF "rsync" <<<"$log" && ! did_up && grep -qF "180 秒待っても" <<<"$OUT" && ! grep -qxF 120 "$SLEEP_LOG"; then ok; else ng "$what: 動いているのに上書きした（rc=$RC）" "$OUT"; fi
+            ;;
+        stop)
+            if [ "$RC" -ne 0 ] && ! grep -qF "rsync" <<<"$log" && ! did_up && ! grep -qxF 120 "$SLEEP_LOG" && grep -qF "$why" <<<"$OUT"; then ok; else ng "$what: 確かめられないのに上書きした（rc=$RC）" "$OUT"; fi
+            ;;
+    esac
+}
+# 印があって queue:restart が落ちても、待ちは確かめる（動いている間は上書きしない）
 set_env
-mkdir -p "$TMP/srv/app"
-export DEPLOY_APP_DIR="$TMP/srv/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_DEPLOYING=1 FAKE_SSH_FAIL="artisan queue:restart"
-export FAKE_SSH_EXEC="artisan list --raw|artisan hirutasu:deploy-idle" FAKE_IDLE_RCS=2
-run_deploy "$ART"
-if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! did_up && grep -qF "動いているタスクを確かめられない" <<<"$OUT"; then ok; else ng "印があって queue:restart が落ちたとき、待ちを確かめずに上書きした（rc=$RC）" "$OUT"; fi
-# 印があって artisan list が落ちても、120 秒の待ちに倒さずに止める
-export FAKE_IDLE_RCS=0 FAKE_LIST_RC=1
-run_deploy "$ART"
-if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! did_up && ! grep -qxF 120 "$SLEEP_LOG"; then ok; else ng "印があって artisan list が落ちたとき、上書きした（rc=$RC）" "$OUT"; fi
+export FAKE_SSH_FAIL="artisan queue:restart" FAKE_IDLE_RCS=1
+marker_wait "印あり・queue:restart が落ちて、タスクが動き続ける" busy
+# 印があって artisan list が落ちた（artisan が動かない）ときは、中止せずに 120 秒待って上書きへ進む
+set_env
+export FAKE_LIST_RC=1
+marker_wait "印あり・artisan list が落ちる" fallback "今の版の artisan が動きません"
+if [ "$(idle_runs)" -eq 0 ]; then ok; else ng "印あり・artisan list が落ちたのに hirutasu:deploy-idle を呼んだ（$(idle_runs) 回）"; fi
+# 印があって、上書きの前の artisan が全部落ちる（前の回の rsync が途中で止まり、vendor が混ざった形）。
+# down・config:cache・queue:restart は警告だけ、待ちは 120 秒、上書きの後に down し直して最後まで通す
+set_env
+export FAKE_PHP_BROKEN=1 FAKE_SSH_EXEC="' artisan "
+marker_wait "印あり・上書きの前の artisan が全部落ちる" fallback "今の版の artisan が動きません"
+log="$(cat "$SSH_LOG")"
+n_rsync="$(grep -nF "rsync -a" <<<"$log" | head -n 1 | cut -d: -f1)"
+n_down2="$(grep -nE "artisan down$" <<<"$log" | sed -n 2p | cut -d: -f1)"
+if [ -n "$n_down2" ] && [ -n "$n_rsync" ] && [ "$n_down2" -gt "$n_rsync" ] && [ "$(grep -cF "警告だけにして上書きへ進みます" <<<"$OUT")" -eq 3 ]; then ok; else ng "印あり・artisan が全部落ちるとき、警告だけにして上書きの後に down し直していない" "$OUT"; fi
+# 印があって hirutasu:deploy-idle が 2（ロックの表が無い・DB に繋がらない）なら、120 秒待って上書きへ進む
+set_env
+export FAKE_SSH_FAIL="artisan queue:restart" FAKE_IDLE_RCS=2
+marker_wait "印あり・hirutasu:deploy-idle が 2" fallback "hirutasu:deploy-idle が 2 を返した"
+# 待ちの途中で 2 になっても同じ
+set_env
+export FAKE_IDLE_RCS="1 1 2"
+marker_wait "印あり・待ちの途中で hirutasu:deploy-idle が 2" fallback "hirutasu:deploy-idle が 2 を返した"
+if [ "$(idle_runs)" -eq 3 ] && [ "$(interval_sleeps)" -eq 2 ]; then ok; else ng "印あり・待ちの途中の 2 の前に 5 秒ずつ待っていない（呼んだ回数 $(idle_runs)・寝た回数 $(interval_sleeps)）"; fi
+# 印があっても、SSH が通らない（255）・hirutasu:deploy-idle が落ちたときは中止する
+set_env
+export FAKE_SSH_FAIL="artisan list --raw" FAKE_SSH_RC=255
+marker_wait "印あり・artisan list の SSH が通らない" stop "あるかを確かめられませんでした（終了コード 255）"
+set_env
+export FAKE_IDLE_RCS=255
+marker_wait "印あり・hirutasu:deploy-idle が落ちる" stop "待ちの確かめが落ちました"
 # 印が無い回は、down が落ちたら今まで通り上書きせずに止める
 fail_at "artisan down"
 if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! grep -qF "queue:restart" "$SSH_LOG"; then ok; else ng "印が無いのに down が落ちて先へ進んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi

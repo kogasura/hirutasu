@@ -33,7 +33,11 @@
 # （初めて置く途中で止まると down のファイルが無いので、down の有無だけでは分からない）。
 # 印がある回は、上書きより前の artisan（down・config:cache・queue:restart）が落ちても警告だけにして進む
 # （前の回の写しかけや当たりかけの DB では artisan が動かないことがあり、上書きしないと直らないため）。
-# 待ちは印があっても確かめる（確かめられなければ止める）。down が落ちたときは、上書きの後に down し直す。
+# 待ちは印があっても確かめる。ただし印がある回で、今の版の artisan が動かない（artisan list が落ちた）か、
+# hirutasu:deploy-idle が 2（ロックの表が使えない）を返したときは、決まった秒数だけ待って上書きへ進む
+# （前の回が上書きの前に待ちを済ませており、壊れた木やロックの表の使えない DB では新しいタスクが始まれないため。
+# 止めると CD を出し直しても上書きに届かず、直る道が無くなる）。SSH が通らないときは止める。
+# down が落ちたときは、上書きの後に down し直す。
 # 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
 # 初回の守りを通す（写しかけを知らない物と見ないため）。
 # どこで落ちても、一時フォルダは消す。
@@ -313,26 +317,51 @@ soft_artisan() {
     exit "$rc"
 }
 
+# 動いているタスクを確かめずに、FALLBACK_WAIT_SECONDS だけ待つ。引数は理由の行
+fallback_wait() {
+    local line
+    for line in "$@"; do
+        echo "$line"
+    done
+    if [ "$dry_run" -eq 1 ]; then
+        printf 'sleep> %s\n' "$FALLBACK_WAIT_SECONDS"
+    else
+        sleep "$FALLBACK_WAIT_SECONDS"
+    fi
+}
+
+# 印がある回に、動いているかを確かめられなかったときの理由（後ろの 2 行）
+readonly MARKER_WAIT_WHY1="   前の回は上書きの前に待ちを済ませています。artisan が動かない木やロックの表が使えない DB では、"
+readonly MARKER_WAIT_WHY2="   新しいタスク（withoutOverlapping のロックが要る）も始まれません。"
+
 # 動いているタスクが止まるのを待つ（設計書 §9-4 の 5）。SSH には ps も /proc も無いので、
 # 今の（古い）版の artisan hirutasu:deploy-idle で、スケジューラの重なり止めのロック（DB の cache_locks）を見る。
 # 0 で進む・1 は待つ（WAIT_SECONDS を越えたら中止）・2 とそのほかは確かめられないので中止（上書きしない）。
-# 印がある回も確かめる（落ちても警告だけにしない）。
 # 今の版にコマンドがまだ無いとき（入れた後の最初の 1 回だけ）は、FALLBACK_WAIT_SECONDS だけ待って進む。
-# コマンドがあるかを確かめられないとき（artisan list が落ちた・SSH が通らない）は中止する。
+# コマンドがあるかを確かめられないとき（artisan list が落ちた）は中止する。
+# 印がある回は、artisan list が落ちた（サーバーの中で 3 に変える）ときと、hirutasu:deploy-idle が 2 のときだけ、
+# 中止せずに FALLBACK_WAIT_SECONDS だけ待って進む（前の回の写しかけや当たりかけの DB では、上書きしないと直らないため）。
+# SSH が通らない（255 など）・hirutasu:deploy-idle が落ちたときは、印があっても中止する。
 wait_idle() {
     local rc=0 waited=0
     remote "names=\$(cd '$app' && '$php' artisan list --raw) || exit 3; printf '%s\\n' \"\$names\" | grep -Eq '^hirutasu:deploy-idle([[:space:]]|\$)'" || rc=$?
     case "$rc" in
         0) ;;
         1)
-            echo "?? 今の版に hirutasu:deploy-idle がまだありません（入れた後の最初の 1 回）。動いているかを確かめずに ${FALLBACK_WAIT_SECONDS} 秒待ってから進みます。"
-            echo "   メンテナンスの間は新しいタスクが始まらず、今あるタスクは queue:work の --max-time=50 と 50 秒の打ち切りで 1 分ほどで終わるためです。"
-            if [ "$dry_run" -eq 1 ]; then
-                printf 'sleep> %s\n' "$FALLBACK_WAIT_SECONDS"
-            else
-                sleep "$FALLBACK_WAIT_SECONDS"
-            fi
+            fallback_wait \
+                "?? 今の版に hirutasu:deploy-idle がまだありません（入れた後の最初の 1 回）。動いているかを確かめずに ${FALLBACK_WAIT_SECONDS} 秒待ってから進みます。" \
+                "   メンテナンスの間は新しいタスクが始まらず、今あるタスクは queue:work の --max-time=50 と 50 秒の打ち切りで 1 分ほどで終わるためです。"
             return 0
+            ;;
+        3)
+            if [ "$interrupted" -eq 1 ]; then
+                fallback_wait \
+                    "?? 今の版の artisan が動きません（artisan list が落ちた）。前の回が上書きの途中で止まっている（印がある）ので、動いているかを確かめずに ${FALLBACK_WAIT_SECONDS} 秒待ってから上書きへ進みます。" \
+                    "$MARKER_WAIT_WHY1" "$MARKER_WAIT_WHY2"
+                return 0
+            fi
+            echo "!! 今の版の artisan が動かず（artisan list が落ちた）、hirutasu:deploy-idle があるかを確かめられませんでした。上書きせずに中止します。" >&2
+            exit 1
             ;;
         *)
             echo "!! 今の版に hirutasu:deploy-idle があるかを確かめられませんでした（終了コード $rc）。上書きせずに中止します。" >&2
@@ -346,6 +375,12 @@ wait_idle() {
             0) return 0 ;;
             1) ;;
             2)
+                if [ "$interrupted" -eq 1 ]; then
+                    fallback_wait \
+                        "?? 動いているタスクを確かめられません（hirutasu:deploy-idle が 2 を返した）。前の回が上書きの途中で止まっている（印がある）ので、${FALLBACK_WAIT_SECONDS} 秒待ってから上書きへ進みます。" \
+                        "$MARKER_WAIT_WHY1" "$MARKER_WAIT_WHY2"
+                    return 0
+                fi
                 echo "!! 動いているタスクを確かめられない（hirutasu:deploy-idle が 2 を返した）ので、上書きせずに中止します。" >&2
                 exit 1
                 ;;
