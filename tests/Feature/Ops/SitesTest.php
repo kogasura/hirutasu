@@ -203,6 +203,18 @@ describe('作る', function (): void {
         '加算額が全角の字' => ['markup', '１五０'],
     ]);
 
+    it('申し送りの正しくない UTF-8 は空にせずに断り、行も監査も作らない', function (): void {
+        $this->from('/ops/sites/create')
+            ->post('/ops/sites', sitesInput(['delivery_note' => "\xFF\xFE南の門"]))
+            ->assertRedirect('/ops/sites/create')
+            ->assertSessionHasErrors('delivery_note');
+
+        // 画面に出るのは欄の頭の字
+        expect(session('errors')->first('delivery_note'))->toBe('配達の申し送りに使えない字が入っています')
+            ->and(Site::query()->count())->toBe(0)
+            ->and(sitesAudits())->toBe([]);
+    });
+
     it('現場名の ZWJ（U+200D）は通す', function (): void {
         $this->post('/ops/sites', sitesInput(['name' => "現場\u{1F468}\u{200D}\u{1F527}"]))
             ->assertRedirect()
@@ -327,6 +339,18 @@ describe('直す', function (): void {
             ->assertSessionHasErrors('markup');
 
         expect($site->refresh()->markup)->toBe(100)
+            ->and(sitesAudits())->toBe([]);
+    });
+
+    it('申し送りの正しくない UTF-8 は空にせずに断り、今の申し送りを残す', function (): void {
+        $site = Site::factory()->create(['delivery_note' => '詰所に渡す']);
+
+        $this->from('/ops/sites/'.$site->id.'/edit')
+            ->put('/ops/sites/'.$site->id, sitesInput(['delivery_note' => "\xFF\xFE詰所"]))
+            ->assertRedirect('/ops/sites/'.$site->id.'/edit')
+            ->assertSessionHasErrors(['delivery_note' => '配達の申し送りに使えない字が入っています']);
+
+        expect($site->refresh()->delivery_note)->toBe('詰所に渡す')
             ->and(sitesAudits())->toBe([]);
     });
 });

@@ -377,6 +377,31 @@ describe('写真の枠', function (): void {
             ->and(complianceAudits())->toBe([]);
     });
 
+    it('消した品目の写真は数に入れない（写真を足す側と同じ数え方）。止めた写真は数える', function (): void {
+        $kitchen = Kitchen::factory()->create(['image_quota' => 50]);
+        complianceImages($kitchen, 1);
+        // 運営が止めた写真は、品目を消しても行が残る（Q-25）。消した品目の分は数えない
+        $deleted = MenuItem::factory()->create(['kitchen_id' => $kitchen->id]);
+        MenuItemImage::factory()->forItem($deleted)->create(['disabled_at' => CarbonImmutable::now()]);
+        $deleted->delete();
+        // 止めた写真でも、品目が残っていれば数える
+        $disabled = MenuItem::factory()->create(['kitchen_id' => $kitchen->id]);
+        MenuItemImage::factory()->forItem($disabled)->create(['disabled_at' => CarbonImmutable::now()]);
+
+        $this->get("/ops/kitchens/{$kitchen->id}/compliance")
+            ->assertOk()
+            ->assertSeeInOrder(['使っている写真', '2', '枚']);
+
+        $this->from("/ops/kitchens/{$kitchen->id}/compliance")
+            ->put("/ops/kitchens/{$kitchen->id}/image-quota", ['image_quota' => '1'])
+            ->assertSessionHasErrors(['image_quota' => '写真の枠は、今の写真の数（2 枚）より少なくできません']);
+
+        $this->put("/ops/kitchens/{$kitchen->id}/image-quota", ['image_quota' => '2'])
+            ->assertSessionHasNoErrors();
+
+        expect($kitchen->refresh()->image_quota)->toBe(2);
+    });
+
     it('ほかの店の写真は数に入れない', function (): void {
         $kitchen = Kitchen::factory()->create(['image_quota' => 50]);
         complianceImages($kitchen, 1);

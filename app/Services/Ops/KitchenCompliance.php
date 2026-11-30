@@ -6,11 +6,9 @@ namespace App\Services\Ops;
 
 use App\Domain\Audit\ActorType;
 use App\Models\Kitchen;
-use App\Models\MenuItemImage;
 use App\Models\Operator;
-use App\Models\Scopes\KitchenScope;
 use App\Services\Audit\AuditLogger;
-use App\Support\Database\UnscopedAccess;
+use App\Support\Kitchen\MenuPhotoCount;
 use App\Support\StateWrites;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -18,9 +16,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * 運営者が店の取り決め・営業許可・保険を記録し、写真の枠を変える（設計書 §6-1 O-21・D-39・Q-25）。
  * どれも 1 つの tx で店の行を握って書き、監査を 1 行書く。何も変わらなければ、行も監査も書かない。
- * 写真の数は店の文脈の外で、その店の分だけを数える。
+ * 写真の数は店の文脈の外で、その店の分だけを数える（数え方は MenuPhotoCount の 1 か所・写真を足す側と同じ）。
  */
-#[UnscopedAccess(reason: '運営者は店の文脈の外で、その店の写真の数を数える')]
 final class KitchenCompliance
 {
     public function __construct(private readonly AuditLogger $audit) {}
@@ -104,13 +101,10 @@ final class KitchenCompliance
     }
 
     /**
-     * 店の今の写真の数（画面に出す用）。
+     * 店の今の写真の数（画面に出す用・枠を下げられない下限）。消していない品目の写真だけ。
      */
     public function imageCount(Kitchen $kitchen): int
     {
-        return MenuItemImage::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->where('kitchen_id', $kitchen->id)
-            ->count();
+        return MenuPhotoCount::of($kitchen->id);
     }
 }

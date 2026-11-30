@@ -58,7 +58,7 @@ final class MenuItemRequest extends FormRequest
             'unit_price.numeric' => '値段は 0〜100,000 円の整数で入れてください',
             'unit_price.between' => '値段は 0〜100,000 円の整数で入れてください',
             'tax_category' => '税の区分を選んでください',
-            'sort_order' => '並び順は 0〜9999 の数字で入れてください',
+            'sort_order' => '並び順は 0〜9999 の整数で入れてください',
         ];
     }
 
