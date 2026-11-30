@@ -1006,6 +1006,7 @@ sequenceDiagram
 - 一括返金: 運営者が押す。発注を確定した日だけ。ロックの順は取消と同じ。tx の中で、その日の **PAID の注文だけ** を `CANCELED`・`refundStatus=PENDING` にする。同じ日の CANCELED・`refundStatus=PENDING`・`refundId` なし（依頼し損ねた取消）も依頼し直す（`bento-guest-admin.ts:12-15`）。依頼は注文 1 件を 1 ジョブにしてキューで回す（`stripe-php` は 1 件ずつ待ち、最悪 20.5 秒で 1 回の要求に収まらない・BGA:10-15・BGA:67）。し損ねた分は S-2 の拾い直しが受ける【おすすめ（未決）】。
 - 依頼はジョブ・作業員の取消・S-2 が **同じ 1 つの関数** を使う（冪等キーは上の返金の物・引数も同じ）。結果は `refundStatus <> 'SUCCEEDED'` を条件に書く（`bento-guest-payment.ts:153-156`）。同じ冪等キーの処理中に返る 409 は `FAILED` でなく「依頼し損ね」として拾い直しに任せる。
 - その関数は `RefundRequester`（M3 の計画 A-6）。注文の行を引き直し、頼む前に次の順で見る: `refundStatus=SUCCEEDED` か `refundId` があれば何もしない（Webhook の再送で 2 回来ても依頼は 1 回）→ CANCELED でなければ何もしない → `paymentIntentId` が無ければ頼まずアラート → Stripe の鍵がそろっていなければ頼まない（依頼し損ねとして S-2 に任せる）→ `stripeAccountId` が今のアカウントと違えば頼まずアラート。
+- `RefundRequester` が結果を書く条件は、上の `refundStatus <> 'SUCCEEDED'` より狭く、`refundStatus` が NULL か `PENDING` で、同じ `refundId` と状態がまだ書かれていない行だけ（頼んでいる間に Webhook が書いた `FAILED` を戻さない・依頼が 2 本重なっても監査とアラートは 1 回）。
 - Stripe の「返金済み」の返事（`charge_already_refunded`）は `FAILED` にしない。その後に状態を引き直すか、返金の Webhook に任せるかは未決（今の実装は書き換えずに Webhook に任せる・M3 の計画 PR-9 は「引き直す」）。
 - ジョブ（`RequestRefund`）は店の文脈を持たないので、モデルでなく注文 ID と呼んだ側（actor・監査の行に書く）を運ぶ。
 - 期限切れの片付けは、先に決済画面を閉じてから状態を見る【引継・AB:648・`bento-guest-sweep.ts:160-199`】。

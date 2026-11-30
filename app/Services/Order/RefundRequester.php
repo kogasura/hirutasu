@@ -34,8 +34,9 @@ use Illuminate\Support\Facades\Log;
  * 3. payment_intent_id が無ければ頼まず、アラートを出す。
  * 4. Stripe の鍵がそろっていなければ頼まない（依頼し損ねとして、片付けの拾い直しに任せる）。
  * 5. 注文の stripe_account_id が今のアカウントと違えば頼まず、アラートを出す（D-27）。
- * 6. 頼む。結果は refund_status <> 'SUCCEEDED' を条件に、StateWrites::run の中で書く（先に届いた Webhook の SUCCEEDED を戻さない）。
- *    failed・canceled なら FAILED にしてアラートを出す（自動ではやり直さない・O-20）。
+ * 6. 頼む。結果は、返金の状態がまだ決まっていない（NULL か PENDING）行にだけ、StateWrites::run の中で書く
+ *    （先に届いた Webhook の SUCCEEDED・FAILED を戻さない）。同じ refund_id と状態がもう書いてあれば書かない
+ *    （依頼が 2 本重なっても、監査とアラートは 1 回）。failed・canceled なら FAILED にしてアラートを出す（自動ではやり直さない・O-20）。
  *
  * 頼み損ねても例外を外へ出さない（取消は確定させ、拾い直しに任せる・§12-1）:
  * - 「返金済み」の返事は失敗にしない。状態は書き換えず、返金の Webhook に任せる。
@@ -134,7 +135,8 @@ final class RefundRequester
     }
 
     /**
-     * 頼んだ結果を書く。もう SUCCEEDED なら書かない（影響行数 0）。書いたら監査を 1 行書く。
+     * 頼んだ結果を書く。もう SUCCEEDED か FAILED なら書かない。同じ refund_id と状態がもう書いてあっても書かない
+     * （update は updated_at も書き換えるので、条件で外さないと影響行数が 1 になる）。書いたら監査を 1 行書く。
      *
      * @return bool 書いたら true
      */
@@ -145,7 +147,8 @@ final class RefundRequester
                 ->whereKey($orderId)
                 ->where(fn (Builder $query): Builder => $query
                     ->whereNull('refund_status')
-                    ->orWhere('refund_status', '<>', RefundStatus::Succeeded->value))
+                    ->orWhere('refund_status', RefundStatus::Pending->value))
+                ->whereRaw('NOT (refund_id <=> ? AND refund_status <=> ?)', [$refundId, $status->value])
                 ->update(['refund_id' => $refundId, 'refund_status' => $status->value]));
 
             if ($affected !== 1) {

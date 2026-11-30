@@ -315,6 +315,56 @@ it('頼んでいる間に Webhook が SUCCEEDED を書いていたら、返事�
         ->and(refundAudits($id))->toBe([]);
 });
 
+it('頼んでいる間に Webhook が FAILED を書いていたら、返事の pending で戻さない', function (): void {
+    $id = refundOrder();
+    $this->stripe->willReturn('createRefund', new RefundResult('re_test_1', 'pending'));
+    $order = refundOrderModel($id);
+
+    // RefundRequester が注文を引いた直後（頼む前）に、refund.failed の Webhook が FAILED を書いた形を作る
+    $done = false;
+    DB::listen(function (QueryExecuted $query) use ($id, &$done): void {
+        if (! $done && str_starts_with($query->sql, 'select') && str_contains($query->sql, '`orders`')) {
+            $done = true;
+            DB::table('orders')->where('id', $id)->update(['refund_status' => 'FAILED', 'refund_id' => 're_test_1']);
+        }
+    });
+
+    requester()->request($order, ActorType::Cron);
+
+    $this->stripe->assertCalled('createRefund');
+    expect(refundState($id))->toBe(['status' => 'CANCELED', 'refund_status' => 'FAILED', 'refund_id' => 're_test_1'])
+        ->and(refundAudits($id))->toBe([]);
+    Mail::assertNothingQueued();
+});
+
+it('依頼が 2 本重なって同じ返事（:dataset）が戻っても、監査とアラートは 1 回だけ', function (string $stripeStatus, int $alerts): void {
+    $id = refundOrder();
+    // 同じ冪等キーなので、Stripe は 2 本に同じ返金を返す
+    $this->stripe->willReturn('createRefund', new RefundResult('re_test_same', $stripeStatus));
+    $this->stripe->willReturn('createRefund', new RefundResult('re_test_same', $stripeStatus));
+
+    // 1 本目が注文を引いた直後（頼む前）に、2 本目（Webhook の再送・拾い直しなど）が最後まで走った形を作る
+    $done = false;
+    DB::listen(function (QueryExecuted $query) use ($id, &$done): void {
+        if (! $done && str_starts_with($query->sql, 'select') && str_contains($query->sql, '`orders`')) {
+            $done = true;
+            requester()->requestById($id, ActorType::Webhook);
+        }
+    });
+
+    requester()->requestById($id, ActorType::Cron);
+
+    $this->stripe->assertCalled('createRefund', 2);
+    $audits = refundAudits($id);
+    expect($audits)->toHaveCount(1)
+        ->and($audits[0]->actor_type)->toBe(ActorType::Webhook)
+        ->and(refundState($id)['refund_id'])->toBe('re_test_same');
+    Mail::assertQueuedCount($alerts);
+})->with([
+    'pending' => ['pending', 0],
+    'failed' => ['failed', 1],
+]);
+
 it('RequestRefund のジョブは、店の文脈なしで注文 ID から返金を頼み、積んだ側を監査に書く', function (): void {
     $id = refundOrder(['payment_intent_id' => 'pi_test_job']);
 
