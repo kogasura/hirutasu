@@ -25,6 +25,9 @@ final class OrderRequest extends FormRequest
     /** 1 品目の数（D-37） */
     public const int MAX_QUANTITY = 99;
 
+    /** 承諾の版が今の版でないとき（ほかの承諾の版の誤りも同じ文） */
+    private const string CONSENT_MESSAGE = '内容を確かめて、もう一度「決済へ」を押してください';
+
     public function authorize(): bool
     {
         return true;
@@ -38,10 +41,11 @@ final class OrderRequest extends FormRequest
         return [
             'service_date' => ['required', 'string', 'date_format:Y-m-d'],
             'qty' => ['required', 'array'],
-            'qty.*' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_QUANTITY],
+            // 数字だけ（頭の 0 も許す。欄の初めの 0 に打ち足した '05' を 5 と読む）。値は numeric で比べる
+            'qty.*' => ['nullable', 'regex:/\A[0-9]+\z/', 'numeric', 'min:0', 'max:'.self::MAX_QUANTITY],
             'consent_version' => ['required', 'string', function (string $attribute, mixed $value, Closure $fail): void {
                 if ($value !== config('hirutasu.consent.guest_notice_version')) {
-                    $fail('内容を確かめて、もう一度「決済へ」を押してください');
+                    $fail(self::CONSENT_MESSAGE);
                 }
             }],
         ];
@@ -52,17 +56,16 @@ final class OrderRequest extends FormRequest
      */
     public function messages(): array
     {
+        // 項目だけの鍵は、その項目のどの規則にも当たる。qty は 'qty.*' の文が 'qty' にも当たるので規則ごとに書く
         return [
-            'service_date.required' => 'お弁当の日を選び直してください',
-            'service_date.string' => 'お弁当の日を選び直してください',
-            'service_date.date_format' => 'お弁当の日を選び直してください',
+            'service_date' => 'お弁当の日を選び直してください',
             'qty.required' => 'お弁当の数を入れてください',
             'qty.array' => 'お弁当の数を入れてください',
-            'qty.*.integer' => '1〜'.self::MAX_QUANTITY.' で入れてください',
+            'qty.*.regex' => '1〜'.self::MAX_QUANTITY.' で入れてください',
+            'qty.*.numeric' => '1〜'.self::MAX_QUANTITY.' で入れてください',
             'qty.*.min' => '1〜'.self::MAX_QUANTITY.' で入れてください',
             'qty.*.max' => '1〜'.self::MAX_QUANTITY.' で入れてください',
-            'consent_version.required' => '内容を確かめて、もう一度「決済へ」を押してください',
-            'consent_version.string' => '内容を確かめて、もう一度「決済へ」を押してください',
+            'consent_version' => self::CONSENT_MESSAGE,
         ];
     }
 

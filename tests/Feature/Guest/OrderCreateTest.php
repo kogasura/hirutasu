@@ -22,7 +22,6 @@ use App\Support\Crypto\Tokens;
 use App\Support\Stripe\Exceptions\StripeRequestFailed;
 use App\Support\Stripe\Exceptions\StripeTimedOut;
 use Carbon\CarbonImmutable;
-use Dom\HTMLDocument;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -36,13 +35,19 @@ uses(RefreshDatabase::class);
 | Stripe は FakeStripeGateway に替え、決済画面を作る呼び出しの引数を assert する。
 | 時刻は 2026-12-02（水）10:28（JST）に止める（見本の場面）。受付中の日は 12/3・12/4・12/7・12/8・12/9。
 | ロックの順と、Stripe を呼んでいる間に tx を持たないことは tests/Concurrency/OrderPlacementLockTest.php で見る。
+| 入力の誤りとメニューの画面の「決済へ」は OrderCreateInputTest.php で見る。
 */
 
 /** 見本の場面の今（JST の 2026-12-02 10:28） */
 const ORDER_CREATE_NOW = '2026-12-02 01:28:00';
 
-/** 今の承諾の文の版（config の hirutasu.consent.guest_notice_version） */
-const ORDER_CREATE_CONSENT = '2026-12-trial';
+/**
+ * 今の承諾の文の版（画面が送る値）。
+ */
+function orderCreateConsent(): string
+{
+    return config()->string('hirutasu.consent.guest_notice_version');
+}
 
 /**
  * 掲載中の店・現場・QR・今効く売り手の版を置き、QR のトークンを返す。
@@ -103,7 +108,7 @@ function orderCreateServiceDay(Kitchen $kitchen, string $date, string $cutoffUtc
  */
 function orderCreateData(array $qty, string $date = '2026-12-03', array $extra = []): array
 {
-    return ['service_date' => $date, 'qty' => $qty, 'consent_version' => ORDER_CREATE_CONSENT, ...$extra];
+    return ['service_date' => $date, 'qty' => $qty, 'consent_version' => orderCreateConsent(), ...$extra];
 }
 
 /**
@@ -134,14 +139,6 @@ function orderCreateCounts(Kitchen $kitchen): array
 function orderCreateOnly(): Order
 {
     return Order::query()->withoutGlobalScope(KitchenScope::class)->sole();
-}
-
-/**
- * 応答の HTML を DOM に読む。
- */
-function orderCreateDom(TestResponse $response): HTMLDocument
-{
-    return HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
 }
 
 beforeEach(function (): void {
@@ -185,7 +182,7 @@ describe('作る', function (): void {
             ->and($order->site_address_snapshot)->toBe('福島市杉妻町 2-16')
             ->and($order->seller_id)->toBe($seed['seller']->id)
             ->and($order->stripe_account_id)->toBe('acct_fake_for_tests')
-            ->and($order->notice_consent_version)->toBe(ORDER_CREATE_CONSENT);
+            ->and($order->notice_consent_version)->toBe(orderCreateConsent());
 
         // 明細は品目の並び順。品名・店の価格・売値（＋加算額）・区分・率を写す。数 0 の品目は入れない
         $lines = OrderLine::query()->where('order_id', $order->id)->orderBy('id')->get()
@@ -347,37 +344,28 @@ describe('断る', function (): void {
         '行の締切が早い（10:30 JST）' => ['2026-12-02 01:30:00', 'OPEN', '12/3（木）の受付は 10:15 で終わりました。お金は動いていません'],
     ]);
 
-    it('tx の前に受付中と見た日でも、行を握った後に締めていたら断り、注文を作らない', function (): void {
+    it('tx の前に受付中と見た日でも、行を握った後に受け付けない日になっていたら断り、注文を作らない', function (Closure $change): void {
         $seed = orderCreateSeed();
         $item = orderCreateItem($seed['kitchen']);
-        orderCreateAfterDayRow(function () use ($seed): void {
-            DB::table('service_days')->where('kitchen_id', $seed['kitchen']->id)->update(['status' => 'CLOSED']);
-        });
+        orderCreateAfterDayRow(fn () => $change($seed));
 
         orderCreatePost($seed['token'], orderCreateData([$item->id => '1']))
             ->assertSessionHas('orderRefused', '12/3（木）の注文は受け付けていません。お金は動いていません');
 
         expect(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 1]);
         $this->stripe->assertNothingCalled();
-    });
-
-    it('tx の前に受付中と見た日でも、行を握った後に休業日の行があれば断り、注文を作らない', function (): void {
-        $seed = orderCreateSeed();
-        $item = orderCreateItem($seed['kitchen']);
-        orderCreateAfterDayRow(function () use ($seed): void {
+    })->with([
+        '締めた' => [function (array $seed): void {
+            DB::table('service_days')->where('kitchen_id', $seed['kitchen']->id)->update(['status' => 'CLOSED']);
+        }],
+        '休業日' => [function (array $seed): void {
             DB::table('kitchen_closures')->insert([
                 'kitchen_id' => $seed['kitchen']->id,
                 'date' => '2026-12-03',
                 'created_at' => '2026-12-02 01:28:00.000000',
             ]);
-        });
-
-        orderCreatePost($seed['token'], orderCreateData([$item->id => '1']))
-            ->assertSessionHas('orderRefused', '12/3（木）の注文は受け付けていません。お金は動いていません');
-
-        expect(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 1]);
-        $this->stripe->assertNothingCalled();
-    });
+        }],
+    ]);
 
     it('Stripe の env が欠けていたら「ただいま受け付けていません」で断り、何も作らない（A-10）', function (): void {
         $this->stripe = FakeStripeGateway::install(configured: false);
@@ -500,130 +488,3 @@ function orderCreateAfterDayRow(Closure $change): void
         $change();
     });
 }
-
-describe('入力の誤り', function (): void {
-    it('数の誤り（JS の無い端末で 120）は、メニューへ戻して打った数を残し、その品目の下に出す（見本 m5）', function (): void {
-        $seed = orderCreateSeed();
-        $karaage = orderCreateItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'sort_order' => 0]);
-        $sake = orderCreateItem($seed['kitchen'], ['name' => '焼き鮭弁当', 'sort_order' => 1]);
-
-        // 戻った画面で誤りを見る（ここで session を読むと、テストの中だけ誤りの束を 2 回組み直して空になるので読まない）
-        orderCreatePost($seed['token'], orderCreateData([$karaage->id => '120', $sake->id => '0']))
-            ->assertRedirect('/g/'.$seed['token'].'?date=2026-12-03');
-
-        $dom = orderCreateDom($this->get('/g/'.$seed['token'].'?date=2026-12-03')->assertOk());
-        $input = $dom->querySelector('input[name="qty['.$karaage->id.']"]');
-        $other = $dom->querySelector('input[name="qty['.$sake->id.']"]');
-
-        expect($input?->getAttribute('value'))->toBe('120')
-            ->and($input?->getAttribute('aria-invalid'))->toBe('true')
-            ->and($input?->getAttribute('aria-describedby'))->toBe('g-item-'.$karaage->id.'-err')
-            ->and(trim((string) $dom->getElementById('g-item-'.$karaage->id.'-err')?->textContent))->toBe('＊1〜99 で入れてください')
-            ->and($other?->getAttribute('value'))->toBe('0')
-            ->and($other?->hasAttribute('aria-invalid'))->toBeFalse();
-
-        expect(DB::table('service_days')->count())->toBe(0);
-        $this->stripe->assertNothingCalled();
-    });
-
-    it('形の違う入力は断ってメニューへ戻し、何も作らない', function (Closure $data, string $field, string $message): void {
-        $seed = orderCreateSeed();
-        $items = [orderCreateItem($seed['kitchen'])];
-
-        for ($i = 0; $i < 20; $i++) {
-            $items[] = orderCreateItem($seed['kitchen']);
-        }
-
-        $ids = array_map(fn (MenuItem $item): int => $item->id, $items);
-
-        orderCreatePost($seed['token'], $data($ids))
-            ->assertRedirect('/g/'.$seed['token'].'?date=2026-12-03')
-            ->assertSessionHasErrors([str_replace('{first}', (string) $ids[0], $field) => $message]);
-
-        expect(DB::table('service_days')->count())->toBe(0)
-            ->and(DB::table('orders')->count())->toBe(0);
-        $this->stripe->assertNothingCalled();
-    })->with([
-        'どれも 0' => [fn (array $ids): array => orderCreateData([$ids[0] => '0', $ids[1] => '']), 'qty', 'お弁当の数を入れてください'],
-        '数が無い' => [fn (array $ids): array => ['service_date' => '2026-12-03', 'consent_version' => ORDER_CREATE_CONSENT], 'qty', 'お弁当の数を入れてください'],
-        '21 種類' => [fn (array $ids): array => orderCreateData(array_fill_keys($ids, '1')), 'qty', '1 回に 20 種類までです'],
-        '負の数' => [fn (array $ids): array => orderCreateData([$ids[0] => '-1']), 'qty.{first}', '1〜99 で入れてください'],
-        '数でない字' => [fn (array $ids): array => orderCreateData([$ids[0] => 'abc']), 'qty.{first}', '1〜99 で入れてください'],
-        '小数' => [fn (array $ids): array => orderCreateData([$ids[0] => '1.5']), 'qty.{first}', '1〜99 で入れてください'],
-        '配列' => [fn (array $ids): array => orderCreateData([$ids[0] => ['1']]), 'qty.{first}', '1〜99 で入れてください'],
-        '品目の鍵が数でない' => [fn (array $ids): array => orderCreateData(['x' => '1']), 'qty', 'お弁当を選び直してください'],
-        '日付の形が違う' => [fn (array $ids): array => orderCreateData([$ids[0] => '1'], '2026-12-3'), 'service_date', 'お弁当の日を選び直してください'],
-        '無い日付' => [fn (array $ids): array => orderCreateData([$ids[0] => '1'], '2026-02-30'), 'service_date', 'お弁当の日を選び直してください'],
-        '日付が無い' => [fn (array $ids): array => ['qty' => [$ids[0] => '1'], 'consent_version' => ORDER_CREATE_CONSENT], 'service_date', 'お弁当の日を選び直してください'],
-        '承諾の版が古い' => [fn (array $ids): array => orderCreateData([$ids[0] => '1'], extra: ['consent_version' => '2026-11-old']), 'consent_version', '内容を確かめて、もう一度「決済へ」を押してください'],
-        '承諾の版が無い' => [fn (array $ids): array => ['service_date' => '2026-12-03', 'qty' => [$ids[0] => '1']], 'consent_version', '内容を確かめて、もう一度「決済へ」を押してください'],
-    ]);
-
-    it('1〜99 と 20 種類ちょうどは通る', function (): void {
-        $seed = orderCreateSeed();
-        $qty = [];
-
-        for ($i = 0; $i < 20; $i++) {
-            $qty[orderCreateItem($seed['kitchen'], ['unit_price' => 100])->id] = $i === 0 ? '99' : '1';
-        }
-
-        orderCreatePost($seed['token'], orderCreateData($qty))->assertStatus(303);
-
-        expect(OrderLine::query()->count())->toBe(20)
-            ->and(orderCreateOnly()->amount)->toBe(100 * 99 + 100 * 19);
-    });
-});
-
-describe('メニューの画面', function (): void {
-    it('「決済へ」の form は今の URL へ送り（トークンを書かない）、日付・承諾の版を持ち、数の欄はその form に入る', function (): void {
-        $seed = orderCreateSeed();
-        $item = orderCreateItem($seed['kitchen']);
-
-        $response = $this->get('/g/'.$seed['token'].'?date=2026-12-04')->assertOk();
-        $dom = orderCreateDom($response);
-        $form = $dom->getElementById('g-order');
-
-        expect($form?->getAttribute('method'))->toBe('POST')
-            ->and($form?->getAttribute('action'))->toBe('')
-            ->and($dom->querySelector('#g-order input[name="service_date"]')?->getAttribute('value'))->toBe('2026-12-04')
-            ->and($dom->querySelector('#g-order input[name="consent_version"]')?->getAttribute('value'))->toBe(ORDER_CREATE_CONSENT)
-            ->and($dom->querySelector('#g-order input[name="_token"]'))->not->toBeNull()
-            ->and($dom->querySelector('input[name="qty['.$item->id.']"]')?->getAttribute('form'))->toBe('g-order')
-            ->and(trim((string) $dom->querySelector('#g-order button[type="submit"]')?->textContent))->toContain('決済へ');
-
-        $response->assertDontSee($seed['token'], false);
-    });
-
-    it('断って戻ったメニューは、上に理由を出し、近い受付中の日を選ぶ（見本 m4）。灰色の字が無い', function (): void {
-        $seed = orderCreateSeed();
-        $item = orderCreateItem($seed['kitchen']);
-        $this->travelTo(CarbonImmutable::parse('2026-12-02 02:46:00', 'UTC'));
-
-        $response = orderCreatePost($seed['token'], orderCreateData([$item->id => '1']));
-        $html = (string) $this->get((string) $response->headers->get('Location'))->assertOk()->getContent();
-        $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-        $notice = $dom->querySelector('.notice.notice--alert[role="alert"]');
-
-        expect(trim((string) $notice?->textContent))->toBe('12/3（木）の受付は 11:45 で終わりました。お金は動いていません')
-            ->and($dom->querySelector('#g-order input[name="service_date"]')?->getAttribute('value'))->toBe('2026-12-04')
-            ->and($html)->not->toMatch('/\sstyle\s*=/i');
-
-        // 知らせの部品の字の色は、灰でない色だけ
-        $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('css/app.css')));
-        preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
-        $colors = [];
-
-        foreach ($rules as [, $selector, $body]) {
-            if (preg_match('/\.(notice|notice--alert|error)(?![\w-])/', $selector) === 1 && preg_match_all('/(?<![\w-])color\s*:\s*([^;]+)/', $body, $values) > 0) {
-                $colors = [...$colors, ...array_map(fn (string $value): string => strtolower(trim($value)), $values[1])];
-            }
-        }
-
-        expect($colors)->not->toBe([]);
-
-        foreach ($colors as $color) {
-            // GuestEntryTest と同じ許しの一覧（--text-1〜3 は --gray-900 と同じ字の色）
-            expect($color)->toBeIn(['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'inherit', 'currentcolor']);
-        }
-    });
-});

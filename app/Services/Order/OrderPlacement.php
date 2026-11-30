@@ -74,6 +74,7 @@ final class OrderPlacement
      * 注文を作り、決済画面の URL を返す。
      *
      * @param  SiteQr  $qr  入口（GuestAccess）で開けると決まった QR
+     * @param  Kitchen  $kitchen  その QR の店（入口で引いた行）
      * @param  string  $serviceDate  お弁当の日（JST の 'Y-m-d'・形は OrderRequest が確かめた）
      * @param  array<int, int>  $quantities  品目の id => 数（1〜99・1〜20 種類は OrderRequest が確かめた）
      * @param  string  $consentVersion  出した承諾の文の版
@@ -81,13 +82,13 @@ final class OrderPlacement
      *
      * @throws OrderRefused
      */
-    public function place(SiteQr $qr, string $serviceDate, array $quantities, string $consentVersion, string $cancelUrl): string
+    public function place(SiteQr $qr, Kitchen $kitchen, string $serviceDate, array $quantities, string $consentVersion, string $cancelUrl): string
     {
         if (! $this->stripe->isConfigured()) {
             throw OrderRefused::because(OrderRefused::UNAVAILABLE, $serviceDate);
         }
 
-        $this->prepareServiceDay($qr->kitchen_id, $serviceDate);
+        $this->prepareServiceDay($kitchen, $serviceDate);
 
         $accessToken = Tokens::generate();
         $placed = DB::transaction(fn (): array => $this->createPending($qr, $serviceDate, $quantities, $consentVersion, $accessToken));
@@ -125,12 +126,10 @@ final class OrderPlacement
      *
      * @throws OrderRefused 受付中の日でないとき（行を作らない）
      */
-    private function prepareServiceDay(int $kitchenId, string $serviceDate): void
+    private function prepareServiceDay(Kitchen $kitchen, string $serviceDate): void
     {
         $now = CarbonImmutable::now('UTC');
-        $kitchen = Kitchen::query()->whereKey($kitchenId)->first()
-            ?? throw OrderRefused::because(OrderRefused::GONE, $serviceDate);
-
+        $kitchenId = $kitchen->id;
         $today = JstDate::dateOf($now);
         $until = JstDate::dateOf(JstDate::startOfDay($today)->add(new DateInterval('P'.ServiceCalendar::SEARCH_DAYS.'D')));
         $created = $this->createdDays($kitchenId, $today, $until);
@@ -217,9 +216,14 @@ final class OrderPlacement
         ]);
         StateWrites::run(fn (): bool => $order->save());
 
-        foreach ($lines as $line) {
-            (new OrderLine)->forceFill(['order_id' => $order->id, ...$line])->save();
-        }
+        // 明細は 1 文で入れる（日の行を握る間を短くする）。一括の INSERT は cast を通らないので、区分は値・時刻は自分で詰める
+        $stamp = $now->format('Y-m-d H:i:s.u');
+        OrderLine::query()->insert(array_map(static fn (array $line): array => [
+            'order_id' => $order->id,
+            ...$line,
+            'tax_category' => $line['tax_category']->value,
+            'created_at' => $stamp,
+        ], $lines));
 
         return [
             'order' => $order,

@@ -16,6 +16,7 @@ use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\StripeGateway;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\Events\TransactionCommitted;
@@ -64,11 +65,11 @@ function orderPlacementLockSeed(): array
 }
 
 /**
- * その店の 12/3 のお弁当の日を作り、id を返す。
+ * その店の 12/3 のお弁当の日を作り、id を返す。接続を渡さなければ既定の接続で作る。
  */
-function orderPlacementLockDay(Kitchen $kitchen): int
+function orderPlacementLockDay(Kitchen $kitchen, ?Connection $connection = null): int
 {
-    return DB::table('service_days')->insertGetId([
+    return ($connection ?? DB::connection())->table('service_days')->insertGetId([
         'kitchen_id' => $kitchen->id,
         'service_date' => '2026-12-03',
         'cutoff_at' => '2026-12-02 03:00:00.000000',
@@ -87,7 +88,7 @@ function orderPlacementLockPost(array $seed): TestResponse
     return test()->post('/g/'.$seed['token'], [
         'service_date' => '2026-12-03',
         'qty' => [$seed['item']->id => '2'],
-        'consent_version' => '2026-12-trial',
+        'consent_version' => config()->string('hirutasu.consent.guest_notice_version'),
     ]);
 }
 
@@ -235,18 +236,26 @@ it('日の行が作り済みなら作る文を出さない。2 本目がその�
     $second->beginTransaction();
     expect($second->table('service_days')->where('id', $dayId)->sharedLock()->value('id'))->toBe($dayId);
     $this->withoutExceptionHandling();
+    $sqls = [];
+    DB::listen(function (QueryExecuted $query) use (&$sqls): void {
+        if ($query->connectionName !== SecondConnection::NAME) {
+            $sqls[] = strtolower($query->sql);
+        }
+    });
 
     expect(fn () => orderPlacementLockPost($seed))
         ->toThrow(function (QueryException $e): void {
             expect($e->getMessage())->toContain('1205 Lock wait timeout exceeded')
                 ->and($e->getSql())->toContain('service_days')
-                ->and(strtolower($e->getSql()))->toContain('for update')
-                ->and(strtolower($e->getSql()))->not->toContain('on duplicate key update');
+                ->and(strtolower($e->getSql()))->toContain('for update');
         });
 
     $second->rollBack();
 
-    expect(DB::table('orders')->count())->toBe(0)
+    // 作り済みの日を読んだ後に、作る文（INSERT … ON DUPLICATE KEY UPDATE）を 1 本も出していない
+    expect(array_filter($sqls, fn (string $sql): bool => str_contains($sql, 'service_days')))->not->toBe([])
+        ->and(array_filter($sqls, fn (string $sql): bool => str_contains($sql, 'on duplicate key update')))->toBe([])
+        ->and(DB::table('orders')->count())->toBe(0)
         ->and(DB::table('service_days')->count())->toBe(1);
     $this->stripe->assertNothingCalled();
 });
@@ -280,29 +289,22 @@ it('休業日にする tx が確定する前は、作成は休業日の行の FO
 it('tx の前の見極めの後に、2 本目が同じ日の行を先に作って確定しても、作る文は落ちず、行は 1 つでその行に入れる', function (): void {
     $seed = orderPlacementLockSeed();
     $second = SecondConnection::open();
-    $kitchenId = $seed['kitchen']->id;
     $done = false;
 
     // 受付中の見極めで作り済みの日を読んだ直後（作る文の前）に、2 本目が同じ日の行を作る
-    DB::listen(function (QueryExecuted $query) use ($second, $kitchenId, &$done): void {
+    DB::listen(function (QueryExecuted $query) use ($second, $seed, &$done): void {
         if ($done || $query->connectionName === SecondConnection::NAME
             || ! str_contains($query->sql, 'service_days') || ! str_starts_with(strtolower($query->sql), 'select')) {
             return;
         }
 
         $done = true;
-        $second->table('service_days')->insert([
-            'kitchen_id' => $kitchenId,
-            'service_date' => '2026-12-03',
-            'cutoff_at' => '2026-12-02 03:00:00.000000',
-            'created_at' => '2026-12-01 00:00:00.000000',
-            'updated_at' => '2026-12-01 00:00:00.000000',
-        ]);
+        orderPlacementLockDay($seed['kitchen'], $second);
     });
 
     orderPlacementLockPost($seed)->assertStatus(303);
 
-    $day = DB::table('service_days')->where('kitchen_id', $kitchenId)->sole();
+    $day = DB::table('service_days')->where('kitchen_id', $seed['kitchen']->id)->sole();
 
     expect($done)->toBeTrue()
         ->and(DB::table('orders')->where('service_day_id', $day->id)->count())->toBe(1)

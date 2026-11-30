@@ -37,7 +37,7 @@ final class OrderController extends Controller
         $menu = route('public.guest.menu', ['token' => $token, 'date' => $serviceDate]);
 
         try {
-            $checkoutUrl = $placement->place($entry['qr'], $serviceDate, $request->quantities(), $request->consentVersion(), $menu);
+            $checkoutUrl = $placement->place($entry['qr'], $entry['kitchen'], $serviceDate, $request->quantities(), $request->consentVersion(), $menu);
         } catch (OrderRefused $refused) {
             if ($refused->reason === OrderRefused::GONE) {
                 abort(404);
@@ -56,11 +56,13 @@ final class OrderController extends Controller
     {
         $day = self::dateLabel($refused->serviceDate);
 
+        // 受付終了の時刻を持つのは ENDED だけ（OrderRefused::ended）
+        if ($refused->orderingEndsAt !== null) {
+            return $day.'の受付は '.substr(JstDate::dateTimeOf($refused->orderingEndsAt), 11).' で終わりました。お金は動いていません';
+        }
+
         return match ($refused->reason) {
             OrderRefused::UNAVAILABLE => 'ただいま受け付けていません',
-            OrderRefused::ENDED => $refused->orderingEndsAt !== null
-                ? $day.'の受付は '.substr(JstDate::dateTimeOf($refused->orderingEndsAt), 11).' で終わりました。お金は動いていません'
-                : $day.'の受付は終わりました。お金は動いていません',
             OrderRefused::MENU_CHANGED => '選んだお弁当に、いま頼めない物があります。選び直してください。お金は動いていません',
             OrderRefused::CHECKOUT_FAILED => '決済の画面を開けませんでした。もう一度お試しください。お金は動いていません',
             default => $day.'の注文は受け付けていません。お金は動いていません',
