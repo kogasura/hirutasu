@@ -228,3 +228,29 @@ img.photo { object-fit: cover; }
 .ico { width: 24px; height: 24px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .ico--sm { width: 20px; height: 20px; stroke-width: 2.1; }  /* 24 の枠を 20 に縮めても、見える線を 1.75 にそろえる（1.75 × 24 / 20） */
 .info { display: inline-grid; place-items: center; width: var(--tap); height: var(--tap); margin: -12px; border: 0; background: none; color: var(--text-2); border-radius: 50%; cursor: pointer; }
+
+/* ==== 注文者の画面: 表記・プライバシー・下のリンク（M3 の PR-5・見本 docs/handover/ref/guest-mockup/guest.css）。接頭辞は g- ==== */
+/* 長い文（表記・プライバシー）: 見出し 20px・段落 16px・行間 1.8 */
+.g-doc { display: flex; flex-direction: column; gap: var(--s4); }
+.g-doc h2 { margin: var(--s3) 0 0; font-size: var(--fs-20); font-weight: 700; line-height: 1.5; }
+.g-doc p, .g-doc ul { margin: 0; font-size: var(--fs-16); line-height: 1.8; }
+.g-doc p { word-break: auto-phrase; }  /* 文の折り返しは文節で（notice と同じ） */
+.g-doc ul { padding-left: 1.2em; }
+
+/* 表（項目と値）。項目が長い表（g-table--stack）は、スマホでは項目を上・値を下に積む */
+.g-table { width: 100%; border-collapse: collapse; font-size: var(--fs-16); line-height: 1.5; }
+.g-table th, .g-table td { padding: var(--s2) var(--s1); border-top: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+.g-table th:first-child, .g-table td:first-child { padding-left: 0; }
+.g-table th:last-child, .g-table td:last-child { padding-right: 0; }
+.g-table thead th { border-top: 0; font-size: var(--fs-14); font-weight: 700; }
+.g-table .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.g-table .nw { white-space: nowrap; }
+.g-table--stack tr, .g-table--stack th, .g-table--stack td { display: block; }
+.g-table--stack th { padding: var(--s3) 0 0; font-weight: 700; }
+.g-table--stack td { padding: var(--s1) 0 var(--s3); border-top: 0; }
+.g-table--stack tr:first-child th { border-top: 0; }
+
+/* 下: 表記とプライバシーへのリンク・サービス名。.content の中の最後に置き、画面の下へ寄せる */
+.g-foot { display: flex; flex-direction: column; align-items: flex-start; margin-top: auto; padding-top: var(--s3); border-top: 1px solid var(--line); }
+.g-foot a { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--key-900); font-size: var(--fs-16); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.g-foot p { margin: var(--s2) 0 0; font-size: var(--fs-14); font-weight: 700; }

@@ -63,6 +63,16 @@ class Seller extends Model
     }
 
     /**
+     * 通知用の住所と電話を画面に出す版か（出す設定で、住所と電話の両方がある）。
+     */
+    public function showsNoticeAddress(): bool
+    {
+        return $this->address_mode === AddressMode::Shown
+            && $this->notice_address !== null
+            && $this->notice_phone !== null;
+    }
+
+    /**
      * クエリビルダーの一括の書き換えと消しも止める（updating・deleting の event を通らないため）。
      *
      * @param  Builder  $query
