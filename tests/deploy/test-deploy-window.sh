@@ -4,6 +4,7 @@
 # 今の時刻は DEPLOY_WINDOW_NOW（UNIX 時刻の秒）で渡す。
 # sleep と date は、一時フォルダに置いた偽物を PATH の頭に置いて差し替える。
 # 偽物の sleep は、待つ秒を記録してすぐ抜ける。偽物の date は FAKE_DATE_NOW を出す。
+# 窓の始まりの前の余白は 10 分（JST 11:20 から待つ）。
 # 窓を変えた形（0 時をまたぐ窓・続く窓・形の違う窓）は、スクリプトの写しの窓の一覧を書き換えて試す。
 #
 # 実行: bash tests/deploy/test-deploy-window.sh
@@ -98,10 +99,16 @@ with_windows() {
     fi
 }
 
-# ── 既定の窓（JST 11:30〜12:30） ──
+# ── 既定の窓（JST 11:30〜12:30・前の余白 10 分で 11:20 から待つ） ──
 if grep -qxF 'readonly WINDOWS=("11:30-12:30")' "$WINDOW"; then ok; else ng "既定の窓が 11:30〜12:30 でない"; fi
+if grep -qxF "readonly MARGIN_SECONDS=\$((10 * 60))" "$WINDOW"; then ok; else ng "窓の前の余白が 10 分でない"; fi
 
-expect_go "窓の前の境目（11:29:59）" "$WINDOW" "$(jst '2026-12-01 11:29:59')"
+expect_go "余白の前（11:00）" "$WINDOW" "$(jst '2026-12-01 11:00:00')"
+if grep -qF '前の余白 10 分を含む）の外' <<<"$OUT"; then ok; else ng "出すときに余白を含めた窓の外と出さない" "$OUT"; fi
+expect_go "余白の前の境目（11:19:59）" "$WINDOW" "$(jst '2026-12-01 11:19:59')"
+expect_wait "余白の始め（11:20）" "$WINDOW" "$(jst '2026-12-01 11:20:00')" 4200
+if grep -qF 'JST 12:30 まで 70 分待ちます' <<<"$OUT"; then ok; else ng "余白の中で窓の終わりまで待つと出さない" "$OUT"; fi
+expect_wait "余白の終わりの直前（11:29:59）" "$WINDOW" "$(jst '2026-12-01 11:29:59')" 3601
 expect_wait "窓の始め（11:30）" "$WINDOW" "$(jst '2026-12-01 11:30:00')" 3600
 expect_wait "窓の中（12:00）" "$WINDOW" "$(jst '2026-12-01 12:00:00')" 1800
 if grep -qF 'JST 12:00' <<<"$OUT" && grep -qF 'JST 12:30 まで 30 分待ちます' <<<"$OUT"; then ok; else ng "待つときに今と待ち終わりの時刻（JST）を出さない" "$OUT"; fi
@@ -114,15 +121,24 @@ expect_wait "UTC の 02:45（JST 11:45）" "$WINDOW" "$(utc '2026-11-30 02:45:00
 # UTC の 11:45 は JST 20:45。UTC のまま比べると窓の中に見えるが、JST では外
 expect_go "UTC 11:45（JST 20:45）" "$WINDOW" "$(utc '2026-11-30 11:45:00')"
 
-# ── 0 時をまたぐ窓（23:45〜00:15） ──
+# ── 0 時をまたぐ窓（23:45〜00:15・余白で 23:35 から待つ） ──
 with_windows midnight '"23:45-00:15"'
 MIDNIGHT="$COPY"
-expect_go "またぐ窓の前（23:44:59）" "$MIDNIGHT" "$(jst '2026-12-01 23:44:59')"
+expect_go "またぐ窓の余白の前（23:34:59）" "$MIDNIGHT" "$(jst '2026-12-01 23:34:59')"
+expect_wait "またぐ窓の余白の始め（23:35）" "$MIDNIGHT" "$(jst '2026-12-01 23:35:00')" 2400
 expect_wait "またぐ窓の始め（23:45）" "$MIDNIGHT" "$(jst '2026-12-01 23:45:00')" 1800
 expect_wait "またぐ窓の 0 時の前（23:59:59）" "$MIDNIGHT" "$(jst '2026-12-01 23:59:59')" 901
 expect_wait "またぐ窓の 0 時ちょうど" "$MIDNIGHT" "$(jst '2026-12-02 00:00:00')" 900
 expect_wait "またぐ窓の 0 時の後（00:10）" "$MIDNIGHT" "$(jst '2026-12-02 00:10:00')" 300
 expect_go "またぐ窓の後（00:15）" "$MIDNIGHT" "$(jst '2026-12-02 00:15:00')"
+
+# ── 余白だけが 0 時をまたぐ窓（00:05〜00:30・余白で前の日の 23:55 から待つ） ──
+with_windows margin-midnight '"00:05-00:30"'
+MARGIN_MIDNIGHT="$COPY"
+expect_go "余白がまたぐ窓の前（23:54:59）" "$MARGIN_MIDNIGHT" "$(jst '2026-12-01 23:54:59')"
+expect_wait "余白がまたぐ窓の余白の始め（23:55）" "$MARGIN_MIDNIGHT" "$(jst '2026-12-01 23:55:00')" 2100
+expect_wait "余白がまたぐ窓の 0 時ちょうど" "$MARGIN_MIDNIGHT" "$(jst '2026-12-02 00:00:00')" 1800
+expect_go "余白がまたぐ窓の後（00:30）" "$MARGIN_MIDNIGHT" "$(jst '2026-12-02 00:30:00')"
 
 # ── 待ちの上限（90 分） ──
 # 続く窓は続けて待つ。11:44:59 から 13:15 までは 90 分と 1 秒で上限を越える
@@ -152,6 +168,13 @@ with_windows bad-shape '"11:30"'
 expect_stop "窓の形が違う（終わりが無い）" "$COPY" "$(jst '2026-12-01 11:00:00')"
 with_windows bad-same '"11:30-11:30"'
 expect_stop "窓の始めと終わりが同じ" "$COPY" "$(jst '2026-12-01 11:00:00')"
+# 窓（23 時間 50 分）と余白（10 分）でちょうど 1 日。余白を引いた始めが終わりに重なる
+with_windows bad-margin '"00:00-23:50"'
+expect_stop "窓と余白で 1 日になる" "$COPY" "$(jst '2026-12-01 23:55:00')"
+if grep -qF '1 日を越えます' <<<"$OUT"; then ok; else ng "窓と余白で 1 日を越えるときに理由を出さない" "$OUT"; fi
+# 1 分短ければ通る（23:49〜23:50 の 1 分だけが外）
+with_windows ok-margin '"00:00-23:49"'
+expect_go "窓と余白で 1 日に 1 分足りない（23:49 は外）" "$COPY" "$(jst '2026-12-01 23:49:00')"
 
 echo "PASS $pass / FAIL $fail"
 [ "$fail" -eq 0 ]

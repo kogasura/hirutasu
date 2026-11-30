@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 出さない窓（締切の前後 30 分・D-43）の中なら、窓が終わるまで待つ。
+# 窓の始まりの前の余白（MARGIN_SECONDS）の間も待つ。
 #
 # 使い方: scripts/deploy/deploy-window.sh
 #   窓の外なら、すぐ 0 で抜ける。
@@ -18,6 +19,9 @@ set -euo pipefail
 # 今はお弁当の日の表が無いので、既定の締切の前後 30 分を 1 つの窓にする。
 # 始めが終わりより後の窓は、0 時をまたぐと見る（例 "23:45-00:15"）。
 readonly WINDOWS=("11:30-12:30")
+# 窓の始まりの前に置く余白。待ち終わってから、送る・migrate を当てる・/health を確かめるまでに数分かかる。
+# 窓の直前に待たずに出すと、その途中で窓に入る。だから窓の始まりの余白の分だけ前からも待つ。
+readonly MARGIN_SECONDS=$((10 * 60))
 readonly MAX_WAIT_SECONDS=$((90 * 60))
 readonly DAY=86400
 readonly JST_OFFSET=$((9 * 3600))
@@ -48,7 +52,7 @@ to_seconds() {
     secs=$((10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60))
 }
 
-# 窓の一覧を、始めと終わりの秒の並びにする（形が違えば、待つ前に止める）
+# 窓の一覧を、始め（余白を引いた秒）と終わりの秒の並びにする（形が違えば、待つ前に止める）
 starts=()
 ends=()
 for w in "${WINDOWS[@]}"; do
@@ -63,7 +67,12 @@ for w in "${WINDOWS[@]}"; do
         echo "窓の始めと終わりが同じです: $w" >&2
         exit 1
     fi
-    starts+=("$s")
+    # 窓と余白で 1 日を越えると、余白を引いた始めが終わりを追い越して、窓が短く見えてしまう
+    if [ $(((secs - s + DAY) % DAY + MARGIN_SECONDS)) -ge "$DAY" ]; then
+        echo "窓と余白（$((MARGIN_SECONDS / 60)) 分）を足すと 1 日を越えます: $w" >&2
+        exit 1
+    fi
+    starts+=("$(((s - MARGIN_SECONDS + DAY) % DAY))")
     ends+=("$secs")
 done
 
@@ -72,7 +81,7 @@ to_clock() {
     printf '%02d:%02d' $(($1 / 3600)) $(($1 % 3600 / 60))
 }
 
-# JST の秒 $1 が窓の中なら、窓が終わるまでの秒を step に入れる。外なら 0
+# JST の秒 $1 が窓（前の余白を含む）の中なら、窓が終わるまでの秒を step に入れる。外なら 0
 wait_for() {
     local t="$1" i start end
     step=0
@@ -107,7 +116,7 @@ while [ "$total" -le "$MAX_WAIT_SECONDS" ]; do
 done
 
 if [ "$total" -eq 0 ]; then
-    echo "今は JST $(to_clock "$jst")。出さない窓の外なので、このまま出します。"
+    echo "今は JST $(to_clock "$jst")。出さない窓（前の余白 $((MARGIN_SECONDS / 60)) 分を含む）の外なので、このまま出します。"
     exit 0
 fi
 
@@ -116,6 +125,6 @@ if [ "$total" -gt "$MAX_WAIT_SECONDS" ]; then
     exit 1
 fi
 
-echo "今は JST $(to_clock "$jst")。出さない窓の中なので、JST $(to_clock $(((jst + total) % DAY))) まで $(((total + 59) / 60)) 分待ちます。"
+echo "今は JST $(to_clock "$jst")。出さない窓（前の余白 $((MARGIN_SECONDS / 60)) 分を含む）の中なので、JST $(to_clock $(((jst + total) % DAY))) まで $(((total + 59) / 60)) 分待ちます。"
 sleep "$total"
 echo "待ち終わりました。出します。"
