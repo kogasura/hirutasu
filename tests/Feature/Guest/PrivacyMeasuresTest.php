@@ -27,29 +27,6 @@ const PRIVACY_MEASURES_SAFETY = [
     '米国の会社に預けるので、米国の個人情報の制度を確かめたうえで、上の措置をとっています。',
 ];
 
-/** /g/privacy の本文（.g-doc）を DOM で返す。 */
-function privacyMeasuresDoc(string $html): Element
-{
-    $doc = HTMLDocument::createFromString($html, LIBXML_NOERROR)->querySelector('.g-doc');
-
-    expect($doc)->not->toBeNull();
-    assert($doc instanceof Element);
-
-    return $doc;
-}
-
-/** 要素の上に details（ⓘ）か class="tip" の物があるか。 */
-function privacyMeasuresInTip(Element $element): bool
-{
-    for ($node = $element; $node !== null; $node = $node->parentElement) {
-        if ($node->tagName === 'DETAILS' || preg_match('/(^|\s)tip(\s|$)/', (string) $node->getAttribute('class')) === 1) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 it('外国の会社の措置と安全管理の措置を、版の有無と launched のどれでも出す', function (bool $launched, bool $withSeller): void {
     config(['hirutasu.launched' => $launched]);
 
@@ -64,12 +41,18 @@ it('外国の会社の措置と安全管理の措置を、版の有無と launch
             'Resend',
             PRIVACY_MEASURES_FOREIGN,
             '取り決めが守られているかと、米国の制度で妨げが無いかを、年に 1 回確かめます。',
+            '米国には、国の全体にかかる個人情報の法律はありません（州ごとの法律があります）。',
             '取り決めの中身は、お求めに応じてお知らせします。',
             '<h2>残す期間</h2>',
             '<h2>安全管理の措置</h2>',
             ...PRIVACY_MEASURES_SAFETY,
             '<h2>そのほか</h2>',
-        ], false);
+        ], false)
+        ->assertDontSee('専門家')
+        ->assertDontSee('仮の文')
+        ->assertDontSee('A-21')
+        ->assertDontSee('L-6')
+        ->assertDontSee('{{--', false);
 })->with([
     'トライアル・版あり' => [false, true],
     'トライアル・版なし' => [false, false],
@@ -81,16 +64,18 @@ it('措置の文は ⓘ に入れず、本文の地の字（.g-doc の段落と�
     config(['hirutasu.launched' => true]);
     Seller::factory()->create(['valid_from' => now()->subDay()]);
 
-    $doc = privacyMeasuresDoc((string) $this->get('/g/privacy')->assertOk()->getContent());
+    $doc = HTMLDocument::createFromString((string) $this->get('/g/privacy')->assertOk()->getContent(), LIBXML_NOERROR)->querySelector('.g-doc');
+    expect($doc)->not->toBeNull();
+    assert($doc instanceof Element);
 
     expect($doc->querySelectorAll('details, .tip, .tip-box'))->toHaveCount(0);
+    expect($doc->closest('details, .tip, .tip-box'))->toBeNull();
 
     // 外国の会社の表のすぐ後の段落（見本 l3 の〔 〕の場所）
     $foreign = $doc->querySelector('h2 + table + p');
     expect($foreign)->not->toBeNull();
     assert($foreign instanceof Element);
     expect($foreign->parentElement)->toBe($doc)
-        ->and(privacyMeasuresInTip($foreign))->toBeFalse()
         ->and($foreign->previousElementSibling?->previousElementSibling?->textContent)->toBe('外国の会社')
         ->and((string) $foreign->textContent)->toStartWith(PRIVACY_MEASURES_FOREIGN);
 
@@ -110,21 +95,8 @@ it('措置の文は ⓘ に入れず、本文の地の字（.g-doc の段落と�
 
     $items = [];
     foreach ($list->querySelectorAll('li') as $li) {
-        expect(privacyMeasuresInTip($li))->toBeFalse();
         $items[] = trim((string) $li->textContent);
     }
 
     expect($items)->toBe(PRIVACY_MEASURES_SAFETY);
 });
-
-it('仮の文の注記（ファイルの頭のコメント）を画面に出さない', function (bool $launched): void {
-    config(['hirutasu.launched' => $launched]);
-
-    $this->get('/g/privacy')
-        ->assertOk()
-        ->assertDontSee('専門家')
-        ->assertDontSee('仮の文')
-        ->assertDontSee('A-21')
-        ->assertDontSee('L-6')
-        ->assertDontSee('{{--', false);
-})->with(['トライアル' => false, '販売を始めた後' => true]);
