@@ -16,7 +16,9 @@ use Illuminate\Validation\Rule;
 
 /**
  * お店の情報の入力（設計書 §6-2 K-3・K-9）。店の id は受けない（店はログインのアカウントで決まる）。
- * 前後の空白は JpText::trim で落としてから確かめる。任意の欄は空なら null にする。
+ * 1 行の欄は、前後の空白を JpText::trim で落としてから確かめる。紹介文は行頭の字下げを残し、
+ * 前後の改行と行末の空白だけを落とす。任意の欄は空なら null にする。
+ * 正しくない UTF-8 は落とさずにそのまま確かめ、「<欄>に使えない字が入っています」で断る（黙って空にしない）。
  * 長さは kitchens の列に収まる形にする。店の名前は、はじめの情報と同じ 50 字まで。
  */
 final class ShopRequest extends FormRequest
@@ -35,6 +37,9 @@ final class ShopRequest extends FormRequest
 
     /** 紹介文で断る字。1 行の欄と同じ字から、改行（LF）だけを外す。 */
     private const string NO_CONTROL_BUT_LF = '/[^\P{Cc}\n]|[\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
+
+    /** 紹介文の行末で落とす字。JpText::trim の字から改行（LF）だけを外す。 */
+    private const string LINE_END_SPACE = '[\x{0}-\x{9}\x{B}-\x{1F}\x{7F}-\x{9F}\p{Z}\p{Cf}]';
 
     /** 1 行の任意の欄（キー => 列の長さ） */
     private const array LINE_FIELDS = [
@@ -70,21 +75,21 @@ final class ShopRequest extends FormRequest
     public function rules(): array
     {
         $rules = [
-            'name' => ['required', 'string', 'max:'.self::NAME_MAX, 'not_regex:'.self::NO_CONTROL],
+            'name' => ['required', 'string', self::utf8Rule('name'), 'max:'.self::NAME_MAX, 'not_regex:'.self::NO_CONTROL],
             // ASCII の字だけ。254 字は kitchens.notify_email の長さ
-            'notify_email' => ['required', 'string', 'max:254', 'regex:/\A[\x21-\x7E]+\z/', 'email:filter'],
+            'notify_email' => ['required', 'string', self::utf8Rule('notify_email'), 'max:254', 'regex:/\A[\x21-\x7E]+\z/', 'email:filter'],
             // JIS のコード（1〜47）。in は字にして厳密に比べるので、01・20.0・配列は通らない
             'prefecture' => ['nullable', Rule::in(Prefecture::codes())],
             // 20 字は kitchens.phone の長さ
-            'phone' => ['nullable', 'string', 'max:20', self::phoneRule()],
-            'intro' => ['nullable', 'string', 'not_regex:'.self::NO_CONTROL_BUT_LF, self::introLengthRule()],
+            'phone' => ['nullable', 'string', self::utf8Rule('phone'), 'max:20', self::phoneRule()],
+            'intro' => ['nullable', 'string', self::utf8Rule('intro'), 'not_regex:'.self::NO_CONTROL_BUT_LF, self::introLengthRule()],
             // 営業する曜日は ISO の番号（月＝1〜日＝7）。1 つも選ばなければ送られない（どの曜日も休み）
             'business_weekdays' => ['nullable', 'array', 'max:7'],
             'business_weekdays.*' => ['required', 'regex:/\A[1-7]\z/'],
         ];
 
         foreach (self::LINE_FIELDS as $key => $max) {
-            $rules[$key] = ['nullable', 'string', 'max:'.$max, 'not_regex:'.self::NO_CONTROL];
+            $rules[$key] = ['nullable', 'string', self::utf8Rule($key), 'max:'.$max, 'not_regex:'.self::NO_CONTROL];
         }
 
         return $rules;
@@ -95,20 +100,24 @@ final class ShopRequest extends FormRequest
      */
     public function messages(): array
     {
-        // 「属性.規則」のキーが無い規則は、属性だけのキーの字になる
+        // 字は「属性.規則」のキーで決める。属性だけのキーは、UTF-8 の確かめ（closure）の字まで上書きするので使わない
         $messages = [
-            'name' => '店の名前を入れてください',
+            'name.required' => '店の名前を入れてください',
             'name.max' => '店の名前は '.self::NAME_MAX.' 字までにしてください',
-            'notify_email' => '宛先のメールの形が違います',
             'notify_email.required' => '宛先のメールを入れてください',
+            'notify_email.string' => '宛先のメールの形が違います',
+            'notify_email.max' => '宛先のメールの形が違います',
+            'notify_email.regex' => '宛先のメールの形が違います',
+            'notify_email.email' => '宛先のメールの形が違います',
             'prefecture' => '都道府県を選んでください',
-            'phone' => self::PHONE_MESSAGE,
+            'phone.string' => self::PHONE_MESSAGE,
+            'phone.max' => self::PHONE_MESSAGE,
             'business_weekdays' => '営業する曜日を選んでください',
             'business_weekdays.*' => '営業する曜日を選んでください',
         ];
 
         foreach (self::LINE_FIELDS as $key => $max) {
-            $messages[$key] = self::LABELS[$key].'は '.$max.' 字までにしてください';
+            $messages[$key.'.max'] = self::LABELS[$key].'は '.$max.' 字までにしてください';
         }
 
         foreach (['name', 'intro', ...array_keys(self::LINE_FIELDS)] as $key) {
@@ -147,18 +156,19 @@ final class ShopRequest extends FormRequest
     {
         $merge = [];
 
+        // 正しくない UTF-8 は触らずに残す（JpText::trim は空にしてしまう）。規則の側で断る
         foreach (['name', 'notify_email', 'prefecture', 'phone', ...array_keys(self::LINE_FIELDS)] as $key) {
             $value = $this->input($key);
 
-            if (is_string($value)) {
+            if (is_string($value) && mb_check_encoding($value, 'UTF-8')) {
                 $merge[$key] = self::emptyToNull(JpText::trim($value));
             }
         }
 
-        // 紹介文は改行を残す。CRLF と CR は LF にそろえる
+        // 紹介文は改行と行頭の字下げを残す。CRLF と CR は LF にそろえる
         $intro = $this->input('intro');
-        if (is_string($intro)) {
-            $merge['intro'] = self::emptyToNull(JpText::trim(str_replace(["\r\n", "\r"], "\n", $intro)));
+        if (is_string($intro) && mb_check_encoding($intro, 'UTF-8')) {
+            $merge['intro'] = self::emptyToNull(self::trimMultiline(str_replace(["\r\n", "\r"], "\n", $intro)));
         }
 
         $this->merge($merge);
@@ -174,6 +184,32 @@ final class ShopRequest extends FormRequest
     private static function emptyToNull(string $value): ?string
     {
         return $value === '' ? null : $value;
+    }
+
+    /**
+     * 複数行の字の、各行の行末の空白と、前後の改行を落とす。行頭の空白（字下げ）は残す。
+     * 空白の続きの頭からだけ合わせて、長い空白でも時間が延びないようにする。値は正しい UTF-8 で、LF にそろえた物。
+     */
+    private static function trimMultiline(string $value): string
+    {
+        $space = self::LINE_END_SPACE;
+        $trimmed = preg_replace('/(?<!'.$space.')'.$space.'++$/um', '', $value) ?? $value;
+
+        return trim($trimmed, "\n");
+    }
+
+    /**
+     * 正しい UTF-8 か。違えば「<欄>に使えない字が入っています」で断る。
+     */
+    private static function utf8Rule(string $key): Closure
+    {
+        $message = self::LABELS[$key].'に使えない字が入っています';
+
+        return static function (string $attribute, mixed $value, Closure $fail) use ($message): void {
+            if (is_string($value) && ! mb_check_encoding($value, 'UTF-8')) {
+                $fail($message);
+            }
+        };
     }
 
     /**

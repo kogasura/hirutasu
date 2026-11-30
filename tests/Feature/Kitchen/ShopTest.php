@@ -274,6 +274,51 @@ it('任意の欄を空にすると NULL にし、曜日を 1 つも選ばない�
         ->and($row['business_weekdays'])->toBe(0);
 });
 
+it('紹介文は行頭の字下げと途中の空の行を残し、前後の改行と行末の空白だけを落とす', function (string $input, ?string $saved): void {
+    $this->actingAs($this->owner, 'kitchen')->put('/kitchen/shop', shopTestInput(['intro' => $input]))
+        ->assertRedirect(route('kitchen.shop'))
+        ->assertSessionHasNoErrors();
+
+    expect(shopTestRow($this->kitchen)['intro'])->toBe($saved);
+})->with([
+    '段落ごとの全角の字下げ' => ["　木曽のお米で作ります。\n　毎朝炊きます。", "　木曽のお米で作ります。\n　毎朝炊きます。"],
+    '前後の改行と行末の空白' => ["\r\n\n　木曽のお米で作ります。　 \r\n\n　毎朝炊きます。\u{200B}\n\n", "　木曽のお米で作ります。\n\n　毎朝炊きます。"],
+    '空白だけの行が前にある' => ["　\n \n　木曽のお米", '　木曽のお米'],
+    '空白と改行だけ' => ["　\n \u{3000}\r\n", null],
+]);
+
+it('正しくない UTF-8 は空にせずに断り、今の値を残す', function (string $field, string $message): void {
+    $this->kitchen->forceFill([
+        'prefecture' => 20,
+        'address' => '木曽町',
+        'phone' => '0264-12-3456',
+        'hours' => '6:00〜',
+        'closed_days_text' => '日曜',
+        'intro' => '紹介',
+    ])->save();
+    $before = shopTestRow($this->kitchen);
+
+    $this->actingAs($this->owner, 'kitchen')
+        ->from('/kitchen/shop')
+        ->put('/kitchen/shop', shopTestInput([$field => "\xFF\xFE木曽"]))
+        ->assertRedirect('/kitchen/shop')
+        ->assertSessionHasErrors($field);
+
+    // 画面に出るのは欄の頭の字
+    expect(session('errors')->first($field))->toBe($message)
+        ->and(shopTestRow($this->kitchen))->toBe($before)
+        ->and(AuditLog::query()->count())->toBe(0);
+})->with([
+    '店の名前' => ['name', '店の名前に使えない字が入っています'],
+    '宛先' => ['notify_email', '発注の知らせの宛先に使えない字が入っています'],
+    '都道府県' => ['prefecture', '都道府県を選んでください'],
+    '所在地' => ['address', '所在地に使えない字が入っています'],
+    '電話' => ['phone', '電話に使えない字が入っています'],
+    '営業時間' => ['hours', '営業時間に使えない字が入っています'],
+    '定休日' => ['closed_days_text', '定休日に使えない字が入っています'],
+    '紹介文' => ['intro', '紹介文に使えない字が入っています'],
+]);
+
 it('境目の値は通す', function (array $over): void {
     $this->actingAs($this->owner, 'kitchen')->put('/kitchen/shop', shopTestInput($over))
         ->assertRedirect(route('kitchen.shop'))
