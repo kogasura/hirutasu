@@ -88,6 +88,7 @@ $PHP artisan migrate:status
 - 公開の後（`true`）は 3 つとも必須（★）。
 - 鍵は制限付きキー（`rk_`）だけ。`sk_` の鍵は止まる。公開の前の本番で live の鍵、公開の後で test の鍵も止まる（設計書 §9-8）。
 - Stripe の API の版は env に持たない。入れた stripe-php の版に決まった値を使う。
+- `/ops/payments`（決済の準備状況）は `config:cache` の後の値を出す。`.env` を直したら `config:cache` をやり直す。
 
 | キー | 意味 | 本番の値の形 | 無い・違うと | 確かめ方 |
 |---|---|---|---|---|
