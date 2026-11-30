@@ -121,6 +121,7 @@
 | D-40 | 2026-11-29 | 決済画面の期限を 35 分から 10 分にする。Stripe は `expires_at` に 30 分未満を指定できないので、Stripe には最短（30 分）に 1 分の余裕を足した 31 分を渡し、10 分を過ぎたら片付け（1 分ごと）がこちらから決済画面を閉じる。新規の注文の受付終了は締切の 15 分前（10 分＋余裕 5 分）にする（ユーザーの決定。10 分を越えて払い直す人はいない見込みで、こちらの方が簡単） |
 | D-41 | 2026-11-29 | 画面の土台で次を決めた。日替わりは K-6 の「月表で、日 × 枠に品名を入れる」形を正にする（見本の「週 × 品目に印」は写さない・M-8）。QR の札は A5（O-4）。運営者の画面は下のナビを置かず、ホームに行き先の一覧を並べる。kitchen の下のナビの 1 番目はホーム（次のお弁当の日・K-10）。「作り終えた」の印は朱を足さず、見本の緑の点にそろえる。注意の色（黄・橙）は持たない（暖かい地の上で 4.5:1 に届かないため）。法で出す文（特商法の表記・承諾の通知など）は ⓘ に隠さず地の字で出す。届け先の画面（K-12）に料理の写真を出さない（ユーザーの決定） |
 | D-42 | 2026-11-30 | 注文の呼び名を持たない（入れる欄も `orders` の `nicknameEnc` も作らない）。届けるときは受取番号で見分ける。D-05 の「呼び名は任意」と D-30 の「呼び名（90 日）」はこれで外す。注文者の画面は見本 `ref/guest-mockup/` の形にし、見本で聞いた 8 点を決めた（§13-2）。店の電話は日本の番号の形で受ける（K-3）（ユーザーの決定） |
+| D-44 | 2026-11-30 | Resend は Forge で送る。送信は us-east-1（米国の北バージニア・https://resend.com/docs/forge ）。東京の送信リージョン（§9-7・TS:93）から替えた。日本に置く決まりは D-35 で外しており、アカウントのデータは東京を選んでも米国に置かれるので、差は送り出す場所だけ（ユーザーの決定） |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -320,7 +321,7 @@ stateDiagram-v2
 | O-12 | 特商法の表記（売り手の版を足す） | `sellers` に新しい版を足す（行は書き換えない）。項目: 氏名（戸籍上）・屋号・運営統括責任者・住所と電話の出し方（`addressMode`）・通知用の住所と電話・メール・登録番号〔任意〕・使い始める日。表記（`/g/legal`）・承諾の通知・領収書はこの行から出す | 【方針 D-27・D-29】・Atlas は 4 項目（AB:615） |
 | O-13 | 決済の準備状況 | Stripe の env の有無を見る（値は出さない）。運営者の画面だけ | 【引継】AB:614（#944） |
 | O-14 | （D-37 で外した）上限の設定 | 持たない。数量の入力は 1〜99（§6-5） | 【決定 D-37】 |
-| O-16 | 店のオーナーの氏名・電話を見る | 暗号文を復号して返す。閲覧を監査に 1 行。`/ops/kitchens`（一覧・詳細）から開く。K-4 の「運営が後から電話する」ため | 【v4 案】v4:935 |
+| O-16 | 店のオーナーの氏名・電話を見る | 暗号文を復号して返す。閲覧を監査に 1 行。`/ops/kitchens`（一覧・詳細）から開く。オーナーのログインを消した（soft delete）後は、氏名と電話を出さず「なし」と出す。K-4 の「運営が後から電話する」ため | 【v4 案】v4:935 |
 | O-17 | 締まらなかった日を手で締める | 締切を過ぎて OPEN のままの日（柵 2・3 で送らなかった・定期実行が止まった）を運営者が手で締め、発注を送る。柵 4〜6 は自動と同じ経路で通す | 【おすすめ（未決）】・Atlas は「OPEN のまま残し、人が締めて確定する」前提（CS:81） |
 | O-18 | 発注を送り直す | `mailStatus` が `FAILED`・`UNKNOWN` の発注。読んだときの状態を条件に更新する（二重送信を防ぐ）。柵 7 の「人が動く」はこれ | 【引継】Atlas の `dispatch.resend`（`backend/src/server/routers/bento.ts:1748`） |
 | O-19 | 締めずに一括返金する | 締切を過ぎた OPEN・CLOSED の日を届けないと決めたときの返金。ロックの順と締めとの競合は Q-46 | 【おすすめ（未決）】・Q-46 |
@@ -429,7 +430,7 @@ stateDiagram-v2
 
 | 項目 | 要件 | 出典・しるし |
 |---|---|---|
-| 置き場 | 画面・DB・写真・定期実行はレンタルサーバー 1 台（§9）。データセンターの場所は未確認（C-10）。Resend は送信リージョン東京。バックアップは持たない（§9-14） | 【決定 D-19】・TS:99・バックアップは【決定 D-36】（D-31 は D-36 で外した）・D-18（日本に置く）は D-35 で外した |
+| 置き場 | 画面・DB・写真・定期実行はレンタルサーバー 1 台（§9）。データセンターの場所は未確認（C-10）。Resend は Forge で送る（送信は us-east-1・D-44）。バックアップは持たない（§9-14） | 【決定 D-19】・TS:99・Resend は【決定 D-44】・バックアップは【決定 D-36】（D-31 は D-36 で外した）・D-18（日本に置く）は D-35 で外した |
 | 機密 | 業務メールに機微を載せない（Resend の API 経路の所在が未確認・TS:99） | 【引継】TS:99・「全データ機密」（D-18）は D-35 で外した |
 | PII の暗号化 | オーナーの氏名と電話は AES-256-GCM でフィールド暗号化。店の連絡先（公開する法人の情報）は平文 | 【引継】`backend/src/platform/crypto/pii-crypto.ts`・v4:324 |
 | soft delete | PII を持つ行は消さずに `deletedAt` | 【引継】Atlas CLAUDE.md の Critical Rules 2 |
@@ -534,7 +535,7 @@ flowchart LR
     CR[cron<br/>schedule:run 1 分ごと]
   end
   S[Stripe]
-  M[Resend 送信リージョン東京]
+  M[Resend Forge<br/>送信は us-east-1]
   MON[外形監視]
   G & K & O --> WEB --> APP
   APP --> DB
@@ -570,7 +571,7 @@ flowchart LR
 | C-12 | 長く動く処理の上限（CLI の実行時間・メモリ・プロセスを止める決まり）・`memory_limit`・`upload_max_filesize`・`post_max_size` | 締めの 1 回の時間・写真の 1MB | 要注意（実測）。PHP の設定を変えられるのは CGI 版だけ（LiteSpeed 版は php.ini を変えられず、項目にも `memory_limit` は無い）。Web は `memory_limit=256M`・`max_execution_time=120`・`max_input_time=120`・`upload_max_filesize=100M`・`post_max_size=100M`。CLI は `memory_limit=256M`・`max_execution_time=0`。SSH のシェルの `ulimit` は CPU 時間 180 秒・仮想メモリ 1GB・プロセス 300 本・開けるファイル 1024。cron で同じかは未確認 | 写真の 1MB は収まる。CLI は CPU 時間 180 秒で切られうるので、締め・片付けの 1 回の処理はこの中に収める（§9-6） |
 | C-13 | サブドメインを足せて、ドキュメントルートと SSL をサブドメインごとに決められる | 本番のドメインがサブドメイン（`hirutasu.web7.tokyo`・D-26） | 満たす（実測）。`hirutasu.web7.tokyo` を足し、公開フォルダと SSL を付けられた（C-9） | 足せなければドメインを別に取る |
 | C-14 | Web サーバーの種類と PHP の動かし方・OPcache（`opcache.validate_timestamps`・`revalidate_freq`） | `.htaccess`・返事の後に送る（§9-7）・上書きしたコードが出るか（§9-4） | 満たす（実測）。Web は LiteSpeed・`PHP_SAPI=litespeed`。OPcache は有効・`validate_timestamps=1`・`revalidate_freq=2`（上書きは 2 秒ほどで出る・未確認）。`realpath_cache_ttl=120`。CLI は `opcache.enable_cli=0`。`litespeed_finish_request()` がある（§9-7） | `validate_timestamps=0` なら上書きしても古いコードが残る。`/health` の版で確かめ、残るなら手順を考え直す |
-| C-15 | DNS の TXT・MX を入れられる | Resend の DKIM・SPF・bounce | DNS はムームードメイン（実測）。TXT・MX を入れられるかは未確認 | ドメインの DNS を別の所（Cloudflare など）に置く |
+| C-15 | DNS の TXT・MX を入れられる | Resend の DKIM・SPF・bounce | 満たす（実測・2026-11-30）。DNS はムームードメイン。`resend._domainkey.hirutasu.web7.tokyo`（TXT・DKIM）と `send.hirutasu.web7.tokyo`（CNAME → `send.forge.rmta.net`）を入れ、Resend で Verified になった。`web7.tokyo` の MX（`mx01.lolipop.jp`）・SPF・`_dmarc`（`p=none`）は変えていない | ドメインの DNS を別の所（Cloudflare など）に置く |
 | C-16 | 契約の名義（個人か会社か）と、規約が決済を受けるサイトの運営を許すか | 運営が誰か（Q-12）と合わせる。トライアルの間の名義はユーザー個人（D-26・D-27） | 規約は未確認 | 名義を運営に合わせる。名義の表（ロリポップ・親ドメイン・Stripe・Resend・AWS）を docs に持つ |
 
 ### 9-3. 置き方（フォルダ）
@@ -645,8 +646,8 @@ flowchart LR
 
 ### 9-7. メール（Resend）
 
-- 新しいアカウントと新しい送信ドメイン（DKIM・SPF・bounce 用の MX）。送信リージョンは東京【引継・TS:93】。
-- API キーは送信だけの権限で、ドメインを絞る（Atlas のキーはアカウント全体の権限だった・DH:37）。
+- 新しいアカウントと新しい送信ドメイン `hirutasu.web7.tokyo`（DKIM の TXT と `send` の CNAME・C-15）。Resend Forge で送る（送信は us-east-1）【決定 D-44】。
+- API キーは送信だけの権限（Sending access）で、ドメインを絞る（Atlas のキーはアカウント全体の権限だった・DH:37）。
 - 送るもの: 店への発注の知らせ・登録の知らせ（運営者へ）・登録と再設定のメール（kitchen・運営者へ）・運用アラート（§12-2）。
 - キュー（`database`）に積み、cron の `queue:work` が送る。登録の返事を先に返す（§11-4）のも、これで満たす。1 通 10 秒で打ち切る【引継・ENV:65】。
 - cron が 1 分ごとに打てないとき（C-5）は `dispatch(...)->afterResponse()` で返事の後に送る（`litespeed_finish_request()` がある。効くかは M0 で確かめる・C-14・§19 U-43）。
@@ -922,7 +923,7 @@ P-1〜P-4・P-6・P-14 は Atlas で起きた・塞いだこと。P-5・P-7〜P-
 4. 自前のレート制限を 3 段（IP・メールの HMAC・全体）で掛ける。
 5. **パスワードはリンクを開いた人が決める**。リンクは `/kitchen/welcome?token=…`。開いただけでは使わず、ボタン（POST）でトークンを確かめ、同じ画面でパスワードを決める（メールの安全の検査の GET で使い切られない）。
 6. 決めたら 1 つの tx で `kitchens`（`DRAFT`）と `kitchen_accounts` を作り、`kitchen_signups.usedAt` を立て、ログインさせる。次は「はじめの情報」（`/kitchen/setup`）。トークンは 1 回きり。
-7. 再設定は Laravel の Password broker（`/kitchen/forgot`・`password_reset_tokens`）。リンクは `/kitchen/reset?token=…&email=…`。5 と同じくボタン（POST）で使う。返事は常に同じ。
+7. 再設定は Laravel の Password broker（`/kitchen/forgot`・`password_reset_tokens`）。リンクは `/kitchen/reset?token=…&email=…`。5 と同じくボタン（POST）で使う。メールの形が違う（@ が無いなど）ときは欄の誤りを出す。形が合えば、返事は登録の有無に関わらず同じ（形の誤りでは登録の有無が漏れない）。
 8. 登録・パスワードのメールは Resend で送る。
 9. ログイン: レート制限（メール × IP）・ログインしたらセッションの id を作り直す・`disabledAt` のあるログインは入れない。クッキーは `Secure`・`HttpOnly`・`SameSite=Lax`（名前は §11-1）。
 10. スタブ認証（`AUTH_MODE=stub`）は持たない。テストは `actingAs($owner, 'kitchen')` で入る。
@@ -934,7 +935,7 @@ P-1〜P-4・P-6・P-14 は Atlas で起きた・塞いだこと。P-5・P-7〜P-
 1. **最初の 1 人**: `~/web/hirutasu/` で `/usr/local/php/8.5/bin/php artisan hirutasu:create-operator`（SSH の既定の `php` は 8.2）を、承認を得てから本人が SSH で流す。使えないパスワードで行を作り、招待の broker（`operator_invites`・期限 72 時間）でリンクを送る。監査に 1 行書く。
 2. **2 人目から**: 有効な運営者が画面から招待する。1 と同じく行を作り、招待の broker のリンクを Resend で送る。オーナーと同じメールは招待できない（§4-2）。期限切れは招待し直す。
 3. **パスワードを決める**: リンクは `/ops/welcome?token=…&email=…`。§11-4 の 5 と同じ。
-4. **再設定**: `/ops/forgot`。
+4. **再設定**: `/ops/forgot`。返事は §11-4 の 7 と同じ。
 5. **止める**: `operators.disabledAt`。止めた運営者は運営者の組に入れない。最後の 1 人は止められない。数えるのは `passwordSetAt` がある止めていない運営者（招待だけの人を数えると締め出されうる）。
 
 ---
