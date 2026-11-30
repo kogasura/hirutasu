@@ -1,0 +1,372 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Audit\ActorType;
+use App\Domain\Kitchen\BusinessWeekdays;
+use App\Domain\Time\JstDate;
+use App\Models\AuditLog;
+use App\Models\Kitchen;
+use App\Models\KitchenAccount;
+use App\Models\KitchenClosure;
+use App\Models\Scopes\KitchenScope;
+use Carbon\CarbonImmutable;
+use Dom\HTMLDocument;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+/*
+| 休業日（設計書 §6-2 K-9・Q-04・§13-2）を、オーナーの組の HTTP で確かめる。
+| 店 A のオーナーでログインする。店 B の休業日は出ず、変わらないことも見る。
+| 今日は JST の 2026-11-10（UTC では 11-09 の 15:30）。11 月の祝日は 11-03（過ぎた）と 11-23。
+| テストの中は店の文脈が無いので、休業日は scope を外して引く。
+*/
+
+/**
+ * その店の休業日（'Y-m-d' の一覧・日付の順）。
+ *
+ * @return list<string>
+ */
+function closuresTestDates(Kitchen $kitchen): array
+{
+    return KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)
+        ->where('kitchen_id', $kitchen->id)->orderBy('date')->get()
+        ->map(fn (KitchenClosure $row): string => JstDate::dateOf($row->date))
+        ->values()->all();
+}
+
+function closuresTestClose(Kitchen $kitchen, string $date): KitchenClosure
+{
+    return KitchenClosure::factory()->create(['kitchen_id' => $kitchen->id, 'date' => $date]);
+}
+
+function closuresTestDom(string $html): HTMLDocument
+{
+    return HTMLDocument::createFromString($html, LIBXML_NOERROR);
+}
+
+/**
+ * 監査の行の [操作, 対象の種類, metadata] の一覧（id の順）。
+ *
+ * @return list<array{0: string, 1: string|null, 2: array<string, mixed>|null}>
+ */
+function closuresTestAudits(): array
+{
+    return AuditLog::query()->orderBy('id')->get()
+        ->map(fn (AuditLog $log): array => [$log->action, $log->target_type, $log->metadata])
+        ->all();
+}
+
+beforeEach(function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-11-09 15:30:00', 'UTC'));
+    // 月〜金だけ営業する
+    $this->kitchen = Kitchen::factory()->create([
+        'name' => 'おんたけ弁当',
+        'business_weekdays' => BusinessWeekdays::fromIsoDays([1, 2, 3, 4, 5])->toBits(),
+    ]);
+    $this->owner = KitchenAccount::factory()->create(['kitchen_id' => $this->kitchen->id]);
+    $this->otherKitchen = Kitchen::factory()->create();
+    $this->actingAs($this->owner, 'kitchen');
+});
+
+describe('月表', function (): void {
+    it('既定は今月（JST）で、日ごとに休業日・祝日の名前・営業しない曜日の印を出す', function (): void {
+        closuresTestClose($this->kitchen, '2026-11-20');
+        closuresTestClose($this->kitchen, '2026-11-05');
+
+        $response = $this->get('/kitchen/closures')->assertStatus(200);
+        $dom = closuresTestDom((string) $response->getContent());
+
+        $response->assertSee('2026年11月')
+            ->assertSee('おんたけ弁当')
+            ->assertSee('文化の日')
+            ->assertSee('勤労感謝の日');
+
+        expect($dom->querySelectorAll('.list > li'))->toHaveCount(30);
+
+        $day = fn (string $date) => $dom->querySelector('li[data-date="'.$date.'"]');
+        $toggle = fn (string $date) => $dom->querySelector('li[data-date="'.$date.'"] input[type="checkbox"][name="closed"]');
+
+        // 休業日は切り替えが入り、そうでない日は外れている
+        expect($toggle('2026-11-20')?->hasAttribute('checked'))->toBeTrue()
+            ->and($toggle('2026-11-19')?->hasAttribute('checked'))->toBeFalse()
+            // 今日は変えられる
+            ->and($toggle('2026-11-10'))->not->toBeNull()
+            // 過ぎた日は切り替えを出さず、休業日だったかだけを出す
+            ->and($toggle('2026-11-09'))->toBeNull()
+            ->and($toggle('2026-11-05'))->toBeNull()
+            ->and(trim((string) $day('2026-11-05')?->textContent))->toContain('休業日')
+            ->and(trim((string) $day('2026-11-04')?->textContent))->not->toContain('休業日')
+            // 祝日の名前
+            ->and((string) $day('2026-11-23')?->textContent)->toContain('勤労感謝の日')
+            // 土日は営業しない曜日（11-14 は土・11-16 は月）
+            ->and((string) $day('2026-11-14')?->textContent)->toContain('11月14日（土）')
+            ->and((string) $day('2026-11-14')?->textContent)->toContain('営業しない曜日')
+            ->and((string) $day('2026-11-16')?->textContent)->not->toContain('営業しない曜日');
+
+        // 切り替えの送り先と日付
+        expect($dom->querySelector('li[data-date="2026-11-20"] form[action="'.route('kitchen.closures.toggle').'"] input[name="date"][value="2026-11-20"]'))->not->toBeNull();
+    });
+
+    it('今月は前の月へのリンクを出さず、次の月へのリンクを出す', function (): void {
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures')->assertStatus(200)->getContent());
+
+        expect($dom->querySelector('a[href="'.route('kitchen.closures', ['month' => '2026-10']).'"]'))->toBeNull()
+            ->and($dom->querySelector('a[href="'.route('kitchen.closures', ['month' => '2026-12']).'"]'))->not->toBeNull();
+    });
+
+    it('12 か月先の月まで開け、その月は次の月へのリンクを出さない', function (): void {
+        $response = $this->get('/kitchen/closures?month=2027-11')->assertStatus(200);
+        $dom = closuresTestDom((string) $response->getContent());
+
+        $response->assertSee('2027年11月');
+        expect($dom->querySelectorAll('.list > li'))->toHaveCount(30)
+            ->and($dom->querySelector('a[href="'.route('kitchen.closures', ['month' => '2027-10']).'"]'))->not->toBeNull()
+            ->and($dom->querySelector('a[href="'.route('kitchen.closures', ['month' => '2027-12']).'"]'))->toBeNull();
+    });
+
+    it('月の形が違うか、開けない月なら、今月の月表へ戻す', function (string $query): void {
+        $this->get('/kitchen/closures?'.$query)->assertRedirect(route('kitchen.closures'));
+    })->with([
+        '13 月' => ['month=2026-13'],
+        '0 月' => ['month=2026-00'],
+        '日まで付く' => ['month=2026-12-01'],
+        '字' => ['month=abc'],
+        '配列' => ['month[]=2026-12'],
+        '前の月' => ['month=2026-10'],
+        '13 か月先' => ['month=2027-12'],
+    ]);
+
+    it('この先の祝日がある月にだけ、まとめて休業日にする口を出す', function (string $month, bool $shown): void {
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures?month='.$month)->assertStatus(200)->getContent());
+
+        expect($dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"] input[name="month"][value="'.$month.'"]') !== null)->toBe($shown);
+    })->with([
+        '11-23 が残る今月' => ['2026-11', true],
+        '祝日の無い 12 月' => ['2026-12', false],
+        '祝日の多い 5 月' => ['2027-05', true],
+    ]);
+
+    it('祝日の表に無い年の月も開け、まとめて入れる口は出さない', function (): void {
+        $this->travelTo(CarbonImmutable::parse('2027-06-10 03:00:00', 'UTC'));
+
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures?month=2028-01')->assertStatus(200)->getContent());
+
+        expect($dom->querySelectorAll('.list > li'))->toHaveCount(31)
+            ->and($dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"]'))->toBeNull();
+    });
+
+    it('ほかの店の休業日は出ない', function (): void {
+        closuresTestClose($this->otherKitchen, '2026-11-20');
+
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures')->assertStatus(200)->getContent());
+
+        expect($dom->querySelector('li[data-date="2026-11-20"] input[type="checkbox"][name="closed"]')?->hasAttribute('checked'))->toBeFalse();
+    });
+
+    it('ログインしていなければ、ログインへ戻す', function (): void {
+        auth('kitchen')->logout();
+
+        $this->get('/kitchen/closures')->assertRedirect('/kitchen/login');
+    });
+});
+
+describe('1 日を立てる・外す', function (): void {
+    it('休業日にして監査を 1 行書き、その月の月表へ知らせと取り消すを付けて戻す', function (): void {
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '1'])
+            ->assertRedirect(route('kitchen.closures', ['month' => '2026-12']))
+            ->assertSessionHas('notice', [
+                'for' => 'closure-2026-12-04',
+                'text' => '12月4日を休業日にしました',
+                'undo' => route('kitchen.closures.toggle', ['date' => '2026-12-04', 'closed' => 0]),
+                'tone' => 'quiet',
+            ]);
+
+        $row = KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole();
+        expect($row->kitchen_id)->toBe($this->kitchen->id)
+            ->and(JstDate::dateOf($row->date))->toBe('2026-12-04');
+
+        $log = AuditLog::query()->sole();
+        expect($log->action)->toBe('kitchen.closure_added')
+            ->and($log->actor_type)->toBe(ActorType::KitchenOwner)
+            ->and($log->actor_id)->toBe($this->owner->id)
+            ->and($log->target_type)->toBe('kitchen_closure')
+            ->and($log->target_id)->toBe((string) $row->id)
+            ->and($log->metadata)->toBe(['detail' => ['date' => '2026-12-04']]);
+    });
+
+    it('今日も休業日にできる', function (): void {
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-11-10', 'closed' => '1'])
+            ->assertRedirect(route('kitchen.closures', ['month' => '2026-11']));
+
+        expect(closuresTestDates($this->kitchen))->toBe(['2026-11-10']);
+    });
+
+    it('同じ日を 2 回立てても 1 行で、監査も増えず、取り消すを出さない', function (): void {
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '1']);
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '1'])
+            ->assertRedirect(route('kitchen.closures', ['month' => '2026-12']))
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['undo'] === null);
+
+        expect(closuresTestDates($this->kitchen))->toBe(['2026-12-04'])
+            ->and(closuresTestAudits())->toHaveCount(1);
+    });
+
+    it('休業日を外して監査を 1 行書き、押し直しでは何も書かない', function (): void {
+        $row = closuresTestClose($this->kitchen, '2026-12-04');
+
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '0'])
+            ->assertRedirect(route('kitchen.closures', ['month' => '2026-12']))
+            ->assertSessionHas('notice', [
+                'for' => 'closure-2026-12-04',
+                'text' => '12月4日を営業日に戻しました',
+                'undo' => route('kitchen.closures.toggle', ['date' => '2026-12-04', 'closed' => 1]),
+                'tone' => 'ok',
+            ]);
+
+        expect(closuresTestDates($this->kitchen))->toBe([])
+            ->and(closuresTestAudits())->toBe([
+                ['kitchen.closure_removed', 'kitchen_closure', ['detail' => ['date' => '2026-12-04']]],
+            ])
+            ->and(AuditLog::query()->sole()->target_id)->toBe((string) $row->id);
+
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '0'])
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['undo'] === null);
+
+        expect(closuresTestAudits())->toHaveCount(1);
+    });
+
+    it('取り消すの URL で前の形に戻せる', function (): void {
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '1']);
+
+        $this->post(route('kitchen.closures.toggle', ['date' => '2026-12-04', 'closed' => 0]))
+            ->assertRedirect(route('kitchen.closures', ['month' => '2026-12']));
+
+        expect(closuresTestDates($this->kitchen))->toBe([])
+            ->and(array_column(closuresTestAudits(), 0))->toBe(['kitchen.closure_added', 'kitchen.closure_removed']);
+    });
+
+    it('過ぎた日・開けない月の日・形の違う入力は 422 で断り、行も監査も書かない', function (array $input): void {
+        closuresTestClose($this->kitchen, '2026-11-05');
+
+        $this->post('/kitchen/closures/toggle', $input)->assertStatus(422);
+
+        expect(closuresTestDates($this->kitchen))->toBe(['2026-11-05'])
+            ->and(closuresTestAudits())->toBe([]);
+    })->with([
+        '昨日（JST）を立てる' => [['date' => '2026-11-09', 'closed' => '1']],
+        '過ぎた休業日を外す' => [['date' => '2026-11-05', 'closed' => '0']],
+        '13 か月先の月の日' => [['date' => '2027-12-01', 'closed' => '1']],
+        '無い日' => [['date' => '2026-11-31', 'closed' => '1']],
+        '日付の形が違う' => [['date' => '2026/12/04', 'closed' => '1']],
+        '日付が無い' => [['closed' => '1']],
+        '立てるか外すかが無い' => [['date' => '2026-12-04']],
+        '立てるか外すかが 2' => [['date' => '2026-12-04', 'closed' => '2']],
+    ]);
+
+    it('12 か月先の月の終わりの日は立てられる', function (): void {
+        $this->post('/kitchen/closures/toggle', ['date' => '2027-11-30', 'closed' => '1'])
+            ->assertRedirect(route('kitchen.closures', ['month' => '2027-11']));
+
+        expect(closuresTestDates($this->kitchen))->toBe(['2027-11-30']);
+    });
+
+    it('ほかの店の同じ日の行は変わらない', function (): void {
+        closuresTestClose($this->otherKitchen, '2026-12-04');
+        closuresTestClose($this->otherKitchen, '2026-12-05');
+
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '1']);
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '0'])
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['undo'] === null);
+
+        expect(closuresTestDates($this->kitchen))->toBe(['2026-12-04'])
+            ->and(closuresTestDates($this->otherKitchen))->toBe(['2026-12-04', '2026-12-05'])
+            ->and(array_column(closuresTestAudits(), 0))->toBe(['kitchen.closure_added']);
+    });
+});
+
+describe('祝日をまとめて休業日にする', function (): void {
+    it('この先の祝日だけを休業日にし、月と件数の監査を 1 行書く', function (): void {
+        $this->post('/kitchen/closures/holidays', ['month' => '2026-11'])
+            ->assertRedirect(route('kitchen.closures', ['month' => '2026-11']))
+            ->assertSessionHas('notice', [
+                'for' => 'closure-holidays',
+                'text' => '祝日を 1 日、休業日にしました',
+                'undo' => null,
+                'tone' => 'ok',
+            ]);
+
+        // 11-03 は過ぎているので入れない
+        expect(closuresTestDates($this->kitchen))->toBe(['2026-11-23']);
+
+        $log = AuditLog::query()->sole();
+        expect($log->action)->toBe('kitchen.closure_holidays_added')
+            ->and($log->actor_type)->toBe(ActorType::KitchenOwner)
+            ->and($log->actor_id)->toBe($this->owner->id)
+            ->and($log->target_type)->toBe('kitchen')
+            ->and($log->target_id)->toBe((string) $this->kitchen->id)
+            // JSON の列はキーを並べ替えるので、順を見ない
+            ->and($log->metadata)->toEqual(['detail' => ['month' => '2026-11', 'count' => 1]]);
+    });
+
+    it('もう休業日の祝日は数えず、押し直しても行も監査も増えない', function (): void {
+        closuresTestClose($this->kitchen, '2027-05-04');
+
+        $this->post('/kitchen/closures/holidays', ['month' => '2027-05'])
+            ->assertSessionHas('notice.text', '祝日を 2 日、休業日にしました');
+
+        expect(closuresTestDates($this->kitchen))->toBe(['2027-05-03', '2027-05-04', '2027-05-05'])
+            // JSON の列はキーを並べ替えるので、順を見ない
+            ->and(closuresTestAudits())->toEqual([
+                ['kitchen.closure_holidays_added', 'kitchen', ['detail' => ['month' => '2027-05', 'count' => 2]]],
+            ]);
+
+        $this->post('/kitchen/closures/holidays', ['month' => '2027-05'])
+            ->assertRedirect(route('kitchen.closures', ['month' => '2027-05']))
+            ->assertSessionHas('notice', [
+                'for' => 'closure-holidays',
+                'text' => 'この月の祝日は、もう休業日です',
+                'undo' => null,
+                'tone' => 'quiet',
+            ]);
+
+        expect(closuresTestDates($this->kitchen))->toHaveCount(3)
+            ->and(closuresTestAudits())->toHaveCount(1);
+    });
+
+    it('祝日の無い月は何も書かない', function (): void {
+        $this->post('/kitchen/closures/holidays', ['month' => '2026-12'])
+            ->assertSessionHas('notice.text', 'この月の祝日は、もう休業日です');
+
+        expect(closuresTestDates($this->kitchen))->toBe([])
+            ->and(closuresTestAudits())->toBe([]);
+    });
+
+    it('ほかの店の行は変わらず、ほかの店の休業日は数えない', function (): void {
+        closuresTestClose($this->otherKitchen, '2027-05-03');
+
+        $this->post('/kitchen/closures/holidays', ['month' => '2027-05'])
+            ->assertSessionHas('notice.text', '祝日を 3 日、休業日にしました');
+
+        expect(closuresTestDates($this->kitchen))->toBe(['2027-05-03', '2027-05-04', '2027-05-05'])
+            ->and(closuresTestDates($this->otherKitchen))->toBe(['2027-05-03']);
+    });
+
+    it('月の形が違うか、開けない月か、祝日の表に無い年なら 422 で断り、行も監査も書かない', function (array $input): void {
+        $this->travelTo(CarbonImmutable::parse('2027-06-10 03:00:00', 'UTC'));
+
+        $this->post('/kitchen/closures/holidays', $input)->assertStatus(422);
+
+        expect(closuresTestDates($this->kitchen))->toBe([])
+            ->and(closuresTestAudits())->toBe([]);
+    })->with([
+        '月が無い' => [[]],
+        '13 月' => [['month' => '2027-13']],
+        '字' => [['month' => 'abc']],
+        '配列' => [['month' => ['2027-07']]],
+        '前の月' => [['month' => '2027-05']],
+        '13 か月先' => [['month' => '2028-07']],
+        '祝日の表に無い年' => [['month' => '2028-01']],
+    ]);
+});
