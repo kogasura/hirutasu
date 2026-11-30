@@ -9,6 +9,7 @@ use App\Http\Requests\Kitchen\ClosureHolidaysRequest;
 use App\Http\Requests\Kitchen\ClosureIndexRequest;
 use App\Http\Requests\Kitchen\ClosureToggleRequest;
 use App\Services\Kitchen\ClosureCalendar;
+use App\Services\Kitchen\ClosureRefused;
 use App\Support\Kitchen\KitchenContext;
 use DateTimeImmutable;
 use Illuminate\Contracts\View\View;
@@ -47,15 +48,27 @@ final class ClosureController extends Controller
     /**
      * 1 日を休業日にする・外す。日の下に知らせと「取り消す」（前の形に戻す）を出す。
      * もうその形だった（古いタブ・押し直し）ときは、前の形が分からないので「取り消す」を出さない。
+     * PAID か PENDING の注文がある日は休業日にせず、断る文を出す（D-45・A-17）。
      */
     public function toggle(ClosureToggleRequest $request, KitchenContext $context, ClosureCalendar $calendar): RedirectResponse
     {
         $date = $request->closureDate();
         $closed = $request->closed();
-        $changed = $calendar->setClosed($context->account(), $date, $closed);
         $label = (new DateTimeImmutable($date))->format('n月j日');
+        $back = redirect()->route('kitchen.closures', ['month' => substr($date, 0, 7)]);
 
-        return redirect()->route('kitchen.closures', ['month' => substr($date, 0, 7)])->with('notice', [
+        try {
+            $changed = $calendar->setClosed($context->account(), $date, $closed);
+        } catch (ClosureRefused) {
+            return $back->with('notice', [
+                'for' => 'closure-'.$date,
+                'text' => $label.'は注文があるので休業日にできません',
+                'undo' => null,
+                'tone' => 'alert',
+            ]);
+        }
+
+        return $back->with('notice', [
             // 月表の <x-toggle-form> の notice と同じ名前
             'for' => 'closure-'.$date,
             'text' => $label.($closed ? 'を休業日にしました' : 'を営業日に戻しました'),
@@ -66,14 +79,18 @@ final class ClosureController extends Controller
 
     /**
      * その月の祝日をまとめて休業日にする。押し直しても増えない。
+     * 注文のある日は飛ばして残りを入れ、飛ばした日の数を知らせる（D-45・A-17）。
      */
     public function holidays(ClosureHolidaysRequest $request, KitchenContext $context, ClosureCalendar $calendar): RedirectResponse
     {
         $month = $request->month();
-        $count = $calendar->addHolidays($context->account(), $month);
-        // 0 日のときは、もう全部休業日か、この先の祝日が無い（過ぎた・祝日の無い月を古いタブから送った）かで文を分ける
+        ['added' => $count, 'skipped' => $skipped] = $calendar->addHolidays($context->account(), $month);
+        $skippedText = '注文のある '.$skipped.' 日は休業日にできません';
+        // 0 日のときは、注文のある日を飛ばしたか、もう全部休業日か、この先の祝日が無い（過ぎた・祝日の無い月を古いタブから送った）かで文を分ける
         $text = match (true) {
+            $count > 0 && $skipped > 0 => '祝日を '.$count.' 日、休業日にしました。'.$skippedText,
             $count > 0 => '祝日を '.$count.' 日、休業日にしました',
+            $skipped > 0 => $skippedText,
             ClosureCalendar::upcomingHolidays($month) === [] => 'この月に、これからの祝日はありません',
             default => 'この月の祝日は、もう休業日です',
         };
@@ -83,7 +100,11 @@ final class ClosureController extends Controller
             'for' => 'closure-holidays',
             'text' => $text,
             'undo' => null,
-            'tone' => $count > 0 ? 'ok' : 'quiet',
+            'tone' => match (true) {
+                $count > 0 => 'ok',
+                $skipped > 0 => 'alert',
+                default => 'quiet',
+            },
         ]);
     }
 

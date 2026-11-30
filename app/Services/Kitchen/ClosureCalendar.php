@@ -7,10 +7,13 @@ namespace App\Services\Kitchen;
 use App\Domain\Audit\ActorType;
 use App\Domain\Calendar\JpHolidays;
 use App\Domain\Kitchen\BusinessWeekdays;
+use App\Domain\Order\OrderStatus;
 use App\Domain\Time\JstDate;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\KitchenClosure;
+use App\Models\Order;
+use App\Models\ServiceDay;
 use App\Services\Audit\AuditLogger;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
@@ -23,6 +26,9 @@ use OutOfRangeException;
 /**
  * 店の休業日の月表（設計書 §6-2 K-9・Q-04・§13-2）。
  * 休業日は祝日・臨時休業だけを行に持つ。祝日は自動では除かない（H-11）。まとめて休業日にする口を置く。
+ * PAID か PENDING の注文がある日は休業日にできない（D-45・M3 の計画 A-17）。外すのはいつでもできる。
+ * 休業日にする tx は、先にその日のお弁当の日の行を FOR UPDATE してから注文を数える（ロックの順は service_days → orders・A-5）。
+ * お弁当の日の行は最初の注文で作るので、行が無ければ注文も無い。
  * 店の文脈の中で呼ぶ。行は文脈の店の物だけを引く（BelongsToKitchen の scope）。
  * 日付は JST の日付（'Y-m-d'）。範囲（今日から MONTHS_AHEAD か月先の月の終わりまで）は、呼ぶ側の FormRequest が確かめる。
  * どの操作も 1 つのトランザクションで、変わったときだけ監査を 1 行書く（押し直しは行も監査も書かない）。
@@ -126,15 +132,23 @@ final class ClosureCalendar
 
     /**
      * 1 日を休業日にする（true）か、外す（false）。変えたら true、もうその形なら何も書かずに false。
+     *
+     * @throws ClosureRefused 休業日にする日に PAID か PENDING の注文があるとき（行も監査も書かない）
      */
     public function setClosed(KitchenAccount $actor, string $date, bool $closed): bool
     {
         return DB::transaction(function () use ($actor, $date, $closed): bool {
+            // 休業日の行より先に、お弁当の日の行を取る（A-5）
+            $serviceDays = $closed ? self::lockServiceDays([$date]) : [];
             $row = KitchenClosure::query()->where('date', $date)->lockForUpdate()->first();
 
             if ($closed) {
                 if ($row !== null) {
                     return false;
+                }
+
+                if (self::datesWithOrders($serviceDays) !== []) {
+                    throw new ClosureRefused($date);
                 }
 
                 $added = self::add($date);
@@ -160,22 +174,35 @@ final class ClosureCalendar
     }
 
     /**
-     * その月の祝日のうち、今日より前でなく、まだ休業日でない日を休業日にする。足した日の数を返す。
+     * その月の祝日のうち、今日より前でなく、まだ休業日でない日を休業日にする。
+     * PAID か PENDING の注文がある日は飛ばして、残りを入れる。足した日の数（added）と飛ばした日の数（skipped）を返す。
      * 1 日も足さなければ何も書かない。祝日の表に無い年は呼ぶ側が断る。
+     *
+     * @return array{added: int, skipped: int}
      */
-    public function addHolidays(KitchenAccount $actor, string $month): int
+    public function addHolidays(KitchenAccount $actor, string $month): array
     {
         $dates = self::upcomingHolidays($month);
 
-        return DB::transaction(function () use ($actor, $month, $dates): int {
+        return DB::transaction(function () use ($actor, $month, $dates): array {
             if ($dates === []) {
-                return 0;
+                return ['added' => 0, 'skipped' => 0];
             }
 
+            // 休業日の行より先に、お弁当の日の行を取る（A-5）
+            $serviceDays = self::lockServiceDays($dates);
             $existing = self::datesOf(KitchenClosure::query()->whereIn('date', $dates)->lockForUpdate()->get());
+            $withOrders = self::datesWithOrders($serviceDays);
             $count = 0;
+            $skipped = 0;
 
             foreach (array_diff($dates, $existing) as $date) {
+                if (in_array($date, $withOrders, true)) {
+                    $skipped++;
+
+                    continue;
+                }
+
                 if (self::add($date) !== null) {
                     $count++;
                 }
@@ -188,8 +215,48 @@ final class ClosureCalendar
                 ]);
             }
 
-            return $count;
+            return ['added' => $count, 'skipped' => $skipped];
         });
+    }
+
+    /**
+     * その日々のお弁当の日の行を FOR UPDATE で取る（文脈の店の行だけ）。行が無い日は入らない。
+     *
+     * @param  list<string>  $dates  JST の日付（'Y-m-d'）
+     * @return array<string, int> 日付 => お弁当の日の id
+     */
+    private static function lockServiceDays(array $dates): array
+    {
+        $ids = [];
+
+        foreach (ServiceDay::query()->whereIn('service_date', $dates)->orderBy('service_date')->lockForUpdate()->get() as $day) {
+            $ids[JstDate::dateOf($day->service_date)] = $day->id;
+        }
+
+        return $ids;
+    }
+
+    /**
+     * お弁当の日のうち、PAID か PENDING の注文がある日（文脈の店の注文だけを数える）。
+     *
+     * @param  array<string, int>  $serviceDays  日付 => お弁当の日の id
+     * @return list<string> 日付（'Y-m-d'）
+     */
+    private static function datesWithOrders(array $serviceDays): array
+    {
+        if ($serviceDays === []) {
+            return [];
+        }
+
+        $ids = Order::query()
+            ->whereIn('service_day_id', array_values($serviceDays))
+            ->whereIn('status', [OrderStatus::Paid->value, OrderStatus::Pending->value])
+            ->distinct()
+            ->get(['service_day_id'])
+            ->map(static fn (Order $order): int => $order->service_day_id)
+            ->all();
+
+        return array_keys(array_filter($serviceDays, static fn (int $id): bool => in_array($id, $ids, true)));
     }
 
     /**
