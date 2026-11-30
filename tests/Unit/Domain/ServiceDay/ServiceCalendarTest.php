@@ -170,6 +170,14 @@ it('PAID か PENDING の注文がある日は営業しない曜日でも出し�
         ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-07']);
 });
 
+it('営業しない曜日で PAID か PENDING の注文がある日も、休業日なら出さない', function (): void {
+    // 12-05 は土曜（営業しない曜日）。注文はあるが休業日に登録した
+    $created = [new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN', true)];
+
+    expect(serviceCalendarDates('2026-11-30 10:00:00', 31, ['2026-12-05'], $created))
+        ->toBe(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07']);
+});
+
 it('営業する曜日を全部外しても、PAID か PENDING の注文がある OPEN の日だけは出す', function (): void {
     $created = [
         new CreatedServiceDay('2026-12-02', serviceCalendarUtc('2026-12-01 03:00:00'), 'OPEN', true),

@@ -296,6 +296,26 @@ describe('お弁当の日', function (): void {
             ->and(guestMenuTexts($dom, '.g-item-name'))->toBe(['生姜焼き弁当']);
     });
 
+    it('?date= が受付中でない日・形の違う字なら、品目のある近い日を開く（:dataset）', function (string $query): void {
+        $seed = guestMenuSeed();
+        // 日替わりだけの店。いちばん近い受付中の日（12-03）には品名が無い
+        $daily = guestMenuItem($seed['kitchen'], ['is_daily' => true]);
+        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-04', 'name' => '生姜焼き弁当']);
+        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-08', 'name' => '朴葉みそ弁当']);
+
+        $dom = guestMenuDom(guestMenuGet($seed['token'], $query)->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/4（金）', '12/8（火）'])
+            ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe(['date', null])
+            ->and(guestMenuTexts($dom, '.kakegami'))->toBe(['12/4（金）あさって'])
+            ->and(guestMenuTexts($dom, '.g-item-name'))->toBe(['生姜焼き弁当']);
+    })->with([
+        '営業しない土曜' => ['?date=2026-12-05'],
+        '今日' => ['?date=2026-12-02'],
+        '形の違う字' => ['?date=2026-12-3'],
+        '配列' => ['?date[]=2026-12-08'],
+    ]);
+
     it('品目の無い受付中の日を直に開いたら、その日を空の画面で出し、選択肢には品目のある日だけを出す', function (): void {
         $seed = guestMenuSeed();
         $daily = guestMenuItem($seed['kitchen'], ['is_daily' => true]);
