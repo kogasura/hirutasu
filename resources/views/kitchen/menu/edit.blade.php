@@ -1,6 +1,6 @@
 {{-- 弁当を足す・弁当を直す（設計書 §6-2 K-5・§13-2・見本 hirutasu-vendor.html の「弁当を直す」）。
      $item が null なら足す（POST）、あれば直す（PUT）と消す（DELETE・2 回押す・soft delete）。
-     写真（K-7）は後で足す。 --}}
+     直すときは、写真の画面（K-7・kitchen.menu.photo）への口も出す。 --}}
 @extends('layouts.kitchen')
 
 @php
@@ -36,6 +36,7 @@
     </x-action-form>
 
     @if ($item !== null)
+        <x-button variant="outline" :href="route('kitchen.menu.photo', ['menuItem' => $item->id])"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-camera"/></svg>写真</x-button>
         <x-confirm-twice :action="route('kitchen.menu.destroy', ['menuItem' => $item->id])" label="この弁当を消す" confirm="もう一度押すと消します" variant="outline">
             @method('DELETE')
         </x-confirm-twice>

@@ -106,6 +106,7 @@ it('menu_item_images の列・索引・外部キー・CHECK は決めた形で�
         'public_key' => 'char(32) not null',
         'content_type' => 'varchar(20) not null',
         'byte_size' => 'int unsigned not null',
+        'disabled_at' => 'datetime(6) null',
         'created_at' => 'datetime(6) not null',
         'updated_at' => 'datetime(6) not null',
     ]);

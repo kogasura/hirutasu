@@ -66,16 +66,24 @@ final class MenuService
     }
 
     /**
-     * soft delete。写真と日替わりの行は残す。
+     * soft delete。日替わりの行は残す。
+     * 写真は同じトランザクションで行を片付け、確定の後にファイルを消す（枠から外れた写真で置き場を埋めさせない・P-13）。
      */
     public function delete(KitchenAccount $actor, MenuItem $item): void
     {
-        DB::transaction(function () use ($actor, $item): void {
+        $photoKey = DB::transaction(function () use ($actor, $item): ?string {
             $locked = self::lock($item);
+            $photoKey = MenuPhotos::detachFromDeletedItem($locked);
             $locked->delete();
 
             $this->write($actor, 'menu_item.deleted', $locked);
+
+            return $photoKey;
         });
+
+        if ($photoKey !== null) {
+            MenuPhotos::deleteFile($photoKey);
+        }
     }
 
     /**
