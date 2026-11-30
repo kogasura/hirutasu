@@ -274,6 +274,24 @@ describe('出す', function (): void {
             ->and(siteQrAudits())->toBe([]);
     });
 
+    it('QR の SVG を作れないなら、行も監査も書かずに落ち、直した後に同じ組へ出し直せる', function (): void {
+        // Latin-1 の外の字を含む URL は、QR を作るところで落ちる（URL は組める）
+        config(['app.url' => 'https://弁当.example.test']);
+
+        siteQrIssue($this->site, $this->kitchen->id)->assertInternalServerError();
+
+        expect(SiteQr::query()->count())->toBe(0)
+            ->and(siteQrAudits())->toBe([]);
+
+        // 使えない QR の行を残さないので、「もう出してあります」で断られない
+        config(['app.url' => 'https://hirutasu.example.test']);
+
+        siteQrIssue($this->site, $this->kitchen->id)->assertOk();
+
+        expect(SiteQr::query()->count())->toBe(1)
+            ->and(siteQrAudits())->toHaveCount(1);
+    });
+
     it('無い現場は 404', function (): void {
         $this->post('/ops/sites/'.($this->site->id + 1).'/qrs', ['kitchen_id' => $this->kitchen->id])->assertNotFound();
 

@@ -29,7 +29,8 @@ final class SiteQrController extends Controller
     public function issue(#[CurrentUser('operator')] Operator $operator, SiteAssignRequest $request, Site $site): Response|RedirectResponse
     {
         try {
-            $issued = $this->issuer->issue($site, $request->kitchenId(), $operator);
+            // QR の SVG は、書く前に Issuer の中で作る（作れなければ何も書かずに落ちる）
+            $issued = $this->issuer->issue($site, $request->kitchenId(), $operator, QrSvg::render(...));
         } catch (DomainException $e) {
             // 選んだ店を戻す（詳細の select で選んだままにし、どの店で断られたかを読めるように）
             return redirect()->route('ops.sites.show', $site)
@@ -42,7 +43,7 @@ final class SiteQrController extends Controller
                 'site' => $site,
                 'kitchen' => $issued['kitchen'],
                 'url' => $issued['url'],
-                'qrSvg' => QrSvg::render($issued['url']),
+                'qrSvg' => $issued['svg'],
             ])
             ->header('Cache-Control', 'no-store, private');
     }
