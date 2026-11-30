@@ -254,3 +254,14 @@ img.photo { object-fit: cover; }
 .g-foot { display: flex; flex-direction: column; align-items: flex-start; margin-top: auto; padding-top: var(--s3); border-top: 1px solid var(--line); }
 .g-foot a { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--key-900); font-size: var(--fs-16); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .g-foot p { margin: var(--s2) 0 0; font-size: var(--fs-14); font-weight: 700; }
+
+/* ==== 注文者の画面: 入口の枠（M3 の PR-7a・見本 docs/handover/ref/guest-mockup/guest.css）。接頭辞は g- ==== */
+/* 試験中の帯（D-32・§9-10）: 画面のいちばん上。注意の色を持たないので、黒の地に白い字 */
+.g-trial { display: flex; align-items: center; justify-content: center; gap: var(--s2); min-height: var(--tap); margin: 0; padding: var(--s2) var(--s4); background: var(--gray-900); color: var(--white); font-size: var(--fs-16); font-weight: 700; line-height: 1.4; }
+/* 上の見出し: サービス名・現場名（h1）・店 */
+.g-head { display: flex; flex-direction: column; padding: var(--s3) var(--s4) 0; }
+.g-brand { margin: 0; font-size: var(--fs-14); font-weight: 700; line-height: 1.5; }
+.g-head h1 { margin: 0; font-size: var(--t-h1); font-weight: 700; line-height: var(--lh-h1); }
+.g-maker { margin: 0; font-size: var(--fs-16); line-height: 1.5; }
+/* 販売と調理・お届けの行（特商法 12 条の 6） */
+.g-seller { margin: 0; font-size: var(--fs-16); font-weight: 700; line-height: 1.6; word-break: auto-phrase; }
