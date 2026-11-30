@@ -168,10 +168,10 @@ beforeEach(function (): void {
     Mail::fake();
     $this->stripe = FakeStripeGateway::install();
 
-    // ログに出た文と context（決済の ID や customer_details が出ないことを見る）
+    // ログに出た段と文と context（決済の ID や customer_details が出ないことを見る）
     $this->logged = [];
     Event::listen(MessageLogged::class, function (MessageLogged $log): void {
-        $this->logged[] = $log->message.' '.json_encode($log->context, JSON_UNESCAPED_UNICODE);
+        $this->logged[] = $log->level.' '.$log->message.' '.json_encode($log->context, JSON_UNESCAPED_UNICODE);
     });
 });
 
@@ -244,6 +244,19 @@ describe('PAID にする', function (): void {
         'PENDING（async_payment_succeeded）' => ['PENDING', 'checkout.session.async_payment_succeeded'],
         '期限切れの EXPIRED' => ['EXPIRED', 'checkout.session.completed'],
     ]);
+
+    it('決済画面の ID をまだ持っていない注文（作成の tx2 の前に届いた）は、PAID にするときに届いた ID も書く', function (): void {
+        $id = webhookOrder();
+
+        webhookSend(webhookPayload($id))->assertOk();
+
+        expect(webhookState($id))->toMatchArray([
+            'status' => 'PAID',
+            'receipt_no' => 1,
+            'checkout_session_id' => SESSION,
+            'payment_intent_id' => PI,
+        ]);
+    });
 
     it('同じ日の受取番号は 1 から順に振り、別の日・別の店は 1 から振る', function (): void {
         $kitchen = Kitchen::factory()->create();
@@ -325,6 +338,8 @@ describe('取り消して返金する', function (): void {
                 'status' => 'CANCELED',
                 'receipt_no' => null,
                 'paid_at' => null,
+                // 注文の行はまだ決済画面の ID を持っていない（既定の NULL）ので、届いた ID を書く
+                'checkout_session_id' => SESSION,
                 'payment_intent_id' => PI,
                 'refund_status' => 'PENDING',
                 'refund_id' => 're_test_webhook',
@@ -426,9 +441,43 @@ describe('扱わない通知（A-20・200 で何もしない）', function (): v
         'PaymentIntent が注文と違う' => [fn (int $id): string => webhookPayload($id), ['payment_intent_id' => 'pi_test_other']],
         '支払いが済んでいない（unpaid）' => [fn (int $id): string => webhookPayload($id, ['payment_status' => 'unpaid']), []],
         '注文 ID が無い' => [fn (int $id): string => webhookPayload($id, ['client_reference_id' => null, 'metadata' => ['app' => 'hirutasu', 'env' => 'testing']]), []],
-        '知らない注文 ID' => [fn (int $id): string => webhookPayload($id, ['client_reference_id' => null, 'metadata' => ['app' => 'hirutasu', 'env' => 'testing', 'order_id' => (string) ($id + 1000)]]), []],
         'この PR で扱わない種類（expired）' => [fn (int $id): string => webhookPayload($id, ['status' => 'expired', 'payment_status' => 'unpaid'], 'checkout.session.expired'), []],
     ]);
+
+    it(':dataset なら、ID を変えずに warning を残す', function (array $order): void {
+        $id = webhookOrder($order);
+
+        webhookSend(webhookPayload($id))->assertOk();
+
+        expect(webhookState($id))->toMatchArray(['status' => 'PENDING', ...$order])
+            ->and($this->logged)->toContain('warning 届いた支払いの決済画面か PaymentIntent が注文と違うので、扱いませんでした。 []');
+    })->with([
+        '決済画面の ID が注文と違う' => [['checkout_session_id' => 'cs_test_other', 'payment_intent_id' => null]],
+        'PaymentIntent が注文と違う' => [['checkout_session_id' => null, 'payment_intent_id' => 'pi_test_other']],
+    ]);
+
+    it('知らない注文 ID なら 200 で、何も書かず、注文 ID だけのアラートを出す（払われたのに注文が無い）', function (): void {
+        $id = webhookOrder(['checkout_session_id' => SESSION]);
+        $unknown = $id + 1000;
+
+        webhookSend(webhookPayload($id, ['client_reference_id' => null, 'metadata' => ['app' => 'hirutasu', 'env' => 'testing', 'order_id' => (string) $unknown]]))
+            ->assertOk();
+
+        expect(webhookState($id)['status'])->toBe('PENDING')
+            ->and(DB::table('audit_logs')->count())->toBe(0)
+            ->and($this->logged)->toContain('warning 支払いが届いた注文が見つかりません。 []');
+        $this->stripe->assertNotCalled('createRefund');
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => $mail->hasTo('alert@hirutasu.example.jp')
+            && str_contains($mail->alertSubject, "注文 {$unknown}")
+            && ! str_contains($mail->alertSubject.$mail->alertBody, PI)
+            && ! str_contains($mail->alertSubject.$mail->alertBody, SESSION)
+            && ! str_contains($mail->alertSubject.$mail->alertBody, 'worker@example.jp'));
+
+        // 注文 ID はアラートに出す（RefreshDatabase の tx の中なので Alert が件名と本文を critical にも残す）。決済の ID は出さない
+        $log = implode("\n", $this->logged);
+        expect($log)->not->toContain(PI)->not->toContain(SESSION)->not->toContain('worker@example.jp');
+    });
 
     it('今の鍵が live なら、livemode=false の通知を扱わず、livemode=true の通知を扱う', function (): void {
         $this->stripe = FakeStripeGateway::install(live: true);
