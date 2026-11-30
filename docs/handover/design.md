@@ -599,7 +599,7 @@ flowchart LR
   2. `composer install --no-dev --optimize-autoloader` で成果物を作る。Node の組み立てを入れたら、ここで `npm ci && npm run build` もして `public/build/` を入れる。サーバーでは composer も npm も動かさない。
   3. デプロイ専用の SSH 鍵で、成果物をサーバーの一時フォルダに送る。
   4. `/usr/local/php/8.5/bin/php artisan down`（`artisan` は全部この絶対パスで呼ぶ・C-1）。スケジュールも止まる（`evenInMaintenanceMode` を付けない）。`/stripe/webhook` も 503 を返す（Stripe が後で送り直す。受取番号はその分遅れる）。上書きの途中の混ざったコードを動かさないため。
-  5. `/usr/local/php/8.5/bin/php artisan queue:restart` を流し、動いている `artisan` のプロセス（`hirutasu:*`・`queue:work`）が無くなるまで待つ（上限 3 分。待ちきれなければ上書きせずに `/usr/local/php/8.5/bin/php artisan up` して中止する）。
+  5. `/usr/local/php/8.5/bin/php artisan queue:restart` を流し、動いているタスク（`hirutasu:*`・`queue:work`）が無くなるまで待つ（上限 3 分。待ちきれなければ上書きせずに `/usr/local/php/8.5/bin/php artisan up` して中止する）。SSH には `ps` も `/proc` も無いので、動いている `artisan` は DB のスケジューラのロック（`withoutOverlapping` の mutex・`cache_locks`）で見る（今の版の `artisan hirutasu:deploy-idle`・確かめられなければ上書きしない）。スケジュールには全部 `withoutOverlapping` を付ける（試験で守る）。
   6. 一時フォルダから `~/web/hirutasu/` に上書きする（`.env`・`storage/` は除く）。新しい版に無い古いファイルは消す。
   7. `/usr/local/php/8.5/bin/php artisan migrate --force`。その前の DB の写し（dump）は取らない（D-36）。
   8. `config:cache`・`route:cache`・`view:cache`。
