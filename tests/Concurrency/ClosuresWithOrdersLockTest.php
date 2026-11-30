@@ -169,6 +169,55 @@ it('お弁当の日の行が無い日に、休業日にする途中で最初の�
         ->and(DB::table('orders')->where('kitchen_id', $this->kitchen->id)->where('status', 'PENDING')->count())->toBe(1);
 });
 
+it('数え直しの後にその日の最初の注文の tx が始まると、ロックを取らない読みは確定前の休業日を見ず、FOR SHARE の読みは休業日の tx を待つ', function (): void {
+    // 注文を作る側への契約（ClosureCalendar の docblock）: 日の行を FOR UPDATE した後、休業日の行をロックを取って読む
+    $second = SecondConnection::open();
+    SecondConnection::shortenLockWait($second);
+    $kitchenId = $this->kitchen->id;
+    $seen = ['plain' => null, 'share' => null];
+    $serviceDayLocks = 0;
+
+    DB::listen(function (QueryExecuted $query) use ($second, $kitchenId, &$seen, &$serviceDayLocks): void {
+        if ($query->connectionName === SecondConnection::NAME
+            || ! str_contains($query->sql, 'service_days') || ! str_contains($query->sql, 'for update')) {
+            return;
+        }
+
+        // 1 本目の 2 回目の service_days … FOR UPDATE が数え直し（休業日の行は入れたが、まだ確定していない）
+        if (++$serviceDayLocks !== 2) {
+            return;
+        }
+
+        $second->table('service_days')->insert([
+            'kitchen_id' => $kitchenId,
+            'service_date' => '2026-12-03',
+            'cutoff_at' => '2026-12-01 03:00:00.000000',
+            'created_at' => '2026-11-09 00:00:00.000000',
+            'updated_at' => '2026-11-09 00:00:00.000000',
+        ]);
+        $second->beginTransaction();
+        $second->table('service_days')->where('kitchen_id', $kitchenId)->where('service_date', '2026-12-03')->lockForUpdate()->value('id');
+        $closures = static fn () => $second->table('kitchen_closures')->where('kitchen_id', $kitchenId)->where('date', '2026-12-03');
+        $seen['plain'] = $closures()->count();
+
+        try {
+            $seen['share'] = $closures()->sharedLock()->count();
+        } catch (QueryException $e) {
+            $seen['share'] = $e->getMessage();
+        }
+
+        $second->rollBack();
+    });
+
+    $this->post('/kitchen/closures/toggle', ['date' => '2026-12-03', 'closed' => '1'])
+        ->assertSessionHas('notice.text', '12月3日を休業日にしました');
+
+    expect($serviceDayLocks)->toBe(2)
+        ->and($seen['plain'])->toBe(0)
+        ->and($seen['share'])->toContain('1205 Lock wait timeout exceeded')
+        ->and(closuresWithOrdersLockCount($this->kitchen))->toBe(1);
+});
+
 it('お弁当の日の行が無い祝日に、入れる途中で最初の注文が確定したら、祝日をまとめて入れる口はその日を飛ばす', function (): void {
     closuresWithOrdersLockOrderDuring($this->kitchen, '2027-05-05');
 
