@@ -381,6 +381,29 @@ describe('止める・再開', function (): void {
             ->and($audits[0]->target_id)->toBe((string) $site->id)
             ->and($other->refresh()->stopped_at)->not->toBeNull();
     });
+
+    it('止めてある現場をもう一度止めると「もう止めてあります」と出し、行も監査も書かない', function (): void {
+        $site = Site::factory()->create(['stopped_at' => '2026-12-10 03:04:05']);
+        $this->travelTo('2026-12-10 05:00:00');
+
+        $this->post('/ops/sites/'.$site->id.'/stop')
+            ->assertRedirect('/ops/sites/'.$site->id)
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'site' && $notice['text'] === 'もう止めてあります');
+
+        expect($site->refresh()->stopped_at?->utc()->format('Y-m-d H:i:s'))->toBe('2026-12-10 03:04:05')
+            ->and(sitesAudits())->toBe([]);
+    });
+
+    it('止めていない現場を再開すると「もう再開してあります」と出し、行も監査も書かない', function (): void {
+        $site = Site::factory()->create(['stopped_at' => null]);
+
+        $this->post('/ops/sites/'.$site->id.'/resume')
+            ->assertRedirect('/ops/sites/'.$site->id)
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'site' && $notice['text'] === 'もう再開してあります');
+
+        expect($site->refresh()->stopped_at)->toBeNull()
+            ->and(sitesAudits())->toBe([]);
+    });
 });
 
 describe('CSRF', function (): void {

@@ -4,7 +4,7 @@
 
 @section('title', 'ログイン')
 @section('heading', '昼タス')
-@section('shopname', '弁当屋さんの入口')
+@section('shopname', 'お店の方')
 
 @section('content')
     @if (is_string(session('kitchen_login_notice')))
