@@ -7,6 +7,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 
 - 設計書: `docs/handover/design.md`。まず §0・§1・§2（決まったこと）・§17（作る順番）を読む。ほかの節は作業に要るときに読む。
 - 優先の順: ユーザーの決定（§2）＞ 設計書の本文 ＞ Atlas の今のコード ＞ Atlas の古い docs。
+- 段ごとの作る順と決まり事: `docs/plan/`（今は `m3.md`）。決まり事は設計書と同じ重さで守る。
 - 画面の見本: `docs/handover/ref/kitchen-mockup/`（見た目と部品の正）・`docs/handover/ref/vendor-screens.html`。
 - 議論の記録: `docs/handover/ref/*-decision-*.md`。
 - 設計書の `ref/` は、このリポジトリでは `docs/handover/ref/` にある（設計書 §0-2 の「`docs/ref/`」とは違う）。
@@ -119,7 +120,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 
 ## ドキュメント
 
-- ドキュメント係は `doc-keeper`（`.claude/agents/doc-keeper.md`）。受け持ちは `docs/progress.md`・設計書・`docs/ops/`・README・CLAUDE.md。
+- ドキュメント係は `doc-keeper`（`.claude/agents/doc-keeper.md`）。受け持ちは `docs/progress.md`・設計書・`docs/plan/`・`docs/ops/`・README・CLAUDE.md。
 - PR を作る前に `doc-keeper` を呼び、差分に合わせてドキュメントを直させる。直しはコードと同じ PR に入れる。
 - ユーザーが設計を決めたときも `doc-keeper` に設計書を直させる。
 
