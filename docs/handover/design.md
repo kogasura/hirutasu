@@ -1128,7 +1128,7 @@ sequenceDiagram
 **作り方**
 - 状態を変える操作は例外なく route＋FormRequest＋サービスの PRG。読んだ状態を条件にした更新で冪等に（押し直しで二重に届け・返金しない）。
 - 何も変わらない直しと押し直しは、行も監査も書かない（はじめの情報〔`KitchenProfile::saveSetup`〕は今は毎回監査を書く・未対応・直す PR を作っている）。押し直しは「もう止めてあります」「もう再開してあります」「もう始めています」のように出し分ける。
-- 1 行の名前の欄と整数の欄の断る文は D-45（並び順の未対応も D-45）。壊れた UTF-8 は黙って空にせず「<欄>に使えない字が入っています」で断る（電話の欄は形の文で断る）。今そう断るのは `ShopRequest`・`DailyMenuRequest`・`SellerVersionRequest`・`KitchenComplianceRequest` だけ。`SetupRequest`・`MenuItemRequest`・`SiteRequest`・`OperatorInviteRequest` は `JpText::trim` で空にしてから「<欄>を入れてください」で断り、`SiteRequest` の `delivery_note`（配達の申し送り）は黙って空で通す（どちらも未対応・試験も無い・直す PR を作っている）。
+- 1 行の名前の欄と整数の欄の断る文は D-45（並び順の未対応も D-45）。壊れた UTF-8 は黙って空にせず「<欄>に使えない字が入っています」で断る。今そう断るのは `ShopRequest`・`DailyMenuRequest`・`SellerVersionRequest`・`KitchenComplianceRequest` だけ。`SetupRequest`・`MenuItemRequest`・`SiteRequest`・`OperatorInviteRequest` は `JpText::trim` で空にしてから「<欄>を入れてください」で断り（`SetupRequest` の電話だけは形の文）、`SiteRequest` の `delivery_note`（配達の申し送り）は黙って空で通す（どちらも未対応・試験も無い・直す PR を作っている）。
 - JSON の口は G-02 の読み直しの GET 1 本だけ（API Resource で形を固定・間隔 2→10 秒・10 回・計 60 秒で止める・PAID で読み直す・`<noscript>` に meta refresh）。ほかの poll は作らない。
 - G-01 の数量・合計・申込みの内容は Alpine で計算。「決済へ」は普通の POST。JS が読めなくても注文できる。
 - 写真は canvas で長い辺 1200px の JPEG にし、input に入れ直して 1 回の multipart で送る（K-7）。
