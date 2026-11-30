@@ -42,9 +42,6 @@ class ServiceDay extends Model implements HasStateColumns
     /** 一括では埋めない */
     protected $fillable = [];
 
-    /** 一括では埋めない（全部の列を守る） */
-    protected $guarded = ['*'];
-
     public function stateColumns(): array
     {
         return ['status'];

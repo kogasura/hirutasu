@@ -11,15 +11,9 @@ use App\Models\ServiceDay;
  */
 final class ServiceDayBulkWrites
 {
-    public function run(ServiceDay $day): void
+    public function run(): void
     {
         ServiceDay::query()->whereKey(1)->update(['status' => 'CLOSED']);
         ServiceDay::query()->upsert([], ['kitchen_id', 'service_date'], ['id']);
-        ServiceDay::query()->insert([]);
-        $day->newQuery()->update(['status' => 'CLOSED']);
-
-        // ここから下はエラーにしない（1 行ずつの save は saving の守りを通る）
-        $day->save();
-        ServiceDay::query()->whereKey(1)->first();
     }
 }

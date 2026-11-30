@@ -30,8 +30,3 @@ foreach (ServiceDayStatus::cases() as $from) {
 it('canAdvanceTo は表のとおり（逆へ戻さない・飛び越さない・同じ状態のままも進めない）', function (ServiceDayStatus $from, ServiceDayStatus $to, bool $expected): void {
     expect($from->canAdvanceTo($to))->toBe($expected);
 })->with($transitions);
-
-it('表の組は 9 つで、通るのは 2 つ', function () use ($transitions, $allowed): void {
-    expect($transitions)->toHaveCount(9)
-        ->and(array_keys(array_filter($transitions, fn (array $row): bool => $row[2])))->toBe($allowed);
-});

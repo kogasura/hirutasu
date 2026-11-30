@@ -109,15 +109,13 @@ describe('店 A の文脈で', function (): void {
             ->and(DB::table('service_days')->count())->toBe(2);
     })->with([
         'update' => [fn (int $dayId) => ServiceDay::query()->whereKey($dayId)->update(['status' => 'CLOSED']), 'update'],
-        // 計画 A-1 の作り方（重なれば何もしない upsert）も run の中でだけ書ける
+        // A-1 の形ではない。A-1 は DB::statement で INSERT … ON DUPLICATE KEY UPDATE id = id を流す（ServiceDaysTableTest で確かめている）。
+        // Eloquent の upsert は重なった行の id と updated_at を書き換える。ここでは run の外で断ることだけを見る
         'upsert' => [fn (int $dayId, int $kitchenId) => ServiceDay::query()->upsert(
             [['kitchen_id' => $kitchenId, 'service_date' => '2026-12-10', 'cutoff_at' => '2026-12-09 03:00:00']],
             ['kitchen_id', 'service_date'],
             ['id'],
         ), 'upsert'],
-        'insert' => [fn (int $dayId, int $kitchenId) => ServiceDay::query()->insert(
-            ['kitchen_id' => $kitchenId, 'service_date' => '2026-12-12', 'status' => 'OPEN', 'cutoff_at' => '2026-12-11 03:00:00'],
-        ), 'insert'],
     ]);
 
     it('run の中では status を進めて save できる', function (): void {

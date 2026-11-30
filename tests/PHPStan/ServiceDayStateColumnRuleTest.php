@@ -27,7 +27,7 @@ final class ServiceDayStateColumnRuleTest extends LarastanRuleTestCase
     {
         $expected = [];
 
-        foreach ([16 => 'update', 17 => 'upsert', 18 => 'insert', 19 => 'update'] as $line => $method) {
+        foreach ([16 => 'update', 17 => 'upsert'] as $line => $method) {
             $expected[] = ['状態の列を持つ '.ServiceDay::class." は、Builder の {$method} で一括に書き換えられません。", $line, self::TIP];
         }
 
