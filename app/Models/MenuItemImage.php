@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * 品目の写真の印（設計書 §10-3・§6-2 K-7・§9-9）。中身はファイルに置く。1 品目 1 枚。
  * 店の持ち物で、店の文脈で絞って引く（§11-2 の 1）。kitchen_id は品目の店と同じ（複合 FK）。
  * public_key は認証なしの URL に使う鍵。配列と JSON には出さない。
+ * disabled_at は写真を 1 枚ずつ止めた印（Q-25）。あれば配信は 404。
  * 書くのは Service から forceFill で行う。
  *
  * @property int $id
@@ -25,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $public_key
  * @property string $content_type
  * @property int $byte_size
+ * @property CarbonImmutable|null $disabled_at
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
@@ -59,6 +61,7 @@ class MenuItemImage extends Model
             'menu_item_id' => 'integer',
             'kitchen_id' => 'integer',
             'byte_size' => 'integer',
+            'disabled_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

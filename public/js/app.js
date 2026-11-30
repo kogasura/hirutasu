@@ -1,7 +1,7 @@
 /*
  * 昼タスの画面の動き。Alpine.data() の登録だけを置く（設計書 §13-3）。
  * x-data には名前だけを書く。属性には式を書かず、ここの名前だけを書く（CSP 版の Alpine で動かす）。
- * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」だけ。
+ * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「写真を縮める」だけ。
  * このファイルは Alpine の本体より先に読む（alpine:init の登録が先に要る）。
  */
 document.addEventListener('alpine:init', () => {
@@ -126,6 +126,62 @@ document.addEventListener('alpine:init', () => {
             window.clearTimeout(this.timer);
             this.timer = null;
             this.armed = false;
+        },
+    }));
+
+    /*
+     * 品目の写真（K-7）: 選んだ写真を、canvas で長い辺 1200px の JPEG に縮めて file の入力に入れ直し、そのまま送る。
+     * canvas に描くと EXIF は落ち、向きは描くときに直る。縮められないブラウザ・写真は、選んだまま送る（サーバーが作り直すか断る）。
+     * 送るのは外の <x-action-form> の submit を通す（二重の止めも効く）。requestSubmit の無いブラウザは予備のボタンを押す。
+     */
+    const PHOTO_LONG_EDGE = 1200;
+    const PHOTO_QUALITY = 0.85;
+
+    const shrinkPhoto = async (file) => {
+        if (typeof createImageBitmap !== 'function' || typeof DataTransfer !== 'function') {
+            return null;
+        }
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, PHOTO_LONG_EDGE / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext('2d');
+        if (!context) {
+            bitmap.close();
+            return null;
+        }
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        const blob = await new Promise((resolve) => {
+            canvas.toBlob(resolve, 'image/jpeg', PHOTO_QUALITY);
+        });
+        return blob ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : null;
+    };
+
+    Alpine.data('photoPicker', () => ({
+        async pick(event) {
+            const input = event.target;
+            const file = input.files?.[0];
+            if (!file || !input.form) {
+                return;
+            }
+            try {
+                const shrunk = await shrinkPhoto(file);
+                if (shrunk) {
+                    const transfer = new DataTransfer();
+                    transfer.items.add(shrunk);
+                    input.files = transfer.files;
+                }
+            } catch {
+                // 読めない写真（ブラウザが描けない形式など）は、選んだまま送る
+            }
+            const form = input.form;
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit();
+                return;
+            }
+            form.querySelector('[data-submit-fallback]')?.click();
         },
     }));
 });
