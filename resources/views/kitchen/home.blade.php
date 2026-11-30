@@ -2,13 +2,9 @@
     オーナーのホーム（設計書 §13-2・K-10・K-15・D-41）。下のナビの 1 番目。
     次のお弁当の日と月の個数は、お弁当の日と注文ができるまで「まだありません」の空の形。
     はじめの情報が済んでいなければ、/kitchen/setup への帯を出す。済んでいて、まだお店を始めていなければ（DRAFT）、/kitchen/start への帯を出す。
-    店の状態は文脈の店から読む（KitchenContext）。
     知らせ（session の flash 'notice' の for が setup の物）は <x-action-form> の知らせと同じ形で出す。
 --}}
 @extends('layouts.kitchen')
-
-@use('App\Domain\Kitchen\KitchenStatus')
-@inject('kitchenContext', 'App\Support\Kitchen\KitchenContext')
 
 @section('title', 'ホーム')
 @section('heading', 'ホーム')
@@ -33,7 +29,7 @@
             <span class="grow">はじめの情報がまだです</span>
             <a class="btn btn--text" href="{{ route('kitchen.setup') }}">入れる</a>
         </div>
-    @elseif ($kitchenContext->kitchen()->status === KitchenStatus::Draft)
+    @elseif ($startable)
         <div class="notice notice--quiet" data-start-band>
             <span class="grow">お店をまだ始めていません</span>
             <a class="btn btn--text" href="{{ route('kitchen.start') }}">始める</a>

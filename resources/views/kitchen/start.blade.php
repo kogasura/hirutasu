@@ -13,11 +13,6 @@
 @endif
 
 @section('content')
-    @php
-        $flash = session('notice');
-        $noticeText = is_array($flash) && ($flash['for'] ?? null) === 'start' && is_string($flash['text'] ?? null) ? $flash['text'] : null;
-    @endphp
-
     <div class="staterow"><span class="state state--open">準備中</span></div>
 
     <section aria-labelledby="start-items">
@@ -36,11 +31,7 @@
         </div>
     </section>
 
-    @if ($noticeText !== null)
-        <div class="notice notice--alert" role="status" tabindex="-1" x-data="flashNotice">
-            <span class="grow">{{ $noticeText }}</span>
-        </div>
-    @endif
+    @include('kitchen.partials.flash-notice', ['for' => 'start'])
 
     @if ($ready)
         <x-action-form :action="route('kitchen.start.store')" submit="お店を始める" />

@@ -55,7 +55,7 @@ function publishTestRow(Kitchen $kitchen): array
 }
 
 describe('出す・外す', function (): void {
-    it('公開していない店が出すと published_at を立て、状態を変えず、監査に 1 行書く', function (): void {
+    it('公開していない店（外した後の店と同じ形）が出すと published_at を立て、状態を変えず、監査に 1 行書く', function (): void {
         [$kitchen, $owner] = publishTestKitchen('approved');
         $this->travelTo(CarbonImmutable::parse('2026-12-02 01:02:03.456789', 'UTC'));
 
@@ -102,16 +102,6 @@ describe('出す・外す', function (): void {
         expect($log->action)->toBe('kitchen.unpublished')
             ->and($log->actor_id)->toBe($owner->id)
             ->and($log->target_id)->toBe((string) $kitchen->id);
-    });
-
-    it('外した後に出し直せる（「取り消す」の口で立て直す）', function (): void {
-        [$kitchen, $owner] = publishTestKitchen('published');
-
-        $this->actingAs($owner, 'kitchen')->post('/kitchen/shop/unpublish');
-        $this->actingAs($owner, 'kitchen')->post('/kitchen/shop/publish');
-
-        expect($kitchen->fresh()?->published_at)->not->toBeNull()
-            ->and(AuditLog::query()->orderBy('id')->pluck('action')->all())->toBe(['kitchen.unpublished', 'kitchen.published']);
     });
 
     it('押し直し（:dataset）は行も監査も書かず、「取り消す」を出さない', function (string $state, string $path, string $text): void {
@@ -201,28 +191,23 @@ describe('お店の画面の切り替え', function (): void {
 });
 
 describe('守り', function (): void {
-    it('ログインしていないと /kitchen/login へ戻し、何も書かない', function (): void {
+    it(':dataset は /kitchen/login へ戻し、何も書かない（kitchen の guard だけ）', function (?Operator $operator): void {
         [$kitchen] = publishTestKitchen('approved');
         $before = publishTestRow($kitchen);
+
+        if ($operator !== null) {
+            $this->actingAs($operator, 'operator');
+        }
 
         $this->post('/kitchen/shop/publish')->assertRedirect('/kitchen/login');
         $this->post('/kitchen/shop/unpublish')->assertRedirect('/kitchen/login');
 
         expect(publishTestRow($kitchen))->toBe($before)
             ->and(AuditLog::query()->count())->toBe(0);
-    });
-
-    it('運営者でログインしても入れない（kitchen の guard だけ）', function (): void {
-        [$kitchen] = publishTestKitchen('approved');
-        $before = publishTestRow($kitchen);
-        $operator = Operator::factory()->create();
-
-        $this->actingAs($operator, 'operator')->post('/kitchen/shop/publish')->assertRedirect('/kitchen/login');
-        $this->actingAs($operator, 'operator')->post('/kitchen/shop/unpublish')->assertRedirect('/kitchen/login');
-
-        expect(publishTestRow($kitchen))->toBe($before)
-            ->and(AuditLog::query()->count())->toBe(0);
-    });
+    })->with([
+        'ログインしていない' => [null],
+        '運営者でログインしている' => [fn (): Operator => Operator::factory()->create()],
+    ]);
 
     it('token の無い POST は 419 で、何も書かない', function (): void {
         [$kitchen, $owner] = publishTestKitchen('published');

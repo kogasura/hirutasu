@@ -23,9 +23,7 @@ final class JstDate
      */
     public static function dateOf(DateTimeInterface $instant): string
     {
-        return DateTimeImmutable::createFromInterface($instant)
-            ->setTimezone(new DateTimeZone(self::TIMEZONE))
-            ->format('Y-m-d');
+        return self::inJst($instant)->format('Y-m-d');
     }
 
     /**
@@ -33,9 +31,7 @@ final class JstDate
      */
     public static function dateTimeOf(DateTimeInterface $instant): string
     {
-        return DateTimeImmutable::createFromInterface($instant)
-            ->setTimezone(new DateTimeZone(self::TIMEZONE))
-            ->format('Y-m-d H:i');
+        return self::inJst($instant)->format('Y-m-d H:i');
     }
 
     /**
@@ -51,5 +47,10 @@ final class JstDate
         }
 
         return $start->setTimezone(new DateTimeZone('UTC'));
+    }
+
+    private static function inJst(DateTimeInterface $instant): DateTimeImmutable
+    {
+        return DateTimeImmutable::createFromInterface($instant)->setTimezone(new DateTimeZone(self::TIMEZONE));
     }
 }

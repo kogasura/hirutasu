@@ -313,8 +313,12 @@ describe('ホームの案内', function (): void {
 });
 
 describe('守り', function (): void {
-    it('ログインしていないと /kitchen/login へ戻し、何も書かない', function (): void {
+    it(':dataset は /kitchen/login へ戻し、何も書かない（kitchen の guard だけ）', function (?Operator $operator): void {
         $before = startTestRow($this->kitchen);
+
+        if ($operator !== null) {
+            $this->actingAs($operator, 'operator');
+        }
 
         $this->get('/kitchen/start')->assertRedirect('/kitchen/login');
         $this->post('/kitchen/start')->assertRedirect('/kitchen/login');
@@ -322,17 +326,10 @@ describe('守り', function (): void {
         expect(startTestRow($this->kitchen))->toBe($before)
             ->and(AuditLog::query()->count())->toBe(0);
         Mail::assertNothingQueued();
-    });
-
-    it('運営者でログインしても入れない（kitchen の guard だけ）', function (): void {
-        $operator = Operator::factory()->create();
-        $before = startTestRow($this->kitchen);
-
-        $this->actingAs($operator, 'operator')->get('/kitchen/start')->assertRedirect('/kitchen/login');
-        $this->actingAs($operator, 'operator')->post('/kitchen/start')->assertRedirect('/kitchen/login');
-
-        expect(startTestRow($this->kitchen))->toBe($before);
-    });
+    })->with([
+        'ログインしていない' => [null],
+        '運営者でログインしている' => [fn (): Operator => Operator::factory()->create()],
+    ]);
 
     it('token の無い POST は 419 で、何も書かない', function (): void {
         $before = startTestRow($this->kitchen);

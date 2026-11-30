@@ -31,7 +31,7 @@ final class StartController extends Controller
         $missing = $lifecycle->readiness($kitchen)->missing;
         $items = array_map(fn (ReadinessItem $item): array => [
             'label' => self::label($item),
-            'url' => route($item === ReadinessItem::MenuItem ? 'kitchen.menu' : 'kitchen.shop'),
+            'url' => self::url($item),
             'done' => ! in_array($item, $missing, true),
         ], ReadinessItem::cases());
 
@@ -49,26 +49,24 @@ final class StartController extends Controller
      */
     public function store(KitchenContext $context, KitchenLifecycle $lifecycle): RedirectResponse
     {
-        return match ($lifecycle->start($context->account(), $context->kitchen())) {
-            'started' => redirect()->route('kitchen.shop')->with('notice', [
-                'for' => PublishController::NOTICE,
-                'text' => 'お店を始めました',
-                'undo' => route('kitchen.shop.unpublish'),
-                'tone' => 'ok',
-            ]),
-            'already' => redirect()->route('kitchen.shop')->with('notice', [
-                'for' => PublishController::NOTICE,
-                'text' => 'もう始めています',
-                'undo' => null,
-                'tone' => 'quiet',
-            ]),
-            'not_ready' => redirect()->route('kitchen.start')->with('notice', [
-                'for' => 'start',
-                'text' => 'そろっていないので、まだ始められません',
-                'undo' => null,
-                'tone' => 'alert',
-            ]),
+        return match ($lifecycle->submit($context->account(), $context->kitchen())) {
+            'started' => self::notice('kitchen.shop', PublishController::NOTICE, 'お店を始めました', route('kitchen.shop.unpublish'), 'ok'),
+            'already' => self::notice('kitchen.shop', PublishController::NOTICE, 'もう始めています', null, 'quiet'),
+            'not_ready' => self::notice('kitchen.start', 'start', 'そろっていないので、まだ始められません', null, 'alert'),
         };
+    }
+
+    /**
+     * @param  'ok'|'quiet'|'alert'  $tone
+     */
+    private static function notice(string $route, string $for, string $text, ?string $undo, string $tone): RedirectResponse
+    {
+        return redirect()->route($route)->with('notice', [
+            'for' => $for,
+            'text' => $text,
+            'undo' => $undo,
+            'tone' => $tone,
+        ]);
     }
 
     /**
@@ -81,6 +79,17 @@ final class StartController extends Controller
             ReadinessItem::Phone => '電話',
             ReadinessItem::NotifyEmail => '発注の知らせの宛先',
             ReadinessItem::MenuItem => '弁当 1 品以上',
+        };
+    }
+
+    /**
+     * そろえるものを直す画面。
+     */
+    private static function url(ReadinessItem $item): string
+    {
+        return match ($item) {
+            ReadinessItem::Name, ReadinessItem::Phone, ReadinessItem::NotifyEmail => route('kitchen.shop'),
+            ReadinessItem::MenuItem => route('kitchen.menu'),
         };
     }
 }

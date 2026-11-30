@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Kitchen;
 
-use App\Domain\Kitchen\KitchenStatus;
 use App\Http\Controllers\Controller;
 use App\Services\Kitchen\KitchenLifecycle;
 use App\Support\Kitchen\KitchenContext;
@@ -27,7 +26,7 @@ final class PublishController extends Controller
         return match ($outcome) {
             'changed' => self::back('お店を出しました', route('kitchen.shop.unpublish'), 'ok'),
             'unchanged' => self::back('もう出してあります', null, 'ok'),
-            'not_allowed' => self::refused($context),
+            'not_started', 'suspended' => self::refused($outcome),
         };
     }
 
@@ -38,18 +37,21 @@ final class PublishController extends Controller
         return match ($outcome) {
             'changed' => self::back('お店を休みにしました', route('kitchen.shop.publish'), 'quiet'),
             'unchanged' => self::back('もう休みにしてあります', null, 'quiet'),
-            'not_allowed' => self::refused($context),
+            'not_started', 'suspended' => self::refused($outcome),
         };
     }
 
     /**
-     * 出せない店（始める前・止められている）。古いタブから送ったときなど。
+     * 出せない店（始める前・止められている）。古いタブから送ったときなど。訳はサービスがロックした行で決める。
+     *
+     * @param  'not_started'|'suspended'  $reason
      */
-    private static function refused(KitchenContext $context): RedirectResponse
+    private static function refused(string $reason): RedirectResponse
     {
-        $text = $context->kitchen()->status === KitchenStatus::Draft
-            ? 'お店を始めてから出せます'
-            : '止められているので出せません';
+        $text = match ($reason) {
+            'not_started' => 'お店を始めてから出せます',
+            'suspended' => '止められているので出せません',
+        };
 
         return self::back($text, null, 'alert');
     }

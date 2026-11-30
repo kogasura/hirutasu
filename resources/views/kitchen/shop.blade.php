@@ -10,7 +10,6 @@
 
 @use('App\Domain\Geo\Prefecture')
 @use('App\Domain\Kitchen\KitchenStatus')
-@use('App\Domain\Kitchen\KitchenTransitions')
 
 @php
     $weekdayNames = [1 => '月', 2 => '火', 3 => '水', 4 => '木', 5 => '金', 6 => '土', 7 => '日'];
@@ -38,25 +37,17 @@
         <ul class="list">
             <li><span class="grow">状態</span><span class="state {{ $statusClass }}">{{ $statusLabel }}</span></li>
             <li><span class="grow">公開</span><span>{{ $published ? '公開中' : '公開していない' }}</span></li>
-            @if (KitchenTransitions::canPublish($kitchen->status))
+            @if ($canPublish)
                 <li>
                     <div class="grow">
                         <span class="name">お店を出す</span>
-                        <x-toggle-form :action="$published ? route('kitchen.shop.unpublish') : route('kitchen.shop.publish')" name="published" label="お店を出す" :checked="$published" notice="shop-publish" />
+                        <x-toggle-form :action="$published ? route('kitchen.shop.unpublish') : route('kitchen.shop.publish')" name="published" label="お店を出す" :checked="$published" :notice="$publishNotice" />
                     </div>
                 </li>
             @endif
         </ul>
-        @unless (KitchenTransitions::canPublish($kitchen->status))
-            @php
-                $publishFlash = session('notice');
-                $publishNotice = is_array($publishFlash) && ($publishFlash['for'] ?? null) === 'shop-publish' && is_string($publishFlash['text'] ?? null) ? $publishFlash : null;
-            @endphp
-            @if ($publishNotice !== null)
-                <div @class(['notice', 'notice--quiet' => ($publishNotice['tone'] ?? null) === 'quiet', 'notice--alert' => ($publishNotice['tone'] ?? null) === 'alert']) role="status" tabindex="-1" x-data="flashNotice">
-                    <span class="grow">{{ $publishNotice['text'] }}</span>
-                </div>
-            @endif
+        @unless ($canPublish)
+            @include('kitchen.partials.flash-notice', ['for' => $publishNotice])
         @endunless
         @if ($kitchen->status === KitchenStatus::Draft)
             <x-button variant="outline" :href="route('kitchen.start')">お店を始める</x-button>

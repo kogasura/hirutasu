@@ -37,7 +37,7 @@ final class KitchenLifecycle
     ) {}
 
     /**
-     * 「お店を始める」を押せるか（足りないもの）。品目は店の文脈で絞って数える（消した品目は数えない）。
+     * 「お店を始める」を押せるか（足りないもの）。品目は渡した店で絞って数える（消した品目は数えない）。
      */
     public function readiness(Kitchen $kitchen): ReadinessResult
     {
@@ -45,7 +45,7 @@ final class KitchenLifecycle
             name: $kitchen->name,
             notifyEmail: $kitchen->notify_email,
             phone: $kitchen->phone,
-            menuItemCount: MenuItem::query()->count(),
+            menuItemCount: MenuItem::query()->where('kitchen_id', $kitchen->id)->count(),
         ));
     }
 
@@ -54,10 +54,11 @@ final class KitchenLifecycle
      * 行き先が公開できる状態なら、同じ時に published_at を立てる。監査に 1 行書く。
      * 始めたときだけ、tx の後で運営者への知らせ（O-8）をキューに積む。
      * 始めた後の押し直し（DRAFT でない）と、そろわないときは、行も監査も書かない。
+     * 認める処理はこの 1 つのメソッド（設計書 §11-2 の 9）。確かめる仕組みを入れるときは、ここだけを変える。
      *
      * @return 'started'|'already'|'not_ready'
      */
-    public function start(KitchenAccount $actor, Kitchen $kitchen): string
+    public function submit(KitchenAccount $actor, Kitchen $kitchen): string
     {
         $now = CarbonImmutable::now('UTC');
 
@@ -106,7 +107,7 @@ final class KitchenLifecycle
     /**
      * 公開を出す（K-16）。始めた後で止められていない店（KitchenTransitions::canPublish）だけ。状態は変えない。
      *
-     * @return 'changed'|'unchanged'|'not_allowed'
+     * @return 'changed'|'unchanged'|'not_started'|'suspended'
      */
     public function publish(KitchenAccount $actor, Kitchen $kitchen): string
     {
@@ -116,7 +117,7 @@ final class KitchenLifecycle
     /**
      * 公開を外す（K-16・Q-44 の「取り消す」）。出せる店と同じ条件のときだけ。状態は変えない。
      *
-     * @return 'changed'|'unchanged'|'not_allowed'
+     * @return 'changed'|'unchanged'|'not_started'|'suspended'
      */
     public function unpublish(KitchenAccount $actor, Kitchen $kitchen): string
     {
@@ -124,9 +125,10 @@ final class KitchenLifecycle
     }
 
     /**
-     * もうその形なら、行も監査も書かない。
+     * もうその形なら、行も監査も書かない。出せない店は、ロックした行の状態で断る訳を返す
+     * （始める前なら 'not_started'、それ以外は 'suspended'）。
      *
-     * @return 'changed'|'unchanged'|'not_allowed'
+     * @return 'changed'|'unchanged'|'not_started'|'suspended'
      */
     private function setPublished(KitchenAccount $actor, Kitchen $kitchen, bool $published): string
     {
@@ -134,7 +136,7 @@ final class KitchenLifecycle
             $locked = Kitchen::query()->lockForUpdate()->findOrFail($kitchen->id);
 
             if (! KitchenTransitions::canPublish($locked->status)) {
-                return 'not_allowed';
+                return $locked->status === KitchenStatus::Draft ? 'not_started' : 'suspended';
             }
 
             if (($locked->published_at !== null) === $published) {
