@@ -10,6 +10,8 @@ use ShipMonk\ComposerDependencyAnalyser\Config\ErrorType;
 | 使っていない依存・composer.json に無いのに使っている依存（shadow）・dev と本番の置き違えを落とす。
 | 見る所は composer.json の autoload と autoload-dev（app・database・tests・phpstan/rules）に、起動・設定・route を足す。
 | 外す物は、1 つずつ理由を書く。
+| Pest のファイルの中で見本のクラスを作ると「Unknown class」で落ちる。そのときは下の ignoreUnknownClasses の一覧にその名前を足す
+| （頭の名前の規則でまとめて外すと、同じ頭の本当の誤りも見逃すので、名前を 1 つずつ並べる）。
 */
 return (new Configuration)
     ->addPathToScan(__DIR__.'/bootstrap/app.php', isDev: false)

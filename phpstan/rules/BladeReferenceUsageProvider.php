@@ -26,6 +26,7 @@ use SplFileInfo;
  * - 頭から書いたクラスの \App\…\X::メンバー。
  * - @inject('名前', 'App\…\X') で入れた物の $名前->メンバー。
  * - Mailable の public のプロパティ（Laravel が同じ名前の変数で view に渡す）は、どこかの Blade に $名前 があれば読んだとする。
+ *   限界: そのメールの view でなく、ほかの Blade の同じ名前（$order など）でも読んだとするので、使っていないプロパティを見逃すことがある。
  *
  * x-data は Alpine の名前（public/js/app.js）で、PHP のメンバーを呼ばない。
  */
