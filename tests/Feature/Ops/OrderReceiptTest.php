@@ -192,33 +192,23 @@ describe('運営者が開く', function (): void {
         }
     });
 
-    it('開いたら監査に 1 行書く（OPERATOR・運営者の id・注文の id・metadata なし）', function (): void {
+    it('開くたびに監査に 1 行書く（OPERATOR・運営者の id・注文の id・metadata なし）', function (): void {
         $seed = opsReceiptSeed();
 
-        $this->actingAs($this->operator, 'operator')
-            ->get("/ops/orders/{$seed['orderId']}/receipt")
-            ->assertOk();
+        $this->actingAs($this->operator, 'operator')->get("/ops/orders/{$seed['orderId']}/receipt")->assertOk();
+        $this->actingAs($this->operator, 'operator')->get("/ops/orders/{$seed['orderId']}/receipt")->assertOk();
 
         $logs = AuditLog::query()->get();
-        expect($logs)->toHaveCount(1);
-
-        $log = $logs->firstOrFail();
-        expect($log->actor_type)->toBe(ActorType::Operator)
-            ->and($log->actor_id)->toBe($this->operator->id)
-            ->and($log->action)->toBe('order.receipt_viewed')
-            ->and($log->target_type)->toBe('order')
-            ->and($log->target_id)->toBe((string) $seed['orderId'])
-            // metadata に PII と IP を書かない
-            ->and($log->metadata)->toBeNull();
-    });
-
-    it('開くたびに監査を 1 行ずつ書く', function (): void {
-        $seed = opsReceiptSeed();
-
-        $this->actingAs($this->operator, 'operator')->get("/ops/orders/{$seed['orderId']}/receipt")->assertOk();
-        $this->actingAs($this->operator, 'operator')->get("/ops/orders/{$seed['orderId']}/receipt")->assertOk();
-
-        expect(AuditLog::query()->where('action', 'order.receipt_viewed')->count())->toBe(2);
+        expect($logs)->toHaveCount(2)
+            ->each(function ($log) use ($seed): void {
+                $log->actor_type->toBe(ActorType::Operator)
+                    ->actor_id->toBe($this->operator->id)
+                    ->action->toBe('order.receipt_viewed')
+                    ->target_type->toBe('order')
+                    ->target_id->toBe((string) $seed['orderId'])
+                    // metadata に PII と IP を書かない
+                    ->metadata->toBeNull();
+            });
     });
 
     it('監査が書けないときは領収書を出さない', function (): void {
