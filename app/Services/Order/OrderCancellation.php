@@ -17,7 +17,6 @@ use App\Support\Database\UnscopedAccess;
 use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -97,7 +96,12 @@ final class OrderCancellation
             ->where('kitchen_id', $kitchenId)
             ->lockForUpdate()
             ->first();
-        $order = self::orders()->whereKey($orderId)->where('kitchen_id', $kitchenId)->lockForUpdate()->first();
+        $order = Order::query()
+            ->withoutGlobalScope(KitchenScope::class)
+            ->whereKey($orderId)
+            ->where('kitchen_id', $kitchenId)
+            ->lockForUpdate()
+            ->first();
 
         if ($day === null || $order === null) {
             return self::NOT_CANCELABLE;
@@ -126,13 +130,5 @@ final class OrderCancellation
         ]);
 
         return self::CANCELED;
-    }
-
-    /**
-     * @return Builder<Order>
-     */
-    private static function orders(): Builder
-    {
-        return Order::query()->withoutGlobalScope(KitchenScope::class);
     }
 }

@@ -135,6 +135,7 @@ final class GuestOrderView
         $paidAt = $order->paid_at;
         $notice = null;
         $receipt = null;
+        $seller = null;
 
         $receiptNo = $order->receipt_no;
 
@@ -151,7 +152,8 @@ final class GuestOrderView
         $refundContact = null;
 
         if ($order->status === OrderStatus::Canceled && $receiptNo !== null && $order->refund_status === RefundStatus::Failed) {
-            $refundContact = Seller::query()->whereKey($order->seller_id)->value('email');
+            // 承諾の通知の枝で売り手の版を引いていれば、それを使う（同じ行を 2 回引かない）
+            $refundContact = $seller->email ?? Seller::query()->whereKey($order->seller_id)->value('email');
         }
 
         return [

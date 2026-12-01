@@ -53,19 +53,10 @@
         <p class="g-maker">{{ $siteName }}・{{ $kitchenName }}</p>
     </header>
     @php
-        $flash = session('notice');
-        $cancelNotice = is_array($flash) && ($flash['for'] ?? null) === OrderCancelController::NOTICE && is_string($flash['text'] ?? null) ? $flash : null;
         $canceledAfterPaid = $canceled && $order->receipt_no !== null;
     @endphp
     <main class="content" @if ($pending) x-data="orderStatus" data-status-url="{{ route('public.guest.order.status', ['token' => $token]) }}" data-waiting="お支払いを確かめています" data-exhausted="お支払いをまだ確かめられていません" @endif>
-        @if ($cancelNotice !== null)
-            <div @class(['notice', 'notice--alert' => ($cancelNotice['tone'] ?? null) === 'alert']) role="status" tabindex="-1" x-data="flashNotice">
-                @if (($cancelNotice['tone'] ?? null) !== 'alert')
-                    <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg>
-                @endif
-                <span class="grow">{{ $cancelNotice['text'] }}</span>
-            </div>
-        @endif
+        @include('kitchen.partials.flash-notice', ['for' => OrderCancelController::NOTICE])
         @if ($pending)
             <noscript><meta http-equiv="refresh" content="10"></noscript>
             <div class="staterow"><span class="state state--open">確認中</span></div>
@@ -142,7 +133,8 @@
             </section>
         @endif
 
-        @if ($notice !== null || $receipt !== null || $paid || $canceledAfterPaid)
+        {{-- 承諾の通知（受取番号のある注文）と領収書（PAID）は、どちらもこの 2 つの場合の内（表の CHECK: 受取番号があれば PAID か CANCELED） --}}
+        @if ($paid || $canceledAfterPaid)
             <link rel="stylesheet" href="{{ Assets::url('css/print.css') }}">
         @endif
         @if ($notice !== null)

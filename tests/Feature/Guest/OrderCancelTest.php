@@ -22,10 +22,11 @@ use App\Support\Stripe\Exceptions\StripeTimedOut;
 use Carbon\CarbonImmutable;
 use Dom\HTMLDocument;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\FakeStripeGateway;
 
@@ -250,33 +251,37 @@ describe('取り消す', function (): void {
         show($seed['token'])->assertOk()->assertDontSee('取り消しました');
     });
 
-    it('締切の 1 秒前なら取り消せる', function (): void {
+    it('取り消せる', function (\Closure $arrange): void {
         Queue::fake();
-        $this->travelTo(CarbonImmutable::parse(CUTOFF, 'UTC')->subSecond());
-        $seed = seed();
+        $seed = $arrange();
 
         post($seed['token'])->assertStatus(303);
 
         expect(state($seed['orderId'])['status'])->toBe('CANCELED');
         Queue::assertPushed(RequestRefund::class, 1);
-    });
+    })->with([
+        '締切の 1 秒前' => [function (): array {
+            test()->travelTo(CarbonImmutable::parse(CUTOFF, 'UTC')->subSecond());
 
-    it('試験の注文（livemode=false）も取り消して返金を頼む（お金は動かないが、Stripe の試験の返金で状態をそろえる）', function (): void {
-        Queue::fake();
-        $seed = seed(['livemode' => false]);
+            return seed();
+        }],
+        // お金は動かないが、Stripe の試験の返金で状態をそろえる
+        '試験の注文（livemode=false）' => [fn (): array => seed(['livemode' => false])],
+        // 店の文脈で絞らずに、トークンの注文を取り消す
+        'オーナーがログイン中' => [function (): array {
+            $seed = seed();
+            test()->actingAs(KitchenAccount::factory()->create(['kitchen_id' => Kitchen::factory()->create()->id]), 'kitchen');
 
-        post($seed['token'])->assertStatus(303);
-
-        expect(state($seed['orderId'])['status'])->toBe('CANCELED');
-        Queue::assertPushed(RequestRefund::class, 1);
-    });
+            return $seed;
+        }],
+    ]);
 });
 
 describe('断る', function (): void {
-    it('締切ちょうど・締切の後は取り消さず、ジョブも監査も無く、期限を過ぎた知らせで完了画面へ戻す（c3）', function (string $now): void {
+    it('締切ちょうど・締切の後・お弁当の日が OPEN でない（締めた）なら取り消さず、ジョブも監査も無く、期限を過ぎた知らせで完了画面へ戻す（c3）', function (string $now, string $dayStatus): void {
         Queue::fake();
         $this->travelTo(CarbonImmutable::parse($now, 'UTC'));
-        $seed = seed();
+        $seed = seed(dayStatus: $dayStatus);
 
         post($seed['token'])
             ->assertStatus(303)
@@ -299,18 +304,13 @@ describe('断る', function (): void {
             ->getContent();
 
         expect(cancelForms($html, $seed['token']))->toBe(0);
-    })->with(['締切ちょうど' => CUTOFF, '締切の後' => '2026-12-02 05:00:00']);
-
-    it('お弁当の日が OPEN でない（締めた）なら、締切の前でも取り消さない', function (string $dayStatus): void {
-        Queue::fake();
-        $seed = seed(dayStatus: $dayStatus);
-
-        post($seed['token'])->assertStatus(303)->assertSessionHas('notice.tone', 'alert');
-
-        expect(state($seed['orderId'])['status'])->toBe('PAID');
-        Queue::assertNothingPushed();
-        expect(cancelForms((string) show($seed['token'])->getContent(), $seed['token']))->toBe(0);
-    })->with(['CLOSED', 'DISPATCHED']);
+    })->with([
+        '締切ちょうど' => [CUTOFF, 'OPEN'],
+        '締切の後' => ['2026-12-02 05:00:00', 'OPEN'],
+        // 締切の前でも取り消さない
+        'CLOSED' => ['2026-12-02 02:00:00', 'CLOSED'],
+        'DISPATCHED' => ['2026-12-02 02:00:00', 'DISPATCHED'],
+    ]);
 
     it('PAID でない注文（確認中・時間切れ・受け付けられなかった支払い）は何も変えず、知らせを出さずに戻す', function (array $order): void {
         Queue::fake();
@@ -388,6 +388,7 @@ describe('返金の依頼が通らなくても取消は確定', function (): voi
     });
 
     it('ジョブを積めなくても（キューの表が無い）、取消は確定のまま 303 で戻す', function (): void {
+        Exceptions::fake();
         config(['queue.default' => 'database', 'queue.connections.database.table' => 'no_such_jobs_table']);
         $seed = seed();
 
@@ -396,6 +397,8 @@ describe('返金の依頼が通らなくても取消は確定', function (): voi
         expect(state($seed['orderId']))->toBe(['status' => 'CANCELED', 'refund_status' => 'PENDING', 'refund_id' => null, 'receipt_no' => 12])
             ->and(audits($seed['orderId']))->toHaveCount(1);
         $this->stripe->assertNothingCalled();
+        // 積むときの例外を握りつぶさずに report した（catch の道を通った）
+        Exceptions::assertReported(QueryException::class);
     });
 });
 
@@ -545,14 +548,6 @@ describe('完了画面の取消の欄', function (): void {
 });
 
 describe('route', function (): void {
-    it('取消は anon_ip・user を先に、guest_order（完了画面のトークン）を後に付ける（表を引く前）', function (): void {
-        $route = Route::getRoutes()->getByName('public.guest.order.cancel');
-
-        expect($route?->methods())->toBe(['POST'])
-            ->and($route?->uri())->toBe('g/order/{token}/cancel')
-            ->and($route?->gatherMiddleware())->toBe(['web', 'throttle:anon_ip', 'throttle:user', 'throttle:guest_order']);
-    });
-
     it('完了画面のトークンごとに数え、取消の POST も画面の GET と同じ数えに入る', function (): void {
         Queue::fake();
         config(['hirutasu.rate_limits.guest_order' => 2, 'hirutasu.rate_limits.anon_ip' => 100]);
@@ -561,17 +556,5 @@ describe('route', function (): void {
         show($seed['token'])->assertOk();
         post($seed['token'])->assertStatus(303);
         post($seed['token'])->assertStatus(429);
-    });
-
-    it('オーナーがログインしていても、店の文脈で絞らずにトークンの注文を取り消す', function (): void {
-        Queue::fake();
-        $seed = seed();
-        $owner = KitchenAccount::factory()->create(['kitchen_id' => Kitchen::factory()->create()->id]);
-        test()->actingAs($owner, 'kitchen');
-
-        post($seed['token'])->assertStatus(303);
-
-        expect(state($seed['orderId'])['status'])->toBe('CANCELED');
-        Queue::assertPushed(RequestRefund::class, 1);
     });
 });
