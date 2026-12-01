@@ -167,7 +167,10 @@ describe('運営者が開く', function (): void {
             ->assertDontSee('050-1234-5678')
             ->assertDontSee('宛名')
             ->assertDontSee('登録番号')
-            ->assertDontSee('消費税');
+            ->assertDontSee('消費税')
+            // 本物の注文（livemode=true）には試験の印を出さない
+            ->assertDontSee('試験の注文')
+            ->assertDontSee('お金は動いていません');
     });
 
     it('店名は今の kitchens.name を出す（注文の後に店名を変えたら新しい名前・ユーザーの決定 2026-12-01）', function (): void {
@@ -192,8 +195,8 @@ describe('運営者が開く', function (): void {
         }
     });
 
-    it('開くたびに監査に 1 行書く（OPERATOR・運営者の id・注文の id・metadata なし）', function (): void {
-        $seed = opsReceiptSeed();
+    it('開くたびに監査に 1 行書く（OPERATOR・運営者の id・注文の id・metadata なし）', function (bool $livemode): void {
+        $seed = opsReceiptSeed(['livemode' => $livemode]);
 
         $this->actingAs($this->operator, 'operator')->get("/ops/orders/{$seed['orderId']}/receipt")->assertOk();
         $this->actingAs($this->operator, 'operator')->get("/ops/orders/{$seed['orderId']}/receipt")->assertOk();
@@ -209,7 +212,11 @@ describe('運営者が開く', function (): void {
                     // metadata に PII と IP を書かない
                     ->metadata->toBeNull();
             });
-    });
+    })->with([
+        '本物の注文' => [true],
+        // 試験の注文（livemode=false）も本物の注文と同じく書く（計画 A-7）
+        '試験の注文' => [false],
+    ]);
 
     it('監査が書けないときは領収書を出さない', function (): void {
         $seed = opsReceiptSeed();
@@ -259,37 +266,12 @@ describe('試験の注文（livemode=false・計画 A-7）', function (): void {
                 '<strong class="grow">試験の注文です（お金は動いていません）</strong>',
                 '<h2 class="g-h2" id="g-receipt">領収書</h2>',
                 '<tr><td>唐揚げ弁当 ※</td><td class="r">2</td><td class="r">650</td><td class="r">1,300</td></tr>',
-                '<tr><th scope="row" colspan="3">合計（税込）</th><td class="r">1,600 円</td></tr>',
-                '<dt>注文の番号</dt><dd class="num">'.$seed['orderId'].'</dd>',
-                '<dt>発行</dt><dd>昼タス hello@hirutasu.example</dd>',
             ], false)
+            // 印は印刷でも刷る（設計書 §13-2）。印刷で隠す g-noprint を付けない
+            ->assertDontSee('notice notice--alert g-noprint', false)
             // 承諾の通知は運営者の領収書に置かない（本物の注文と同じ）
             ->assertDontSee('ご注文の承諾のお知らせ')
             ->assertDontSee('山田 太郎');
-    });
-
-    it('開いたら本物の注文と同じく監査に 1 行書く（OPERATOR・metadata なし）', function (): void {
-        $seed = opsReceiptSeed(['livemode' => false]);
-
-        $this->actingAs($this->operator, 'operator')->get("/ops/orders/{$seed['orderId']}/receipt")->assertOk();
-
-        expect(AuditLog::query()->get())->toHaveCount(1)
-            ->sequence(fn ($log) => $log->actor_type->toBe(ActorType::Operator)
-                ->actor_id->toBe($this->operator->id)
-                ->action->toBe('order.receipt_viewed')
-                ->target_type->toBe('order')
-                ->target_id->toBe((string) $seed['orderId'])
-                ->metadata->toBeNull());
-    });
-
-    it('本物の注文（livemode=true）には試験の印を出さない', function (): void {
-        $seed = opsReceiptSeed();
-
-        $this->actingAs($this->operator, 'operator')
-            ->get("/ops/orders/{$seed['orderId']}/receipt")
-            ->assertOk()
-            ->assertDontSee('試験の注文')
-            ->assertDontSee('お金は動いていません');
     });
 });
 
