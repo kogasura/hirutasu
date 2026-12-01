@@ -98,9 +98,11 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 
 ## テスト・静的解析・整形（設計書 §16-4・§16-8）
 
-- `composer check` をコミットの前に回す（Pint の検査 → Larastan → Pest）。
+- `composer check` をコミットの前に回す（Pint の検査 → PHPCS → 依存の検査 → Larastan → Pest）。
   - `composer format` / `composer format:check`（Pint・preset は `laravel`）
-  - `composer analyse`（Larastan・段 9・baseline を作らない・0 errors）
+  - `composer lint`（PHPCS・使っていない変数）
+  - `composer deps`（composer の依存の過不足）
+  - `composer analyse`（Larastan・段 9・baseline を作らない・0 errors・使っていないメソッドなども見る）
   - `composer test`
 - `@phpstan-ignore` には理由を書く。「既存のエラー」と言うなら、自分の変更を外して同じエラーが出ることを示す。
 - テストは全部 MySQL 8.4 で走らせる。SQLite を使わない。テストの DB 名が `_test` で終わらなければ止める。
