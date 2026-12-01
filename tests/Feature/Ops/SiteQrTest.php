@@ -69,10 +69,10 @@ function siteQrAudits(): array
     return AuditLog::query()->where('target_type', 'site_qr')->orderBy('id')->get()->all();
 }
 
-/** 札の画面から URL のトークンを取り出す（無ければ null） */
+/** 札の画面から URL のトークン（16 字の小文字と数字）を取り出す（無ければ null） */
 function siteQrTokenFrom(TestResponse $response): ?string
 {
-    return preg_match('#/g/([A-Za-z0-9_-]{32})(?![A-Za-z0-9_-])#', (string) $response->getContent(), $m) === 1 ? $m[1] : null;
+    return preg_match('#/g/([a-km-np-z2-9]{16})(?![A-Za-z0-9_-])#', (string) $response->getContent(), $m) === 1 ? $m[1] : null;
 }
 
 /** 現場の詳細から QR を出す（断られたときに詳細へ戻すので、詳細から送った形にする） */
@@ -132,7 +132,9 @@ describe('出す', function (): void {
 
         $token = siteQrTokenFrom($response);
         expect($token)->not->toBeNull();
-        $response->assertSee('https://hirutasu.example.test/g/'.$token);
+        // 札の字は https:// を外す（QR の中身は https のまま・下の「札の URL は」で見る）
+        $response->assertSee('<p class="qr-card__url">hirutasu.example.test/g/'.$token.'</p>', false)
+            ->assertDontSee('https://hirutasu.example.test/g/', false);
 
         $qr = SiteQr::query()->sole();
         $hash = app(Tokens::class)->hash((string) $token);

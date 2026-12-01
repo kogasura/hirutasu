@@ -7,11 +7,18 @@ namespace App\Support\Crypto;
 /**
  * URL に載せるトークン（QR・完了画面・登録のリンク）。
  * DB には hash() の値だけを置き、トークンそのものは置かない。
+ * QR は札に刷って手でも打つので、generateQr() の短い字（16 字）。ほかは generate() の 32 字。
  * 写真の publicKey も generate() で作るが、もともと公開の URL なので生のまま持つ（設計書 §9-9）。
  */
 final class Tokens
 {
     private const int RANDOM_BYTES = 24;
+
+    /** QR のトークンの字（小文字と数字から、見分けにくい 0 o 1 l を除いた 32 種・1 字で 5 bit） */
+    public const string QR_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
+
+    /** QR のトークンの長さ（5 bit × 16 = 80 bit） */
+    public const int QR_LENGTH = 16;
 
     public function __construct(private readonly PiiKeys $keys) {}
 
@@ -21,6 +28,22 @@ final class Tokens
     public static function generate(): string
     {
         return rtrim(strtr(base64_encode(random_bytes(self::RANDOM_BYTES)), '+/', '-_'), '=');
+    }
+
+    /**
+     * QR のトークン。QR_ALPHABET から 1 字ずつ random_int で選んだ 16 文字（小文字と数字だけ）。
+     * 字の数がちょうど 32 なので、どの字も同じ見込みで出る（偏らない）。
+     */
+    public static function generateQr(): string
+    {
+        $last = strlen(self::QR_ALPHABET) - 1;
+        $token = '';
+
+        for ($i = 0; $i < self::QR_LENGTH; $i++) {
+            $token .= self::QR_ALPHABET[random_int(0, $last)];
+        }
+
+        return $token;
     }
 
     /**
