@@ -21,6 +21,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 - DB は `hirutasu`（手元）と `hirutasu_test`（テスト）。手元のパスワードは `compose.yaml` に書いた手元だけの値。
 - コマンドは入れ物の中で叩く: `docker compose run --rm app composer check` など。
 - 手元で Node・npm は使わない（今は Node の組み立てを持たない・設計書 §8）。
+  - 例外: Blade・JS・CSS の整形だけは、手元の Docker の入れ物（`format`・`profiles: tools`）の中で Node の道具（blade-formatter・Prettier）を使う。本番とデプロイの成果物には入らない（ユーザーの決定 2026-12-01・D-50）。
 
 ## 本番のサーバー
 
@@ -104,6 +105,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
   - `composer deps`（composer の依存の過不足）
   - `composer analyse`（Larastan・段 9・baseline を作らない・0 errors・使っていないメソッドなども見る）
   - `composer test`
+- Blade・JS・CSS を変えたら、整形をかけてからコミットする: `docker compose run --rm format`（そろっているかだけ見るのは `--check`）。`composer check` と CI には入らない（手元だけ）。
 - `@phpstan-ignore` には理由を書く。「既存のエラー」と言うなら、自分の変更を外して同じエラーが出ることを示す。
 - テストは全部 MySQL 8.4 で走らせる。SQLite を使わない。テストの DB 名が `_test` で終わらなければ止める。
 - 振る舞いは HTTP の Feature テストで確かめる（middleware・FormRequest・CSRF が走る形）。Services を直に呼ぶのは Domain の単体テストだけ。
