@@ -16,9 +16,10 @@ use Illuminate\Contracts\View\View;
  */
 final class OrderReceiptController extends Controller
 {
-    public function __invoke(#[CurrentUser('operator')] Operator $operator, int $order, OrderReceiptView $view): View
+    public function __invoke(#[CurrentUser('operator')] Operator $operator, string $order, OrderReceiptView $view): View
     {
-        $receipt = $view->open($operator, $order);
+        // route が数だけを通す（whereNumber）
+        $receipt = $view->open($operator, (int) $order);
 
         if ($receipt === null) {
             abort(404);

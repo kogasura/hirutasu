@@ -285,4 +285,14 @@ describe('開けない注文（一律 404・監査を書かない）', function 
 
         expect(AuditLog::query()->count())->toBe(0);
     });
+
+    it('int に収まらない桁の多い注文の id は 404（500 にしない）', function (): void {
+        opsReceiptSeed();
+
+        $this->actingAs($this->operator, 'operator')
+            ->get('/ops/orders/99999999999999999999/receipt')
+            ->assertNotFound();
+
+        expect(AuditLog::query()->count())->toBe(0);
+    });
 });
