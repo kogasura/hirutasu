@@ -47,11 +47,12 @@ it('404 の title は見出しの名前と「昼タス」', function (): void {
         ->assertSee('<title>ページが見つかりません｜昼タス</title>', false);
 });
 
-it('公開の後（launched が true）はエラー画面にも noindex を付けない', function (int $status): void {
+it('公開の後（launched が true）はエラー画面にも <meta> の noindex を付けず、X-Robots-Tag: noindex は付け続ける', function (int $status): void {
     config(['hirutasu.launched' => true]);
 
     uiFoundationErrorPage($this, $status)->assertStatus($status)
-        ->assertDontSee('name="robots"', false);
+        ->assertDontSee('name="robots"', false)
+        ->assertHeader('X-Robots-Tag', 'noindex');
 })->with([404, 419, 500, 503]);
 
 describe('見本の部品の一覧（/__ui）', function (): void {

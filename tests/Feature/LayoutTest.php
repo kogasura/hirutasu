@@ -60,11 +60,12 @@ describe('検索に載せない印', function (): void {
             ->assertSee('<meta name="robots" content="noindex">', false);
     })->with([false, null, 'true', 1]);
 
-    it('公開の後（launched が true）は noindex を付けない', function (): void {
+    it('公開の後（launched が true）は <meta> の noindex を付けず、X-Robots-Tag: noindex は付け続ける', function (): void {
         config(['hirutasu.launched' => true]);
 
         $this->get('/')->assertStatus(200)
-            ->assertDontSee('name="robots"', false);
+            ->assertDontSee('name="robots"', false)
+            ->assertHeader('X-Robots-Tag', 'noindex');
     });
 });
 
