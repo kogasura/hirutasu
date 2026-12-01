@@ -9,7 +9,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 
 /**
- * 期限切れの片付けと、返金の拾い直し（設計書 §6-3 S-2・§9-6・D-40）。1 分ごとに回る。50 秒で打ち切る。
+ * 期限切れの片付けと、返金の拾い直し（設計書 §6-4 S-2・§9-6・D-40）。1 分ごとに回る。50 秒で打ち切る。
  */
 final class OrderSweep extends Command
 {

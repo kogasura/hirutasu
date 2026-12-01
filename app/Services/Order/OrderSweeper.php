@@ -18,12 +18,13 @@ use App\Support\Stripe\StripeGateway;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * 期限切れの片付けと、返金の拾い直し（設計書 §6-3 S-2・§12-1・D-40・M3 の計画 PR-14）。hirutasu:order-sweep が 1 分ごとに呼ぶ。
+ * 期限切れの片付けと、返金の拾い直し（設計書 §6-4 S-2・§12-1・D-40・M3 の計画 PR-14）。hirutasu:order-sweep が 1 分ごとに呼ぶ。
  *
  * 期限切れ（status=PENDING・期限〔hold_expires_at〕を過ぎた）:
  * - 決済画面の ID が無い（作成の tx2 の前に落ちた）なら、Stripe を呼ばず EXPIRED にする。
@@ -32,6 +33,8 @@ use Throwable;
  *   閉じるのを断られた（もう閉じている・払い終えた・払っている途中）ときは握って、引き直した状態で決める。
  *   - 閉じている（expired）: EXPIRED にする。
  *   - 払い済み（complete・paid）: PaymentRecorder の経路（日の行 → 注文の行）に渡す。片付けは tx を持たないまま渡す（§12-1）。
+ *     金額か通貨が合わずに受けなかった（監査 order.payment_amount_mismatch がある）注文は、次の回から拾わない。
+ *     PaymentRecorder がそのとき監査とアラートを 1 回出しており、拾い直すと同じ知らせが出続ける（後は人が決める）。
  *   - まだ開いている・完了なのに未払い: 触らずに残す（次の回がまた見る。最後の受けは Stripe の期限 31 分と expired の Webhook）。
  * - EXPIRED は status=PENDING を条件に書く。日の行をロックしない（§12-1）。PAID に負けた側は影響行数 0 で何もしない。
  *
@@ -52,10 +55,10 @@ use Throwable;
 final class OrderSweeper
 {
     /** 1 回に引く件数（期限切れと拾い直しのそれぞれ） */
-    public const int BATCH = 50;
+    private const int BATCH = 50;
 
     /** 返金の拾い直しは、最後の更新（取消か前の回の後ろ回し）からこれだけ待つ（分）。同じ冪等キーの依頼に重ねない */
-    public const int REFUND_RETRY_MINUTES = 5;
+    private const int REFUND_RETRY_MINUTES = 5;
 
     /** DATETIME(6) に書く形 */
     private const string FORMAT = 'Y-m-d H:i:s.u';
@@ -114,14 +117,21 @@ final class OrderSweeper
 
     /**
      * 期限を過ぎた PENDING を、最後の更新の古い順に引く。鍵がそろっていなければ、決済画面の ID が無い物だけ。
+     * 金額か通貨が合わずに支払いの経路が受けなかった注文は引かない（拾い直すと、同じ監査とアラートが毎回出る）。
      *
      * @return array<int, Order>
      */
     private function lapsed(CarbonImmutable $now, bool $configured): array
     {
-        return self::orders()
-            ->where('status', OrderStatus::Pending->value)
+        return self::stillLapsed(self::orders())
             ->where('hold_expires_at', '<=', $now->utc()->format(self::FORMAT))
+            ->whereNotExists(fn (QueryBuilder $audit): QueryBuilder => $audit
+                ->selectRaw('1')
+                ->from('audit_logs')
+                ->where('audit_logs.target_type', 'order')
+                // target_id は文字列の列。注文 ID を文字にして比べ、(target_type, target_id) の索引に乗せる
+                ->whereRaw('audit_logs.target_id = CAST(orders.id AS CHAR)')
+                ->where('audit_logs.action', 'order.payment_amount_mismatch'))
             ->when(! $configured, fn (Builder $query): Builder => $query->whereNull('checkout_session_id'))
             ->orderBy('updated_at')
             ->orderBy('id')
@@ -166,7 +176,7 @@ final class OrderSweeper
                     actor: ActorType::Cron,
                 );
 
-                // 支払いの経路が受けなかった（金額の食い違いなど）なら、PENDING のまま残る
+                // 支払いの経路が受けなかった（金額の食い違い）なら、PENDING のまま残る。次の回からは lapsed() が引かない
                 return self::orders()->whereKey($order->id)->value('status') === OrderStatus::Pending ? 'left' : 'paid';
             }
 
@@ -201,9 +211,7 @@ final class OrderSweeper
     private function expire(int $orderId, string $session): bool
     {
         return DB::transaction(function () use ($orderId, $session): bool {
-            $affected = StateWrites::run(fn (): int => self::orders()
-                ->whereKey($orderId)
-                ->where('status', OrderStatus::Pending->value)
+            $affected = StateWrites::run(fn (): int => self::stillLapsed(self::orders()->whereKey($orderId))
                 ->update(['status' => OrderStatus::Expired->value]));
 
             if ($affected !== 1) {
@@ -269,6 +277,8 @@ final class OrderSweeper
     }
 
     /**
+     * 期限切れとして片付ける注文の状態（引くとき・EXPIRED にするとき・後ろへ回すときで同じ物）。
+     *
      * @param  Builder<Order>  $query
      * @return Builder<Order>
      */
