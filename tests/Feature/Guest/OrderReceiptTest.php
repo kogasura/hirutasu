@@ -138,8 +138,8 @@ describe('試験の注文（livemode=false）', function (): void {
             ->assertDontSee('ご注文の承諾のお知らせ')
             ->assertDontSee('領収書')
             ->assertDontSee('山田 太郎')
-            ->assertDontSee('050-1234-5678')
-            ->assertDontSee('css/print.css', false);
+            ->assertDontSee('050-1234-5678');
+        // print.css は取消の欄（PR-12）の形にも読むので、ここでは読むかを見ない
     })->with([
         '支払い済み' => [receiptOrderPaid()],
         '受けた後に取り消した' => [receiptOrderPaid(['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED'])],
@@ -296,7 +296,7 @@ describe('取消済みと、受取番号の無い注文', function (): void {
             ->assertOk()
             ->assertSeeInOrder([
                 '<span class="state state--fixed">取消済み</span>',
-                '<dt>返金</dt><dd class="num">2,000 円</dd>',
+                '<dt>返金</dt><dd class="num">2,000 円（全額）</dd>',
                 'ご注文の承諾のお知らせ',
                 '<dt>販売業者</dt><dd>山田 太郎（昼タス）</dd>',
                 '<dt>受けた代金</dt><dd class="num">2,000 円（税込・送料込み）</dd>',

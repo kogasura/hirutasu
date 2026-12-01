@@ -290,7 +290,7 @@ describe('受け付けられなかった支払い（受取番号の無い CANCEL
             ->assertOk()
             ->assertSeeInOrder([
                 '<span class="state state--fixed">取消済み</span>',
-                '<dt>返金</dt><dd class="num">2,000 円</dd>',
+                '<dt>返金</dt><dd class="num">2,000 円（全額）</dd>',
                 '<span class="state state--fixed">返金済み</span>',
             ], false)
             ->assertDontSee('お受けできませんでした')

@@ -10,4 +10,5 @@ declare(strict_types=1);
 return [
     ['GET|HEAD', 'g/order/{token}', 'public.guest.order'],
     ['GET|HEAD', 'g/order/{token}/status', 'public.guest.order.status'],
+    ['POST', 'g/order/{token}/cancel', 'public.guest.order.cancel'],
 ];

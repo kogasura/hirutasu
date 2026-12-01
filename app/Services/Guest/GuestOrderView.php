@@ -6,6 +6,7 @@ namespace App\Services\Guest;
 
 use App\Domain\Menu\TaxCategory;
 use App\Domain\Order\OrderStatus;
+use App\Domain\Order\RefundStatus;
 use App\Domain\Order\TaxRates;
 use App\Domain\Time\JstDate;
 use App\Models\Kitchen;
@@ -14,6 +15,7 @@ use App\Models\OrderLine;
 use App\Models\Scopes\KitchenScope;
 use App\Models\Seller;
 use App\Models\ServiceDay;
+use App\Services\Order\OrderCancellation;
 use App\Support\Crypto\Tokens;
 use App\Support\Database\UnscopedAccess;
 use Carbon\CarbonImmutable;
@@ -91,6 +93,8 @@ final class GuestOrderView
      * - 承諾の通知は、受取番号を振った注文（PAID と、受けた後に取り消した CANCELED）に出す。取り消しても書き換えない。
      * - 領収書は PAID だけ。取り消した注文では消す（D-42 の 5）。
      * 売り手は注文の seller_id の版（注文を作ったときの版）から出す。版は書き換えないので、後で版を足しても変わらない。
+     * 取消（G-03・M3 の計画 PR-12）: 取消の期限（お弁当の日の行の締切）と、今取り消せるか（OrderCancellation::allows と同じ判定）。
+     * 受けた後に取り消した注文の返金が FAILED なら、知らせてもらう先（注文の売り手の版の連絡先のメール）を出す（見本 c5）。
      *
      * @return array{
      *     order: Order,
@@ -101,6 +105,9 @@ final class GuestOrderView
      *     lines: list<array{name: string, quantity: int, amount: int}>,
      *     notice: Notice|null,
      *     receipt: Receipt|null,
+     *     cancelUntil: string,
+     *     cancelable: bool,
+     *     refundContact: string|null,
      * }
      */
     public function present(Order $order): array
@@ -141,6 +148,12 @@ final class GuestOrderView
             }
         }
 
+        $refundContact = null;
+
+        if ($order->status === OrderStatus::Canceled && $receiptNo !== null && $order->refund_status === RefundStatus::Failed) {
+            $refundContact = Seller::query()->whereKey($order->seller_id)->value('email');
+        }
+
         return [
             'order' => $order,
             'siteName' => $order->site_name_snapshot,
@@ -150,6 +163,9 @@ final class GuestOrderView
             'lines' => $lines,
             'notice' => $notice,
             'receipt' => $receipt,
+            'cancelUntil' => self::shortDateTime(JstDate::dateTimeOf($day->cutoff_at)),
+            'cancelable' => OrderCancellation::allows($order->status, $day->status, $day->cutoff_at, CarbonImmutable::now('UTC')),
+            'refundContact' => is_string($refundContact) ? $refundContact : null,
         ];
     }
 
