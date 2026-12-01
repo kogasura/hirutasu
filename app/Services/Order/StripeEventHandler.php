@@ -86,7 +86,7 @@ final class StripeEventHandler
 
     private function paymentArrived(WebhookEvent $event): void
     {
-        $reason = $this->checkoutMismatch($event)
+        $reason = $this->foreignReason($event)
             ?? ($event->paymentStatus !== 'paid' ? '支払いが済んでいない' : null);
 
         if ($reason !== null || $event->orderId === null || $event->sessionId === null) {
@@ -110,7 +110,7 @@ final class StripeEventHandler
      */
     private function checkoutExpired(WebhookEvent $event): void
     {
-        $reason = $this->checkoutMismatch($event);
+        $reason = $this->foreignReason($event);
 
         if ($reason !== null || $event->orderId === null || $event->sessionId === null) {
             self::skipped($event, $reason ?? '注文 ID か決済画面の ID が無い');
@@ -129,7 +129,7 @@ final class StripeEventHandler
                 return false;
             }
 
-            if (! self::sameOrUnset($order->checkout_session_id, $sessionId)
+            if (! self::matchesWhenKnown($order->checkout_session_id, $sessionId)
                 || ! self::matchesWhenKnown($order->payment_intent_id, $event->paymentIntentId)) {
                 Log::warning('期限が切れた決済画面か PaymentIntent が注文と違うので、扱いませんでした。');
 
@@ -142,7 +142,7 @@ final class StripeEventHandler
 
             StateWrites::run(fn (): bool => $order->forceFill([
                 'status' => OrderStatus::Expired,
-                'checkout_session_id' => $order->checkout_session_id ?? $sessionId,
+                'checkout_session_id' => $sessionId,
             ])->save());
 
             $this->audit->write(ActorType::Webhook, null, 'order.expired', 'order', $order->id, [
@@ -162,13 +162,7 @@ final class StripeEventHandler
      */
     private function refundChanged(WebhookEvent $event): void
     {
-        $reason = match (true) {
-            $event->livemode !== $this->stripe->livemode() => 'livemode が今の鍵と違う',
-            $event->type === self::CHARGE_REFUNDED_EVENT => null,
-            $event->app !== StripeGateway::APP => 'app の印が違う',
-            $event->env !== $this->environment => 'env が違う',
-            default => null,
-        };
+        $reason = $this->foreignReason($event);
 
         if ($reason !== null || ($event->refundId === null && $event->paymentIntentId === null)) {
             self::skipped($event, $reason ?? '返金の ID も PaymentIntent も無い');
@@ -258,12 +252,14 @@ final class StripeEventHandler
     }
 
     /**
-     * 決済画面のイベントが、この app とこの環境の物か。違えば理由を返す。
+     * イベントが、この app とこの環境の物か。違えば理由を返す（A-20）。
+     * charge.refunded は metadata を持たないので、app と env は見ない（livemode だけを見る）。
      */
-    private function checkoutMismatch(WebhookEvent $event): ?string
+    private function foreignReason(WebhookEvent $event): ?string
     {
         return match (true) {
             $event->livemode !== $this->stripe->livemode() => 'livemode が今の鍵と違う',
+            $event->type === self::CHARGE_REFUNDED_EVENT => null,
             $event->app !== StripeGateway::APP => 'app の印が違う',
             $event->env !== $this->environment => 'env が違う',
             default => null,
@@ -302,14 +298,6 @@ final class StripeEventHandler
     private static function skipped(WebhookEvent $event, string $reason): void
     {
         Log::info('Stripe の通知を扱わずに受けました。', ['type' => $event->type, 'reason' => $reason]);
-    }
-
-    /**
-     * 注文の行の値がまだ無いか、届いた値と同じか。
-     */
-    private static function sameOrUnset(?string $stored, ?string $incoming): bool
-    {
-        return $stored === null || $stored === $incoming;
     }
 
     /**
