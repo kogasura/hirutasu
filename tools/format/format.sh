@@ -15,7 +15,6 @@
 #       （注文者の完了画面・承諾の通知・領収書。Feature テスト〔Guest/OrderStatusTest・OrderReceiptTest・
 #       OrderCancelTest・Ops/OrderReceiptTest〕が HTML の字そのまま〔<dt>…</dt><dd>…</dd> など〕で比べる。
 #       整形の道具は dt・dd・tr・td を 1 つずつの行に分け、間に空白を入れるので当たらなくなる）
-#     ほかのファイルで同じ形の所は、その所を {{-- blade-formatter-disable --}}〜{{-- blade-formatter-enable --}} で囲む。
 #   - public/js の *.js。public/js/vendor/（Alpine の本体・外の物）は外す。
 #   - public/css の *.css。fonts.css（@fontsource から作った物・1 行に 1 つの @font-face）は外す。
 #   - docs/handover/ref/ の見本は見ない（上の 3 つのフォルダの外）。
@@ -27,10 +26,14 @@ usage() {
     exit 2
 }
 
-mode='write'
+blade_flag='--write'
+prettier_flag='--write --log-level warn'
 case "${1:-}" in
     '') ;;
-    --check) mode='check' ;;
+    --check)
+        blade_flag='--check-formatted'
+        prettier_flag='--check'
+        ;;
     *) usage ;;
 esac
 [ "$#" -le 1 ] || usage
@@ -67,15 +70,8 @@ asset_files="$(find public/js public/css -type f \( -name '*.js' -o -name '*.css
 # {{-- blade-formatter-disable-next-line --}} を付けて外す（Blade の注釈なので HTML には出ない）。
 set -- --extra-liners "" --wrap-line-length 1000 --wrap-attributes preserve --php-version 8.4
 status=0
-if [ "$mode" = check ]; then
-    # shellcheck disable=SC2086 # ファイルの名前に空白は無い（上の find の結果を分けて渡す）
-    "$tools/node_modules/.bin/blade-formatter" --check-formatted "$@" $blade_files || status=1
-    # shellcheck disable=SC2086
-    "$tools/node_modules/.bin/prettier" --config "$tools/prettier.config.mjs" --check $asset_files || status=1
-else
-    # shellcheck disable=SC2086
-    "$tools/node_modules/.bin/blade-formatter" --write "$@" $blade_files || status=1
-    # shellcheck disable=SC2086
-    "$tools/node_modules/.bin/prettier" --config "$tools/prettier.config.mjs" --write --log-level warn $asset_files || status=1
-fi
+# shellcheck disable=SC2086 # ファイルの名前に空白は無い（上の find の結果を分けて渡す）。旗も空白で分けて渡す
+"$tools/node_modules/.bin/blade-formatter" $blade_flag "$@" $blade_files || status=1
+# shellcheck disable=SC2086
+"$tools/node_modules/.bin/prettier" --config "$tools/prettier.config.mjs" $prettier_flag $asset_files || status=1
 exit "$status"

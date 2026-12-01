@@ -57,10 +57,9 @@
                 <tbody>
                     @foreach ($days as $day)
                         <tr>
-                            <th scope="row"><span class="num">{{ $day['day'] }}</span>（{{ $day['weekday'] }}）@if ($day['today'])
-                                    <span class="meta">今日</span>
-                                @endif
-                            </th>
+                            {{-- 字の間に空白を入れない。整形の道具に折らせない --}}
+                            {{-- blade-formatter-disable-next-line --}}
+                            <th scope="row"><span class="num">{{ $day['day'] }}</span>（{{ $day['weekday'] }}）@if ($day['today'])<span class="meta">今日</span>@endif</th>
                             @foreach ($slots as $slot)
                                 @php
                                     $saved = $names[$day['date']][$slot->id] ?? null;

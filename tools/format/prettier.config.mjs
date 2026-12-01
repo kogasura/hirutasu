@@ -1,13 +1,9 @@
 // Prettier の設定（public/js・public/css の自分たちの物。対象は tools/format/format.sh）。
-// 今の書き方（.editorconfig の字下げ 4・LF・JS の一重の引用符・行末のセミコロンと , ）に合わせる。
+// 今の書き方（.editorconfig の字下げ 4・JS の一重の引用符）に合わせる。LF・行末のセミコロンと , は Prettier の既定のまま。
 export default {
     printWidth: 120,
     tabWidth: 4,
-    useTabs: false,
-    endOfLine: 'lf',
-    semi: true,
     singleQuote: true,
-    trailingComma: 'all',
     overrides: [
         {
             // CSS は今のまま二重の引用符（"Noto Sans JP"・[aria-disabled="true"]）。
