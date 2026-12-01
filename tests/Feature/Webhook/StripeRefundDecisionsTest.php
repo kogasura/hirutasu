@@ -13,6 +13,8 @@ use App\Models\Kitchen;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
+use App\Support\Crypto\Tokens;
+use App\Support\Stripe\Exceptions\AlreadyRefunded;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -381,5 +383,41 @@ describe('FAILED の注文の返し直し（O-20）', function (): void {
         expect(decisionsState($id))->toBe($before)
             ->and(decisionsAudits($id))->toBe([]);
         Mail::assertNothingQueued();
+    });
+});
+
+describe('ダッシュボードで返金した注文を、後から昼タスで取り消す', function (): void {
+    it('アラートの後に作業員が取り消すと、「返金済み」の返事では状態を書き換えず、refund のイベントで SUCCEEDED に決める', function (): void {
+        $token = Tokens::generate();
+        $id = decisionsOrder(['access_token_hash' => app(Tokens::class)->hash($token)]);
+        $this->stripe->willThrow('createRefund', new AlreadyRefunded('もう返金済みです。', 400, 'charge_already_refunded'));
+
+        // ダッシュボードの全額返金 → 状態は PAID のまま、アラートが 1 回
+        decisionsSend(chargePayload())->assertOk();
+
+        expect(decisionsState($id))->toMatchArray(['status' => 'PAID', 'refund_status' => null, 'refund_id' => null]);
+        Mail::assertQueuedCount(1);
+
+        // 手順書どおり昼タスでも取り消す → 返金の依頼（ジョブは sync）は「返金済み」の返事
+        test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.30'])->post('/g/order/'.$token.'/cancel')->assertRedirect();
+
+        $this->stripe->assertCalled('createRefund');
+        expect(decisionsState($id))->toMatchArray(['status' => 'CANCELED', 'refund_status' => 'PENDING', 'refund_id' => null])
+            ->and(array_column(decisionsAudits($id), 0))->toBe(['order.canceled']);
+
+        // charge.refunded の再送では決めず、アラートも重ねない
+        decisionsSend(chargePayload())->assertOk();
+
+        expect(decisionsState($id))->toMatchArray(['refund_status' => 'PENDING', 'refund_id' => null]);
+        Mail::assertQueuedCount(1);
+
+        // refund のイベントで確定する
+        decisionsSend(retryPayload($id, 'refund.updated', 'succeeded', ['id' => REFUND]))->assertOk();
+
+        expect(decisionsState($id))->toMatchArray(['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED', 'refund_id' => REFUND])
+            ->and(decisionsAudits($id)[1])->toEqual(
+                ['order.refund_updated', ActorType::Webhook, ['detail' => ['event' => 'refund.updated', 'from' => 'PENDING', 'refundStatus' => 'SUCCEEDED']]],
+            );
+        Mail::assertQueuedCount(1);
     });
 });
