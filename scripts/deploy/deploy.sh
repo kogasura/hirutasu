@@ -41,6 +41,7 @@
 # 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
 # 初回の守りを通す（写しかけを知らない物と見ないため）。
 # どこで落ちても、一時フォルダは消す。
+# artisan を呼ぶときにアプリのフォルダが見えなければ、5 秒あけて 3 回まで確かめ直す（それでも無ければ落とす）。
 
 set -euo pipefail
 
@@ -51,6 +52,10 @@ readonly WAIT_INTERVAL=5
 # 片付けの 50 秒の打ち切りで 1 分ほどで終わるため
 readonly FALLBACK_WAIT_SECONDS=120
 readonly HEALTH_TRIES=6
+# アプリのフォルダが見えないとき（ロリポップの共有のファイルの一時的な不具合と見る）に、
+# サーバーの中で確かめ直す回数と、その間の秒
+readonly APP_DIR_RETRIES=3
+readonly APP_DIR_RETRY_WAIT=5
 
 usage() {
     echo "使い方: $0 [--dry-run] <成果物の tar.gz>" >&2
@@ -170,10 +175,16 @@ remote_in() {
     ssh "${ssh_opts[@]}" "$target" "$1"
 }
 
+# サーバーでアプリのフォルダに入るコマンド。フォルダが見えなければ APP_DIR_RETRY_WAIT 秒あけて
+# APP_DIR_RETRIES 回まで確かめ直し、そのたびに出す。それでも見えなければ cd が落ちる（今までと同じく止める）。
+# 上書きの rsync はフォルダを消さないのに、migrate の cd で「No such file or directory」が出て止まったことがある
+# （2026-12-01・次の回は通った）
+cd_app="tries=0; while [ ! -d '$app' ] && [ \"\$tries\" -lt $APP_DIR_RETRIES ]; do tries=\$((tries + 1)); echo \"?? アプリのフォルダ $app が見えません。${APP_DIR_RETRY_WAIT} 秒あけて確かめ直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; sleep $APP_DIR_RETRY_WAIT; done; if [ \"\$tries\" -gt 0 ] && [ -d '$app' ]; then echo \"?? アプリのフォルダ $app が見えました（確かめ直しの \$tries 回目）。\" >&2; fi; cd '$app'"
+
 # artisan は必ずアプリのフォルダで、PHP 8.5 の絶対パスで呼ぶ。
 # オプションはコマンド名の後ろに書く（起動の確かめを飛ばすかを argv[1] で決めるため）。
 artisan() {
-    remote "cd '$app' && '$php' artisan $*"
+    remote "$cd_app && '$php' artisan $*"
 }
 
 is_down=0
@@ -344,7 +355,7 @@ readonly MARKER_WAIT_WHY2="   新しいタスク（withoutOverlapping のロッ�
 # SSH が通らない（255 など）・hirutasu:deploy-idle が落ちたときは、印があっても中止する。
 wait_idle() {
     local rc=0 waited=0
-    remote "names=\$(cd '$app' && '$php' artisan list --raw) || exit 3; printf '%s\\n' \"\$names\" | grep -Eq '^hirutasu:deploy-idle([[:space:]]|\$)'" || rc=$?
+    remote "names=\$($cd_app && '$php' artisan list --raw) || exit 3; printf '%s\\n' \"\$names\" | grep -Eq '^hirutasu:deploy-idle([[:space:]]|\$)'" || rc=$?
     case "$rc" in
         0) ;;
         1)
