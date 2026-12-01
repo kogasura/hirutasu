@@ -24,6 +24,7 @@ function assertSecurityHeaders(TestResponse $response): void
         ->assertHeader('Referrer-Policy', 'same-origin')
         ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
         ->assertHeader('Content-Security-Policy', EXPECTED_CSP)
+        ->assertHeader('X-Robots-Tag', 'noindex')
         ->assertHeaderMissing('X-Powered-By');
 }
 

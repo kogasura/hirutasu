@@ -18,6 +18,7 @@ final class SecurityHeaders
      * 返事が持っていなければ付けるヘッダ。
      * CSP: 読むのは自分の所の物だけ。インラインの script と style 属性は動かさない（Alpine は CSP 版）。
      * form の送り先は自分の所と Stripe の決済画面だけ（決済へは 303 で移る。ブラウザによっては form-action が移った先にも効く）。
+     * X-Robots-Tag: 公開の前も後も、全部の返事を検索に載せない（トップ・エラー画面も。<meta> の noindex は公開の前だけ layouts.app が付ける）。
      *
      * @var array<string, string>
      */
@@ -29,6 +30,7 @@ final class SecurityHeaders
             ."font-src 'self'; connect-src 'self'; form-action 'self' https://checkout.stripe.com; "
             ."frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
         'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
+        'X-Robots-Tag' => 'noindex',
     ];
 
     /**
