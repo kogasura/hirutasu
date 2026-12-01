@@ -290,7 +290,7 @@ describe('受け付けられなかった支払い（受取番号の無い CANCEL
             ->assertOk()
             ->assertSeeInOrder([
                 '<span class="state state--fixed">取消済み</span>',
-                '<dt>返金</dt><dd class="num">2,000 円</dd>',
+                '<dt>返金</dt><dd class="num">2,000 円（全額）</dd>',
                 '<span class="state state--fixed">返金済み</span>',
             ], false)
             ->assertDontSee('お受けできませんでした')
@@ -468,11 +468,11 @@ describe('レート制限', function (): void {
         expect($tables())->toBe([]);
     });
 
-    it('画面と JSON は anon_ip・user を先に、guest_order を後に付ける', function (string $name): void {
+    it('画面・JSON・取消は anon_ip・user を先に、guest_order を後に付ける', function (string $name): void {
         $route = Route::getRoutes()->getByName($name);
 
         expect($route?->gatherMiddleware())->toBe(['web', 'throttle:anon_ip', 'throttle:user', 'throttle:guest_order']);
-    })->with(['画面' => 'public.guest.order', 'JSON' => 'public.guest.order.status']);
+    })->with(['画面' => 'public.guest.order', 'JSON' => 'public.guest.order.status', '取消' => 'public.guest.order.cancel']);
 });
 
 describe('画面の決まり', function (): void {

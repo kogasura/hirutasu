@@ -8,7 +8,13 @@
   メニューの URL を組めない・ユーザーの決定 2026-11-30）。
   印刷（o7・G-4 の (5)）: public/css/print.css を本文の中の link で読み（QR の札と同じ読み方・layouts は変えない）、
   印刷では g-noprint の物（下のリンク）を消す。印刷のボタンは置かない（public/js/app.js を要し、PR-10b の割り当ての外）。ブラウザの印刷で刷る。
-  取消（c1〜c5）は PR-12 で足す。受取番号のある CANCELED はここでは状態と返金と承諾の通知だけ。
+  取消（G-03・見本 c1〜c5・M3 の計画 PR-12）: 支払い済みの中身の下に「取消」の欄。期限の内（$cancelable・OrderCancellation::allows）は
+  <x-confirm-twice>（枠のボタン・1 回目で字を替え、2 回目で POST・c1・c2）、期限を過ぎたらボタンを出さず期限を過ぎた文（c3）。
+  試験の注文はお金が動かないので「返金します」を書かない（見本 o4）。押した後は PRG でこの画面に戻り、知らせを上に 1 回出す。
+  受取番号のある CANCELED（受けた後の取消・c4・c5）は、受取番号の見せ場と領収書を消し、「取消と返金」の欄と承諾の通知を出す。
+  返金が FAILED なら、知らせてもらう先（注文の売り手の版の連絡先のメール・$refundContact）を出す（c5）。
+  取り消した時刻の列は orders に無いので、見本の「取り消した」の行と状態の行の時刻は出さない。
+  欄の形（g-sec・g-h2・g-text・g-noprint）は public/css/print.css が持つので、取消の欄を出すときも print.css を読む。
   確認中の間だけ orderStatus（public/js/app.js）が状態の JSON を読み直し、PENDING でなくなったら画面を読み直す。
   JS が動かない端末は <noscript> の meta refresh で 10 秒ごとに読み直す（§13-3）。
   この meta は本来 <head> に置く物だが、<head> は layouts.app が持ち、この PR では触らない（M3 の計画 PR-10a の割り当ての外）。
@@ -19,6 +25,7 @@
 @extends('layouts.app')
 @use('App\Domain\Order\OrderStatus')
 @use('App\Domain\Order\RefundStatus')
+@use('App\Http\Controllers\Guest\OrderCancelController')
 @use('App\Support\Assets')
 
 @section('title', 'ご注文')
@@ -45,7 +52,11 @@
         <h1>ご注文</h1>
         <p class="g-maker">{{ $siteName }}・{{ $kitchenName }}</p>
     </header>
+    @php
+        $canceledAfterPaid = $canceled && $order->receipt_no !== null;
+    @endphp
     <main class="content" @if ($pending) x-data="orderStatus" data-status-url="{{ route('public.guest.order.status', ['token' => $token]) }}" data-waiting="お支払いを確かめています" data-exhausted="お支払いをまだ確かめられていません" @endif>
+        @include('kitchen.partials.flash-notice', ['for' => OrderCancelController::NOTICE])
         @if ($pending)
             <noscript><meta http-equiv="refresh" content="10"></noscript>
             <div class="staterow"><span class="state state--open">確認中</span></div>
@@ -68,14 +79,25 @@
                 <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
                 <p class="g-big">時間切れです</p>
             </div>
+        @elseif ($canceledAfterPaid)
+            {{-- 受けた後に取り消した（注文者の取消・一括返金）。受取番号の見せ場と領収書は出さない（D-42 の 5） --}}
+            <div class="staterow"><span class="state state--fixed">取消済み</span></div>
+            <section class="g-sec" aria-labelledby="g-refund">
+                <h2 class="g-h2" id="g-refund">取消と返金</h2>
+                <dl class="g-kv">
+                    <div><dt>返金</dt><dd class="num">{{ number_format($order->amount) }} 円（全額）</dd></div>
+                    @if ($refund !== null)
+                        <div><dt>返金の状態</dt><dd><span class="state {{ $refund['class'] }}">{{ $refund['label'] }}</span></dd></div>
+                    @endif
+                </dl>
+                @if ($refundContact !== null)
+                    <p class="g-text">お手数ですが、{{ $refundContact }} へこの画面の受取番号（No.{{ $order->receipt_no }}）をお知らせください。運営から返金します。</p>
+                @endif
+            </section>
         @elseif ($canceled)
-            @if ($order->receipt_no === null)
-                {{-- 受取番号を振る前に取り消した＝支払いが届いたが受けられなかった（締めの後・止めた店など・自動の返金） --}}
-                <div class="staterow"><span class="state state--fixed">お受けできませんでした</span></div>
-                <p class="g-big">お申込みはお受けできませんでした。代金は直ちにお支払いのカードに返金します</p>
-            @else
-                <div class="staterow"><span class="state state--fixed">取消済み</span></div>
-            @endif
+            {{-- 受取番号を振る前に取り消した＝支払いが届いたが受けられなかった（締めの後・止めた店など・自動の返金） --}}
+            <div class="staterow"><span class="state state--fixed">お受けできませんでした</span></div>
+            <p class="g-big">お申込みはお受けできませんでした。代金は直ちにお支払いのカードに返金します</p>
             <dl class="g-kv">
                 <div><dt>返金</dt><dd class="num">{{ number_format($order->amount) }} 円</dd></div>
                 @if ($refund !== null)
@@ -99,7 +121,20 @@
             <div class="notice notice--quiet"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="grow">試験の注文です（お金は動いていません）</span></div>
         @endif
 
-        @if ($notice !== null || $receipt !== null)
+        @if ($paid)
+            <section class="g-sec g-noprint" aria-labelledby="g-cancel">
+                <h2 class="section-label" id="g-cancel">取消</h2>
+                @if ($cancelable)
+                    <p class="g-text"><b class="num">{{ $cancelUntil }}</b> まで@if ($order->livemode)。代金の全額をカードに返金します@endif</p>
+                    <x-confirm-twice :action="route('public.guest.order.cancel', ['token' => $token])" label="注文を取り消す" confirm="もう一度押すと取り消します" variant="outline" />
+                @else
+                    <p class="g-text">取消の期限（<b class="num">{{ $cancelUntil }}</b>）を過ぎました</p>
+                @endif
+            </section>
+        @endif
+
+        {{-- 承諾の通知（受取番号のある注文）と領収書（PAID）は、どちらもこの 2 つの場合の内（表の CHECK: 受取番号があれば PAID か CANCELED） --}}
+        @if ($paid || $canceledAfterPaid)
             <link rel="stylesheet" href="{{ Assets::url('css/print.css') }}">
         @endif
         @if ($notice !== null)
