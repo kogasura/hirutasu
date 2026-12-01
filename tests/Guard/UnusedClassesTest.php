@@ -102,6 +102,8 @@ function unusedClassesPhpReferences(string $source): array
     $imports = [];
     $names = [];
     $depth = 0;
+    // 属性の #[ … ] の中の [ ] の深さ（0 なら属性の外）
+    $attribute = 0;
 
     $resolve = function (string $name) use (&$namespace, &$imports): string {
         $first = explode('\\', $name, 2);
@@ -121,6 +123,10 @@ function unusedClassesPhpReferences(string $source): array
                 $depth++;
             } elseif ($token === '}') {
                 $depth--;
+            } elseif ($token === '[' && $attribute > 0) {
+                $attribute++;
+            } elseif ($token === ']' && $attribute > 0) {
+                $attribute--;
             }
 
             continue;
@@ -132,11 +138,13 @@ function unusedClassesPhpReferences(string $source): array
 
         if ($id === T_CURLY_OPEN || $id === T_DOLLAR_OPEN_CURLY_BRACES) {
             $depth++;
+        } elseif ($id === T_ATTRIBUTE) {
+            $attribute = 1;
         } elseif ($id === T_NAMESPACE && is_array($tokens[$i + 1] ?? null) && in_array($tokens[$i + 1][0], [T_STRING, T_NAME_QUALIFIED], true)) {
             $namespace = $tokens[++$i][1];
             $imports = [];
-        } elseif ($id === T_USE && $depth === 0) {
-            // 取り込み（use A\B;・use A\B as C;・use A\{B, C as D};）。use function・use const は飛ばす
+        } elseif ($id === T_USE && $depth === 0 && ($tokens[$i + 1] ?? null) !== '(') {
+            // 取り込み（use A\B;・use A\B as C;・use A\{B, C as D};）。use function・use const は飛ばす。クロージャの use (…) は取り込みでない
             $skip = is_array($tokens[$i + 1] ?? null) && in_array($tokens[$i + 1][0], [T_FUNCTION, T_CONST], true);
             $prefix = '';
             $current = null;
@@ -146,7 +154,7 @@ function unusedClassesPhpReferences(string $source): array
                 $part = $tokens[$i];
                 $partId = is_array($part) ? $part[0] : $part;
 
-                if (in_array($partId, [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true) && is_array($part)) {
+                if (in_array($partId, [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)) {
                     if (is_array($tokens[$i - 1]) && $tokens[$i - 1][0] === T_AS) {
                         $alias = $part[1];
                     } else {
@@ -179,10 +187,11 @@ function unusedClassesPhpReferences(string $source): array
             $names[] = $resolve($text);
         } elseif ($id === T_STRING) {
             // メソッド・プロパティ・定数・関数の名前と、名前つきの引数（reason:）・関数の呼び出し（view(…)）は飛ばす
+            // 属性のまとめ書き（#[A, B(1)]）の 2 つ目からの B( は名前
             $next = $tokens[$i + 1] ?? null;
             $isName = ! in_array($previousId, [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_CONST, T_CASE], true)
                 && $next !== ':'
-                && ($next !== '(' || in_array($previousId, [T_NEW, T_ATTRIBUTE], true));
+                && ($next !== '(' || in_array($previousId, [T_NEW, T_ATTRIBUTE], true) || ($attribute > 0 && $previous === ','));
 
             if ($isName) {
                 $names[] = $resolve($text);
@@ -394,11 +403,8 @@ it('app/Console/Commands のコマンドと app/Listeners のリスナーは、L
         fn (string $class): bool => str_starts_with($class, 'App\\Console\\Commands\\') || str_starts_with($class, 'App\\Listeners\\'),
     );
 
-    expect($located)->not->toBe([]);
-
-    foreach ($located as $class) {
-        expect($registered)->toContain($class);
-    }
+    expect($located)->not->toBe([])
+        ->and($registered)->toContain(...array_values($located));
 });
 
 it('PHP の参照 :dataset を数える', function (string $source, array $expected): void {
@@ -414,6 +420,9 @@ it('PHP の参照 :dataset を数える', function (string $source, array $expec
     'メソッドと定数の名前は数えない' => ["namespace App;\n\$a->Order(); \$a?->Site; Foo::Bar; function Baz() {} const Qux = 1;", ['App\\Foo']],
     '字の中の FQCN' => ["\$a = 'App\\\\Models\\\\Order'; \$b = \"App\\\\Jobs\\\\RequestRefund\";", ['App\\Models\\Order', 'App\\Jobs\\RequestRefund']],
     'クロージャの use は取り込みでない' => ["namespace App;\nclass A { function f() { return function () use (\$x) { return new B; }; } }", ['App\\A', 'App\\B']],
+    '一番外のクロージャの use も取り込みでない' => ["use App\\Models\\Order;\nit('x', function () use (\$a) { new Order; });\nuse App\\Models\\Site;\nnew Site;", ['App\\Models\\Order', 'App\\Models\\Site']],
+    '一番外のクロージャの use の中の名前' => ["use App\\Http\\Controllers;\nRoute::get('/a', function () use (\$x) { return Controllers\\FooController::class; });", ['App\\Http\\Controllers', 'Route', 'App\\Http\\Controllers\\FooController']],
+    '属性のまとめ書き' => ["namespace App;\n#[A, B(1), C([D::class])]\nclass X { function f() { return [g(1), h(2)]; } }", ['App\\A', 'App\\B', 'App\\C', 'App\\D', 'App\\X']],
 ]);
 
 it('注釈の中の名前は数えない', function (): void {
