@@ -29,8 +29,8 @@ final class OperatorInvitation
     /** 招待の broker の名前（config/auth.php） */
     private const string BROKER = 'operator_invites';
 
-    /** パスワードを決める画面。route はまだ無いので字で組む */
-    private const string WELCOME_PATH = '/ops/welcome';
+    /** パスワードを決める画面の route */
+    private const string WELCOME_ROUTE = 'public.ops.welcome';
 
     /** 表示名の長さ（operators.display_name） */
     private const int DISPLAY_NAME_MAX = 50;
@@ -142,7 +142,7 @@ final class OperatorInvitation
     {
         $token = $broker->createToken($operator);
 
-        $url = url(self::WELCOME_PATH).'?'.http_build_query(
+        $url = route(self::WELCOME_ROUTE).'?'.http_build_query(
             ['token' => $token, 'email' => $operator->email],
             '',
             '&',

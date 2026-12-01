@@ -18,9 +18,6 @@ use Illuminate\Support\Facades\Auth;
  */
 final class WelcomeController extends Controller
 {
-    /** パスワードを決めた後の行き先（はじめの情報）。route はまだ無いので字で書く */
-    private const string SETUP_PATH = '/kitchen/setup';
-
     /**
      * メールのリンクを開いた先。token は確かめず、使わない。ボタンで POST に渡すだけ。
      */
@@ -63,7 +60,8 @@ final class WelcomeController extends Controller
         // login がセッションの id を作り直す
         Auth::guard('kitchen')->login($account);
 
-        return redirect(self::SETUP_PATH);
+        // 行き先ははじめの情報
+        return redirect()->route('kitchen.setup');
     }
 
     /**

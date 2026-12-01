@@ -6,7 +6,7 @@
 
 @section('title', 'お店の登録')
 @section('heading', 'お店の登録')
-@section('back_url', '/kitchen/login')
+@section('back_url', route('public.kitchen.login'))
 @section('back_label', 'ログイン')
 
 @php

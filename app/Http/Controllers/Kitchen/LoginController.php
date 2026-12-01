@@ -20,13 +20,13 @@ use LogicException;
  */
 final class LoginController extends Controller
 {
-    /** ログインの後に開く画面。route はまだ無いので字で書く */
-    private const string HOME_PATH = '/kitchen';
+    /** ログインの後に開く画面の route */
+    private const string HOME_ROUTE = 'kitchen.home';
 
     public function create(): View|RedirectResponse
     {
         if (Auth::guard('kitchen')->check()) {
-            return redirect(self::HOME_PATH);
+            return redirect()->route(self::HOME_ROUTE);
         }
 
         return view('kitchen.login');
@@ -57,7 +57,7 @@ final class LoginController extends Controller
         // 状態の列ではない（StateWrites は要らない）
         $account->forceFill(['last_login_at' => now()])->save();
 
-        return redirect(self::HOME_PATH);
+        return redirect()->route(self::HOME_ROUTE);
     }
 
     public function destroy(Request $request): RedirectResponse

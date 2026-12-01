@@ -16,8 +16,10 @@ use App\Support\Qr\QrSvg;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -151,6 +153,22 @@ describe('出す', function (): void {
 
         // URL を session に置かない
         expect(json_encode(session()->all()))->not->toContain((string) $token);
+    });
+
+    it('札の URL は APP_URL の下で、注文者のメニューの route（public.guest.menu）に当たる', function (): void {
+        // 末尾の / は 1 つにそろえる
+        config(['app.url' => 'https://hirutasu.example.test/']);
+
+        $response = siteQrIssue($this->site, $this->kitchen->id)->assertOk();
+        $token = (string) siteQrTokenFrom($response);
+        $url = 'https://hirutasu.example.test/g/'.$token;
+
+        expect($token)->not->toBe('')
+            ->and((string) $response->getContent())->toContain(QrSvg::render($url));
+
+        $route = Route::getRoutes()->match(Request::create($url, 'GET'));
+        expect($route->getName())->toBe('public.guest.menu')
+            ->and($route->parameter('token'))->toBe($token);
     });
 
     it('札に QR の svg をインラインで埋め、URL は監査にもログにも出さない', function (): void {
