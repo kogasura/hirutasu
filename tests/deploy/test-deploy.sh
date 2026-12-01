@@ -751,8 +751,8 @@ echo x >"$REPO/.claude/settings.json"
 echo x >"$REPO/storage/app/photo.jpg"
 echo 'APP_KEY=committed-by-mistake' >"$REPO/.env"
 # 本番で読まない物（入れない）と、本番で読む物（残す）
-mkdir -p "$REPO/docker/app" "$REPO/cron"
-for f in CLAUDE.md README.md compose.yaml docker/app/Dockerfile phpunit.xml phpstan.neon pint.json phpcs.xml composer-dependency-analyser.php .env.example .editorconfig .gitleaks.toml; do
+mkdir -p "$REPO/docker/app" "$REPO/cron" "$REPO/tools/format"
+for f in CLAUDE.md README.md compose.yaml docker/app/Dockerfile tools/format/package.json tools/format/format.sh phpunit.xml phpstan.neon pint.json phpcs.xml composer-dependency-analyser.php .env.example .editorconfig .gitleaks.toml; do
     echo x >"$REPO/$f"
 done
 echo '* text=auto' >"$REPO/.gitattributes"
@@ -782,7 +782,7 @@ done
 for unwanted in './tests/' './.github/' './docs/' './.claude/' './storage/' './.env' './untracked.txt'; do
     if ! grep -qF -- "$unwanted" <<<"$list"; then ok; else ng "成果物に $unwanted が入っている" "$list"; fi
 done
-for unwanted in ./CLAUDE.md ./README.md ./compose.yaml ./docker/ ./scripts/ ./phpunit.xml ./phpstan.neon ./pint.json ./phpcs.xml ./composer-dependency-analyser.php ./.env.example ./.editorconfig ./.gitattributes ./.gitignore ./.gitleaks.toml; do
+for unwanted in ./CLAUDE.md ./README.md ./compose.yaml ./docker/ ./scripts/ ./tools/ ./phpunit.xml ./phpstan.neon ./pint.json ./phpcs.xml ./composer-dependency-analyser.php ./.env.example ./.editorconfig ./.gitattributes ./.gitignore ./.gitleaks.toml; do
     if ! grep -qxF -- "$unwanted" <<<"$list"; then ok; else ng "成果物に本番で読まない $unwanted が入っている" "$list"; fi
 done
 if [ "$(tar -xzOf "$TMP/out.tar.gz" ./app/A.php)" = '<?php' ]; then ok; else ng "作業ツリーの変更が成果物に入った"; fi

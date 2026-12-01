@@ -1,0 +1,10 @@
+{
+    "name": "hirutasu-format",
+    "private": true,
+    "description": "Blade・JS・CSS の書き方をそろえる道具。手元の Docker の入れ物（compose.yaml の format）の中だけで使う。本番とデプロイの成果物には入らない。",
+    "license": "UNLICENSED",
+    "devDependencies": {
+        "blade-formatter": "1.44.6",
+        "prettier": "3.10.1"
+    }
+}

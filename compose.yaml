@@ -35,5 +35,19 @@ services:
       timeout: 3s
       retries: 30
 
+  # Blade・JS・CSS の書き方をそろえる道具（ユーザーの決定 2026-12-01）。ふだんは起動しない（profiles: tools）。
+  # 手元だけで使う。本番とデプロイの成果物には入らない。CI でも回さない。使い方は tools/format/format.sh の頭
+  format:
+    image: node:24.23.0-alpine  # 版を固定する。道具の版は tools/format/package-lock.json
+    profiles: ["tools"]
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      npm_config_cache: /tmp/npm-cache
+      npm_config_update_notifier: "false"
+    volumes:
+      - .:/app
+    working_dir: /app
+    entrypoint: ["sh", "tools/format/format.sh"]
+
 volumes:
   db-data:
