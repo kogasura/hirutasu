@@ -977,7 +977,7 @@ sequenceDiagram
   3. 注文を足すとき InnoDB は親の一意の索引 `service_days(id, kitchenId)` に共有ロックを取る（MySQL 8.4 の docs「Locks Set by Different SQL Statements」）。主キーの `FOR UPDATE` とぶつかるかは未確認（§19 U-49）。どちらでも 2 の形で正しく動く。
   4. 店 × 日の待ちは短い（未確認・1 日の数は §7）。
 - 受取番号（`max(receiptNo)`）とお弁当の日の状態は、行を握った後に `READ COMMITTED` で読む（§9-5）。握る前の SELECT の値を判定に使わない。
-- 期限切れの片付けはお弁当の日をロックせず、`status = PENDING` を条件にした更新で吸収する。EXPIRED にするのは期限（10 分）を過ぎ、先に決済画面を閉じた PENDING だけ（受取番号に触れない・§10-3 の CHECK）。PAID に負けた側は影響行数 0。
+- 期限切れの片付けはお弁当の日をロックせず、`status = PENDING` を条件にした更新で吸収する。EXPIRED にするのは期限（10 分）を過ぎ、先に決済画面を閉じた PENDING だけ（受取番号に触れない・§10-3 の CHECK）。決済画面の ID が無い物と、今の鍵から見えない物は閉じずに EXPIRED にする（S-2）。PAID に負けた側は影響行数 0。
 - 閉じたら支払い済みだった注文は、片付けの tx の中で PAID にしない。tx を閉じてから別の tx で PAID の経路（お弁当の日の行 → 注文の行）を通す。
 - **tx の中の読みの順**: お弁当の日の行を握る経路では、tx の最初の読みをお弁当の日の行の `FOR UPDATE` にする。注文の行から `serviceDayId` を知る経路（Webhook・片付けの PAID の枝）は **tx の外** で引く。Eloquent の `find`・リレーションの読み込みを含め、握る前に SELECT を置かない。接続は PR #2 で `READ COMMITTED`（C-6・`config/database.php`）。この決まりは `REPEATABLE READ` でも正しく動くための守り。順はテストで固定する（§14-4）。
 - PAID にするとき上限を判定しない（D-37）。既に PAID なら同じ受取番号を返す（冪等）【引継・GCS:245-325・AB:551】。
