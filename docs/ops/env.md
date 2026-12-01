@@ -92,9 +92,9 @@ $PHP artisan migrate:status
 
 | キー | 意味 | 本番の値の形 | 無い・違うと | 確かめ方 |
 |---|---|---|---|---|
-| `STRIPE_SECRET` ★（秘密） | 運営の Stripe の制限付きキー（Checkout Sessions と Refunds の書き込み） | 公開の前は `rk_test_`・公開の後は `rk_live_` で始まる | 公開の前: 空なら注文を受けない（注文の作成の PR で入る）。形が違うと止まる。公開の後: 空・形が違うと止まる | `grep -oE '^STRIPE_SECRET=rk_[a-z]+_' .env`（頭だけ出る） |
-| `STRIPE_WEBHOOK_SECRET` ★（秘密） | Webhook の署名の秘密 | `whsec_` で始まる | 公開の前: 空なら Webhook が 503 になり、支払いが注文に届かない。形が違うと止まる。公開の後: 空・形が違うと止まる | `grep -cE '^STRIPE_WEBHOOK_SECRET=whsec_.+' .env` |
-| `STRIPE_ACCOUNT_ID` ★ | 運営の Stripe のアカウント。注文に写し、返金の前に今のアカウントと比べる | `acct_` で始まる | 公開の前: 空なら注文を受けない（注文の作成の PR で入る）。形が違うと止まる。公開の後: 空・形が違うと止まる | `grep -oE '^STRIPE_ACCOUNT_ID=acct_' .env`（頭だけ出る） |
+| `STRIPE_SECRET` ★（秘密） | 運営の Stripe の制限付きキー（Checkout Sessions と Refunds の書き込み） | 公開の前は `rk_test_`・公開の後は `rk_live_` で始まる | 公開の前: 空なら注文を受けない（メニューに「ただいま受け付けていません」）。形が違うと止まる。公開の後: 空・形が違うと止まる | `grep -oE '^STRIPE_SECRET=rk_[a-z]+_' .env`（頭だけ出る） |
+| `STRIPE_WEBHOOK_SECRET` ★（秘密） | Webhook の署名の秘密 | `whsec_` で始まる | 公開の前: 空なら注文を受けない（メニューに「ただいま受け付けていません」）。Webhook が 503 になり、支払いが注文に届かない。形が違うと止まる。公開の後: 空・形が違うと止まる | `grep -cE '^STRIPE_WEBHOOK_SECRET=whsec_.+' .env` |
+| `STRIPE_ACCOUNT_ID` ★ | 運営の Stripe のアカウント。注文に写し、返金の前に今のアカウントと比べる | `acct_` で始まる | 公開の前: 空なら注文を受けない（メニューに「ただいま受け付けていません」）。形が違うと止まる。公開の後: 空・形が違うと止まる | `grep -oE '^STRIPE_ACCOUNT_ID=acct_' .env`（頭だけ出る） |
 
 ## 鍵の作り方と控え
 

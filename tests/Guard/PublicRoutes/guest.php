@@ -9,4 +9,5 @@ declare(strict_types=1);
 
 return [
     ['GET|HEAD', 'g/{token}', 'public.guest.menu'],
+    ['POST', 'g/{token}', 'public.guest.order.create'],
 ];

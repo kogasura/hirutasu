@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Guest\MenuController;
+use App\Http\Controllers\Guest\OrderController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -13,8 +14,15 @@ use Illuminate\Support\Facades\Route;
 | （kitchen・ops の組と同じ組み合わせ）。1 つの IP で QR の数えを使い切れない（429 になった段より後は数えない）。
 | このファイルは guest-legal.php の後に読まれる（名前の順）。/g/legal・/g/privacy はトークンに吸われない。
 | 引数の形はここでは緩く取り、32 字の形は GuestAccess で見る（違えば同じ 404）。
+| 同じ URL への POST は注文の作成（G-2・M3 の計画 PR-8）。数えは入口と同じ（QR のトークンごとは menu・create で 1 つ・設計書 §6-5）。
+| CSRF は web の middleware が見る。
 */
 Route::get('/g/{token}', [MenuController::class, 'show'])
     ->where('token', '[A-Za-z0-9_-]+')
     ->middleware(['throttle:anon_ip', 'throttle:user', 'throttle:guest_qr'])
     ->name('guest.menu');
+
+Route::post('/g/{token}', [OrderController::class, 'store'])
+    ->where('token', '[A-Za-z0-9_-]+')
+    ->middleware(['throttle:anon_ip', 'throttle:user', 'throttle:guest_qr'])
+    ->name('guest.order.create');

@@ -69,10 +69,14 @@ return [
 
     /*
     | 同意の文の版（設計書 §6-2 K-1）。登録の画面の同意のチェックで記録する（kitchen_signups.consent_version・20 字まで）。
-    | 文（/kitchen/terms）を変えたら版を替える。
+    | 文（/kitchen/terms）を変えたら版を替える。注文者の承諾の文の版も、ここに置く。
     */
     'consent' => [
         'kitchen_version' => '2026-12-trial',
+
+        // 注文者のメニューの承諾の文（電子の通知への承諾・設計書 §6-3 G-2・D-29）。orders.notice_consent_version（20 字まで）。
+        // 文（resources/views/g/menu.blade.php の g-consent）を変えたら版を替える。
+        'guest_notice_version' => '2026-12-trial',
     ],
 
     /*

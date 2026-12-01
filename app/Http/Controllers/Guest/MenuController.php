@@ -17,7 +17,7 @@ use Illuminate\Http\Response;
  * 開けない QR は、理由を出し分けず一律 404（D-42・GuestAccess）。
  * 中身（受付中のお弁当の日・品目・売値・写真）は GuestMenu が組む。選ぶ日は ?date=Y-m-d（受付中の日でなければ品目のある近い日）。
  * 日のリンクは同じパスへの ?date=… だけにし、トークンを画面に書かない。
- * 「決済へ」の form は M3 の計画 PR-8 で足す。
+ * 「決済へ」は同じ URL への POST（OrderController::store）。
  * URL に QR のトークンが載るので、公開の前も後も X-Robots-Tag: noindex を付け、検索の索引に入れない（設計書 §9-10）。
  * 公開の前の <meta name="robots"> は layouts.app が全部のページに付ける（こちらとは別）。
  */

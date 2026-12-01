@@ -4,23 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services\Guest;
 
-use App\Domain\Order\OrderStatus;
 use App\Domain\Order\SalePrice;
 use App\Domain\ServiceDay\AcceptingServiceDay;
-use App\Domain\ServiceDay\CreatedServiceDay;
-use App\Domain\ServiceDay\ServiceCalendar;
 use App\Domain\Time\JstDate;
 use App\Models\DailyMenu;
 use App\Models\Kitchen;
-use App\Models\KitchenClosure;
 use App\Models\MenuItem;
-use App\Models\Order;
 use App\Models\Scopes\KitchenScope;
-use App\Models\ServiceDay;
 use App\Models\Site;
+use App\Services\Order\AcceptingDays;
 use App\Support\Database\UnscopedAccess;
 use Carbon\CarbonImmutable;
-use DateInterval;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -28,7 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * 注文者のメニュー（G-01 の中身・設計書 §13-2・§6-5・M3 の計画 PR-7b）。
  * 入口（GuestAccess）で開けると決まった QR の店と現場について、受付中のお弁当の日・選んだ日の品目・売値・写真の URL を組む。
  *
- * - 受付中の日は ServiceCalendar で決める（営業する曜日・休業日・作り済みの日の締切と status・PAID か PENDING の注文の有無）。近い順に 5 件。
+ * - 受付中の日は AcceptingDays（ServiceCalendar・注文の作成と同じ判定）で決める（営業する曜日・休業日・作り済みの日の締切と status・PAID か PENDING の注文の有無）。近い順に 5 件。
  * - 日の選択肢は、受付中の日のうち品目が 1 つ以上ある日だけ。
  * - 選ぶ日は、受付中の日のどれかと同じときだけ受ける（品目の無い日も受け、空の画面にする・古いリンク）。
  *   違う・無いときは、品目のある近い日（形の違う字も同じ）。品目のある日が無ければ、受付中の日が無いときと同じ空の画面。
@@ -56,14 +50,7 @@ final class GuestMenu
     public function build(Kitchen $kitchen, Site $site, CarbonImmutable $now, ?string $requestedDate): array
     {
         $today = JstDate::dateOf($now);
-        $until = JstDate::dateOf(JstDate::startOfDay($today)->add(new DateInterval('P'.ServiceCalendar::SEARCH_DAYS.'D')));
-
-        $accepting = ServiceCalendar::acceptingDays(
-            $now,
-            $kitchen->business_weekdays,
-            $this->closedDates($kitchen, $today, $until),
-            $this->createdDays($kitchen, $today, $until),
-        );
+        $accepting = AcceptingDays::of($kitchen, $now)['accepting'];
 
         $itemsByDate = $this->itemsByDate(
             $kitchen,
@@ -113,57 +100,6 @@ final class GuestMenu
     private static function dateTimeLabel(DateTimeInterface $instant): string
     {
         return self::dateLabel(JstDate::dateOf($instant)).substr(JstDate::dateTimeOf($instant), 11);
-    }
-
-    /**
-     * 今日から探す範囲の休業日（JST の 'Y-m-d'）。
-     *
-     * @return list<string>
-     */
-    private function closedDates(Kitchen $kitchen, string $today, string $until): array
-    {
-        return array_values(KitchenClosure::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->where('kitchen_id', $kitchen->id)
-            ->where('date', '>=', $today)
-            ->where('date', '<', $until)
-            ->get()
-            ->map(fn (KitchenClosure $closure): string => JstDate::dateOf($closure->date))
-            ->all());
-    }
-
-    /**
-     * 今日から探す範囲の作り済みのお弁当の日と、それぞれの日に PAID か PENDING の注文があるか。
-     *
-     * @return list<CreatedServiceDay>
-     */
-    private function createdDays(Kitchen $kitchen, string $today, string $until): array
-    {
-        $rows = ServiceDay::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->where('kitchen_id', $kitchen->id)
-            ->where('service_date', '>=', $today)
-            ->where('service_date', '<', $until)
-            ->get();
-
-        $withOrders = $rows->isEmpty() ? [] : array_flip(Order::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->where('kitchen_id', $kitchen->id)
-            ->whereIn('service_day_id', $rows->modelKeys())
-            ->whereIn('status', [OrderStatus::Paid->value, OrderStatus::Pending->value])
-            ->distinct()
-            ->get(['service_day_id'])
-            ->map(fn (Order $order): int => $order->service_day_id)
-            ->all());
-
-        return array_values($rows
-            ->map(fn (ServiceDay $day): CreatedServiceDay => new CreatedServiceDay(
-                serviceDate: JstDate::dateOf($day->service_date),
-                cutoffAt: $day->cutoff_at,
-                status: $day->status->value,
-                hasPaidOrPendingOrders: isset($withOrders[$day->id]),
-            ))
-            ->all());
     }
 
     /**
