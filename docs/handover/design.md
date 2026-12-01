@@ -996,12 +996,16 @@ sequenceDiagram
 - 返すもの: 503（Stripe の env が揃っていない）／400（署名が無い・通らない。**4xx はこれだけ**）／200（検証に通った通知すべて。この app の注文でない・`livemode` 違いも状態を変えずに 200）／500（処理が落ちた。Stripe が再送する）。4xx が続くと Stripe がエンドポイントを無効にしうる。
 - 署名は生の body で検証する。
 - 注文は注文 ID（`client_reference_id`・`metadata`）で引く（画面の ID だと記録の前の通知で見つからない）。`payment_status = "paid"` を確かめる【引継・AB:553】。
-- 扱うのは、`livemode` が今の鍵と同じで、`metadata` の `app` が `hirutasu`・`env` が今の `APP_ENV` と同じ通知だけ。決済画面の ID と PaymentIntent は、ロックの下で注文の行と照らす（行がまだ持っていなければ通し、PAID か取消を書く同じ tx で届いた ID を書く）。違えば状態を変えずに 200 で、warning を残す。ログに決済の ID と注文 ID を出さない（M3 の計画 A-20）。注文 ID の行が無ければ、払われたのに注文が無いので、注文 ID だけのアラートを出して 200。
+- 扱うのは、`livemode` が今の鍵と同じで、`metadata` の `app` が `hirutasu`・`env` が今の `APP_ENV` と同じ通知だけ（`charge.refunded` は下の返金のイベント）。決済画面の ID と PaymentIntent は、ロックの下で注文の行と照らす（行がまだ持っていなければ通し、PAID か取消を書く同じ tx で届いた ID を書く）。違えば状態を変えずに 200 で、warning を残す。ログに決済の ID と注文 ID を出さない（M3 の計画 A-20）。注文 ID の行が無ければ、払われたのに注文が無いので、注文 ID だけのアラートを出して 200。
 - 金額の照らし: `amount_total` と通貨（`jpy`）を `orders.amount` とロックの下で比べる。違えば PAID にせず 200 を返し、監査 `order.payment_amount_mismatch` を書き、tx の後にアラートのメールを出す。返金は人が決める（M3 の計画 A-13）。
 - 冪等は状態遷移で持つ（`PENDING → PAID` だけ）。イベント ID の表を作らない【引継・`bento-guest-payment.ts:176-288`】。
 - 判定は締切の時刻を見ず「ロックの下でお弁当の日が OPEN か」と「店が SUSPENDED か」（Q-20）だけ【引継・AB:557】。
 - `customer_details`（メールなど）は写さない・保存もログもしない【引継・AB:603】。
 - 扱うイベントは 7 つ: `checkout.session.completed`・`checkout.session.async_payment_succeeded`・`checkout.session.expired`・`refund.created`・`refund.updated`・`refund.failed`・`charge.refunded`（`stripe-webhook.ts:75-110`）。Atlas の手順書（PE:32）は 5 つ（`async_payment_succeeded`・`refund.created` が無い）。新しい登録は 7 つ全部【おすすめ（未決）・§19 U-29】。
+  - `checkout.session.completed`・`checkout.session.async_payment_succeeded`: 上の PAID の経路。
+  - `checkout.session.expired`: 注文 ID と決済画面の ID で注文の行だけを握り、PENDING の注文だけを EXPIRED にする（PAID・CANCELED・EXPIRED は触らない）。監査 `order.expired`。
+  - `refund.created`・`refund.updated`・`refund.failed`・`charge.refunded`: tx の外で返金の ID で引き、知らなければ PaymentIntent で引く。注文の行だけを握って `refundStatus` を決める。`refundStatus` を決めるのはこのイベントだけ（2026-11-30 に決めた）。`refund.*` は返金の status で決める（`succeeded`→SUCCEEDED・`failed` と `canceled`→FAILED・ほか→PENDING）。`charge.refunded` は SUCCEEDED。返金の ID がまだ無ければ同じ tx で書く。監査 `order.refund_updated`。新しく FAILED になったら tx の後に注文 ID だけのアラートを出す。
+  - 返金のイベントの守り【おすすめ（未決）】: 書くのは CANCELED の注文だけ（ほかの状態は変えず warning）。部分返金（額が注文の額に足りない・額が無い）では変えない。SUCCEEDED と FAILED は終わりの状態で動かさない（通知は前後しうる）。`charge.refunded` は `metadata` を持たない（決済画面の `metadata` は charge に写らない）ので、`app`・`env` を見ず、`livemode` と PaymentIntent の一致で決める。
 
 **返金**
 
@@ -1012,7 +1016,7 @@ sequenceDiagram
 - 依頼はジョブ・作業員の取消・S-2 が **同じ 1 つの関数** を使う（冪等キーは上の返金の物・引数も同じ）。結果は `refundStatus <> 'SUCCEEDED'` を条件に書く（`bento-guest-payment.ts:153-156`）。同じ冪等キーの処理中に返る 409 は `FAILED` でなく「依頼し損ね」として拾い直しに任せる。
 - その関数は `RefundRequester`（M3 の計画 A-6）。注文の行を引き直し、頼む前に次の順で見る: `refundStatus=SUCCEEDED` か `refundId` があれば何もしない（Webhook の再送で 2 回来ても依頼は 1 回）→ CANCELED でなければ何もしない → `paymentIntentId` が無ければ頼まずアラート → Stripe の鍵がそろっていなければ頼まない（依頼し損ねとして S-2 に任せる）→ `stripeAccountId` が今のアカウントと違えば頼まずアラート。
 - `RefundRequester` が結果を書く条件は、上の `refundStatus <> 'SUCCEEDED'` より狭く、`refundStatus` が NULL か `PENDING` で、同じ `refundId` と状態がまだ書かれていない行だけ（頼んでいる間に Webhook が書いた `FAILED` を戻さない・依頼が 2 本重なっても監査とアラートは 1 回）。
-- Stripe の「返金済み」の返事（`charge_already_refunded`）は `FAILED` にしない。その後に状態を引き直すか、返金の Webhook に任せるかは未決（今の実装は書き換えずに Webhook に任せる）。
+- Stripe の「返金済み」の返事（`charge_already_refunded`）は `FAILED` にしない。状態は書き換えず、返金の Webhook で決める（上の Webhook・2026-11-30 に決めた）。
 - ジョブ（`RequestRefund`）は店の文脈を持たないので、モデルでなく注文 ID と呼んだ側（actor・監査の行に書く）を運ぶ。
 - 期限切れの片付けは、先に決済画面を閉じてから状態を見る【引継・AB:648・`bento-guest-sweep.ts:160-199`】。
 - 返金しても決済手数料は戻らない（https://docs.stripe.com/refunds ）。負担は Q-14。
