@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
-    {{-- 検索に載せない印。付けるかは SearchIndexing が決める（X-Robots-Tag と同じ判定・設計書 §9-10） --}}
-    @if (\App\Support\SearchIndexing::noindex(request()))
+    {{-- 検索に載せない印。付けるかは SearchIndexing が決める（X-Robots-Tag と同じ判定・設計書 §9-10）。エラー画面は例外の状態を渡す --}}
+    @if (\App\Support\SearchIndexing::noindex(request(), ($exception ?? null) instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface ? $exception->getStatusCode() : null))
         <meta name="robots" content="noindex">
     @endif
     <title>@hasSection('title')@yield('title')｜昼タス@else昼タス@endif</title>

@@ -1,6 +1,6 @@
 {{--
   トップの画面（GET /）。案内の 1 行・お店の方の入口（ログイン・登録）・表記とプライバシー。
-  運営者の入口（/ops/login）は置かない。検索に載せない印は SecurityHeaders の X-Robots-Tag（公開の後も付く）。
+  運営者の入口（/ops/login）は置かない。検索に載せない印は SearchIndexing が決める（X-Robots-Tag と <meta>・公開の後も付く）。
   リンクは route 名で書く（URL が替わっても直さずに済む）。
 --}}
 @extends('layouts.guest')

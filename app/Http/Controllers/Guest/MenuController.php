@@ -19,7 +19,7 @@ use Illuminate\Http\Response;
  * 日のリンクは同じパスへの ?date=… だけにし、トークンを画面に書かない。
  * 「決済へ」は同じ URL への POST（OrderController::store）。
  * URL に QR のトークンが載るので、公開の前も後も X-Robots-Tag: noindex を付け、検索の索引に入れない（設計書 §9-10）。
- * 公開の前の <meta name="robots"> は layouts.app が全部のページに付ける（こちらとは別）。
+ * <meta name="robots"> は layouts.app が SearchIndexing の判定で付ける（公開の前も後も・こちらとは別）。
  */
 final class MenuController extends Controller
 {

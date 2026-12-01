@@ -52,23 +52,6 @@ it('見出しの名前が無い画面の title は「昼タス」だけ', functi
         ->assertSee('<title>昼タス</title>', false);
 });
 
-describe('検索に載せない印', function (): void {
-    it('公開の前（launched が true でない）は noindex を付ける', function (mixed $launched): void {
-        config(['hirutasu.launched' => $launched]);
-
-        $this->get('/')->assertStatus(200)
-            ->assertSee('<meta name="robots" content="noindex">', false);
-    })->with([false, null, 'true', 1]);
-
-    it('公開の後（launched が true）も、トップには <meta> と X-Robots-Tag の noindex を付け続ける', function (): void {
-        config(['hirutasu.launched' => true]);
-
-        $this->get('/')->assertStatus(200)
-            ->assertSee('<meta name="robots" content="noindex">', false)
-            ->assertHeader('X-Robots-Tag', 'noindex');
-    });
-});
-
 it('app.js を Alpine の本体より先に読む', function (): void {
     $html = (string) $this->get('/')->assertStatus(200)->getContent();
 

@@ -46,7 +46,7 @@ final class SecurityHeaders
         }
 
         // 検索に載せない印。付けるかは SearchIndexing が決める（<meta> の noindex と同じ判定）
-        if (SearchIndexing::noindex($request) && ! $response->headers->has('X-Robots-Tag')) {
+        if (SearchIndexing::noindex($request, $response->getStatusCode()) && ! $response->headers->has('X-Robots-Tag')) {
             $response->headers->set('X-Robots-Tag', 'noindex');
         }
 
