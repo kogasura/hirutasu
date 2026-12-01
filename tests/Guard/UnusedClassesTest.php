@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
 
@@ -452,4 +453,30 @@ it('使っていないクラスと、そこからしか使われない物と、�
     expect(unusedClassesUnreached(['App\\Controller', 'Illuminate\\Support\\Str'], ['App\\TestHelper', 'App\\Model'], $graph))
         ->toBe(['App\\Old' => 'どこからも参照なし', 'App\\OnlyOld' => 'どこからも参照なし', 'App\\TestHelper' => '試験だけから参照'])
         ->and(unusedClassesUnreached(['App\\Controller', 'App\\Old', 'App\\TestHelper'], [], $graph))->toBe([]);
+});
+
+it('app/Providers の provider は Laravel が読み込み、app/Http/Middleware の middleware は Laravel に登録されている（bootstrap の 2 つのファイルを入口に数えてよい）', function (): void {
+    $classes = array_keys(unusedClassesAppGraph());
+    $providers = array_values(array_filter($classes, fn (string $class): bool => str_starts_with($class, 'App\\Providers\\')));
+    $middleware = array_values(array_filter($classes, fn (string $class): bool => str_starts_with($class, 'App\\Http\\Middleware\\')));
+
+    /** @var Kernel $kernel */
+    $kernel = app(Illuminate\Contracts\Http\Kernel::class);
+    $registered = array_values(array_unique([
+        ...$kernel->getGlobalMiddleware(),
+        ...array_values($kernel->getMiddlewareAliases()),
+        ...$kernel->getMiddlewarePriority(),
+        ...array_merge(...array_values($kernel->getMiddlewareGroups())),
+    ]));
+
+    expect($providers)->not->toBe([])
+        ->and(array_keys(app()->getLoadedProviders()))->toContain(...$providers)
+        ->and($middleware)->not->toBe([])
+        ->and($registered)->toContain(...$middleware);
+});
+
+it('外す表の理由は 1 つずつ書いてある（空の理由で外さない）', function (): void {
+    $blank = array_filter(UNUSED_CLASSES_EXEMPT, fn (mixed $reason): bool => ! is_string($reason) || trim($reason) === '');
+
+    expect($blank)->toBe([]);
 });
