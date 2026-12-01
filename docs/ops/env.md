@@ -62,6 +62,7 @@ $PHP artisan migrate:status
 | `SESSION_PATH` ★ | cookie の Path | 書かない（既定の `/`） | `/` 以外だと止まる | 同上 |
 | `SESSION_HTTP_ONLY` ★ | JS から cookie を読ませない | 書かない（既定の `true`） | `true` 以外だと止まる | 同上 |
 | `SESSION_SAME_SITE` ★ | cookie の SameSite | 書かない（既定の `lax`） | `lax` 以外だと止まる | 同上 |
+| `SESSION_ENCRYPT` ★ | セッションの中身を暗号にする（URL のトークンとメールを sessions の表に生で残さない） | 書かない（既定の `true`） | `true` 以外だと止まる。切り替えると今のログインは切れる | 同上 |
 
 ## キャッシュ・キュー・ログ
 
