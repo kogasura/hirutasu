@@ -94,11 +94,12 @@ return [
 
     /*
     | 心拍を見る定期実行の名前と、古いとみなす線（分）。/health が見る（設計書 §9-6）。
-    | 後でコマンドを作ったら足す: order-sweep 5・cutoff 30・retention 1560（26 時間）。
+    | 後でコマンドを作ったら足す: cutoff 30・retention 1560（26 時間）。
     | 今はコマンドが無いので入れない（入れると、心拍が無くて /health が 503 になる）。
     */
     'heartbeats' => [
         'queue-work' => 5,
+        'order-sweep' => 5,
     ],
 
     /*

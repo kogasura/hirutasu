@@ -31,6 +31,16 @@ Schedule::command('queue:work --stop-when-empty --max-time=50')
         $heartbeat->beat('queue-work');
     });
 
+// 期限切れの片付けと返金の拾い直し（S-2・D-40）。決済画面の期限 10 分をこちらから閉じるので毎分。
+// 外に出して、ほかのタスク（後で足す締め）を待たせない。50 秒で打ち切る（ロックの 2 分より短く）
+Schedule::command('hirutasu:order-sweep')
+    ->everyMinute()
+    ->runInBackground()
+    ->withoutOverlapping(2)
+    ->onSuccess(function (Heartbeat $heartbeat): void {
+        $heartbeat->beat('order-sweep');
+    });
+
 // 失敗したジョブを 30 日で片付ける（設計書 §10-5）
 Schedule::command('queue:prune-failed --hours=720')
     ->dailyAt('04:30')
