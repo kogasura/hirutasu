@@ -18,6 +18,7 @@ use App\Support\Stripe\Dto\CheckoutSessionState;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\Exceptions\CheckoutExpireRejected;
+use App\Support\Stripe\Exceptions\StripeRequestFailed;
 use App\Support\Stripe\Exceptions\StripeTimedOut;
 use App\Support\Stripe\StripeGateway;
 use Carbon\CarbonImmutable;
@@ -337,7 +338,10 @@ describe('期限切れの片付け', function (): void {
             ->willReturn('retrieveCheckoutSession', sweepState('cs_test_sweep_late', 'complete', 'paid', 'pi_test_sweep_late'))
             ->willReturn('createRefund', new RefundResult('re_test_sweep_late', 'pending'));
 
-        $this->artisan('hirutasu:order-sweep')->assertSuccessful();
+        // 取り消して返金を頼んだ注文は、支払い済みと分けて数える
+        $this->artisan('hirutasu:order-sweep')
+            ->expectsOutputToContain('期限切れ 0 件・支払い済み 0 件・取り消して返金 1 件・残した 0 件')
+            ->assertSuccessful();
 
         expect($this->stripe->calls('createRefund'))->toBe([['orderId' => $id, 'paymentIntentId' => 'pi_test_sweep_late']])
             ->and(sweepRow($id))->toMatchArray([
@@ -442,6 +446,44 @@ describe('期限切れの片付け', function (): void {
         $this->stripe->assertQueueEmpty();
     });
 
+    it('決済画面が今の鍵から見えない（:dataset が resource_missing）なら、EXPIRED にして次の回から呼ばない', function (string $method): void {
+        $id = sweepOrder(['checkout_session_id' => 'cs_test_sweep_missing']);
+        $this->stripe->willThrow($method, new StripeRequestFailed('Stripe が要求を断りました。', 404, 'resource_missing'));
+
+        $this->artisan('hirutasu:order-sweep')
+            ->expectsOutputToContain('期限切れ 1 件・支払い済み 0 件・取り消して返金 0 件・残した 0 件・先に変わっていた 0 件・失敗 0 件')
+            ->assertSuccessful();
+
+        // 次の回: もう PENDING でないので引かない（毎分 Stripe を呼び続けない）
+        $this->travel(1)->minutes();
+        $this->artisan('hirutasu:order-sweep')->assertSuccessful();
+
+        $this->stripe->assertCalled('expireCheckoutSession', 1);
+        $this->stripe->assertCalled('retrieveCheckoutSession', $method === 'expireCheckoutSession' ? 0 : 1);
+        $this->stripe->assertQueueEmpty();
+        expect(sweepRow($id)['status'])->toBe('EXPIRED')
+            ->and(sweepAudits($id))->toBe([
+                ['order.expired', ActorType::Cron, ['detail' => ['status' => 'EXPIRED', 'session' => 'missing']]],
+            ]);
+    })->with([
+        '閉じる（expire）' => ['expireCheckoutSession'],
+        '引き直す（retrieve）' => ['retrieveCheckoutSession'],
+    ]);
+
+    it('resource_missing でない Stripe の断り（鍵の誤りなど）は、失敗として PENDING のまま列の後ろへ回す', function (): void {
+        $id = sweepOrder(['checkout_session_id' => 'cs_test_sweep_denied']);
+        $this->stripe->willThrow('expireCheckoutSession', new StripeRequestFailed('Stripe が要求を断りました。', 401, 'api_key_expired'));
+
+        $this->artisan('hirutasu:order-sweep')
+            ->expectsOutputToContain('期限切れ 0 件・支払い済み 0 件・取り消して返金 0 件・残した 0 件・先に変わっていた 0 件・失敗 1 件')
+            ->assertSuccessful();
+
+        $this->stripe->assertCalled('expireCheckoutSession', 1);
+        $this->stripe->assertNotCalled('retrieveCheckoutSession');
+        expect(sweepRow($id))->toMatchArray(['status' => 'PENDING', 'updated_at' => '2026-12-08 01:20:00.000000'])
+            ->and(sweepAudits($id))->toBe([]);
+    });
+
     it('Stripe 以外の例外は報告して失敗とし、PENDING のまま列の後ろへ回して次の注文へ進む', function (): void {
         Exceptions::fake();
         $broken = sweepOrder(['checkout_session_id' => 'cs_test_sweep_broken', 'updated_at' => '2026-12-08 01:00:00.000000']);
@@ -453,7 +495,7 @@ describe('期限切れの片付け', function (): void {
         });
 
         $this->artisan('hirutasu:order-sweep')
-            ->expectsOutputToContain('期限切れ 1 件・支払い済み 0 件・残した 0 件・先に変わっていた 0 件・失敗 1 件')
+            ->expectsOutputToContain('期限切れ 1 件・支払い済み 0 件・取り消して返金 0 件・残した 0 件・先に変わっていた 0 件・失敗 1 件')
             ->assertSuccessful();
 
         Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'DB の接続が切れました。');
@@ -476,7 +518,7 @@ describe('期限切れの片付け', function (): void {
         // 次の回: 同じ注文を引かない（Stripe を呼ばず、アラートも監査も増えない）
         $this->travel(1)->minutes();
         $this->artisan('hirutasu:order-sweep')
-            ->expectsOutputToContain('期限切れ 0 件・支払い済み 0 件・残した 0 件')
+            ->expectsOutputToContain('期限切れ 0 件・支払い済み 0 件・取り消して返金 0 件・残した 0 件')
             ->assertSuccessful();
 
         $this->stripe->assertCalled('expireCheckoutSession', 1);

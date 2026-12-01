@@ -26,9 +26,10 @@ final class OrderSweep extends Command
         $result = $sweeper->sweep($now, $now->addSeconds(self::DEADLINE_SECONDS));
 
         $this->info(sprintf(
-            '期限切れ %d 件・支払い済み %d 件・残した %d 件・先に変わっていた %d 件・失敗 %d 件・返金の頼み直し %d 件%s',
+            '期限切れ %d 件・支払い済み %d 件・取り消して返金 %d 件・残した %d 件・先に変わっていた %d 件・失敗 %d 件・返金の頼み直し %d 件%s',
             $result['expired'],
             $result['paid'],
+            $result['canceled'],
             $result['left'],
             $result['skipped'],
             $result['failed'],

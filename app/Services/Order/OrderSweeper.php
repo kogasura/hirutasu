@@ -12,6 +12,7 @@ use App\Models\Scopes\KitchenScope;
 use App\Services\Audit\AuditLogger;
 use App\Support\Database\UnscopedAccess;
 use App\Support\StateWrites;
+use App\Support\Stripe\Dto\CheckoutSessionState;
 use App\Support\Stripe\Exceptions\CheckoutExpireRejected;
 use App\Support\Stripe\Exceptions\StripeRequestFailed;
 use App\Support\Stripe\StripeGateway;
@@ -31,10 +32,13 @@ use Throwable;
  *   後から払われても、Webhook の EXPIRED→PAID の経路が受ける（PaymentArrival）。
  * - ID があれば、先に決済画面を閉じてから引き直す（閉じる前に見て EXPIRED にすると、その間の支払いが返金になる）。
  *   閉じるのを断られた（もう閉じている・払い終えた・払っている途中）ときは握って、引き直した状態で決める。
+ *   - 決済画面が今の鍵から見えない（resource_missing・鍵かアカウントを替えた後の残り）: EXPIRED にする（Atlas と同じ）。
+ *     引けないまま残すと、毎分 Stripe を呼んで失敗し続ける。後から払われても、Webhook の EXPIRED→PAID の経路が受ける。
  *   - 閉じている（expired）: EXPIRED にする。
  *   - 払い済み（complete・paid）: PaymentRecorder の経路（日の行 → 注文の行）に渡す。片付けは tx を持たないまま渡す（§12-1）。
  *     金額か通貨が合わずに受けなかった（監査 order.payment_amount_mismatch がある）注文は、次の回から拾わない。
  *     PaymentRecorder がそのとき監査とアラートを 1 回出しており、拾い直すと同じ知らせが出続ける（後は人が決める）。
+ *     日が締めてある・店が止められていて取り消して返金を頼んだ注文は、支払い済みと分けて canceled に数える。
  *   - まだ開いている・完了なのに未払い: 触らずに残す（次の回がまた見る。最後の受けは Stripe の期限 31 分と expired の Webhook）。
  * - EXPIRED は status=PENDING を条件に書く。日の行をロックしない（§12-1）。PAID に負けた側は影響行数 0 で何もしない。
  *
@@ -75,11 +79,11 @@ final class OrderSweeper
      *
      * @param  CarbonImmutable  $now  今の時刻（PHP で決めて渡す。SQL の NOW() を使わない）
      * @param  CarbonImmutable  $deadline  打ち切りの時刻。過ぎたら次の注文を始めない（始めた注文は途中で止めない）
-     * @return array{expired: int, paid: int, left: int, skipped: int, failed: int, refunds: int, aborted: bool}
+     * @return array{expired: int, paid: int, canceled: int, left: int, skipped: int, failed: int, refunds: int, aborted: bool}
      */
     public function sweep(CarbonImmutable $now, CarbonImmutable $deadline): array
     {
-        $result = ['expired' => 0, 'paid' => 0, 'left' => 0, 'skipped' => 0, 'failed' => 0, 'refunds' => 0, 'aborted' => false];
+        $result = ['expired' => 0, 'paid' => 0, 'canceled' => 0, 'left' => 0, 'skipped' => 0, 'failed' => 0, 'refunds' => 0, 'aborted' => false];
         $configured = $this->stripe->isConfigured();
 
         foreach ($this->lapsed($now, $configured) as $order) {
@@ -143,7 +147,8 @@ final class OrderSweeper
     /**
      * 期限を過ぎた注文 1 件を片付ける。
      *
-     * @return 'expired'|'paid'|'left'|'skipped'|'failed' skipped は、引いた後に別の経路（Webhook など）が先に状態を変えていた
+     * @return 'expired'|'paid'|'canceled'|'left'|'skipped'|'failed' skipped は、引いた後に別の経路（Webhook など）が先に状態を変えていた。
+     *                                                               canceled は、払い済みを支払いの経路が取り消して返金を頼んだ
      */
     private function settle(Order $order): string
     {
@@ -154,13 +159,13 @@ final class OrderSweeper
                 return $this->expire($order->id, 'none') ? 'expired' : 'skipped';
             }
 
-            try {
-                $this->stripe->expireCheckoutSession($sessionId);
-            } catch (CheckoutExpireRejected) {
-                // もう閉じている・払い終えた・払っている途中。引き直した状態で決める
-            }
+            $state = $this->closeAndRetrieve($sessionId);
 
-            $state = $this->stripe->retrieveCheckoutSession($sessionId);
+            if ($state === null) {
+                Log::warning('期限を過ぎた注文の決済画面が今の Stripe の鍵から見えないので、EXPIRED にします。', ['order_id' => $order->id]);
+
+                return $this->expire($order->id, 'missing') ? 'expired' : 'skipped';
+            }
 
             if ($state->status === 'expired') {
                 return $this->expire($order->id, 'expired') ? 'expired' : 'skipped';
@@ -176,8 +181,14 @@ final class OrderSweeper
                     actor: ActorType::Cron,
                 );
 
-                // 支払いの経路が受けなかった（金額の食い違い）なら、PENDING のまま残る。次の回からは lapsed() が引かない
-                return self::orders()->whereKey($order->id)->value('status') === OrderStatus::Pending ? 'left' : 'paid';
+                // 支払いの経路が受けなかった（金額の食い違い）なら、PENDING のまま残る。次の回からは lapsed() が引かない。
+                // 日が締めてある・店が止められていれば、取り消して返金を頼んでいる（支払い済みと分けて数える）
+                return match (self::orders()->whereKey($order->id)->value('status')) {
+                    OrderStatus::Paid => 'paid',
+                    OrderStatus::Canceled => 'canceled',
+                    OrderStatus::Pending => 'left',
+                    default => 'skipped',
+                };
             }
 
             Log::info('期限を過ぎた決済画面がまだ閉じていないので、次の回にまた見ます。', [
@@ -203,9 +214,35 @@ final class OrderSweeper
     }
 
     /**
+     * 先に決済画面を閉じてから引き直す。閉じるのを断られた（もう閉じている・払い終えた・払っている途中）ときは握る。
+     *
+     * @return CheckoutSessionState|null null は、決済画面が今の鍵から見えない（Stripe の resource_missing）
+     *
+     * @throws StripeRequestFailed
+     */
+    private function closeAndRetrieve(string $sessionId): ?CheckoutSessionState
+    {
+        try {
+            try {
+                $this->stripe->expireCheckoutSession($sessionId);
+            } catch (CheckoutExpireRejected) {
+                // もう閉じている・払い終えた・払っている途中。引き直した状態で決める
+            }
+
+            return $this->stripe->retrieveCheckoutSession($sessionId);
+        } catch (StripeRequestFailed $e) {
+            if ($e->stripeCode === 'resource_missing') {
+                return null;
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
      * PENDING を条件に EXPIRED にし、監査を 1 行書く（CRON）。日の行をロックしない（§12-1）。
      *
-     * @param  'none'|'expired'  $session  決済画面の状態（none は ID が無い）
+     * @param  'none'|'expired'|'missing'  $session  決済画面の状態（none は ID が無い・missing は今の鍵から見えない）
      * @return bool EXPIRED にしたら true。先に PAID などに変わっていれば false（影響行数 0）
      */
     private function expire(int $orderId, string $session): bool
