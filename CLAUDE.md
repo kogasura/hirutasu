@@ -48,7 +48,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 ## 鍵とパスワード
 
 - チャットで受け取らない。メールやファイルでも受け取らない。
-- Stripe・Resend・PII・S3 の鍵と `APP_KEY` は、ユーザーが SSH でサーバーの `~/hirutasu/.env` に直接書く（権限 600）。
+- Stripe・Resend・PII・S3 の鍵と `APP_KEY` は、ユーザーが SSH でサーバーの `~/web/hirutasu/.env` に直接書く（権限 600）。
 - 鍵を DB とリポジトリに置かない。`.env` をコミットしない。
 - ユーザーにコマンドの出力を貼ってもらうときは、秘密が出ない形のコマンドにする（`env`・`php -i` を丸ごと出さない）。
 
