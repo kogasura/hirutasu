@@ -34,6 +34,8 @@ it(':dataset なら問題は無い', function (array $overrides): void {
     '公開の前で、STRIPE_SECRET が空' => [['services.stripe.secret' => '']],
     '公開の前で、STRIPE_WEBHOOK_SECRET が無い' => [['services.stripe.webhook_secret' => null]],
     '公開の前で、STRIPE_ACCOUNT_ID が空' => [['services.stripe.account_id' => '']],
+    '公開の前で、STRIPE_SECRET が制限付きの test の鍵' => [['services.stripe.secret' => 'rk_test_not_a_real_key']],
+    '公開の前で、STRIPE_SECRET が制限なしの test の鍵（D-48）' => [['services.stripe.secret' => 'sk_test_not_a_real_key']],
     '公開の前で、Stripe の 3 つが全部空（鍵を書く前の本番）' => [[
         'services.stripe.secret' => null,
         'services.stripe.webhook_secret' => null,
@@ -91,19 +93,40 @@ it(':dataset なら、その 1 件だけが問題に出る', function (array $ov
     'OPERATOR_NOTIFY_EMAIL が空' => [['hirutasu.operator_notify_email' => ''], 'OPERATOR_NOTIFY_EMAIL'],
     'OPERATOR_NOTIFY_EMAIL がメールの形でない' => [['hirutasu.operator_notify_email' => 'operator@'], 'OPERATOR_NOTIFY_EMAIL'],
     '公開の前で、STRIPE_SECRET が live の鍵' => [['services.stripe.secret' => 'rk_live_not_a_real_key'], 'STRIPE_SECRET'],
-    '公開の前で、STRIPE_SECRET が制限なしの test の鍵' => [['services.stripe.secret' => 'sk_test_not_a_real_key'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_SECRET が制限なしの live の鍵' => [['services.stripe.secret' => 'sk_live_not_a_real_key'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_SECRET が公開できる test の鍵' => [['services.stripe.secret' => 'pk_test_not_a_real_key'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_SECRET が公開できる live の鍵' => [['services.stripe.secret' => 'pk_live_not_a_real_key'], 'STRIPE_SECRET'],
     '公開の前で、STRIPE_SECRET が頭だけ' => [['services.stripe.secret' => 'rk_test_'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_SECRET が制限なしの test の頭だけ' => [['services.stripe.secret' => 'sk_test_'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_SECRET の頭が大文字' => [['services.stripe.secret' => 'SK_TEST_not_a_real_key'], 'STRIPE_SECRET'],
+    '公開の前で、STRIPE_SECRET の頭の前に空白' => [['services.stripe.secret' => ' sk_test_not_a_real_key'], 'STRIPE_SECRET'],
     '公開の前で、STRIPE_SECRET に空白' => [['services.stripe.secret' => 'rk_test_abc def'], 'STRIPE_SECRET'],
     '公開の前で、STRIPE_WEBHOOK_SECRET の頭が違う' => [['services.stripe.webhook_secret' => 'wh_not_a_real_secret'], 'STRIPE_WEBHOOK_SECRET'],
     '公開の前で、STRIPE_ACCOUNT_ID の頭が違う' => [['services.stripe.account_id' => 'acc_notarealaccount'], 'STRIPE_ACCOUNT_ID'],
     '公開の前で、STRIPE_ACCOUNT_ID が文字列でない' => [['services.stripe.account_id' => true], 'STRIPE_ACCOUNT_ID'],
     '公開の後で、STRIPE_SECRET が test の鍵' => [['hirutasu.launched' => true], 'STRIPE_SECRET'],
-    '公開の後で、STRIPE_SECRET が制限なしの live の鍵' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'sk_live_not_a_real_key'], 'STRIPE_SECRET'],
+    '公開の後で、STRIPE_SECRET が公開できる live の鍵' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'pk_live_not_a_real_key'], 'STRIPE_SECRET'],
     '公開の後で、STRIPE_SECRET が空' => [['hirutasu.launched' => true, 'services.stripe.secret' => ''], 'STRIPE_SECRET'],
     '公開の後で、STRIPE_WEBHOOK_SECRET が無い' => [[...PRODUCTION_ENV_LAUNCHED_LIVE, 'services.stripe.webhook_secret' => null], 'STRIPE_WEBHOOK_SECRET'],
     '公開の後で、STRIPE_ACCOUNT_ID が空' => [[...PRODUCTION_ENV_LAUNCHED_LIVE, 'services.stripe.account_id' => ''], 'STRIPE_ACCOUNT_ID'],
     '公開の後で、STRIPE_WEBHOOK_SECRET の頭が違う' => [[...PRODUCTION_ENV_LAUNCHED_LIVE, 'services.stripe.webhook_secret' => 'rk_live_x'], 'STRIPE_WEBHOOK_SECRET'],
 ]);
+
+it('鍵の形の問題の文は、そのときに受ける頭を全部出す（:dataset）', function (bool $launched, string $secret, string $shown): void {
+    $problems = ProductionEnvCheck::problems(productionConfig([
+        'hirutasu.launched' => $launched,
+        'services.stripe.secret' => $secret,
+    ]));
+
+    expect($problems)->toBe(["STRIPE_SECRET の形が違います（{$shown} で始まる値にしてください）。"]);
+})->with([
+    '公開の前は rk_test_ か sk_test_' => [false, 'rk_live_not_a_real_key', 'rk_test_ か sk_test_'],
+    '公開の後は rk_live_ か sk_live_' => [true, 'sk_test_not_a_real_key', 'rk_live_ か sk_live_'],
+]);
+
+it('公開の後は制限なしの live の鍵（sk_live_）も受ける（ユーザーの決定・D-48）', function (): void {
+    expect(ProductionEnvCheck::problems(productionConfig([...PRODUCTION_ENV_LAUNCHED_LIVE, 'services.stripe.secret' => 'sk_live_not_a_real_key'])))->toBe([]);
+});
 
 it('公開の後で Stripe の 3 つが全部空なら、3 つとも問題に出る', function (): void {
     $problems = ProductionEnvCheck::problems(productionConfig([

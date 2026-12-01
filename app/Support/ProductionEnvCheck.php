@@ -13,7 +13,7 @@ use RuntimeException;
  * 本番で起動するときに、設定がそろっているかを確かめる。
  * env() は使わず、config の値で見る。問題は env のキー名と理由だけで書き、値は出さない。
  * Stripe の 3 つは、公開の前（HIRUTASU_LAUNCHED=false）は空を許し、値があるときだけ形を見る。
- * 公開の後（true）は 3 つとも必須で、鍵は live の制限付きキー（M3 の計画 A-10）。
+ * 公開の後（true）は 3 つとも必須で、鍵は live の鍵（rk_live_・sk_live_・M3 の計画 A-10・設計書 D-48）。
  */
 final class ProductionEnvCheck
 {
@@ -56,15 +56,17 @@ final class ProductionEnvCheck
     ];
 
     /**
-     * Stripe の値の頭。config のキー => [env のキー名, 公開の前の頭, 公開の後の頭]。
-     * 鍵は制限付き（rk_）だけを許す（設計書 §9-8）。公開の前の本番で live の鍵を、公開の後で test の鍵を不備にする。
+     * Stripe の値の頭。config のキー => [env のキー名, 公開の前に受ける頭, 公開の後に受ける頭]。
+     * 公開の前の本番で live の鍵を、公開の後で test の鍵を不備にする。
+     * 公開の前は test の鍵（rk_test_・sk_test_）、公開の後は live の鍵（rk_live_・sk_live_）を受ける。
+     * ユーザーは Stripe のダッシュボードに入れず、制限付きの鍵を作れないので、渡された制限なしの鍵も受ける（ユーザーの決定・設計書 D-48）。
      *
-     * @var array<string, array{string, string, string}>
+     * @var array<string, array{string, non-empty-list<string>, non-empty-list<string>}>
      */
     private const array STRIPE = [
-        'services.stripe.secret' => ['STRIPE_SECRET', 'rk_test_', 'rk_live_'],
-        'services.stripe.webhook_secret' => ['STRIPE_WEBHOOK_SECRET', 'whsec_', 'whsec_'],
-        'services.stripe.account_id' => ['STRIPE_ACCOUNT_ID', 'acct_', 'acct_'],
+        'services.stripe.secret' => ['STRIPE_SECRET', ['rk_test_', 'sk_test_'], ['rk_live_', 'sk_live_']],
+        'services.stripe.webhook_secret' => ['STRIPE_WEBHOOK_SECRET', ['whsec_'], ['whsec_']],
+        'services.stripe.account_id' => ['STRIPE_ACCOUNT_ID', ['acct_'], ['acct_']],
     ];
 
     private const int LOG_DAILY_DAYS = 14;
@@ -152,7 +154,7 @@ final class ProductionEnvCheck
         $launched = $config->get('hirutasu.launched') === true;
         $problems = [];
 
-        foreach (self::STRIPE as $configKey => [$env, $prefixBefore, $prefixAfter]) {
+        foreach (self::STRIPE as $configKey => [$env, $prefixesBefore, $prefixesAfter]) {
             $value = $config->get($configKey);
 
             if ($value === null || $value === '') {
@@ -163,10 +165,12 @@ final class ProductionEnvCheck
                 continue;
             }
 
-            $prefix = $launched ? $prefixAfter : $prefixBefore;
-            // 頭のあとに 1 文字以上あり、空白（引用符の付け忘れ・行の終わりの空白）を含まない。
-            if (! is_string($value) || preg_match('/\A'.preg_quote($prefix, '/').'\S+\z/', $value) !== 1) {
-                $problems[] = "{$env} の形が違います（{$prefix} で始まる値にしてください）。";
+            $prefixes = $launched ? $prefixesAfter : $prefixesBefore;
+            $quoted = implode('|', array_map(static fn (string $prefix): string => preg_quote($prefix, '/'), $prefixes));
+            // どれかの頭のあとに 1 文字以上あり、空白（引用符の付け忘れ・行の終わりの空白）を含まない。
+            if (! is_string($value) || preg_match('/\A(?:'.$quoted.')\S+\z/', $value) !== 1) {
+                $shown = implode(' か ', $prefixes);
+                $problems[] = "{$env} の形が違います（{$shown} で始まる値にしてください）。";
             }
         }
 
