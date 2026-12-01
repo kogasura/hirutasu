@@ -49,7 +49,7 @@ final class SiteQrIssuer
      */
     public function issue(Site $site, int $kitchenId, Operator $by, Closure $render): array
     {
-        $token = Tokens::generate();
+        $token = Tokens::generateQr();
         // URL と QR の SVG は書く前に作る。app.url の誤り・QR を作る拡張が無いなどで作れないときは、
         // 何も書かずに落とす（知られないトークンの QR を残さない・同じ組の出し直しを塞がない）
         $url = self::urlFor($token);

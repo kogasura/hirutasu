@@ -3,10 +3,23 @@
 declare(strict_types=1);
 
 use App\Support\Qr\QrSvg;
+use BaconQrCode\Common\ErrorCorrectionLevel;
+use BaconQrCode\Encoder\Encoder;
 
 // 札の QR の SVG（設計書 §6-1 O-4）。アプリは起こさない。読めるかのデコードは見ない（そのための依存を足さない）。
 
 const QR_SVG_URL = 'https://hirutasu.example.test/g/AbCdEfGhIjKlMnOpQrStUvWxYz012345';
+
+/** 本番の URL の長さの札（https://hirutasu.web7.tokyo/g/ ＋ 16 字＝46 字） */
+const QR_SVG_URL_16 = 'https://hirutasu.web7.tokyo/g/abcdefghijkmnpqr';
+
+/** SVG のマスの数（一辺）。viewBox の一辺を、マスの大きさ（scale）で割り、余白の 2 つ分を引く */
+function qrSvgModules(string $svg): int
+{
+    expect(preg_match('#<g transform="scale\(([0-9.]+)\)">#', $svg, $m))->toBe(1);
+
+    return (int) round(QrSvg::SIZE / (float) $m[1]) - 2 * QrSvg::MARGIN;
+}
 
 /**
  * SVG の要素ごとの属性の名前（要素の名前 => 属性の名前の一覧）。
@@ -69,6 +82,13 @@ it('色は黒と白だけ（灰にしない・透かさない）', function (): 
 
     expect(array_values(array_unique($m[1])))->each->toBeIn(['#000000', '#ffffff'])
         ->and(QrSvg::render(QR_SVG_URL))->not->toContain('opacity');
+});
+
+it('16 字のトークンの本番の URL は、Q でも 4 型（33 マス）のまま', function (): void {
+    expect(qrSvgModules(QrSvg::render(QR_SVG_URL_16)))->toBe(33)
+        ->and(Encoder::encode(QR_SVG_URL_16, ErrorCorrectionLevel::Q(), Encoder::DEFAULT_BYTE_MODE_ENCODING)->getVersion()->getVersionNumber())->toBe(4)
+        // 前の 32 字のトークンの URL を Q にすると 6 型（41 マス）に上がり、マスが細かくなる（16 字にした理由・M なら 33 マスなので、Q で作っていることもここで見る）
+        ->and(qrSvgModules(QrSvg::render('https://hirutasu.web7.tokyo/g/AbCdEfGhIjKlMnOpQrStUvWxYz012345')))->toBe(41);
 });
 
 it('空の URL は断る', function (): void {

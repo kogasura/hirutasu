@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Route;
 | でたらめなトークンは毎回別の数えになるので、IP で止める。anon_ip はログインした要求を数えないので、その要求は user で止める
 | （kitchen・ops の組と同じ組み合わせ）。1 つの IP で QR の数えを使い切れない（429 になった段より後は数えない）。
 | このファイルは guest-legal.php の後に読まれる（名前の順）。/g/legal・/g/privacy はトークンに吸われない。
-| 引数の形はここでは緩く取り、32 字の形は GuestAccess で見る（違えば同じ 404）。
+| 引数の形はここでは緩く取り、16 字（小文字にそろえる）と、16 字にする前の 32 字の形は GuestAccess で見る（違えば同じ 404）。
 | 同じ URL への POST は注文の作成（G-2・M3 の計画 PR-8）。数えは入口と同じ（QR のトークンごとは menu・create で 1 つ・設計書 §6-5）。
 | CSRF は web の middleware が見る。
 */

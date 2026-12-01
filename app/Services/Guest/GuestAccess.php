@@ -16,8 +16,11 @@ use Carbon\CarbonImmutable;
 /**
  * QR のトークンから、注文者の入口（G-01）の現場・店・売り手の版を引く（設計書 §11-1・§11-2 の 3・M3 の計画 PR-7a）。
  * トークンは DB に置かず、Tokens::hash の値で site_qrs を引く。以後はその行の site_id・kitchen_id で絞る。
+ * トークンの形は 2 つ（docs/plan/url-design.md §3 の H）:
+ * - 今出す 16 字（Tokens::generateQr・小文字と数字）。スマホが頭を大文字にするので、小文字にそろえてから引く。
+ * - 16 字にする前に出した 32 字（Tokens::generate の base64url）。大小を区別するので、そのまま引く（出した札を刷り直さずに使える）。
  * 次のどれでも null（呼ぶ側は理由を出し分けず、同じ 404 にする・D-42）:
- * - トークンの形が違う・知らないトークン
+ * - トークンの形が（どちらにも）合わない・知らないトークン
  * - 止めた QR（token_hash が NULL なので引けない）
  * - 止めた現場（stopped_at がある）
  * - 店が掲載中でない（KitchenDirectory::isPublished・消した店は SoftDeletes の既定の scope で外れる・計画 A-15）
@@ -26,8 +29,8 @@ use Carbon\CarbonImmutable;
 #[UnscopedAccess(reason: '公開の経路は店の文脈を張らず、QR のトークンのハッシュで引く（§11-2 の 3）')]
 final class GuestAccess
 {
-    /** トークンの形（Tokens::generate の base64url の 32 字） */
-    private const string TOKEN_PATTERN = '/\A[A-Za-z0-9_-]{32}\z/';
+    /** 16 字にする前に出した QR のトークンの形（Tokens::generate の base64url の 32 字） */
+    private const string LEGACY_TOKEN_PATTERN = '/\A[A-Za-z0-9_-]{32}\z/';
 
     public function __construct(private readonly Tokens $tokens) {}
 
@@ -38,11 +41,13 @@ final class GuestAccess
      */
     public function find(#[\SensitiveParameter] string $token, CarbonImmutable $now): ?array
     {
-        if (preg_match(self::TOKEN_PATTERN, $token) !== 1) {
+        $lookup = self::lookupToken($token);
+
+        if ($lookup === null) {
             return null;
         }
 
-        $qr = SiteQr::query()->where('token_hash', $this->tokens->hash($token))->first();
+        $qr = SiteQr::query()->where('token_hash', $this->tokens->hash($lookup))->first();
 
         if ($qr === null) {
             return null;
@@ -62,5 +67,20 @@ final class GuestAccess
         }
 
         return ['qr' => $qr, 'site' => $site, 'kitchen' => $kitchen, 'seller' => $seller];
+    }
+
+    /**
+     * ハッシュにする字。Tokens::normalizeQr で 16 字の形は小文字にそろえ、前の 32 字の形はそのまま。
+     * どちらの形でもなければ null。レート制限の guest_qr も同じ normalizeQr でそろえて数える（RateLimits）。
+     */
+    private static function lookupToken(#[\SensitiveParameter] string $token): ?string
+    {
+        $normalized = Tokens::normalizeQr($token);
+
+        if (preg_match(Tokens::QR_PATTERN, $normalized) === 1) {
+            return $normalized;
+        }
+
+        return preg_match(self::LEGACY_TOKEN_PATTERN, $token) === 1 ? $token : null;
     }
 }

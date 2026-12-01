@@ -17,6 +17,23 @@ it('generate を 100 回作って重ならない', function (): void {
     expect(array_unique($tokens))->toHaveCount(100);
 });
 
+it('QR の字は、小文字と数字から 0 o 1 l を除いた 32 種（1 字で 5 bit）', function (): void {
+    $expected = array_values(array_diff([...range('a', 'z'), ...range('0', '9')], ['0', 'o', '1', 'l']));
+    $alphabet = str_split(Tokens::QR_ALPHABET);
+
+    expect($alphabet)->toEqualCanonicalizing($expected)
+        ->and(Tokens::QR_LENGTH)->toBe(16);
+});
+
+it('generateQr は 32 種の字だけを全部使った 16 文字で、1,000 回作って重ならない', function (): void {
+    $tokens = array_map(fn (): string => Tokens::generateQr(), range(1, 1000));
+
+    // 16,000 字で 32 種のどれかが出ない見込みは 32 × (31/32)^16000 ≒ 0
+    expect(array_values(array_unique(str_split(implode('', $tokens)))))->toEqualCanonicalizing(str_split(Tokens::QR_ALPHABET))
+        ->and(array_unique($tokens))->toHaveCount(1000)
+        ->and($tokens)->each->toMatch(Tokens::QR_PATTERN);
+});
+
 it('hash は決まった鍵と入力で決まった hex 64 文字になる（ハッシュの鍵で作る）', function (): void {
     $tokens = new Tokens(PiiKeys::fromBase64(base64_encode(str_repeat('a', 32)), base64_encode(str_repeat('b', 32))));
 
