@@ -296,6 +296,7 @@ stateDiagram-v2
 ```
 
 - 返金の状態は別の列（`refundStatus`: `PENDING`・`SUCCEEDED`・`FAILED`）。部分返金では状態を変えない。`SUCCEEDED` を戻さない（`backend/src/server/bento-guest-payment.ts:290-348`）。
+  - `FAILED` からも動かさない。例外は `FAILED → SUCCEEDED` だけ: 運営者が手で返し直し、新しい返金の ID の `succeeded` が届いたとき（O-20・§12-1・M3 の計画 §10）。
 - CANCELED は PAID に戻さない。取消済みの注文に支払いが届いたら返金する【引継・AB:552】。
 - 期限切れの後の支払い（図の `EXPIRED → PAID`・`EXPIRED → CANCELED`）は PENDING と同じに判定し直す（締めの後・止めた店なら返金）。上限は見ない（D-37。Atlas は見る・AB:551-552）。PAID にできなければ、元が PENDING でも EXPIRED でも CANCELED にする【引継・`bento-guest-payment.ts:256-285`】。
 - 遷移は純関数の表にし、PENDING・EXPIRED・CANCELED のそれぞれに支払いが届く場合をテストで固定する【おすすめ（未決）】。
