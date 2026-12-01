@@ -179,7 +179,14 @@ remote_in() {
 # APP_DIR_RETRIES 回まで確かめ直し、そのたびに出す。それでも見えなければ cd が落ちる（今までと同じく止める）。
 # 上書きの rsync はフォルダを消さないのに、migrate の cd で「No such file or directory」が出て止まったことがある
 # （2026-12-01・次の回は通った）
-cd_app="tries=0; while [ ! -d '$app' ] && [ \"\$tries\" -lt $APP_DIR_RETRIES ]; do tries=\$((tries + 1)); echo \"?? アプリのフォルダ $app が見えません。${APP_DIR_RETRY_WAIT} 秒あけて確かめ直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; sleep $APP_DIR_RETRY_WAIT; done; if [ \"\$tries\" -gt 0 ] && [ -d '$app' ]; then echo \"?? アプリのフォルダ $app が見えました（確かめ直しの \$tries 回目）。\" >&2; fi; cd '$app'"
+# \$ はサーバーで展開する（$app・$APP_DIR_RETRIES・$APP_DIR_RETRY_WAIT は手元で展開する）
+cd_app="tries=0; "
+cd_app+="while [ ! -d '$app' ] && [ \"\$tries\" -lt $APP_DIR_RETRIES ]; do tries=\$((tries + 1)); "
+cd_app+="echo \"?? アプリのフォルダ $app が見えません。${APP_DIR_RETRY_WAIT} 秒あけて確かめ直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; "
+cd_app+="sleep $APP_DIR_RETRY_WAIT; done; "
+cd_app+="if [ \"\$tries\" -gt 0 ] && [ -d '$app' ]; then "
+cd_app+="echo \"?? アプリのフォルダ $app が見えました（確かめ直しの \$tries 回目）。\" >&2; fi; "
+cd_app+="cd '$app'"
 
 # artisan は必ずアプリのフォルダで、PHP 8.5 の絶対パスで呼ぶ。
 # オプションはコマンド名の後ろに書く（起動の確かめを飛ばすかを argv[1] で決めるため）。

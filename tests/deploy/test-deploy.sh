@@ -590,15 +590,19 @@ vanish_with() {
     export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
     run_deploy "$ART"
 }
+# retry_sleeps: フォルダの確かめ直しの間隔（5 秒）で寝た回数。待ちの間隔（WAIT_INTERVAL）も 5 なので、
+# この試験の流れでは待ちの寝が無い前提（FAKE_IDLE_RCS は既定の 0 で、wait_idle は寝ない）。
+# FAKE_SLEEP_MKDIR も、どの寝でもフォルダを作るので、同じ前提に立つ
+retry_sleeps() { grep -cxF 5 "$SLEEP_LOG"; }
 retry_lines() { grep -cF "が見えません。5 秒あけて確かめ直します" <<<"$OUT"; }
 # 1 回目は無い・2 回目はある: 1 回 5 秒あけて確かめ直し、migrate を流して最後まで通す
 vanish_with 1
-if [ "$RC" -eq 0 ] && did_up && [ "$(interval_sleeps)" -eq 1 ] && [ "$(retry_lines)" -eq 1 ] \
+if [ "$RC" -eq 0 ] && did_up && [ "$(retry_sleeps)" -eq 1 ] && [ "$(retry_lines)" -eq 1 ] \
     && grep -qF "（1 / 3 回目）" <<<"$OUT" && grep -qF "が見えました（確かめ直しの 1 回目）" <<<"$OUT" \
     && grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG"; then ok; else ng "フォルダが 2 回目に見えたのに最後まで通らない・確かめ直しを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 3 回とも無い: 5 秒ずつ 3 回確かめ直してから、今まで通り migrate で落とし、up せずメンテナンスのまま
 vanish_with
-if [ "$RC" -ne 0 ] && ! did_up && [ "$(interval_sleeps)" -eq 3 ] && [ "$(retry_lines)" -eq 3 ] \
+if [ "$RC" -ne 0 ] && ! did_up && [ "$(retry_sleeps)" -eq 3 ] && [ "$(retry_lines)" -eq 3 ] \
     && grep -qF "（3 / 3 回目）" <<<"$OUT" && ! grep -qF "が見えました" <<<"$OUT" \
     && grep -qF "migrate が落ちました" <<<"$OUT" && grep -qF "メンテナンスのまま" <<<"$OUT" \
     && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG" && release_removed; then ok; else ng "フォルダが 3 回とも無いのに落ちない・up した・印を消した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
