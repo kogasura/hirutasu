@@ -736,6 +736,7 @@ flowchart LR
 | `PII_INDEX_KEY` | トークンのハッシュの鍵（base64・32 byte・暗号鍵と別）。QR・完了画面・登録のリンク（写真の `publicKey` は対象外）。失うと発行した QR が全部効かなくなる | 必須 | ○ | ENV:33・`pii-crypto.ts:100-107` |
 | `SESSION_DRIVER` / `SESSION_SECURE_COOKIE` | `database` / `true` | 必須 | — | Laravel |
 | `SESSION_COOKIE` / `SESSION_DOMAIN` | `__Host-hirutasu_session` / 空 | 必須 | — | 新規（D-27・§11-1） |
+| `SESSION_ENCRYPT` | `true`（書かなければ `true`。`true` 以外なら起動で止める） | 書かなくてよい | — | 新規（§11-1） |
 | `CACHE_STORE` / `QUEUE_CONNECTION` | `database` / `database` | 必須 | — | Laravel |
 | `LOG_CHANNEL` | `daily`（14 日・§10-5） | 必須 | — | 新規（D-30） |
 | `MAIL_MAILER` | `resend`（本番は必須）／`log`（手元だけ） | 必須 | — | ENV:38・PE:23 |
@@ -882,6 +883,7 @@ erDiagram
 - 注文者に返すのは本人の注文だけ【引継・BG:9】。
 - POST は全部 CSRF を見る。外すのは `/stripe/webhook` だけ。
 - クッキーの名前は `__Host-hirutasu_session`、`SESSION_DOMAIN` は空（§9-12）【方針 D-27】。
+- セッションの中身は暗号にする（`SESSION_ENCRYPT`・§9-12）。Laravel は GET の URL を `_previous.url` に書くので、そのままだと QR・完了画面・招待と再設定のトークンとメールが `sessions` の表に生で残る。
 - QR と長く使うリンクに署名付き URL を使わず、トークンのハッシュで引く（§9-11）【方針 D-27】。
 
 ### 11-2. DB の網が無いことの手当て
