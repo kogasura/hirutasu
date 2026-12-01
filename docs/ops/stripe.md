@@ -68,13 +68,13 @@ cd ~/web/hirutasu && sed -i '/^STRIPE_SECRET=/d;/^STRIPE_WEBHOOK_SECRET=/d;/^STR
 **2. 3 つの値を打つ**（1 行で、3 回聞かれる）
 
 ```sh
-read -rsp 'STRIPE_SECRET: ' A && echo && read -rsp 'STRIPE_WEBHOOK_SECRET: ' B && echo && read -rsp 'STRIPE_ACCOUNT_ID: ' C && echo && printf 'STRIPE_SECRET=%s\nSTRIPE_WEBHOOK_SECRET=%s\nSTRIPE_ACCOUNT_ID=%s\n' "$A" "$B" "$C" >> .env && echo ok; unset A B C
+cd ~/web/hirutasu && umask 077 && read -rsp 'STRIPE_SECRET: ' A && echo && read -rsp 'STRIPE_WEBHOOK_SECRET: ' B && echo && read -rsp 'STRIPE_ACCOUNT_ID: ' C && echo && printf 'STRIPE_SECRET=%s\nSTRIPE_WEBHOOK_SECRET=%s\nSTRIPE_ACCOUNT_ID=%s\n' "$A" "$B" "$C" >> .env && echo ok; unset A B C
 ```
 
 **3. 形を確かめ、合うときだけ設定のキャッシュを作り直す**（値は出ない。形が違えば作り直さないので、本番は前の設定のまま動く）
 
 ```sh
-PHP=/usr/local/php/8.5/bin/php; stat -c %a .env; grep -qE '^STRIPE_SECRET=rk_test_[^[:space:]]+$' .env && grep -qE '^STRIPE_WEBHOOK_SECRET=whsec_[^[:space:]]+$' .env && grep -qE '^STRIPE_ACCOUNT_ID=acct_[^[:space:]]+$' .env && $PHP artisan config:cache && $PHP artisan migrate:status > /dev/null && echo ok || echo '形が違う。config:cache はしていない。1 からやり直す'
+cd ~/web/hirutasu && PHP=/usr/local/php/8.5/bin/php && stat -c %a .env && if grep -qE '^STRIPE_SECRET=rk_test_[^[:space:]]+$' .env && grep -qE '^STRIPE_WEBHOOK_SECRET=whsec_[^[:space:]]+$' .env && grep -qE '^STRIPE_ACCOUNT_ID=acct_[^[:space:]]+$' .env; then $PHP artisan config:cache && $PHP artisan migrate:status > /dev/null && echo ok || echo '形は合うが、設定の作り直しか起動の確かめが落ちた。出た理由を見る'; else echo '形が違う。config:cache はしていない。1 からやり直す'; fi
 ```
 
 - 1 行目に `600` が出て、最後に `ok` が出れば済み。
