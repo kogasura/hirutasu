@@ -7,7 +7,7 @@
 | 項目 | 状態 | PR |
 |---|---|---|
 | サーバーの条件の確かめ（C-1〜C-16） | 一部済み。C-3（Actions からの SSH）は満たす（2026-11-30）。C-15 は満たす（2026-11-30）。C-5 は満たす（2026-11-30）。残りは C-1（cron 側の版）・C-8（Webhook と WAF）・C-10・C-11・C-16（`docs/ops/server-check.md`） | #1 |
-| 設計書・CLAUDE.md | 済み（D-38〜D-40 と 7 割への削りは #6・D-42 は #40・D-44 は #43）。D-45 と M3 の計画（`docs/plan/m3.md`）は #64 | #1・#6・#40・#43・#64 |
+| 設計書・CLAUDE.md | 済み（D-38〜D-40 と 7 割への削りは #6・D-42 は #40・D-44 は #43）。D-45 と M3 の計画（`docs/plan/m3.md`）は #64。D-46・D-47 は #80 | #1・#6・#40・#43・#64・#80 |
 | Laravel 13 の雛形・手元の Docker・Pint／Larastan／Pest | 済み | #2 |
 | CI（gitleaks → Pint → Larastan → Pest・MySQL 8.4） | 済み | #3 |
 | Claude Code の hook | 済み | #4 |
