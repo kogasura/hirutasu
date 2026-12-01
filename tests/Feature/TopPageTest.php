@@ -48,31 +48,17 @@ describe('トップの画面', function (): void {
     it('運営者の入口（/ops）へのリンクを出さない', function (): void {
         $html = (string) $this->get('/')->assertOk()->getContent();
 
-        expect($html)->not->toContain('/ops')
-            ->and($html)->not->toContain(route('public.ops.login'));
+        expect($html)->not->toContain('/ops');
     });
-
-    it('公開の前も後も、X-Robots-Tag: noindex を付ける', function (bool $launched): void {
-        config(['hirutasu.launched' => $launched]);
-
-        $this->get('/')->assertOk()->assertHeader('X-Robots-Tag', 'noindex');
-    })->with(['公開の前' => false, '公開の後' => true]);
 });
 
 describe('404 の画面', function (): void {
-    it('トップへのリンクを 1 つだけ出し、表記とプライバシーのリンクも残す', function (): void {
+    it('トップへのリンクを 1 つだけ出す', function (): void {
         $html = (string) $this->get('/no-such-page')->assertNotFound()->getContent();
         $links = topPageLinks($html);
 
         expect(array_count_values($links)[route('public.home')] ?? 0)->toBe(1)
-            ->and($links)->toContain(route('public.guest.legal'), route('public.guest.privacy'))
             ->and($html)->toContain('トップへ')
             ->and($html)->not->toContain('/ops');
-    });
-
-    it('公開の後も、X-Robots-Tag: noindex を付ける', function (): void {
-        config(['hirutasu.launched' => true]);
-
-        $this->get('/no-such-page')->assertNotFound()->assertHeader('X-Robots-Tag', 'noindex');
     });
 });

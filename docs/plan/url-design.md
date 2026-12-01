@@ -78,8 +78,8 @@
 
 ## 5. トップの画面
 
-- 今の状態: `feat/top-page` のブランチはあるが、コミットは 0 件。`welcome.blade.php` は見出しだけ。route（`routes/public/home.php`・`throttle:anon_ip`・名前 `public.home`）の形はこのままでよい。
-- 中身（決定どおり）: 短い案内「現場の QR からご注文ください」・お店の方の入口（ログイン `route('kitchen.login')`・登録 `route('kitchen.signup')`）・表記とプライバシーへのリンク（route 名で書く。I で URL が替わっても直さずに済む）。
+- 議論の時点（2026-12-01）の状態: `feat/top-page` のブランチはあるが、コミットは 0 件。`welcome.blade.php` は見出しだけ。route（`routes/public/home.php`・`throttle:anon_ip`・名前 `public.home`）の形はこのままでよい。
+- 中身（決定どおり）: 短い案内「現場の QR からご注文ください」・お店の方の入口（ログイン `route('public.kitchen.login')`・登録 `route('public.kitchen.signup')`）・表記とプライバシーへのリンク（route 名で書く。I で URL が替わっても直さずに済む）。
 - 足す物:
   - 検索に載せない印は、トップだけでなく B（SecurityHeaders の `X-Robots-Tag`）で付ける。B を同じ PR か直前に入れる。トップの Feature テストで、公開の後（launched=true）もヘッダが出ることを確かめる。
   - 404 の画面にトップへのリンクを 1 つ（C）。
