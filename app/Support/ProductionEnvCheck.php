@@ -13,7 +13,7 @@ use RuntimeException;
  * 本番で起動するときに、設定がそろっているかを確かめる。
  * env() は使わず、config の値で見る。問題は env のキー名と理由だけで書き、値は出さない。
  * Stripe の 3 つは、公開の前（HIRUTASU_LAUNCHED=false）は空を許し、値があるときだけ形を見る。
- * 公開の後（true）は 3 つとも必須で、鍵は live の制限付きキー（M3 の計画 A-10・設計書 D-48）。
+ * 公開の後（true）は 3 つとも必須で、鍵は live の鍵（rk_live_・sk_live_・M3 の計画 A-10・設計書 D-48）。
  */
 final class ProductionEnvCheck
 {

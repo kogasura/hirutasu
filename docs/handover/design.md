@@ -665,7 +665,7 @@ flowchart LR
 
 - 運営の Stripe アカウント 1 つで受ける。Connect は使わない【決定 D-08・引継 H-02】。持ち主はユーザー個人（個人事業主）【方針 D-27】。
 - 鍵は制限付き（`rk_live_`・Checkout Sessions と Refunds の書き込み）が望ましいが、TACT から渡された制限なしの `sk_live_` も受ける（D-48）。本人が SSH で `~/web/hirutasu/.env` に直接書く。メール・チャット・ファイルで受け取らない【引継・PE:32】。
-- 公開の前は、test の鍵なら制限なし（`sk_test_`）も受ける（`rk_test_` と両方・本物のお金を動かせないため）。公開の前に `rk_live_` の制限付きキーを用意する【D-48】。
+- 公開の前は、test の鍵なら制限なし（`sk_test_`）も受ける（`rk_test_` と両方・本物のお金を動かせないため）。M6 の前に、制限付きの鍵へ替えられないかを確かめる（U-85）【D-48】。
 - 鍵の種類と環境を突き合わせる。公開の後の本番で test 鍵、公開の前の本番（`HIRUTASU_LAUNCHED=false`）と手元で live 鍵を不備にする（§9-10）【引継・AB:604・`stripe-env.ts:59-63`】。Atlas の `STRIPE_TEST_KEY_IN_PRODUCTION`（本番でいつでもテスト鍵を許す）は持たない。Webhook の `livemode` の照合も、そのときの鍵の種類に合わせる（§12）。
 - Webhook の URL は `https://<正のドメイン>/stripe/webhook`。CSRF の検査から外す。転送（301・308）を挟まない URL にする。
 - WAF が Webhook を止めないことを、M0 で Stripe のダッシュボードからテストの通知を送って確かめる（C-8）。
@@ -742,7 +742,7 @@ flowchart LR
 | `RESEND_API_KEY` / `MAIL_FROM_ADDRESS` | 送信のキー（`services.resend.key`）・差出人 | 必須 | キーは ○ | ENV:39-40 |
 | `ALERT_EMAIL` | 運用アラートの宛先 | 必須 | — | ENV:62 |
 | `OPERATOR_NOTIFY_EMAIL` | 店の登録の知らせの宛先（アラートと分ける） | 必須 | — | v4:942・Q-39 |
-| `STRIPE_SECRET` | 運営の Stripe の鍵（公開の後は制限付きキー `rk_live_`・公開の前は `rk_test_` か `sk_test_`・D-48） | 公開の後は必須（公開の前は空でよい） | ○ | ENV:69（Atlas は `STRIPE_SECRET_KEY`）・M3 の計画 A-10・D-48 |
+| `STRIPE_SECRET` | 運営の Stripe の鍵（公開の後は `rk_live_` か `sk_live_`・公開の前は `rk_test_` か `sk_test_`・D-48） | 公開の後は必須（公開の前は空でよい） | ○ | ENV:69（Atlas は `STRIPE_SECRET_KEY`）・M3 の計画 A-10・D-48 |
 | `STRIPE_WEBHOOK_SECRET` | Webhook の署名秘密 | 公開の後は必須（公開の前は空でよい） | ○ | ENV:70・M3 の計画 A-10 |
 | `STRIPE_ACCOUNT_ID` | 運営の Stripe のアカウント（`acct_…`）。注文の `stripeAccountId` に写す | 公開の後は必須（公開の前は空でよい） | — | 新規（M3 の計画 A-9・A-10） |
 | `HIRUTASU_LAUNCHED` | `false` は公開の前（テスト鍵だけ・「試験中」の表示・`noindex`）。`true` は公開の後（live 鍵だけ） | 必須 | — | 新規（D-24・§9-10） |
