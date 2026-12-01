@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Support\SearchIndexing;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,7 +19,6 @@ final class SecurityHeaders
      * 返事が持っていなければ付けるヘッダ。
      * CSP: 読むのは自分の所の物だけ。インラインの script と style 属性は動かさない（Alpine は CSP 版）。
      * form の送り先は自分の所と Stripe の決済画面だけ（決済へは 303 で移る。ブラウザによっては form-action が移った先にも効く）。
-     * X-Robots-Tag: 公開の前も後も、全部の返事を検索に載せない（トップ・エラー画面も。<meta> の noindex は公開の前だけ layouts.app が付ける）。
      *
      * @var array<string, string>
      */
@@ -30,7 +30,6 @@ final class SecurityHeaders
             ."font-src 'self'; connect-src 'self'; form-action 'self' https://checkout.stripe.com; "
             ."frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
         'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
-        'X-Robots-Tag' => 'noindex',
     ];
 
     /**
@@ -44,6 +43,11 @@ final class SecurityHeaders
             if (! $response->headers->has($name)) {
                 $response->headers->set($name, $value);
             }
+        }
+
+        // 検索に載せない印。付けるかは SearchIndexing が決める（<meta> の noindex と同じ判定）
+        if (SearchIndexing::noindex($request) && ! $response->headers->has('X-Robots-Tag')) {
+            $response->headers->set('X-Robots-Tag', 'noindex');
         }
 
         // HTTPS の要求にだけ付ける。includeSubDomains は付けない。

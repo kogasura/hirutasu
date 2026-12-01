@@ -131,7 +131,7 @@ describe('開ける QR', function (): void {
             ->assertDontSee($seed['token'], false);
     });
 
-    it('販売を始めた後は、試験中の帯と <meta> の noindex を出さず、トークンの URL なので X-Robots-Tag: noindex は付け続ける', function (): void {
+    it('販売を始めた後は試験中の帯を出さず、トークンの URL なので <meta> と X-Robots-Tag の noindex は付け続ける', function (): void {
         config(['hirutasu.launched' => true]);
         $seed = guestEntrySeed();
 
@@ -140,7 +140,7 @@ describe('開ける QR', function (): void {
             ->assertSee('<h1>福島 庁舎改修現場</h1>', false)
             ->assertDontSee('g-trial', false)
             ->assertDontSee('試験中')
-            ->assertDontSee('name="robots"', false)
+            ->assertSee('<meta name="robots" content="noindex">', false)
             ->assertHeader('X-Robots-Tag', 'noindex');
     });
 

@@ -128,7 +128,7 @@ describe('販売を始めた後（launched が true）', function (): void {
         $this->get('/g/legal')
             ->assertOk()
             ->assertDontSee('試験中のため')
-            ->assertDontSee('name="robots"', false)
+            ->assertSee('<meta name="robots" content="noindex">', false)
             ->assertSeeInOrder(['販売業者', '山田 太郎（屋号 昼タス）', '運営統括責任者', '山田 統括', '住所・電話', '請求があったら遅滞なく開示します', 'メール', 'support@example.com'])
             ->assertSee('商品の価格に含みます（別にいただく費用はありません）')
             ->assertSee('1 品目 1〜99 食・1 回 20 種類まで')

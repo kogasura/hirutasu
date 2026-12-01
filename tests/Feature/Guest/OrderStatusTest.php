@@ -185,7 +185,7 @@ describe('確認中（PENDING）', function (): void {
             ->assertDontSee('試験の注文です');
     });
 
-    it('販売を始めた後は試験中の帯と <meta> の noindex を出さず、トークンの URL なので X-Robots-Tag: noindex は付け続ける', function (): void {
+    it('販売を始めた後は試験中の帯を出さず、トークンの URL なので <meta> と X-Robots-Tag の noindex は付け続ける', function (): void {
         config(['hirutasu.launched' => true]);
         $seed = guestOrderSeed();
 
@@ -194,7 +194,7 @@ describe('確認中（PENDING）', function (): void {
             ->assertSee('<h1>ご注文</h1>', false)
             ->assertDontSee('g-trial', false)
             ->assertDontSee('試験中')
-            ->assertDontSee('name="robots"', false)
+            ->assertSee('<meta name="robots" content="noindex">', false)
             ->assertHeader('X-Robots-Tag', 'noindex');
     });
 });

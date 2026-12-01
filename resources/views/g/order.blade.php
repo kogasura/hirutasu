@@ -19,7 +19,7 @@
   JS が動かない端末は <noscript> の meta refresh で 10 秒ごとに読み直す（§13-3）。
   この meta は本来 <head> に置く物だが、<head> は layouts.app が持ち、この PR では触らない（M3 の計画 PR-10a の割り当ての外）。
   そのため確認中の本文の中に置く（主なブラウザは body の中の meta refresh も効かせるはず・未確認）。
-  試験中の帯は launched が true でない間だけ。<meta> の noindex は layouts.app が同じ条件で付ける（§9-10）。
+  試験中の帯は launched が true でない間だけ。<meta> の noindex は layouts.app が公開の前も後も付ける（SearchIndexing・§9-10）。
   トークンが URL に載るので、公開の後も OrderStatusController が X-Robots-Tag: noindex を付ける。
 --}}
 @extends('layouts.app')
