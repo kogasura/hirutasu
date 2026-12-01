@@ -86,7 +86,7 @@ $PHP artisan migrate:status
 
 - 公開の前（`HIRUTASU_LAUNCHED=false`）は、3 つとも空でも起動する（鍵を書く前のデプロイも通る）。1 つでも空の間は注文を受けず、Webhook は 503 を返す。作り方と書き方は `docs/ops/stripe.md`。値を書いたら、その値の形を起動の確かめで見る。
 - 公開の後（`true`）は 3 つとも必須（★）。
-- 公開の後の鍵は live の制限付きキー（`rk_live_`）だけ。公開の前は test の鍵（`rk_test_` か `sk_test_`）だけを受ける（test の鍵は本物のお金を動かせない・設計書 D-48）。`sk_live_` の鍵は止まる。公開の前の本番で live の鍵、公開の後で test の鍵も止まる（設計書 §9-8）。
+- 公開の後の鍵は live の鍵（制限付きの `rk_live_` か、TACT から渡された制限なしの `sk_live_`・D-48）。公開の前は test の鍵（`rk_test_` か `sk_test_`）だけを受ける（test の鍵は本物のお金を動かせない・設計書 D-48）。公開の前の本番で live の鍵、公開の後で test の鍵も止まる（設計書 §9-8）。
 - Stripe の API の版は env に持たない。入れた stripe-php の版に決まった値を使う。
 - `/ops/payments`（決済の準備状況）は `config:cache` の後の値を出す。`.env` を直したら `config:cache` をやり直す。
 
