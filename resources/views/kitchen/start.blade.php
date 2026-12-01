@@ -24,8 +24,14 @@
             @foreach ($items as $item)
                 <a href="{{ $item['url'] }}" data-readiness-item>
                     <span class="grow"><span class="name">{{ $item['label'] }}</span></span>
-                    <span @class(['state', 'state--done' => $item['done'], 'state--open' => ! $item['done']])>{{ $item['done'] ? '済み' : 'まだ' }}</span>
-                    <svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg>
+                    <span @class([
+                        'state',
+                        'state--done' => $item['done'],
+                        'state--open' => !$item['done'],
+                    ])>{{ $item['done'] ? '済み' : 'まだ' }}</span>
+                    <svg class="ico" aria-hidden="true">
+                        <use href="#i-chevron" />
+                    </svg>
                 </a>
             @endforeach
         </div>

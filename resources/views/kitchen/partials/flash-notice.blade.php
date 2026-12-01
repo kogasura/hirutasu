@@ -15,9 +15,15 @@
     }
 @endphp
 @if ($shown !== null)
-    <div @class(['notice', 'notice--quiet' => $shown['tone'] === 'quiet', 'notice--alert' => $shown['tone'] === 'alert']) role="status" tabindex="-1" x-data="flashNotice">
+    <div @class([
+        'notice',
+        'notice--quiet' => $shown['tone'] === 'quiet',
+        'notice--alert' => $shown['tone'] === 'alert',
+    ]) role="status" tabindex="-1" x-data="flashNotice">
         @if ($shown['tone'] === 'ok')
-            <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg>
+            <svg class="ico ok" aria-hidden="true">
+                <use href="#i-check" />
+            </svg>
         @endif
         <span class="grow">{{ $shown['text'] }}</span>
     </div>

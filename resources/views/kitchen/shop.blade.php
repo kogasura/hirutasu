@@ -11,6 +11,8 @@
 @use('App\Domain\Geo\Prefecture')
 @use('App\Domain\Kitchen\KitchenStatus')
 
+{{-- 整形の道具は長い行を折らない設定（tools/format/format.sh）なので、この PHP の塊を 1 行に詰めて読みにくくする。折らせない --}}
+{{-- blade-formatter-disable --}}
 @php
     $weekdayNames = [1 => '月', 2 => '火', 3 => '水', 4 => '木', 5 => '金', 6 => '土', 7 => '日'];
     $checkedDays = session()->hasOldInput()
@@ -24,6 +26,7 @@
     $introError = $errors->first('intro');
     $weekdaysError = $errors->first('business_weekdays') ?: $errors->first('business_weekdays.*');
 @endphp
+{{-- blade-formatter-enable --}}
 
 @section('title', 'お店')
 @section('heading', 'お店')

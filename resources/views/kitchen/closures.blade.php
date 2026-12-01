@@ -31,9 +31,15 @@
         </x-action-form>
     @elseif ($holidaysNotice !== null)
         {{-- 形は <x-action-form> の知らせと同じ --}}
-        <div @class(['notice', 'notice--quiet' => $holidaysNotice['tone'] === 'quiet', 'notice--alert' => $holidaysNotice['tone'] === 'alert']) role="status" tabindex="-1" x-data="flashNotice" data-notice="closure-holidays">
+        <div @class([
+            'notice',
+            'notice--quiet' => $holidaysNotice['tone'] === 'quiet',
+            'notice--alert' => $holidaysNotice['tone'] === 'alert',
+        ]) role="status" tabindex="-1" x-data="flashNotice" data-notice="closure-holidays">
             @if ($holidaysNotice['tone'] === 'ok')
-                <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg>
+                <svg class="ico ok" aria-hidden="true">
+                    <use href="#i-check" />
+                </svg>
             @endif
             <span class="grow">{{ $holidaysNotice['text'] }}</span>
         </div>
@@ -55,7 +61,7 @@
                             <span class="meta">休業日</span>
                         @endif
                     @else
-                        <x-toggle-form :action="route('kitchen.closures.toggle')" name="closed" :label="$day['label'].'を休業日にする'" :checked="$day['closed']" on="休み" off="営業" :notice="'closure-'.$day['date']">
+                        <x-toggle-form :action="route('kitchen.closures.toggle')" name="closed" :label="$day['label'] . 'を休業日にする'" :checked="$day['closed']" on="休み" off="営業" :notice="'closure-' . $day['date']">
                             <input type="hidden" name="date" value="{{ $day['date'] }}">
                         </x-toggle-form>
                     @endif

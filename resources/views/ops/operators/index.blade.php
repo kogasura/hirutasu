@@ -33,7 +33,7 @@
         @php
             $operator = $row['operator'];
             $state = $states[$row['state']];
-            $notice = 'operator-'.$operator->id;
+            $notice = 'operator-' . $operator->id;
         @endphp
         <section aria-labelledby="operator-{{ $operator->id }}">
             <h2 class="section-label" id="operator-{{ $operator->id }}">{{ $operator->email }}</h2>
@@ -44,7 +44,7 @@
                 @endif
             </div>
             @if ($row['state'] === 'invited')
-                <x-action-form :action="route('ops.operators.resend', $operator)" submit="招待を送り直す" variant="outline" :notice="'operator-resend-'.$operator->id" />
+                <x-action-form :action="route('ops.operators.resend', $operator)" submit="招待を送り直す" variant="outline" :notice="'operator-resend-' . $operator->id" />
             @endif
             @if ($row['state'] === 'disabled')
                 <x-confirm-twice :action="route('ops.operators.enable', $operator)" label="戻す" confirm="もう一度押すと戻します" variant="outline" :notice="$notice" />

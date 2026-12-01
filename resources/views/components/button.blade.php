@@ -10,16 +10,16 @@
     'auto' => false,
 ])
 @php
-    if (! in_array($variant, ['fill', 'outline', 'text'], true)) {
+    if (!in_array($variant, ['fill', 'outline', 'text'], true)) {
         throw new InvalidArgumentException("x-button の variant は fill・outline・text のどれかです: {$variant}");
     }
-    if (! in_array($type, ['button', 'submit'], true)) {
+    if (!in_array($type, ['button', 'submit'], true)) {
         throw new InvalidArgumentException("x-button の type は button・submit のどちらかです: {$type}");
     }
-    $classes = 'btn btn--'.$variant.($auto ? ' btn--auto' : '');
+    $classes = 'btn btn--' . $variant . ($auto ? ' btn--auto' : '');
 @endphp
 @if ($href !== null)
-<a href="{{ $href }}" {{ $attributes->class($classes) }}>{{ $slot }}</a>
+    <a href="{{ $href }}" {{ $attributes->class($classes) }}>{{ $slot }}</a>
 @else
-<button type="{{ $type }}" {{ $attributes->class($classes) }}>{{ $slot }}</button>
+    <button type="{{ $type }}" {{ $attributes->class($classes) }}>{{ $slot }}</button>
 @endif

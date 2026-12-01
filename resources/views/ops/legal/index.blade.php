@@ -21,13 +21,17 @@
     @if ($notice !== null)
         <div @class(['notice', 'notice--quiet' => $quiet]) role="status" tabindex="-1" x-data="flashNotice">
             @unless ($quiet)
-                <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg>
+                <svg class="ico ok" aria-hidden="true">
+                    <use href="#i-check" />
+                </svg>
             @endunless
             <span class="grow">{{ $notice['text'] }}</span>
         </div>
     @endif
 
-    <x-button :href="route('ops.legal.create')" variant="outline"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-plus"/></svg>版を足す</x-button>
+    <x-button :href="route('ops.legal.create')" variant="outline"><svg class="ico ico--sm" aria-hidden="true">
+            <use href="#i-plus" />
+        </svg>版を足す</x-button>
 
     <section aria-labelledby="legal-current">
         <h2 class="section-label" id="legal-current">今の版</h2>

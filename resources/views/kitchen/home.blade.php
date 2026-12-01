@@ -19,12 +19,14 @@
     @endphp
     @if ($noticeText !== null)
         <div class="notice" role="status" tabindex="-1" x-data="flashNotice">
-            <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg>
+            <svg class="ico ok" aria-hidden="true">
+                <use href="#i-check" />
+            </svg>
             <span class="grow">{{ $noticeText }}</span>
         </div>
     @endif
 
-    @if (! $setupDone)
+    @if (!$setupDone)
         <div class="notice notice--quiet" data-setup-band>
             <span class="grow">はじめの情報がまだです</span>
             <a class="btn btn--text" href="{{ route('kitchen.setup') }}">入れる</a>

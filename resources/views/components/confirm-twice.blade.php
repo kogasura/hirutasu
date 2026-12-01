@@ -5,13 +5,7 @@
   動きは public/js/app.js の confirmTwice。JS が読めないときは 1 回で送る。
   form・CSRF・送っている間の止め・知らせは <x-action-form> と同じ。slot には hidden の入力だけを置く。
 --}}
-@props([
-    'action',
-    'label',
-    'confirm',
-    'variant' => 'fill',
-    'notice' => null,
-])
+@props(['action', 'label', 'confirm', 'variant' => 'fill', 'notice' => null])
 <x-action-form :action="$action" :notice="$notice" {{ $attributes }}>
     {{ $slot }}
     <div x-data="confirmTwice" data-label="{{ $label }}" data-confirm="{{ $confirm }}">

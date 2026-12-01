@@ -28,8 +28,7 @@
                 id="f-address_mode"
                 name="address_mode"
                 required
-                @if ($modeError !== '') aria-invalid="true" aria-describedby="f-address_mode-err" @endif
-            >
+                @if ($modeError !== '') aria-invalid="true" aria-describedby="f-address_mode-err" @endif>
                 <option value="" @selected($modeCurrent === '')>選んでください</option>
                 @foreach ($addressModes as $value => $modeLabel)
                     <option value="{{ $value }}" @selected($modeCurrent === $value)>{{ $modeLabel }}</option>

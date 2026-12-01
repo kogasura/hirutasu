@@ -10,7 +10,7 @@
 
 @section('content')
     <div class="g-doc">
-        @if (! $launched)
+        @if (!$launched)
             <p>試験中のため、販売はしていません。</p>
         @else
             <table class="g-table g-table--stack">
@@ -18,10 +18,13 @@
                     @if ($seller !== null)
                         <tr>
                             <th scope="row">販売業者</th>
-                            <td>{{ $seller->legal_name !== null ? $seller->legal_name.'（屋号 '.$seller->trade_name.'）' : $seller->trade_name }}</td>
+                            <td>{{ $seller->legal_name !== null ? $seller->legal_name . '（屋号 ' . $seller->trade_name . '）' : $seller->trade_name }}</td>
                         </tr>
                         @if ($seller->supervisor_name !== null)
-                            <tr><th scope="row">運営統括責任者</th><td>{{ $seller->supervisor_name }}</td></tr>
+                            <tr>
+                                <th scope="row">運営統括責任者</th>
+                                <td>{{ $seller->supervisor_name }}</td>
+                            </tr>
                         @endif
                         <tr>
                             <th scope="row">住所・電話</th>
@@ -31,14 +34,35 @@
                                 <td>請求があったら遅滞なく開示します</td>
                             @endif
                         </tr>
-                        <tr><th scope="row">メール</th><td>{{ $seller->email }}</td></tr>
+                        <tr>
+                            <th scope="row">メール</th>
+                            <td>{{ $seller->email }}</td>
+                        </tr>
                     @endif
-                    <tr><th scope="row">販売価格</th><td>メニューの画面に、品目ごとに税込で出します</td></tr>
-                    <tr><th scope="row">送料</th><td>商品の価格に含みます（別にいただく費用はありません）</td></tr>
-                    <tr><th scope="row">支払の方法と時期</th><td>カード（Apple Pay・Google Pay を含む）。ご注文のときに前払い</td></tr>
-                    <tr><th scope="row">お届け</th><td>お弁当の日の午前中に、QR を貼った現場へ。調理とお届けはメニューの画面に出した店がします</td></tr>
-                    <tr><th scope="row">申込みの期間</th><td>お弁当の日ごとの受付終了まで（メニューの画面に出します）</td></tr>
-                    <tr><th scope="row">数量の範囲</th><td>1 品目 1〜99 食・1 回 20 種類まで</td></tr>
+                    <tr>
+                        <th scope="row">販売価格</th>
+                        <td>メニューの画面に、品目ごとに税込で出します</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">送料</th>
+                        <td>商品の価格に含みます（別にいただく費用はありません）</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">支払の方法と時期</th>
+                        <td>カード（Apple Pay・Google Pay を含む）。ご注文のときに前払い</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">お届け</th>
+                        <td>お弁当の日の午前中に、QR を貼った現場へ。調理とお届けはメニューの画面に出した店がします</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">申込みの期間</th>
+                        <td>お弁当の日ごとの受付終了まで（メニューの画面に出します）</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">数量の範囲</th>
+                        <td>1 品目 1〜99 食・1 回 20 種類まで</td>
+                    </tr>
                 </tbody>
             </table>
             <h2>取消と返品</h2>

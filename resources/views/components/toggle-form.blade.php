@@ -5,15 +5,7 @@
   requestSubmit の無いブラウザでは、JS がこの隠れたボタンを押して送る（data-submit-fallback）。
   知らせと「取り消す」は <x-action-form> と同じ（notice の名前で flash を出す）。slot には hidden の入力だけを置く。
 --}}
-@props([
-    'action',
-    'name',
-    'label',
-    'checked' => false,
-    'on' => '出す',
-    'off' => '休み',
-    'notice' => null,
-])
+@props(['action', 'name', 'label', 'checked' => false, 'on' => '出す', 'off' => '休み', 'notice' => null])
 <x-action-form :action="$action" :notice="$notice" {{ $attributes }}>
     {{ $slot }}
     <input type="hidden" name="{{ $name }}" value="0">
