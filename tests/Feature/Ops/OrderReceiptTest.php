@@ -262,6 +262,7 @@ describe('試験の注文（livemode=false・計画 A-7）', function (): void {
             ->assertOk()
             ->assertSeeInOrder([
                 '<h1>注文の領収書</h1>',
+                '<section class="g-sec" aria-labelledby="g-receipt">',
                 '<div class="notice notice--alert" role="note">',
                 '<strong class="grow">試験の注文です（お金は動いていません）</strong>',
                 '<h2 class="g-h2" id="g-receipt">領収書</h2>',
@@ -272,6 +273,23 @@ describe('試験の注文（livemode=false・計画 A-7）', function (): void {
             // 承諾の通知は運営者の領収書に置かない（本物の注文と同じ）
             ->assertDontSee('ご注文の承諾のお知らせ')
             ->assertDontSee('山田 太郎');
+    });
+
+    it('印は領収書の欄（.g-sec）の中に 1 つだけ置く（印刷で欄が次の紙へ送られても、印が領収書と離れない）', function (): void {
+        $seed = opsReceiptSeed(['livemode' => false]);
+
+        $html = (string) $this->actingAs($this->operator, 'operator')
+            ->get("/ops/orders/{$seed['orderId']}/receipt")
+            ->assertOk()
+            ->getContent();
+        $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+
+        $marks = iterator_to_array($dom->querySelectorAll('.notice'));
+        $inSection = iterator_to_array($dom->querySelectorAll('section.g-sec[aria-labelledby="g-receipt"] > .notice'));
+
+        expect($marks)->toHaveCount(1)
+            ->and($inSection)->toHaveCount(1)
+            ->and(trim((string) $inSection[0]->textContent))->toBe('試験の注文です（お金は動いていません）');
     });
 });
 
