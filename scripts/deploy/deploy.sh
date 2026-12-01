@@ -41,7 +41,7 @@
 # 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
 # 初回の守りを通す（写しかけを知らない物と見ないため）。
 # どこで落ちても、一時フォルダは消す。
-# artisan を呼ぶときにアプリのフォルダが見えなければ、5 秒あけて 3 回まで確かめ直す（それでも無ければ落とす）。
+# artisan を呼ぶときにアプリのフォルダに入れなければ（cd が落ちたら）、5 秒あけて 3 回まで入り直す（それでも入れなければ落とす）。
 
 set -euo pipefail
 
@@ -52,8 +52,8 @@ readonly WAIT_INTERVAL=5
 # 片付けの 50 秒の打ち切りで 1 分ほどで終わるため
 readonly FALLBACK_WAIT_SECONDS=120
 readonly HEALTH_TRIES=6
-# アプリのフォルダが見えないとき（ロリポップの共有のファイルの一時的な不具合と見る）に、
-# サーバーの中で確かめ直す回数と、その間の秒
+# アプリのフォルダに入れないとき（ロリポップの共有のファイルの一時的な不具合と見る）に、
+# サーバーの中で入り直す回数と、その間の秒
 readonly APP_DIR_RETRIES=3
 readonly APP_DIR_RETRY_WAIT=5
 
@@ -175,18 +175,19 @@ remote_in() {
     ssh "${ssh_opts[@]}" "$target" "$1"
 }
 
-# サーバーでアプリのフォルダに入るコマンド。フォルダが見えなければ APP_DIR_RETRY_WAIT 秒あけて
-# APP_DIR_RETRIES 回まで確かめ直し、そのたびに出す。それでも見えなければ cd が落ちる（今までと同じく止める）。
+# サーバーでアプリのフォルダに入るコマンド。cd が落ちたら APP_DIR_RETRY_WAIT 秒あけて
+# APP_DIR_RETRIES 回まで入り直し、そのたびに出す。それでも入れなければ、最後の cd のエラーを出して落ちる（今までと同じく止める）。
 # 上書きの rsync はフォルダを消さないのに、migrate の cd で「No such file or directory」が出て止まったことがある
-# （2026-12-01・次の回は通った）
+# （2026-12-01・次の回は通った）。落ちたのは cd（chdir）なので、[ -d ]（stat）ではなく cd そのもので確かめる
 # \$ はサーバーで展開する（$app・$APP_DIR_RETRIES・$APP_DIR_RETRY_WAIT は手元で展開する）
-cd_app="tries=0; "
-cd_app+="while [ ! -d '$app' ] && [ \"\$tries\" -lt $APP_DIR_RETRIES ]; do tries=\$((tries + 1)); "
-cd_app+="echo \"?? アプリのフォルダ $app が見えません。${APP_DIR_RETRY_WAIT} 秒あけて確かめ直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; "
+cd_app="tries=0; entered=0; "
+cd_app+="while :; do if cd '$app' 2>/dev/null; then entered=1; break; fi; "
+cd_app+="[ \"\$tries\" -lt $APP_DIR_RETRIES ] || break; tries=\$((tries + 1)); "
+cd_app+="echo \"?? アプリのフォルダ $app に入れません。${APP_DIR_RETRY_WAIT} 秒あけて入り直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; "
 cd_app+="sleep $APP_DIR_RETRY_WAIT; done; "
-cd_app+="if [ \"\$tries\" -gt 0 ] && [ -d '$app' ]; then "
-cd_app+="echo \"?? アプリのフォルダ $app が見えました（確かめ直しの \$tries 回目）。\" >&2; fi; "
-cd_app+="cd '$app'"
+cd_app+="if [ \"\$entered\" -eq 1 ] && [ \"\$tries\" -gt 0 ]; then "
+cd_app+="echo \"?? アプリのフォルダ $app に入れました（入り直しの \$tries 回目）。\" >&2; fi; "
+cd_app+="[ \"\$entered\" -eq 1 ] || cd '$app'"
 
 # artisan は必ずアプリのフォルダで、PHP 8.5 の絶対パスで呼ぶ。
 # オプションはコマンド名の後ろに書く（起動の確かめを飛ばすかを argv[1] で決めるため）。

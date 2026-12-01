@@ -4,6 +4,7 @@
 # 本番にも SSH にも触らない。ssh・curl・sleep・docker は、一時フォルダに置いた偽物を PATH の頭に置いて差し替える。
 # 偽物の sleep は待たずに、受けた秒を記録する（待ちの秒を確かめるため）。
 # FAKE_SLEEP_MKDIR を渡すと、寝たときにそのフォルダを作る（一時的に見えなかったアプリのフォルダが見えるようになる形）。
+# FAKE_SLEEP_CHMOD を渡すと、寝たときにそのフォルダを 755 にする（[ -d ] は通るのに cd が落ちていた形が直る）。
 # 偽物の ssh は、受けたコマンドを記録して 0 を返す（FAKE_SSH_FAIL に当たるコマンドだけ FAKE_SSH_RC で落ちる。
 # FAKE_SSH_FAIL_NTH を渡すと、当たる N 回目から落ちる。FAKE_SSH_FAIL_ONCE=1 なら N 回目だけ落ちる）。
 # storage/framework/down があるかの問いには、FAKE_SSH_DOWN=1 のときだけ 0（もう down）を返す。
@@ -78,6 +79,7 @@ cat >"$FAKE/sleep" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SLEEP_LOG"
 [ -z "${FAKE_SLEEP_MKDIR:-}" ] || mkdir -p "$FAKE_SLEEP_MKDIR"
+[ -z "${FAKE_SLEEP_CHMOD:-}" ] || chmod 755 "$FAKE_SLEEP_CHMOD"
 EOF
 
 cat >"$FAKE/php" <<'EOF'
@@ -141,7 +143,7 @@ set_env() {
     export DEPLOY_APP_DIR=/home/u/web/hirutasu
     export DEPLOY_PHP=/usr/local/php/8.5/bin/php
     export APP_URL=https://hirutasu.example.test
-    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_FAIL_ONCE FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_ARTISAN_LIST FAKE_LIST_RC FAKE_IDLE_RCS FAKE_PHP_BROKEN FAKE_CURL_BODY FAKE_CURL_CODE FAKE_SLEEP_MKDIR
+    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_FAIL_ONCE FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_ARTISAN_LIST FAKE_LIST_RC FAKE_IDLE_RCS FAKE_PHP_BROKEN FAKE_CURL_BODY FAKE_CURL_CODE FAKE_SLEEP_MKDIR FAKE_SLEEP_CHMOD
 }
 
 # run_deploy <引数…>: 出力を $OUT、終了コードを $RC に入れる。ssh の記録は毎回空にする
@@ -261,9 +263,9 @@ for want in "--delete" "--exclude=/.env" "--filter='protect /.env'" "--exclude=/
     if grep -qF -- "$want" <<<"$rsync_line"; then ok; else ng "rsync に $want が無い" "$rsync_line"; fi
 done
 
-# artisan は、アプリのフォルダが見えなければ 5 秒あけて 3 回まで確かめ直してから入る
-no_retry="$(printf '%s\n' "$OUT" | grep -F "' artisan " | grep '^ssh>' | grep -vF "while [ ! -d '/home/u/web/hirutasu' ] && [ \"\$tries\" -lt 3 ]")"
-if [ -z "$no_retry" ] && grep -qF "sleep 5; done;" <<<"$OUT"; then ok; else ng "artisan の前にアプリのフォルダを確かめ直していない行がある" "$no_retry"; fi
+# artisan は、アプリのフォルダに入れなければ（cd が落ちたら）5 秒あけて 3 回まで入り直す
+no_retry="$(printf '%s\n' "$OUT" | grep -F "' artisan " | grep '^ssh>' | grep -vF "while :; do if cd '/home/u/web/hirutasu' 2>/dev/null; then entered=1; break; fi; [ \"\$tries\" -lt 3 ] || break;")"
+if [ -z "$no_retry" ] && grep -qF "sleep 5; done;" <<<"$OUT"; then ok; else ng "artisan の前にアプリのフォルダに入り直していない行がある" "$no_retry"; fi
 
 # 待ちは ps を使わない（ロリポップの SSH には ps も pgrep も /proc も無い）
 if ! grep -qE '(^|[^a-z])(ps|pgrep)( |$)|/proc' <<<"$OUT"; then ok; else ng "待ちに ps・pgrep・/proc を使っている" "$OUT"; fi
@@ -594,18 +596,32 @@ vanish_with() {
 # この試験の流れでは待ちの寝が無い前提（FAKE_IDLE_RCS は既定の 0 で、wait_idle は寝ない）。
 # FAKE_SLEEP_MKDIR も、どの寝でもフォルダを作るので、同じ前提に立つ
 retry_sleeps() { grep -cxF 5 "$SLEEP_LOG"; }
-retry_lines() { grep -cF "が見えません。5 秒あけて確かめ直します" <<<"$OUT"; }
+retry_lines() { grep -cF "に入れません。5 秒あけて入り直します" <<<"$OUT"; }
 # 1 回目は無い・2 回目はある: 1 回 5 秒あけて確かめ直し、migrate を流して最後まで通す
 vanish_with 1
 if [ "$RC" -eq 0 ] && did_up && [ "$(retry_sleeps)" -eq 1 ] && [ "$(retry_lines)" -eq 1 ] \
-    && grep -qF "（1 / 3 回目）" <<<"$OUT" && grep -qF "が見えました（確かめ直しの 1 回目）" <<<"$OUT" \
+    && grep -qF "（1 / 3 回目）" <<<"$OUT" && grep -qF "に入れました（入り直しの 1 回目）" <<<"$OUT" \
     && grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG"; then ok; else ng "フォルダが 2 回目に見えたのに最後まで通らない・確かめ直しを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 3 回とも無い: 5 秒ずつ 3 回確かめ直してから、今まで通り migrate で落とし、up せずメンテナンスのまま
 vanish_with
 if [ "$RC" -ne 0 ] && ! did_up && [ "$(retry_sleeps)" -eq 3 ] && [ "$(retry_lines)" -eq 3 ] \
-    && grep -qF "（3 / 3 回目）" <<<"$OUT" && ! grep -qF "が見えました" <<<"$OUT" \
-    && grep -qF "migrate が落ちました" <<<"$OUT" && grep -qF "メンテナンスのまま" <<<"$OUT" \
+    && grep -qF "（3 / 3 回目）" <<<"$OUT" && ! grep -qF "に入れました" <<<"$OUT" \
+    && grep -qF "cd: $TMP/vanish/app: No such file or directory" <<<"$OUT" && grep -qF "migrate が落ちました" <<<"$OUT" && grep -qF "メンテナンスのまま" <<<"$OUT" \
     && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG" && release_removed; then ok; else ng "フォルダが 3 回とも無いのに落ちない・up した・印を消した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# [ -d ]（stat）は通るのに cd（chdir）が落ちる: cd そのもので確かめるので入り直す（root は権限で cd が落ちないので飛ばす）
+if [ "$(id -u)" -ne 0 ]; then
+    set_env
+    rm -rf "$TMP/vanish"
+    mkdir -p "$TMP/vanish/app"
+    chmod 000 "$TMP/vanish/app"
+    export DEPLOY_APP_DIR="$TMP/vanish/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_EXEC="artisan migrate --force"
+    export FAKE_SLEEP_CHMOD="$TMP/vanish/app"
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    run_deploy "$ART"
+    chmod 755 "$TMP/vanish/app"
+    if [ "$RC" -eq 0 ] && did_up && [ "$(retry_sleeps)" -eq 1 ] && grep -qF "（1 / 3 回目）" <<<"$OUT" \
+        && grep -qF "に入れました（入り直しの 1 回目）" <<<"$OUT"; then ok; else ng "フォルダはあるのに cd が落ちたとき、入り直していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+fi
 rm -rf "$TMP/vanish"
 
 # ── 2 回目以降も、上書き先が昼タスか（composer.json の name）を確かめる ─────
