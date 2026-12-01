@@ -11,10 +11,9 @@
 # 対象と外す物:
 #   - resources/views の *.blade.php。次は外す:
 #     - resources/views/mail/（text のメールで、HTML でない。字下げや改行がそのままメールの本文になる）
-#     - resources/views/g/order.blade.php・g/partials/notice.blade.php・g/partials/receipt.blade.php
-#       （注文者の完了画面・承諾の通知・領収書。Feature テスト〔Guest/OrderStatusTest・OrderReceiptTest・
-#       OrderCancelTest・Ops/OrderReceiptTest〕が HTML の字そのまま〔<dt>…</dt><dd>…</dd> など〕で比べる。
-#       整形の道具は dt・dd・tr・td を 1 つずつの行に分け、間に空白を入れるので当たらなくなる）
+#     ほかの画面はファイルごとは外さない。Feature テストが HTML の字そのまま（<dt>…</dt><dd>…</dd>・<td>…</td> など）で
+#     比べる所は、整形の道具が dt・dd・tr・td を 1 つずつの行に分けて間に空白を入れると当たらなくなるので、その塊だけを
+#     {{-- blade-formatter-disable --}}〜{{-- blade-formatter-enable --}} で囲む（g/menu・g/order・g/partials の notice と receipt）。
 #   - public/js の *.js。public/js/vendor/（Alpine の本体・外の物）は外す。
 #   - public/css の *.css。fonts.css（@fontsource から作った物・1 行に 1 つの @font-face）は外す。
 #   - docs/handover/ref/ の見本は見ない（上の 3 つのフォルダの外）。
@@ -49,9 +48,7 @@ if ! cmp -s "$tools/package-lock.json" "$tools/node_modules/.hirutasu-lock" 2>/d
 fi
 
 cd "$root"
-blade_files="$(find resources/views -type f -name '*.blade.php' -not -path 'resources/views/mail/*' \
-    -not -path 'resources/views/g/order.blade.php' -not -path 'resources/views/g/partials/notice.blade.php' \
-    -not -path 'resources/views/g/partials/receipt.blade.php' | sort)"
+blade_files="$(find resources/views -type f -name '*.blade.php' -not -path 'resources/views/mail/*' | sort)"
 asset_files="$(find public/js public/css -type f \( -name '*.js' -o -name '*.css' \) \
     -not -path 'public/js/vendor/*' -not -path 'public/css/fonts.css' | sort)"
 

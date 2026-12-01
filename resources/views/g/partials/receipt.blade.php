@@ -9,9 +9,13 @@
 --}}
 <section class="g-sec" aria-labelledby="g-receipt">
     @if ($test ?? false)
-        <div class="notice notice--alert" role="note"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><strong class="grow">試験の注文です（お金は動いていません）</strong></div>
+        <div class="notice notice--alert" role="note"><svg class="ico" aria-hidden="true">
+                <use href="#i-alert" />
+            </svg><strong class="grow">試験の注文です（お金は動いていません）</strong></div>
     @endif
     <h2 class="g-h2" id="g-receipt">領収書</h2>
+    {{-- Feature テスト（Guest/OrderReceiptTest・Ops/OrderReceiptTest）が字の並び（空白なし）で比べる。軽減の「※」の前後にも空白を入れない。整形の道具に折らせない --}}
+    {{-- blade-formatter-disable --}}
     <table class="g-table">
         <thead><tr><th scope="col">品目</th><th scope="col" class="r">数</th><th scope="col" class="r">売値</th><th scope="col" class="r">金額</th></tr></thead>
         <tbody>
@@ -36,4 +40,5 @@
         <div><dt>調理・お届け</dt><dd>{{ $receipt['kitchenName'] }}</dd></div>
         <div><dt>発行</dt><dd>{{ $receipt['issuerName'] }} {{ $receipt['issuerEmail'] }}</dd></div>
     </dl>
+    {{-- blade-formatter-enable --}}
 </section>
