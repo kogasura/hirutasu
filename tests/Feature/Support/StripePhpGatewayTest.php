@@ -238,6 +238,7 @@ describe('設定', function (): void {
         expect((new StripePhpGateway($secret))->livemode())->toBe($live);
     })->with([
         'rk_test_' => ['rk_test_abc', false],
+        'sk_test_' => ['sk_test_abc', false],
         'rk_live_' => ['rk_live_abc', true],
         'sk_live_' => ['sk_live_abc', true],
         '空' => ['', false],

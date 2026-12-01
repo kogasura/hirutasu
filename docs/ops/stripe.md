@@ -12,6 +12,8 @@
 
 ### 1-1. 制限付きキー（`rk_test_`）
 
+TACT から `sk_test_`（制限なしの test の鍵）を受け取った場合は、そのまま使える（公開の前だけ・設計書 D-48）。この節の制限付きキーは作らなくてよい。公開の前に、live の制限付きキー（`rk_live_`）を用意する（公開の後は `rk_live_` だけを受ける）。
+
 「開発者 → API キー → 制限付きキーを作成」。権限は「権限なし」から始め、下の 2 つだけを「書き込み」にする。
 
 | コードが呼ぶ API（`app/Support/Stripe/StripePhpGateway.php`） | 要る権限 |
@@ -21,7 +23,7 @@
 
 - Webhook の署名の確かめは API を呼ばない（権限は要らない）。
 - この 2 つで足りるかは未確認。足りなければ、Stripe は足りない権限の名前を返事に出す（「開発者 → ログ」で見える）。そのときは、その権限だけを足す。
-- `sk_` の鍵は使わない（起動の確かめで止まる・env.md）。
+- `sk_live_` の鍵は使わない（起動の確かめで止まる・env.md）。
 
 ### 1-2. アカウントの id（`acct_…`）
 
@@ -74,7 +76,7 @@ cd ~/web/hirutasu && umask 077 && read -rsp 'STRIPE_SECRET: ' A && echo && read 
 **3. 形を確かめ、合うときだけ設定のキャッシュを作り直す**（値は出ない。形が違えば作り直さないので、本番は前の設定のまま動く）
 
 ```sh
-cd ~/web/hirutasu && PHP=/usr/local/php/8.5/bin/php && stat -c %a .env && if grep -qE '^STRIPE_SECRET=rk_test_[^[:space:]]+$' .env && grep -qE '^STRIPE_WEBHOOK_SECRET=whsec_[^[:space:]]+$' .env && grep -qE '^STRIPE_ACCOUNT_ID=acct_[^[:space:]]+$' .env; then $PHP artisan config:cache && $PHP artisan migrate:status > /dev/null && echo ok || echo '形は合うが、設定の作り直しか起動の確かめが落ちた。出た理由を見る'; else echo '形が違う。config:cache はしていない。1 からやり直す'; fi
+cd ~/web/hirutasu && PHP=/usr/local/php/8.5/bin/php && stat -c %a .env && if grep -qE '^STRIPE_SECRET=(rk_test_|sk_test_)[^[:space:]]+$' .env && grep -qE '^STRIPE_WEBHOOK_SECRET=whsec_[^[:space:]]+$' .env && grep -qE '^STRIPE_ACCOUNT_ID=acct_[^[:space:]]+$' .env; then $PHP artisan config:cache && $PHP artisan migrate:status > /dev/null && echo ok || echo '形は合うが、設定の作り直しか起動の確かめが落ちた。出た理由を見る'; else echo '形が違う。config:cache はしていない。1 からやり直す'; fi
 ```
 
 - 1 行目に `600` が出て、最後に `ok` が出れば済み。
