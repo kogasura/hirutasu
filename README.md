@@ -36,7 +36,7 @@ PII の鍵（`.env` の `PII_ENCRYPTION_KEY` と `PII_INDEX_KEY`）は、次の�
 
 ## 確かめ
 
-コミットの前に回す。整形の検査 → 静的解析 → テストの順に走る。
+コミットの前に回す。整形の検査 → 使っていない変数 → 依存の過不足 → 静的解析（使っていないメソッドなども） → テストの順に走る。
 
 ```sh
 docker compose run --rm app composer check
@@ -50,12 +50,12 @@ GitHub Actions（`.github/workflows/ci.yml`）が、PR ごとと main への pus
 手元と同じ入れ物（`compose.yaml` の `app` と `db`）を使い、次の順に走る。
 
 1. 秘密の検出（gitleaks）。全部の履歴を調べる。設定は `.gitleaks.toml`
-2. 整形の検査・静的解析・テスト（`composer check`）
+2. 整形の検査・使っていない物の検査・静的解析・テスト（`composer check`）
 
 手元で同じことを叩くには、次のとおり。
 
 ```sh
-# 整形の検査・静的解析・テスト
+# 整形の検査・使っていない物の検査・静的解析・テスト
 docker compose run --rm app composer check
 
 # 秘密の検出（全部の履歴。--redact でログに秘密の値を出さない）

@@ -3,6 +3,11 @@
 # どうしても無視するときは、その行に @phpstan-ignore と理由を書く。
 includes:
     - vendor/larastan/larastan/extension.neon
+    # 使っていない public・protected のメソッド・定数・プロパティ・enum の場合を見つける（shipmonk/dead-code-detector）。
+    # クラスまるごとの未使用は、この拡張では見ない（拡張の README の「Future scope」）。
+    # tests は下の paths に入れていないので、テストだけが使う物も「使っていない」と出る。残す物は、その行に理由を書いて外す。
+    # Laravel と Blade が裏で呼ぶ物は、下の services の 2 つの受け持ちで「使っている」と教える
+    - vendor/shipmonk/dead-code-detector/rules.neon
 
 parameters:
     level: 9
@@ -42,8 +47,25 @@ parameters:
             rawMessage: 'DB の facade の prohibitDestructiveCommands は、決まった所でしか使えません。'
             path: app/Providers/AppServiceProvider.php
             count: 1
+        # factory の state は tests から呼ぶ。tests は PHPStan で読まないので、使っていないと見える
+        -
+            identifier: shipmonk.deadMethod
+            path: database/factories/*
 
 rules:
     - Hirutasu\PHPStan\UnscopedQueryRule
     - Hirutasu\PHPStan\UnscopedAccessAttributeRule
     - Hirutasu\PHPStan\StateColumnBulkWriteRule
+
+# 使っていない物の検出（shipmonk/dead-code-detector）に、Laravel と Blade が裏で呼ぶ物を教える
+services:
+    -
+        class: Hirutasu\PHPStan\LaravelRuntimeUsageProvider
+        tags:
+            - shipmonk.deadCode.memberUsageProvider
+    -
+        class: Hirutasu\PHPStan\BladeReferenceUsageProvider
+        arguments:
+            viewsPath: %currentWorkingDirectory%/resources/views
+        tags:
+            - shipmonk.deadCode.memberUsageProvider

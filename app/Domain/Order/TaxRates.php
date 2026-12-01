@@ -36,7 +36,7 @@ final class TaxRates
     /**
      * 税込みの額に含まれる税額（円）。注文 1 件・率ごとに 1 回、切り捨てる（intdiv(gross*r, 100+r)）。
      */
-    public static function taxOf(int $gross, int $rate): int
+    public static function taxOf(int $gross, int $rate): int // @phpstan-ignore shipmonk.deadMethod (インボイスに登録した後に領収書に出す税額の端数の決まり（設計書 §6-5・D-28）。今は TaxRatesTest だけが使う)
     {
         if ($gross < 0) {
             throw new InvalidArgumentException('税込みの額は 0 以上です。');

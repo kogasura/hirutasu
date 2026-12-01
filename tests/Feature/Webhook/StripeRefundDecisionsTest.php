@@ -267,7 +267,7 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
     });
 
     it('累計が注文の額を越えていても全額として扱う', function (): void {
-        $id = decisionsOrder();
+        decisionsOrder();
 
         decisionsSend(chargePayload(['amount_refunded' => 1500]))->assertOk();
 

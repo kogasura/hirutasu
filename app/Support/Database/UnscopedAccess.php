@@ -14,5 +14,5 @@ use Attribute;
 #[Attribute(Attribute::TARGET_CLASS)]
 final readonly class UnscopedAccess
 {
-    public function __construct(public string $reason) {}
+    public function __construct(public string $reason) {} // @phpstan-ignore shipmonk.deadProperty.neverRead (reason は PHPStan のルール（UnscopedQueryRule）が属性の引数として読む)
 }

@@ -602,7 +602,7 @@ flowchart LR
 - main へのマージで GitHub Actions が出す（CD）。承認は使わない【決定 D-43】。手でも起こせる（`workflow_dispatch`・最初の 1 回と出し直し）。出せるのは main だけ。
 - 守り: docs だけの変更は飛ばす。締切の前後 30 分は出さない（窓の中なら終わるまで待つ）。10 で `/health` の版を見る。落ちたら GitHub が起こした人にメールで知らせる。中身と止め方は `docs/ops/deploy.md`。
 - 手順:
-  1. CI と同じ検査（Pint・Larastan・Pest）を通す。
+  1. CI と同じ検査（`composer check`・§16-8）を通す。
   2. `composer install --no-dev --optimize-autoloader` で成果物を作る。Node の組み立てを入れたら、ここで `npm ci && npm run build` もして `public/build/` を入れる。サーバーでは composer も npm も動かさない。
   3. デプロイ専用の SSH 鍵で、成果物をサーバーの一時フォルダに送る。
   4. `/usr/local/php/8.5/bin/php artisan down`（`artisan` は全部この絶対パスで呼ぶ・C-1）。スケジュールも止まる（`evenInMaintenanceMode` を付けない）。`/stripe/webhook` も 503 を返す（Stripe が後で送り直す。受取番号はその分遅れる）。上書きの途中の混ざったコードを動かさないため。
@@ -1338,7 +1338,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 ### 16-6. CI
 
 - 同じブランチの古い実行を止める（main は止めない）・timeout を持つ（`.github/workflows/ci.yml:6-12,45-50`）。
-- PR で Pint・Larastan・Pest（MySQL の service container・サーバーと同じ版）を回す。実 DB のテストも PR で。重い E2E は夜と手で【おすすめ（未決）】。
+- PR で `composer check`（§16-8・MySQL の service container・サーバーと同じ版）を回す。実 DB のテストも PR で。重い E2E は夜と手で【おすすめ（未決）】。
 - PHP は `shivammathur/setup-php` などで版を固定。action は SHA、runner の OS も固定（`ubuntu-latest` が 26.04 に替わり毎晩赤になった前例・`ci.yml:330-334`）。
 - runner は GitHub-hosted を既定に【おすすめ（未決）】（Atlas の self-hosted は止まると queued のまま・`ci.yml:58-73`）。
 - 手元の CI（`ci-local.sh`）と CI の検査をそろえる。
@@ -1357,9 +1357,11 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | 道具 | 使い方 | 手元のコマンド（PR #2 の `composer.json`） | CI |
 |---|---|---|---|
 | Pest（テスト・PHPUnit の上） | 4 種類（下の表）。MySQL 8.4 | `composer test`（`php artisan config:clear` の後に `vendor/bin/pest`） | PR ごとに全部（E2E は夜と手で） |
-| Larastan（PHPStan の Laravel 版） | `phpstan.neon`。段 9。baseline は作らない。対象は `app`・`bootstrap/app.php`・`config`・`database`・`routes`・`tests/TestCase.php`（ほかのテストは外す）。`@phpstan-ignore` には理由 | `composer analyse` | 0 errors でなければ通さない |
+| Larastan（PHPStan の Laravel 版） | `phpstan.neon`。段 9。baseline は作らない。対象は `app`・`bootstrap/app.php`・`config`・`database`・`routes`・`tests/TestCase.php`（ほかのテストは外す）。`@phpstan-ignore` には理由。使っていない public・protected のメソッド・定数・プロパティ・enum の場合も見る（`shipmonk/dead-code-detector`・クラスまるごとは見ない・tests だけが使う物も「使っていない」と出る）。Laravel と Blade が裏で呼ぶ物は `phpstan/rules/` の `LaravelRuntimeUsageProvider`・`BladeReferenceUsageProvider` で教える | `composer analyse` | 0 errors でなければ通さない |
 | Pint（整形） | `pint.json`（preset `laravel` に `declare_strict_types` を足す）。手で揃えない | `composer format`（書き換え）／`composer format:check`（`pint --test`） | 差分があれば通さない |
-| まとめて | 上の 3 つを順に | `composer check` | — |
+| PHP_CodeSniffer（使っていない変数） | `phpcs.xml`。slevomat の `UnusedVariable`・`UselessVariable` の 2 つだけ（整形は Pint の受け持ち） | `composer lint` | 見つかれば通さない |
+| composer-dependency-analyser（依存の過不足） | `composer-dependency-analyser.php`。使っていない依存・`composer.json` に無いのに使っている依存・dev と本番の置き違え。外す物には理由 | `composer deps` | 見つかれば通さない |
+| まとめて | Pint の検査 → lint → deps → analyse → test の順 | `composer check` | — |
 
 **テストの種類**
 
@@ -1368,11 +1370,11 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | Unit | `tests/Unit/` | Domain の純粋なクラス（お弁当の日・締切・売値・受取番号・状態の遷移・JST の日付） | DB に触らない。Atlas のケースを 1 対 1 で写し、本数を合わせる（上限は除く・D-37・§14） |
 | Feature | `tests/Feature/` | HTTP を通した振る舞い（middleware・FormRequest・CSRF・guard）。注文・支払い・取消・締め・返金・登録・店をまたぐ漏れ（§11-2 の 5） | 実 DB。`RefreshDatabase`。Stripe の client を差し替え、`Mail::fake()`・`Queue::fake()` で assert |
 | Concurrency | `tests/Concurrency/` | ロックの順（§12-1・§14-4） | 実 DB。`DatabaseTruncation`。接続を 2 つ |
-| 静的なガード | `tests/Guard/`・Larastan の独自ルール（`phpstan/rules/`） | scope を外す所・素の SQL（独自ルールが本体・grep は補い・§11-2 の 2）・`$fillable` の Reflection（§11-2 の 7）・route の網羅（§11-1）・層の依存（Pest の `arch()`: `App\Domain` は `Illuminate\Support\Facades\DB` などを使わない） | DB に触らない |
+| 静的なガード | `tests/Guard/`・Larastan の独自ルール（`phpstan/rules/`） | scope を外す所・素の SQL（独自ルールが本体・grep は補い・§11-2 の 2）・`$fillable` の Reflection（§11-2 の 7）・route の網羅（§11-1）・使っていない Blade の画面（`UnusedViewsTest`）・層の依存（Pest の `arch()`: `App\Domain` は `Illuminate\Support\Facades\DB` などを使わない） | DB に触らない |
 
 - カバレッジの数値目標は置かない。壊したら赤になること（ロックを外す・店の条件を外す・状態の判定を逆にする）を確かめる。Pest の変異テスト（`--mutate`）を Domain と Services に【おすすめ（未決）・PR #2 の Pest v5.3.7 には `pest-plugin-mutate` が入っている。動くかは未確認】。
 - E2E（スマホの画面を通す試験）は Q-36。コミットの前に `composer check`。hook で `git commit` の前に `composer format:check` と `composer analyse` を回してもよい（Atlas の `lint-staged` の代わり）。
-- 版は `composer.lock` で固定。PR #2 は Larastan v3.15.0（PHPStan 2.3.7）・Pest v5.3.7・Pint v1.32.3。3 つとも PHP 8.5 で動いた（PR #2 の `composer check`・§19 U-54）。
+- 版は `composer.lock` で固定。PR #2 は Larastan v3.15.0（PHPStan 2.3.7）・Pest v5.3.7・Pint v1.32.3。3 つとも PHP 8.5 で動いた（PR #2 の `composer check`・§19 U-54）。使っていない物の検査は `shipmonk/dead-code-detector` 1.4.2・`shipmonk/composer-dependency-analyser` 1.8.4・`squizlabs/php_codesniffer` 4.0.4・`slevomat/coding-standard` 8.32.0。
 
 ---
 
