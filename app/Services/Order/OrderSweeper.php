@@ -1,0 +1,306 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Order;
+
+use App\Domain\Audit\ActorType;
+use App\Domain\Order\OrderStatus;
+use App\Domain\Order\RefundStatus;
+use App\Models\Order;
+use App\Models\Scopes\KitchenScope;
+use App\Services\Audit\AuditLogger;
+use App\Support\Database\UnscopedAccess;
+use App\Support\StateWrites;
+use App\Support\Stripe\Exceptions\CheckoutExpireRejected;
+use App\Support\Stripe\Exceptions\StripeRequestFailed;
+use App\Support\Stripe\StripeGateway;
+use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * 期限切れの片付けと、返金の拾い直し（設計書 §6-3 S-2・§12-1・D-40・M3 の計画 PR-14）。hirutasu:order-sweep が 1 分ごとに呼ぶ。
+ *
+ * 期限切れ（status=PENDING・期限〔hold_expires_at〕を過ぎた）:
+ * - 決済画面の ID が無い（作成の tx2 の前に落ちた）なら、Stripe を呼ばず EXPIRED にする。
+ *   後から払われても、Webhook の EXPIRED→PAID の経路が受ける（PaymentArrival）。
+ * - ID があれば、先に決済画面を閉じてから引き直す（閉じる前に見て EXPIRED にすると、その間の支払いが返金になる）。
+ *   閉じるのを断られた（もう閉じている・払い終えた・払っている途中）ときは握って、引き直した状態で決める。
+ *   - 閉じている（expired）: EXPIRED にする。
+ *   - 払い済み（complete・paid）: PaymentRecorder の経路（日の行 → 注文の行）に渡す。片付けは tx を持たないまま渡す（§12-1）。
+ *   - まだ開いている・完了なのに未払い: 触らずに残す（次の回がまた見る。最後の受けは Stripe の期限 31 分と expired の Webhook）。
+ * - EXPIRED は status=PENDING を条件に書く。日の行をロックしない（§12-1）。PAID に負けた側は影響行数 0 で何もしない。
+ *
+ * 返金の拾い直し（CANCELED・refund_status=PENDING・refund_id なし・最後の更新から 5 分）:
+ * - RefundRequester で頼み直す（取消・自動の返金と同じ 1 つの口・A-6）。FAILED は拾わない（O-20）。
+ * - 頼めなかった注文（payment_intent_id が無い・今と違う Stripe のアカウントで払われた）は拾い直さない。
+ *   RefundRequester がそのときアラートを出しており、拾い直すと同じ知らせが出続ける（ユーザーの決定 2026-11-30）。
+ *
+ * 期限切れと拾い直しは、それぞれ 50 件ずつを最後の更新の古い順に引く。打ち切りの時刻を過ぎたら次の注文を始めない。
+ * 片付かなかった注文は updated_at を進め、次の回の列の後ろへ回す（詰まった 1 件で時間を使い切らない）。
+ * 1 件の失敗で全体を止めない（状態を変えずに残し、次の回がまた拾う）。
+ * Stripe の鍵がそろっていない間は Stripe を呼ばない（決済画面の ID が無い注文だけを EXPIRED にする・A-10）。
+ *
+ * 監査（A-16）: EXPIRED に 1 行（CRON）。返金の依頼と PAID の監査は、呼んだ先が CRON で書く。
+ * ログに出すのは注文 ID と Stripe のコードだけ。決済の ID と PII を出さない。
+ */
+#[UnscopedAccess(reason: '片付けは店の文脈を張らず、全部の店の期限切れの注文と返金の拾い直しを引く（§11-2 の 3・計画 A-4）')]
+final class OrderSweeper
+{
+    /** 1 回に引く件数（期限切れと拾い直しのそれぞれ） */
+    public const int BATCH = 50;
+
+    /** 返金の拾い直しは、最後の更新（取消か前の回の後ろ回し）からこれだけ待つ（分）。同じ冪等キーの依頼に重ねない */
+    public const int REFUND_RETRY_MINUTES = 5;
+
+    /** DATETIME(6) に書く形 */
+    private const string FORMAT = 'Y-m-d H:i:s.u';
+
+    public function __construct(
+        private readonly StripeGateway $stripe,
+        private readonly PaymentRecorder $payments,
+        private readonly RefundRequester $refunds,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * 片付けを 1 回まわす。
+     *
+     * @param  CarbonImmutable  $now  今の時刻（PHP で決めて渡す。SQL の NOW() を使わない）
+     * @param  CarbonImmutable  $deadline  打ち切りの時刻。過ぎたら次の注文を始めない（始めた注文は途中で止めない）
+     * @return array{expired: int, paid: int, left: int, skipped: int, failed: int, refunds: int, aborted: bool}
+     */
+    public function sweep(CarbonImmutable $now, CarbonImmutable $deadline): array
+    {
+        $result = ['expired' => 0, 'paid' => 0, 'left' => 0, 'skipped' => 0, 'failed' => 0, 'refunds' => 0, 'aborted' => false];
+        $configured = $this->stripe->isConfigured();
+
+        foreach ($this->lapsed($now, $configured) as $order) {
+            if (self::past($deadline)) {
+                $result['aborted'] = true;
+
+                return $result;
+            }
+
+            $settled = $this->settle($order);
+            $result[$settled]++;
+
+            if ($settled === 'left' || $settled === 'failed') {
+                $this->sendToBack($order->id, self::stillLapsed(...));
+            }
+        }
+
+        if (! $configured) {
+            return $result;
+        }
+
+        foreach ($this->refundsDue($now) as $orderId) {
+            if (self::past($deadline)) {
+                $result['aborted'] = true;
+
+                return $result;
+            }
+
+            $this->retryRefund($orderId);
+            $result['refunds']++;
+        }
+
+        return $result;
+    }
+
+    /**
+     * 期限を過ぎた PENDING を、最後の更新の古い順に引く。鍵がそろっていなければ、決済画面の ID が無い物だけ。
+     *
+     * @return array<int, Order>
+     */
+    private function lapsed(CarbonImmutable $now, bool $configured): array
+    {
+        return self::orders()
+            ->where('status', OrderStatus::Pending->value)
+            ->where('hold_expires_at', '<=', $now->utc()->format(self::FORMAT))
+            ->when(! $configured, fn (Builder $query): Builder => $query->whereNull('checkout_session_id'))
+            ->orderBy('updated_at')
+            ->orderBy('id')
+            ->limit(self::BATCH)
+            ->get(['id', 'checkout_session_id'])
+            ->all();
+    }
+
+    /**
+     * 期限を過ぎた注文 1 件を片付ける。
+     *
+     * @return 'expired'|'paid'|'left'|'skipped'|'failed' skipped は、引いた後に別の経路（Webhook など）が先に状態を変えていた
+     */
+    private function settle(Order $order): string
+    {
+        $sessionId = $order->checkout_session_id;
+
+        try {
+            if ($sessionId === null) {
+                return $this->expire($order->id, 'none') ? 'expired' : 'skipped';
+            }
+
+            try {
+                $this->stripe->expireCheckoutSession($sessionId);
+            } catch (CheckoutExpireRejected) {
+                // もう閉じている・払い終えた・払っている途中。引き直した状態で決める
+            }
+
+            $state = $this->stripe->retrieveCheckoutSession($sessionId);
+
+            if ($state->status === 'expired') {
+                return $this->expire($order->id, 'expired') ? 'expired' : 'skipped';
+            }
+
+            if ($state->status === 'complete' && $state->paymentStatus === 'paid') {
+                $this->payments->record(
+                    orderId: $order->id,
+                    sessionId: $sessionId,
+                    paymentIntentId: $state->paymentIntentId,
+                    amountTotal: $state->amountTotal,
+                    currency: $state->currency,
+                    actor: ActorType::Cron,
+                );
+
+                // 支払いの経路が受けなかった（金額の食い違いなど）なら、PENDING のまま残る
+                return self::orders()->whereKey($order->id)->value('status') === OrderStatus::Pending ? 'left' : 'paid';
+            }
+
+            Log::info('期限を過ぎた決済画面がまだ閉じていないので、次の回にまた見ます。', [
+                'order_id' => $order->id,
+                'session_status' => $state->status,
+                'payment_status' => $state->paymentStatus,
+            ]);
+
+            return 'left';
+        } catch (StripeRequestFailed $e) {
+            Log::warning('期限切れの注文を片付けられませんでした（次の回にまた見ます）。', [
+                'order_id' => $order->id,
+                'exception' => class_basename($e),
+                ...$e->context(),
+            ]);
+
+            return 'failed';
+        } catch (Throwable $e) {
+            report($e);
+
+            return 'failed';
+        }
+    }
+
+    /**
+     * PENDING を条件に EXPIRED にし、監査を 1 行書く（CRON）。日の行をロックしない（§12-1）。
+     *
+     * @param  'none'|'expired'  $session  決済画面の状態（none は ID が無い）
+     * @return bool EXPIRED にしたら true。先に PAID などに変わっていれば false（影響行数 0）
+     */
+    private function expire(int $orderId, string $session): bool
+    {
+        return DB::transaction(function () use ($orderId, $session): bool {
+            $affected = StateWrites::run(fn (): int => self::orders()
+                ->whereKey($orderId)
+                ->where('status', OrderStatus::Pending->value)
+                ->update(['status' => OrderStatus::Expired->value]));
+
+            if ($affected !== 1) {
+                return false;
+            }
+
+            $this->audit->write(ActorType::Cron, null, 'order.expired', 'order', $orderId, [
+                'detail' => ['status' => OrderStatus::Expired->value, 'session' => $session],
+            ]);
+
+            return true;
+        });
+    }
+
+    /**
+     * 返金を頼み直す注文の ID を、最後の更新の古い順に引く。
+     * payment_intent_id が無い・今と違うアカウントの注文は引かない（頼めず、アラートが出続けるだけ）。
+     *
+     * @return array<int, int>
+     */
+    private function refundsDue(CarbonImmutable $now): array
+    {
+        return self::stillRefundDue(self::orders())
+            ->where('updated_at', '<=', $now->utc()->subMinutes(self::REFUND_RETRY_MINUTES)->format(self::FORMAT))
+            ->whereNotNull('payment_intent_id')
+            ->where('stripe_account_id', $this->stripe->accountId())
+            ->orderBy('updated_at')
+            ->orderBy('id')
+            ->limit(self::BATCH)
+            ->get(['id'])
+            ->map(fn (Order $order): int => $order->id)
+            ->all();
+    }
+
+    /**
+     * 返金を頼み直す。頼めなかった（まだ refund_id が無い）なら、列の後ろへ回す。
+     */
+    private function retryRefund(int $orderId): void
+    {
+        try {
+            $this->refunds->requestById($orderId, ActorType::Cron);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        $this->sendToBack($orderId, self::stillRefundDue(...));
+    }
+
+    /**
+     * 片付かなかった注文の updated_at を進め、次の回の列の後ろへ回す。引いたときと同じ状態のときだけ。
+     * 状態の列に触らないので、監査は書かない。失敗しても次の回は同じ位置から引くだけなので、ログに残して続ける。
+     *
+     * @param  Closure(Builder<Order>): Builder<Order>  $stillDue  引いたときの条件
+     */
+    private function sendToBack(int $orderId, Closure $stillDue): void
+    {
+        try {
+            $stillDue(self::orders()->whereKey($orderId))
+                ->update(['updated_at' => CarbonImmutable::now('UTC')->format(self::FORMAT)]);
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    private static function stillLapsed(Builder $query): Builder
+    {
+        return $query->where('status', OrderStatus::Pending->value);
+    }
+
+    /**
+     * 返金を頼み直す注文の状態（引くときと、後ろへ回すときで同じ物）。
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    private static function stillRefundDue(Builder $query): Builder
+    {
+        return $query
+            ->where('status', OrderStatus::Canceled->value)
+            ->where('refund_status', RefundStatus::Pending->value)
+            ->whereNull('refund_id');
+    }
+
+    private static function past(CarbonImmutable $deadline): bool
+    {
+        return CarbonImmutable::now()->greaterThanOrEqualTo($deadline);
+    }
+
+    /**
+     * @return Builder<Order>
+     */
+    private static function orders(): Builder
+    {
+        return Order::query()->withoutGlobalScope(KitchenScope::class);
+    }
+}

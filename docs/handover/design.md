@@ -372,7 +372,7 @@ stateDiagram-v2
 | # | 機能 | 値・決まり | 出典・しるし |
 |---|---|---|---|
 | S-1 | 自動の締めと発注の知らせ | 15 分ごと。送らない側の柵を全部持つ（下の 7 つ） | 【引継】VJ・CS:7-22 |
-| S-2 | 期限切れの片付け・返金の拾い直し | 1 分ごと。期限（10 分）を過ぎた PENDING は、先に決済画面を閉じて（`checkout.sessions.expire`）から状態を見る。支払い済みなら PAID で受ける。依頼が通らなかった返金（CANCELED・`refundStatus=PENDING`・`refundId` なし）は 5 分後に依頼し直す。`FAILED` は拾わない（O-20）。50 件ずつ・時刻で打ち切る。既に完了・期限切れで断られた `expire` は握って状態を引き直す。まだ開いている・完了なのに未払いの物は触らない。片付かなかった注文は `updatedAt` を進めて列の後ろへ回す（詰まった 1 件で時間を使い切らない）。最後の受けは Stripe の期限（31 分）と `checkout.session.expired` の Webhook | 【引継】AB:648・`bento-guest-sweep.ts:6・17-18・199-201`・`stripe-gateway.ts:108-114`・`backend/src/server/bento-guest-sweep.ts:51-58`・間隔と期限は【決定 D-40】（Atlas は 15 分ごと・期限から 10 分後） |
+| S-2 | 期限切れの片付け・返金の拾い直し | 1 分ごと。期限（10 分）を過ぎた PENDING は、先に決済画面を閉じて（`checkout.sessions.expire`）から状態を見る。支払い済みなら PAID で受ける。依頼が通らなかった返金（CANCELED・`refundStatus=PENDING`・`refundId` なし）は 5 分後に依頼し直す。`FAILED` は拾わない（O-20）。頼めない注文（`paymentIntentId` が無い・`stripeAccountId` が今のアカウントと違う）も拾わない（頼んだときのアラートが出続けないため・ユーザーの決定 2026-11-30）。決済画面の ID が無い PENDING（作成の tx2 の前に落ちた）は Stripe を呼ばずに EXPIRED にする。50 件ずつ・時刻で打ち切る。既に完了・期限切れで断られた `expire` は握って状態を引き直す。まだ開いている・完了なのに未払いの物は触らない。片付かなかった注文は `updatedAt` を進めて列の後ろへ回す（詰まった 1 件で時間を使い切らない）。最後の受けは Stripe の期限（31 分）と `checkout.session.expired` の Webhook | 【引継】AB:648・`bento-guest-sweep.ts:6・17-18・199-201`・`stripe-gateway.ts:108-114`・`backend/src/server/bento-guest-sweep.ts:51-58`・間隔と期限は【決定 D-40】（Atlas は 15 分ごと・期限から 10 分後） |
 | S-3 | 記録の整理（`hirutasu:retention`） | お弁当の日から 200 日で完了画面のトークンを NULL にする。日に 1 回（UTC 18:45＝JST 03:45）。監査 1 行（件数だけ）。§10-5 | 【方針 D-30】・Atlas の呼び名の段（H-05・AB:630）は D-42 で外した |
 | S-4 | お弁当の日を用意する | 誰がどう開くかは Q-02 | Q-02 |
 | S-5 | 心拍 | 定期実行ごとに最後に成功した時刻を記録し、古ければアラート（Atlas は通常のリクエストから見るので人の来ない日に遅れる・`cron-heartbeat.ts:18-22`）。外からの監視は Q-40 | 【引継】`backend/src/server/cron-heartbeat.ts:1-20` |
@@ -633,7 +633,7 @@ flowchart LR
 | コマンド（案） | 間隔 | 中身 | Atlas の元 |
 |---|---|---|---|
 | `hirutasu:cutoff` | 15 分ごと | 自動の締め・発注の知らせ（§6-4 S-1） | `/api/cron/bento-cutoff`（作り直す） |
-| `hirutasu:order-sweep` | 1 分ごと（`runInBackground()`・D-40） | 期限切れの片付け・返金の拾い直し（S-2） | `/api/cron/bento-guest-sweep` |
+| `hirutasu:order-sweep` | 1 分ごと（`runInBackground()`・`withoutOverlapping(2)`・心拍 `order-sweep`・D-40） | 期限切れの片付け・返金の拾い直し（S-2） | `/api/cron/bento-guest-sweep` |
 | `hirutasu:retention` | 毎日 03:45（JST） | 記録の整理（完了画面のトークン 200 日・S-3・§10-5） | `/api/cron/bento-guest-nickname-purge`（`hirutasu:nickname-purge` を替えた） |
 | `hirutasu:kitchen-signups-prune` | 毎日 04:40（JST・`runInBackground()`・`withoutOverlapping(10)`・心拍なし） | 期限から 1 日を過ぎた登録の行を消す（§10-3） | — |
 | `queue:prune-failed --hours=720` | 毎日 | 失敗したジョブを 30 日で片付ける（§10-5） | — |
