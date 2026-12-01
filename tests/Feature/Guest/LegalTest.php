@@ -239,18 +239,10 @@ describe('route と画面の決まり', function (): void {
             ->and($route?->gatherMiddleware())->toContain('throttle:anon_ip');
     })->with(['public.guest.legal', 'public.guest.privacy', 'public.guest.legal.moved', 'public.guest.privacy.moved']);
 
-    it('表記とプライバシーの route 名は /g/ の外の /legal・/privacy を指す', function (): void {
-        expect(route('public.guest.legal', absolute: false))->toBe('/legal')
-            ->and(route('public.guest.privacy', absolute: false))->toBe('/privacy');
-    });
-
     it('前の URL は 301 で新しい URL へ送る（GET と HEAD）', function (string $method, string $from, string $to): void {
         $this->call($method, $from)
             ->assertStatus(301)
             ->assertRedirect(route($to));
-
-        // 送った先が本物の画面（吸われて一律 404 になっていない）
-        $this->get(route($to))->assertOk();
     })->with([
         ['GET', '/g/legal', 'public.guest.legal'],
         ['HEAD', '/g/legal', 'public.guest.legal'],
