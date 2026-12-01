@@ -15,7 +15,7 @@ final readonly class CheckoutSessionState
      * @param  ?int  $amountTotal  合計（円）
      */
     public function __construct(
-        public string $id,
+        public string $id, // @phpstan-ignore shipmonk.deadProperty.neverRead (Stripe の返事を写す。StripePhpGatewayTest が中身ごと比べる)
         public string $status,
         public string $paymentStatus,
         public ?string $paymentIntentId,

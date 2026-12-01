@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<!--
+  使っていない変数を見つける（composer lint・PHP_CodeSniffer と slevomat/coding-standard）。
+  書き方の整形は Pint の受け持ちなので、ここでは変数の 2 つのルールだけを入れる（Pint と食い違わない）。
+  - UnusedVariable: 書いたのに読まない変数
+  - UselessVariable: 入れてすぐ return するだけの変数
+  slevomat は composer の plugin（dealerdirect）で登録しないので、installed_paths で場所を教える（PHPCS の置き場からの相対）。
+-->
+<ruleset name="hirutasu">
+    <config name="installed_paths" value="../../slevomat/coding-standard"/>
+
+    <file>app</file>
+    <file>config</file>
+    <file>database</file>
+    <file>routes</file>
+    <file>tests</file>
+    <!-- PHPStan の独自ルールの試験の見本。ルールに当てるための形をわざと書く（使わない閉包など） -->
+    <exclude-pattern>tests/PHPStan/data/*</exclude-pattern>
+
+    <arg name="extensions" value="php"/>
+    <arg name="colors"/>
+    <arg value="sp"/>
+
+    <rule ref="SlevomatCodingStandard.Variables.UnusedVariable"/>
+    <rule ref="SlevomatCodingStandard.Variables.UselessVariable"/>
+</ruleset>

@@ -113,7 +113,7 @@ it(':dataset は上限までは通り、次の 1 回が 429', function (string $
         $this->actingAs(new GenericUser(['id' => 1]));
     }
 
-    foreach (range(1, 3) as $_) {
+    for ($i = 0; $i < 3; $i++) {
         $this->get("/__test/rl/{$name}/token-1")->assertOk();
     }
 
@@ -217,7 +217,7 @@ it('anon_ip は運営者でログインした要求も数えない', function ()
 
     $this->actingAs(Operator::factory()->create(), 'operator');
 
-    foreach (range(1, 3) as $_) {
+    for ($i = 0; $i < 3; $i++) {
         $this->get('/__test/rl/anon_ip/token-1')->assertOk();
     }
 });
@@ -346,7 +346,7 @@ it(':dataset は数えない側の要求を数えない', function (string $name
         $this->actingAs(new GenericUser(['id' => 1]));
     }
 
-    foreach (range(1, 3) as $_) {
+    for ($i = 0; $i < 3; $i++) {
         $this->get("/__test/rl/{$name}/token-1")->assertOk();
     }
 })->with([

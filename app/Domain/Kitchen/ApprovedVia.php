@@ -11,5 +11,5 @@ namespace App\Domain\Kitchen;
 enum ApprovedVia: string
 {
     case Auto = 'AUTO';
-    case Operator = 'OPERATOR';
+    case Operator = 'OPERATOR'; // @phpstan-ignore shipmonk.deadEnumCase (kitchens.approved_via の CHECK に入っている値。DB の行を読む cast が要る)
 }

@@ -12,7 +12,7 @@ use DomainException;
  */
 final class ClosureRefused extends DomainException
 {
-    public function __construct(public readonly string $date)
+    public function __construct(string $date)
     {
         parent::__construct("{$date} は注文があるので休業日にできません。");
     }

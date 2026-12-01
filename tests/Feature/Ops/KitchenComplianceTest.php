@@ -68,7 +68,7 @@ function complianceAudits(): array
 /** その店の写真を count 枚作る（品目ごとに 1 枚） */
 function complianceImages(Kitchen $kitchen, int $count): void
 {
-    foreach (range(1, $count) as $i) {
+    for ($i = 0; $i < $count; $i++) {
         $item = MenuItem::factory()->create(['kitchen_id' => $kitchen->id]);
         MenuItemImage::factory()->forItem($item)->create();
     }

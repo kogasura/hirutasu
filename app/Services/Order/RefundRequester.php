@@ -61,7 +61,7 @@ final class RefundRequester
      *
      * @param  ActorType  $actor  呼んだ側（取消は GUEST・自動の返金は WEBHOOK・拾い直しは CRON・一括返金は OPERATOR）。監査の行に書く（A-16）
      */
-    public function request(Order $order, ActorType $actor): void
+    public function request(Order $order, ActorType $actor): void // @phpstan-ignore shipmonk.deadMethod (返金の入口として M3 の計画 A-6 で決めた形。今の呼び手は ID で渡す requestById だけ)
     {
         $this->requestById($order->id, $actor);
     }

@@ -23,7 +23,7 @@ final readonly class WebhookEvent
      * @param  ?int  $amount  返金の額（円）
      */
     public function __construct(
-        public string $id,
+        public string $id, // @phpstan-ignore shipmonk.deadProperty.neverRead (Stripe のイベントの ID。StripePhpGatewayTest が中身ごと比べる)
         public string $type,
         public bool $livemode,
         public ?string $sessionId = null,

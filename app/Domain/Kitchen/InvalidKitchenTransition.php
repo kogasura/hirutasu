@@ -12,8 +12,8 @@ use DomainException;
 final class InvalidKitchenTransition extends DomainException
 {
     public function __construct(
-        public readonly KitchenStatus $from,
-        public readonly KitchenAction $action,
+        public readonly KitchenStatus $from, // @phpstan-ignore shipmonk.deadProperty.neverRead (どの遷移で断ったかを KitchenTransitionsTest が確かめる)
+        public readonly KitchenAction $action, // @phpstan-ignore shipmonk.deadProperty.neverRead (どの遷移で断ったかを KitchenTransitionsTest が確かめる)
     ) {
         parent::__construct("店の状態 {$from->value} では {$action->name} の操作をできません。");
     }

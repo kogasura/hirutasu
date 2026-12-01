@@ -85,7 +85,7 @@ final class JpHolidays
      * @throws InvalidArgumentException 'Y-m-d' の形でない、または無い日付のとき
      * @throws OutOfRangeException 表に無い年のとき
      */
-    public static function isHoliday(string $ymd): bool
+    public static function isHoliday(string $ymd): bool // @phpstan-ignore shipmonk.deadMethod (祝日の表の引き方の試験（JpHolidaysTest）だけが使う。tests は PHPStan で読まない)
     {
         if (preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $ymd, $m) !== 1
             || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
@@ -103,7 +103,7 @@ final class JpHolidays
      * 引ける範囲は年の単位で、最後の年の 12-31 まで。
      * 表示できる月かどうかの判定には使わない（inMonth の例外で判定する）。
      */
-    public static function coveredUntil(): string
+    public static function coveredUntil(): string // @phpstan-ignore shipmonk.deadMethod (試験（JpHolidaysTest・ClosuresTest）が表の外の年を決めるのに使う。tests は PHPStan で読まない)
     {
         return array_key_last(self::HOLIDAYS);
     }
