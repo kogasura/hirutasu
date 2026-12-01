@@ -742,7 +742,7 @@ flowchart LR
 | `RESEND_API_KEY` / `MAIL_FROM_ADDRESS` | 送信のキー（`services.resend.key`）・差出人 | 必須 | キーは ○ | ENV:39-40 |
 | `ALERT_EMAIL` | 運用アラートの宛先 | 必須 | — | ENV:62 |
 | `OPERATOR_NOTIFY_EMAIL` | 店の登録の知らせの宛先（アラートと分ける） | 必須 | — | v4:942・Q-39 |
-| `STRIPE_SECRET` | 運営の Stripe の制限付きキー（`rk_`） | 公開の後は必須（公開の前は空でよい） | ○ | ENV:69（Atlas は `STRIPE_SECRET_KEY`）・M3 の計画 A-10 |
+| `STRIPE_SECRET` | 運営の Stripe の鍵（公開の後は制限付きキー `rk_live_`・公開の前は `rk_test_` か `sk_test_`・D-48） | 公開の後は必須（公開の前は空でよい） | ○ | ENV:69（Atlas は `STRIPE_SECRET_KEY`）・M3 の計画 A-10・D-48 |
 | `STRIPE_WEBHOOK_SECRET` | Webhook の署名秘密 | 公開の後は必須（公開の前は空でよい） | ○ | ENV:70・M3 の計画 A-10 |
 | `STRIPE_ACCOUNT_ID` | 運営の Stripe のアカウント（`acct_…`）。注文の `stripeAccountId` に写す | 公開の後は必須（公開の前は空でよい） | — | 新規（M3 の計画 A-9・A-10） |
 | `HIRUTASU_LAUNCHED` | `false` は公開の前（テスト鍵だけ・「試験中」の表示・`noindex`）。`true` は公開の後（live 鍵だけ） | 必須 | — | 新規（D-24・§9-10） |

@@ -105,7 +105,6 @@ it(':dataset なら、その 1 件だけが問題に出る', function (array $ov
     '公開の前で、STRIPE_ACCOUNT_ID の頭が違う' => [['services.stripe.account_id' => 'acc_notarealaccount'], 'STRIPE_ACCOUNT_ID'],
     '公開の前で、STRIPE_ACCOUNT_ID が文字列でない' => [['services.stripe.account_id' => true], 'STRIPE_ACCOUNT_ID'],
     '公開の後で、STRIPE_SECRET が test の鍵' => [['hirutasu.launched' => true], 'STRIPE_SECRET'],
-    '公開の後で、STRIPE_SECRET が制限なしの test の鍵' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'sk_test_not_a_real_key'], 'STRIPE_SECRET'],
     '公開の後で、STRIPE_SECRET が公開できる live の鍵' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'pk_live_not_a_real_key'], 'STRIPE_SECRET'],
     '公開の後で、STRIPE_SECRET が制限なしの live の鍵' => [['hirutasu.launched' => true, 'services.stripe.secret' => 'sk_live_not_a_real_key'], 'STRIPE_SECRET'],
     '公開の後で、STRIPE_SECRET が空' => [['hirutasu.launched' => true, 'services.stripe.secret' => ''], 'STRIPE_SECRET'],

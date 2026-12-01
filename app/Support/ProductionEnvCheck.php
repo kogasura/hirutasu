@@ -61,7 +61,7 @@ final class ProductionEnvCheck
      * 鍵は、公開の後は live の制限付き（rk_live_）だけ（設計書 §9-8）。公開の前は test の鍵なら制限なし（sk_test_）も受ける。
      * test の鍵は本物のお金を動かせない。ユーザーは Stripe のダッシュボードに入れず、制限付きの test の鍵を作れない（設計書 D-48）。
      *
-     * @var array<string, array{string, list<string>, list<string>}>
+     * @var array<string, array{string, non-empty-list<string>, non-empty-list<string>}>
      */
     private const array STRIPE = [
         'services.stripe.secret' => ['STRIPE_SECRET', ['rk_test_', 'sk_test_'], ['rk_live_']],
