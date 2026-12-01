@@ -247,6 +247,8 @@ describe('期限切れの片付け', function (): void {
             ->assertSuccessful();
 
         $this->stripe->assertNothingCalled();
+        // 決済画面が無いので、払われていない。運営に知らせない
+        Mail::assertNothingQueued();
         expect(sweepRow($id)['status'])->toBe('EXPIRED')
             ->and(sweepAudits($id))->toBe([
                 ['order.expired', ActorType::Cron, ['detail' => ['status' => 'EXPIRED', 'session' => 'none']]],
@@ -276,6 +278,8 @@ describe('期限切れの片付け', function (): void {
                 ['order.expired', ActorType::Cron, ['detail' => ['status' => 'EXPIRED', 'session' => 'expired']]],
             ]);
         $this->stripe->assertQueueEmpty();
+        // 決済画面が見えて閉じている。運営に知らせない
+        Mail::assertNothingQueued();
     });
 
     it('期限の前の PENDING と、PENDING でない注文には触らない', function (): void {
@@ -356,10 +360,14 @@ describe('期限切れの片付け', function (): void {
             ]);
     });
 
-    it('閉じている間に別の経路が先に PAID にしていたら、EXPIRED の更新は影響行数 0 で何もしない', function (): void {
+    it('閉じている間に別の経路が先に PAID にしていたら、EXPIRED の更新は影響行数 0 で何もしない（アラートも出さない）', function (bool $missing): void {
         $id = sweepOrder(['checkout_session_id' => 'cs_test_sweep_race']);
-        $this->stripe->willReturn('retrieveCheckoutSession', sweepState('cs_test_sweep_race', 'expired'));
-        sweepGateway($this->stripe, function (string $method) use ($id): void {
+
+        if (! $missing) {
+            $this->stripe->willReturn('retrieveCheckoutSession', sweepState('cs_test_sweep_race', 'expired'));
+        }
+
+        sweepGateway($this->stripe, function (string $method) use ($id, $missing): void {
             if ($method === 'expireCheckoutSession') {
                 // Webhook が先に PAID にした
                 DB::table('orders')->where('id', $id)->update([
@@ -367,16 +375,25 @@ describe('期限切れの片付け', function (): void {
                     'receipt_no' => 1,
                     'paid_at' => '2026-12-08 01:19:59.000000',
                 ]);
+
+                if ($missing) {
+                    throw new StripeRequestFailed('Stripe が要求を断りました。', 404, 'resource_missing');
+                }
             }
         });
 
         $this->artisan('hirutasu:order-sweep')
-            ->expectsOutputToContain('先に変わっていた 1 件')
+            ->expectsOutputToContain('期限切れ 0 件・支払い済み 0 件・取り消して返金 0 件・残した 0 件・先に変わっていた 1 件・失敗 0 件')
             ->assertSuccessful();
 
+        Mail::assertNothingQueued();
         expect(sweepRow($id))->toMatchArray(['status' => 'PAID', 'receipt_no' => 1])
             ->and(sweepAudits($id))->toBe([]);
-    });
+    })->with([
+        '閉じた後に引き直すと expired' => [false],
+        // 決済画面が見えない枝でも、EXPIRED にしていなければアラートを出さない
+        '決済画面が見えない（閉じると resource_missing）' => [true],
+    ]);
 
     it('詰まった 1 件で時間を使い切らない: 打ち切りの時刻を過ぎたら次を始めず、詰まった注文は列の後ろへ回す', function (): void {
         $stuck = sweepOrder(['checkout_session_id' => 'cs_test_sweep_stuck', 'updated_at' => '2026-12-08 01:00:00.000000']);
@@ -446,7 +463,7 @@ describe('期限切れの片付け', function (): void {
         $this->stripe->assertQueueEmpty();
     });
 
-    it('決済画面が今の鍵から見えない（:dataset が resource_missing）なら、EXPIRED にして次の回から呼ばない', function (string $method): void {
+    it('決済画面が今の鍵から見えない（:dataset が resource_missing）なら、EXPIRED にして運営にアラートを 1 回出し、次の回から呼ばない', function (string $method): void {
         $id = sweepOrder(['checkout_session_id' => 'cs_test_sweep_missing']);
         $this->stripe->willThrow($method, new StripeRequestFailed('Stripe が要求を断りました。', 404, 'resource_missing'));
 
@@ -465,6 +482,13 @@ describe('期限切れの片付け', function (): void {
             ->and(sweepAudits($id))->toBe([
                 ['order.expired', ActorType::Cron, ['detail' => ['status' => 'EXPIRED', 'session' => 'missing']]],
             ]);
+        // ほかのアカウントや mode で払われていても見えないので、人が見る。2 回まわしてもアラートは 1 回だけ。
+        // 件名と本文は注文 ID だけを出す（決済の ID を出さない）
+        Mail::assertQueued(AlertMail::class, 1);
+        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => $mail->hasTo('alert@hirutasu.example.jp')
+            && $mail->alertSubject === "決済画面が見えない注文を期限切れにしました（注文 {$id}）"
+            && str_contains($mail->alertBody, "注文 {$id} は期限を過ぎましたが")
+            && ! str_contains($mail->alertSubject.$mail->alertBody, 'cs_test_sweep_missing'));
     })->with([
         '閉じる（expire）' => ['expireCheckoutSession'],
         '引き直す（retrieve）' => ['retrieveCheckoutSession'],

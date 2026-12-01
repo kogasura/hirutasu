@@ -10,6 +10,7 @@ use App\Domain\Order\RefundStatus;
 use App\Models\Order;
 use App\Models\Scopes\KitchenScope;
 use App\Services\Audit\AuditLogger;
+use App\Support\Alert;
 use App\Support\Database\UnscopedAccess;
 use App\Support\StateWrites;
 use App\Support\Stripe\Dto\CheckoutSessionState;
@@ -34,6 +35,8 @@ use Throwable;
  *   閉じるのを断られた（もう閉じている・払い終えた・払っている途中）ときは握って、引き直した状態で決める。
  *   - 決済画面が今の鍵から見えない（resource_missing・鍵かアカウントを替えた後の残り）: EXPIRED にする（Atlas と同じ）。
  *     引けないまま残すと、毎分 Stripe を呼んで失敗し続ける。後から払われても、Webhook の EXPIRED→PAID の経路が受ける。
+ *     ほかのアカウントや mode（livemode）で払われていても、こちらからは見えないので、EXPIRED にしたら運営にアラートを出して人が見る。
+ *     アラートは EXPIRED にした回だけ（影響行数 1 のとき）出す。次の回からは PENDING でないので引かず、同じ注文で繰り返さない。
  *   - 閉じている（expired）: EXPIRED にする。
  *   - 払い済み（complete・paid）: PaymentRecorder の経路（日の行 → 注文の行）に渡す。片付けは tx を持たないまま渡す（§12-1）。
  *     金額か通貨が合わずに受けなかった（監査 order.payment_amount_mismatch がある）注文は、次の回から拾わない。
@@ -53,7 +56,7 @@ use Throwable;
  * Stripe の鍵がそろっていない間は Stripe を呼ばない（決済画面の ID が無い注文だけを EXPIRED にする・A-10）。
  *
  * 監査（A-16）: EXPIRED に 1 行（CRON）。返金の依頼と PAID の監査は、呼んだ先が CRON で書く。
- * ログに出すのは注文 ID と Stripe のコードだけ。決済の ID と PII を出さない。
+ * ログとアラートに出すのは注文 ID と Stripe のコードだけ。決済の ID と PII を出さない。
  */
 #[UnscopedAccess(reason: '片付けは店の文脈を張らず、全部の店の期限切れの注文と返金の拾い直しを引く（§11-2 の 3・計画 A-4）')]
 final class OrderSweeper
@@ -164,7 +167,19 @@ final class OrderSweeper
             if ($state === null) {
                 Log::warning('期限を過ぎた注文の決済画面が今の Stripe の鍵から見えないので、EXPIRED にします。', ['order_id' => $order->id]);
 
-                return $this->expire($order->id, 'missing') ? 'expired' : 'skipped';
+                if (! $this->expire($order->id, 'missing')) {
+                    return 'skipped';
+                }
+
+                // EXPIRED にした tx の後で出す（tx の中で積むと、戻したときにアラートごと消える）
+                Alert::send(
+                    "決済画面が見えない注文を期限切れにしました（注文 {$order->id}）",
+                    "注文 {$order->id} は期限を過ぎましたが、決済画面が今の Stripe の鍵から見えないので、期限切れ（EXPIRED）にしました。"
+                    .'鍵か Stripe のアカウント・mode（テストと本番）を替えた後の残りなら、注文を作ったときのアカウントと mode のダッシュボードで支払いが無いかを確かめてください。'
+                    .'払われていれば、人の手で返金などを決めてください。',
+                );
+
+                return 'expired';
             }
 
             if ($state->status === 'expired') {

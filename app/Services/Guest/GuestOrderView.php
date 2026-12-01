@@ -112,13 +112,9 @@ final class GuestOrderView
      */
     public function present(Order $order): array
     {
-        $day = ServiceDay::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->whereKey($order->service_day_id)
-            ->where('kitchen_id', $order->kitchen_id)
-            ->firstOrFail();
+        $day = self::dayOf($order);
 
-        $kitchen = Kitchen::withTrashed()->whereKey($order->kitchen_id)->firstOrFail();
+        $kitchen = self::kitchenOf($order);
 
         /** @var Collection<int, OrderLine> $orderLines */
         $orderLines = $order->lines()->orderBy('id')->get();
@@ -144,7 +140,7 @@ final class GuestOrderView
             $seller = Seller::query()->whereKey($order->seller_id)->firstOrFail();
             $notice = self::notice($order, $receiptNo, $paidAt, $seller, $serviceDate, $day->cutoff_at, $lines);
 
-            if ($order->status === OrderStatus::Paid) {
+            if (self::hasReceipt($order)) {
                 $receipt = self::receipt($order, $paidAt, $seller, $kitchen, $serviceDate, $orderLines);
             }
         }
@@ -169,6 +165,59 @@ final class GuestOrderView
             'cancelable' => OrderCancellation::allows($order->status, $day->status, $day->cutoff_at, CarbonImmutable::now('UTC')),
             'refundContact' => is_string($refundContact) ? $refundContact : null,
         ];
+    }
+
+    /**
+     * 運営者の領収書（O-22・M3 の計画 A-7）に出す値。中身は完了画面の領収書と同じで、PAID だけに組む（取り消した注文では消す・D-42 の 5）。
+     * 完了画面（present）と違い、試験の注文（livemode=false）でも組む。「試験の注文です」の印は呼ぶ側が出す。
+     *
+     * @return Receipt|null
+     */
+    public function receiptOf(Order $order): ?array
+    {
+        if (! self::hasReceipt($order)) {
+            return null;
+        }
+
+        $day = self::dayOf($order);
+        $kitchen = self::kitchenOf($order);
+        $seller = Seller::query()->whereKey($order->seller_id)->firstOrFail();
+
+        /** @var Collection<int, OrderLine> $lines */
+        $lines = $order->lines()->orderBy('id')->get();
+
+        return self::receipt($order, $order->paid_at, $seller, $kitchen, JstDate::dateOf($day->service_date), $lines);
+    }
+
+    /**
+     * 領収書のある注文か。PAID で支払いの時刻があるものだけ（取り消した注文では消す・D-42 の 5）。
+     * 完了画面（present）と運営者の領収書（receiptOf）の両方がこれで決める。
+     *
+     * @phpstan-assert-if-true CarbonImmutable $order->paid_at
+     */
+    private static function hasReceipt(Order $order): bool
+    {
+        return $order->status === OrderStatus::Paid && $order->paid_at !== null;
+    }
+
+    /**
+     * 注文の店の行。消した店（SoftDeletes）の注文も引く（D-29）。
+     */
+    private static function kitchenOf(Order $order): Kitchen
+    {
+        return Kitchen::withTrashed()->whereKey($order->kitchen_id)->firstOrFail();
+    }
+
+    /**
+     * 注文のお弁当の日の行。注文の行の service_day_id・kitchen_id で引く（複合 FK があるので必ずある）。
+     */
+    private static function dayOf(Order $order): ServiceDay
+    {
+        return ServiceDay::query()
+            ->withoutGlobalScope(KitchenScope::class)
+            ->whereKey($order->service_day_id)
+            ->where('kitchen_id', $order->kitchen_id)
+            ->firstOrFail();
     }
 
     /**
