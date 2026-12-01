@@ -10,7 +10,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 
 /**
- * 特商法の表記（/g/legal）とプライバシー（/g/privacy）（設計書 §6-3 G-7・§9-10・§13-2）。ログインを見ない。
+ * 特商法の表記（/legal）とプライバシー（/privacy）（設計書 §6-3 G-7・§9-10・§13-2）。ログインを見ない。
  * HIRUTASU_LAUNCHED で出し分ける（M3 の計画 A-8）。
  * - false（トライアル・M5）: 表記は「試験中のため、販売はしていません」だけ。プライバシーは屋号と連絡先のメールだけを出し、
  *   氏名と住所は「お求めに応じて遅滞なく回答します」（D-32）。

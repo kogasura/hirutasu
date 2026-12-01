@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Route;
 uses(RefreshDatabase::class);
 
 /*
-| 特商法の表記（/g/legal）とプライバシー（/g/privacy）を HTTP で確かめる（設計書 §6-3 G-7・§9-10・M3 の計画 A-8）。
+| 特商法の表記（/legal）とプライバシー（/privacy）を HTTP で確かめる（設計書 §6-3 G-7・§9-10・M3 の計画 A-8）。
 | HIRUTASU_LAUNCHED の 2 つで出す項目・トライアルで氏名と住所と電話が出ないこと・売り手の版が無いとき・
 | 店と運営者の 404 にもリンクが出ること・灰色の字が無いことを見る。
 */
@@ -82,7 +82,7 @@ describe('トライアル（launched が true でない）', function (): void {
     it('表記は「試験中のため、販売はしていません」だけで、氏名・住所・電話・メールを出さない', function (): void {
         legalTestSeller(['address_mode' => AddressMode::Shown]);
 
-        $this->get('/g/legal')
+        $this->get('/legal')
             ->assertOk()
             ->assertSee('<title>特定商取引法に基づく表記｜昼タス</title>', false)
             ->assertSee('<h1>特定商取引法に基づく表記</h1>', false)
@@ -99,7 +99,7 @@ describe('トライアル（launched が true でない）', function (): void {
     it('プライバシーは屋号と連絡先のメールを出し、氏名と住所は「お求めに応じて遅滞なく回答します」にする', function (): void {
         legalTestSeller(['address_mode' => AddressMode::Shown, 'trade_name' => '昼タス木曽']);
 
-        $this->get('/g/privacy')
+        $this->get('/privacy')
             ->assertOk()
             ->assertSee('<title>プライバシー｜昼タス</title>', false)
             ->assertSee('<meta name="robots" content="noindex">', false)
@@ -125,7 +125,7 @@ describe('販売を始めた後（launched が true）', function (): void {
     it('表記は今の版の販売業者・運営統括責任者・メールと、決まった項目を出す。住所と電話は請求で開示', function (): void {
         legalTestSeller();
 
-        $this->get('/g/legal')
+        $this->get('/legal')
             ->assertOk()
             ->assertDontSee('試験中のため')
             ->assertDontSee('name="robots"', false)
@@ -141,7 +141,7 @@ describe('販売を始めた後（launched が true）', function (): void {
     it('住所と電話を出す版なら、表記に住所と電話を出す', function (): void {
         legalTestSeller(['address_mode' => AddressMode::Shown]);
 
-        $this->get('/g/legal')
+        $this->get('/legal')
             ->assertOk()
             ->assertSeeInOrder(['住所・電話', '東京都千代田区丸の内 1-1-1', '050-1234-5678'])
             ->assertDontSee('請求があったら遅滞なく開示します');
@@ -151,7 +151,7 @@ describe('販売を始めた後（launched が true）', function (): void {
         legalTestSeller(['legal_name' => '前の 氏名', 'supervisor_name' => '前の 氏名', 'valid_from' => now()->subDays(10)]);
         legalTestSeller(['legal_name' => '先の 氏名', 'supervisor_name' => '先の 氏名', 'valid_from' => now()->addDay()]);
 
-        $this->get('/g/legal')->assertOk()
+        $this->get('/legal')->assertOk()
             ->assertSee('前の 氏名（屋号 昼タス）')
             ->assertDontSee('先の 氏名');
     });
@@ -159,7 +159,7 @@ describe('販売を始めた後（launched が true）', function (): void {
     it('プライバシーは事業者の氏名を出し、住所は「お求めに応じて遅滞なく回答します」にする', function (): void {
         legalTestSeller(['address_mode' => AddressMode::Shown]);
 
-        $this->get('/g/privacy')
+        $this->get('/privacy')
             ->assertOk()
             ->assertSee('昼タス（山田 太郎）。住所はお求めに応じて遅滞なく回答します。')
             ->assertSee('連絡先は support@example.com です。')
@@ -174,7 +174,7 @@ describe('売り手の版が無いとき', function (): void {
         // 先の日から使う版は、今は無いのと同じ
         legalTestSeller(['valid_from' => now()->addDay()]);
 
-        $this->get('/g/privacy')
+        $this->get('/privacy')
             ->assertOk()
             ->assertSee('昼タス。事業者の氏名と住所は、お求めに応じて遅滞なく回答します。')
             ->assertDontSee('連絡先は')
@@ -186,7 +186,7 @@ describe('売り手の版が無いとき', function (): void {
     it('表記も 200 で、版から出す行を出さない', function (bool $launched): void {
         config(['hirutasu.launched' => $launched]);
 
-        $response = $this->get('/g/legal')->assertOk()->assertDontSee('販売業者')->assertDontSee('上のメールへ');
+        $response = $this->get('/legal')->assertOk()->assertDontSee('販売業者')->assertDontSee('上のメールへ');
 
         if ($launched) {
             $response->assertSee('商品の価格に含みます（別にいただく費用はありません）');
@@ -232,12 +232,31 @@ describe('404 の画面', function (): void {
 });
 
 describe('route と画面の決まり', function (): void {
-    it('/g/legal と /g/privacy は anon_ip で数える', function (string $name): void {
+    it('/legal と /privacy と前の URL の転送は anon_ip で数える', function (string $name): void {
         $route = Route::getRoutes()->getByName($name);
 
         expect($route)->not->toBeNull()
             ->and($route?->gatherMiddleware())->toContain('throttle:anon_ip');
-    })->with(['public.guest.legal', 'public.guest.privacy']);
+    })->with(['public.guest.legal', 'public.guest.privacy', 'public.guest.legal.moved', 'public.guest.privacy.moved']);
+
+    it('表記とプライバシーの route 名は /g/ の外の /legal・/privacy を指す', function (): void {
+        expect(route('public.guest.legal', absolute: false))->toBe('/legal')
+            ->and(route('public.guest.privacy', absolute: false))->toBe('/privacy');
+    });
+
+    it('前の URL は 301 で新しい URL へ送る（GET と HEAD）', function (string $method, string $from, string $to): void {
+        $this->call($method, $from)
+            ->assertStatus(301)
+            ->assertRedirect(route($to));
+
+        // 送った先が本物の画面（吸われて一律 404 になっていない）
+        $this->get(route($to))->assertOk();
+    })->with([
+        ['GET', '/g/legal', 'public.guest.legal'],
+        ['HEAD', '/g/legal', 'public.guest.legal'],
+        ['GET', '/g/privacy', 'public.guest.privacy'],
+        ['HEAD', '/g/privacy', 'public.guest.privacy'],
+    ]);
 
     it('灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ）', function (string $path, bool $launched): void {
         config(['hirutasu.launched' => $launched]);
@@ -259,10 +278,10 @@ describe('route と画面の決まり', function (): void {
             expect(in_array(explode(' => ', $color)[1], $allowed, true))->toBeTrue($color);
         }
     })->with([
-        ['/g/legal', false],
-        ['/g/legal', true],
-        ['/g/privacy', false],
-        ['/g/privacy', true],
+        ['/legal', false],
+        ['/legal', true],
+        ['/privacy', false],
+        ['/privacy', true],
         ['404', false],
     ]);
 });

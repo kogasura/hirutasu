@@ -10,7 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 /*
-| プライバシー（/g/privacy）の、外国の会社の措置の段落と「安全管理の措置」の節（個人情報保護法 32 条・28 条・M3 の計画 A-21）を HTTP で確かめる。
+| プライバシー（/privacy）の、外国の会社の措置の段落と「安全管理の措置」の節（個人情報保護法 32 条・28 条・M3 の計画 A-21）を HTTP で確かめる。
 | HIRUTASU_LAUNCHED の 2 つと売り手の版の有無のどれでも出ること・ⓘ（details）に隠さず地の字で出すこと・
 | 見本 l3 の並び（外国の会社の表のすぐ後）・頭のコメント（仮の文の注記）が画面に出ないことを見る。
 */
@@ -34,7 +34,7 @@ it('外国の会社の措置と安全管理の措置を、版の有無と launch
         Seller::factory()->create(['legal_name' => '山田 太郎', 'valid_from' => now()->subDay()]);
     }
 
-    $this->get('/g/privacy')
+    $this->get('/privacy')
         ->assertOk()
         ->assertSeeInOrder([
             '<h2>外国の会社</h2>',
@@ -64,7 +64,7 @@ it('措置の文は ⓘ に入れず、本文の地の字（.g-doc の段落と�
     config(['hirutasu.launched' => true]);
     Seller::factory()->create(['valid_from' => now()->subDay()]);
 
-    $doc = HTMLDocument::createFromString((string) $this->get('/g/privacy')->assertOk()->getContent(), LIBXML_NOERROR)->querySelector('.g-doc');
+    $doc = HTMLDocument::createFromString((string) $this->get('/privacy')->assertOk()->getContent(), LIBXML_NOERROR)->querySelector('.g-doc');
     expect($doc)->not->toBeNull();
     assert($doc instanceof Element);
 
@@ -115,7 +115,7 @@ it('ビューの頭のコメントに、措置の文が M6 の前に専門家の
 
 it('暗号にして残す氏名と電話番号は、注文者の物でなくお店の方の物だと書く', function (): void {
     // 注文者からは氏名も電話番号も受け取らない（D-42・「いただく情報と使い道」の表）。読み違えを防ぐため、持ち主を書く。
-    $this->get('/g/privacy')
+    $this->get('/privacy')
         ->assertOk()
         ->assertSee('お店の方の氏名と電話番号は暗号にして残します。', false)
         ->assertDontSee('開けます。氏名と電話番号は暗号にして残します。', false);
