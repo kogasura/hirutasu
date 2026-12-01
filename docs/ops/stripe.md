@@ -41,6 +41,7 @@
 
 - 作った口の「署名シークレット」（`whsec_…`）を表示して控える。
 - stripe-php を上げたら、版の値も変わる。口の版も合わせて直す。
+- ダッシュボードでこの版を選べるかは未確認。選べなければ、選べた版を記録する（設計書 §19 に書く）。
 
 ### 1-4. 顧客へのメール（Stripe の領収書）
 
@@ -56,39 +57,36 @@
 
 ## 2. サーバーの `.env` に 3 つを書く
 
-ユーザーが SSH（`ssh lolipop-yuuki`）で叩く。値は `read -rs` で打つ（画面と履歴に出ない）。
+ユーザーが SSH（`ssh lolipop-yuuki`）で叩く。値は `read -rs` で打つ（画面と履歴に出ない）。**枠を 1 つずつ貼り、終わってから次の枠を貼る**（まとめて貼ると、値を聞く所に次の行が入る）。
+
+**1. 前の行を消す**
 
 ```sh
-cd ~/web/hirutasu
-PHP=/usr/local/php/8.5/bin/php
-
-# 前の行を消し、終わりに改行が無ければ足す
-sed -i '/^STRIPE_SECRET=/d;/^STRIPE_WEBHOOK_SECRET=/d;/^STRIPE_ACCOUNT_ID=/d' .env
-[ -n "$(tail -c1 .env)" ] && echo >> .env
-
-read -rsp 'STRIPE_SECRET: ' V; echo; printf 'STRIPE_SECRET=%s\n' "$V" >> .env
-read -rsp 'STRIPE_WEBHOOK_SECRET: ' V; echo; printf 'STRIPE_WEBHOOK_SECRET=%s\n' "$V" >> .env
-read -rsp 'STRIPE_ACCOUNT_ID: ' V; echo; printf 'STRIPE_ACCOUNT_ID=%s\n' "$V" >> .env
-unset V
-
-# 確かめ（値は出ない）
-stat -c %a .env                                   # 600
-grep -oE '^STRIPE_SECRET=rk_[a-z]+_' .env         # STRIPE_SECRET=rk_test_
-grep -cE '^STRIPE_WEBHOOK_SECRET=whsec_.+' .env   # 1
-grep -oE '^STRIPE_ACCOUNT_ID=acct_' .env          # STRIPE_ACCOUNT_ID=acct_
-
-$PHP artisan config:cache
-$PHP artisan migrate:status > /dev/null && echo ok   # 起動の確かめ。止まればキーの名前と理由が出る
+cd ~/web/hirutasu && sed -i '/^STRIPE_SECRET=/d;/^STRIPE_WEBHOOK_SECRET=/d;/^STRIPE_ACCOUNT_ID=/d' .env && { [ -z "$(tail -c1 .env)" ] || echo >> .env; } && echo ok
 ```
 
-- 形が違うと、起動の確かめで画面も artisan も止まる（env.md の Stripe）。直して `config:cache` をやり直す。
+**2. 3 つの値を打つ**（1 行で、3 回聞かれる）
+
+```sh
+read -rsp 'STRIPE_SECRET: ' A && echo && read -rsp 'STRIPE_WEBHOOK_SECRET: ' B && echo && read -rsp 'STRIPE_ACCOUNT_ID: ' C && echo && printf 'STRIPE_SECRET=%s\nSTRIPE_WEBHOOK_SECRET=%s\nSTRIPE_ACCOUNT_ID=%s\n' "$A" "$B" "$C" >> .env && echo ok; unset A B C
+```
+
+**3. 形を確かめ、合うときだけ設定のキャッシュを作り直す**（値は出ない。形が違えば作り直さないので、本番は前の設定のまま動く）
+
+```sh
+PHP=/usr/local/php/8.5/bin/php; stat -c %a .env; grep -qE '^STRIPE_SECRET=rk_test_[^[:space:]]+$' .env && grep -qE '^STRIPE_WEBHOOK_SECRET=whsec_[^[:space:]]+$' .env && grep -qE '^STRIPE_ACCOUNT_ID=acct_[^[:space:]]+$' .env && $PHP artisan config:cache && $PHP artisan migrate:status > /dev/null && echo ok || echo '形が違う。config:cache はしていない。1 からやり直す'
+```
+
+- 1 行目に `600` が出て、最後に `ok` が出れば済み。
+- 「形が違う」と出たら、そのまま置かずに必ず 1 からやり直す。次のデプロイは今の `.env` で `config:cache` を作り直すので、形の違う値が残っているとデプロイが止まり、メンテナンスのままになる。
+- 形の違う値のまま `config:cache` を作ると、起動の確かめで画面も artisan も止まる（env.md の Stripe）。3 の確かめはそれを防ぐ。
 - 運営者の画面 `/ops/payments` で、3 つが「あり」になれば済み。
 - キューのジョブ（返金の依頼）は、次の 1 分の `queue:work` から新しい値で動く（`--max-time=50`・`routes/console.php`）。
 
 ## 3. 手元で試す（`stripe listen`）
 
 - Stripe CLI が手元にあるかは未確認。
-- `php artisan serve` を動かし、`stripe listen --forward-to http://127.0.0.1:8000/stripe/webhook` で受ける。出た `whsec_…` を手元の `.env` の `STRIPE_WEBHOOK_SECRET` に書く。
+- `php artisan serve` を動かし、`stripe listen --forward-to http://127.0.0.1:8000/stripe/webhook` で受ける（ユーザーが自分の端末で叩く。出力に `whsec_…` が出るので、チャットに貼らない）。手元の `.env` に 3 つとも書く（3 つがそろわないと Webhook は 503）。出た `whsec_…` を `STRIPE_WEBHOOK_SECRET` に書く。
 - 手元と本番が同じテストのアカウントを使ってよい。冪等キーと metadata の `env` で分けており、相手の環境の通知は 200 で何もしない（A-19・A-20）。
 - `stripe listen` が送る通知の API の版は未確認。
 
