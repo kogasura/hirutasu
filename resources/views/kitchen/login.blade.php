@@ -9,7 +9,9 @@
 @section('content')
     @if (is_string(session('kitchen_login_notice')))
         <div class="notice" role="status" tabindex="-1" x-data="flashNotice">
-            <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg>
+            <svg class="ico ok" aria-hidden="true">
+                <use href="#i-check" />
+            </svg>
             <span class="grow">{{ session('kitchen_login_notice') }}</span>
         </div>
     @endif

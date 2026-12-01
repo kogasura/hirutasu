@@ -1,0 +1,172 @@
+/* 昼タスの画面の CSS の 1 本目: token・下地・字・フォーカス。全部の画面が fonts.css → base.css → components.css → screens.css の順に読む
+   （layouts/app.blade.php）。この順がカスケードの順なので、入れ替えない。
+   見本 docs/handover/ref/kitchen-mockup/shared.css の .hk の中身を :root に移した物。トークンと部品の正（設計書 §13-1）。
+   値の出典: @digital-go-jp/design-tokens 2.1.0（MIT）と design-system-example-components-html の button / input-text。
+   決まり（設計書 §7・D-15・D-16）:
+   - ライトだけ。ダークの指定を書かない。
+   - 字は全部 --gray-900。灰色の字を作らない。差は大きさと太さで付ける。エラーの字は red-900。
+   - 字は地に対して 4.5:1 以上・線や印は 3:1 以上・フォーカスは黒 4px＋黄 2px（--focus-ring の 1 つ・変えない）・ボタンの高さ 56px / 48px。
+   - 注意の色（黄・橙）は持たない。知らせは notice・notice--alert・notice--quiet の 3 つだけ。
+   - 動きを減らす設定では動きを止める。
+   - 色は下の token からだけ取る。 */
+:root {
+    /* DADS プリミティブ（使う分だけ） */
+    --green-50: #e6f5ec;
+    --green-100: #c2e5d1;
+    --green-200: #9bd4b5;
+    --green-600: #259d63;
+    --green-800: #197a4b;
+    --green-900: #115a36;
+    --green-1000: #0c472a;
+    --green-1200: #032213;
+    --gray-50: #f2f2f2;
+    --gray-100: #e6e6e6;
+    --gray-200: #cccccc;
+    --gray-300: #b3b3b3;
+    --gray-420: #949494;
+    --gray-536: #767676;
+    --gray-600: #666666;
+    --gray-700: #4d4d4d;
+    --gray-800: #333333;
+    --gray-900: #1a1a1a;
+    --yellow-300: #ffd43d;
+    --red-800: #ec0000;
+    --red-900: #ce0000;
+    --red-50: #fdeeee;
+    --white: #ffffff;
+    --black: #000000;
+
+    /* キーカラー: 杉の緑（DADS の緑系） */
+    --key-50: var(--green-50);
+    --key-200: var(--green-200);
+    --key-900: var(--green-900);
+    --key-1000: var(--green-1000);
+    --key-1200: var(--green-1200);
+
+    /* 役割（DADS の決まり: 字 4.5:1 以上・線や印 3:1 以上） */
+    --bg: #f7f6f3; /* 画面の地: ほんの少し暖かい白 */
+    --surface: var(--white); /* 面 */
+    --text-1: var(--gray-900); /* 主な字 */
+    --text-2: var(--gray-900); /* 次の字（灰にしない。差は大きさと太さで付ける） */
+    --text-3: var(--gray-900); /* 控えめな字（灰にしない） */
+    --line: rgba(0, 0, 0, 0.1); /* 区切りの細線（情報は持たせない） */
+    --line-strong: var(--gray-600); /* 入力・切り替えの枠（DADS の入力と同じ） */
+    --success: var(--green-800);
+    --error: var(--red-900); /* red-800 は地 #f7f6f3 で 4.26:1 と 4.5 に届かないので red-900 に揃える */
+    --kakegami: #f3ead6; /* しるし: 掛け紙の帯（その日の見出しだけに使う） */
+    --kakegami-ink: #6b4f1d; /* 帯の上の字（帯の色で 6:1 以上） */
+
+    /* 字（DADS: Noto Sans JP・N=400 / B=700・字の間隔 0.02em） */
+    --font: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    --fs-14: 14px;
+    --fs-16: 16px;
+    --fs-17: 17px;
+    --fs-20: 20px;
+    --fs-24: 24px;
+    --fs-28: 28px;
+    --fs-64: 64px;
+
+    /* 字の役割の段（見本で使っている大きさだけ）。大きさ --t-… と行間 --lh-… を組で使う */
+    --t-display: var(--fs-64);
+    --lh-display: 1.1; /* 見せ場の大きな数 */
+    --t-title: var(--fs-28);
+    --lh-title: 1.2; /* 一覧の数・入口の名前 */
+    --t-h1: var(--fs-24);
+    --lh-h1: 1.5; /* 画面の見出し */
+    --t-h2: var(--fs-20);
+    --lh-h2: 1.5; /* 帯の日付・まとまりの見出し */
+    --t-body: var(--fs-17);
+    --lh-body: 1.7; /* 本文 */
+    --t-label: var(--fs-16);
+    --lh-label: 1.7; /* ラベル・知らせ・状態 */
+    --t-small: var(--fs-14);
+    --lh-small: 1.5; /* 添え字（14px より小さくしない） */
+
+    /* 余白（8 の刻み）・角（DADS: 部品 8・面 12〜16） */
+    --s1: 4px;
+    --s2: 8px;
+    --s3: 12px;
+    --s4: 16px;
+    --s5: 24px;
+    --s6: 32px;
+    --s7: 40px;
+    --s8: 48px;
+    --r-sm: 4px;
+    --r-ctl: 8px;
+    --r-card: 16px;
+    --r-photo: 12px;
+    --tap: 48px;
+    --tap-lg: 56px; /* DADS ボタン md / lg */
+    --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --dur: 150ms;
+
+    /* 重なりの段 */
+    --z-raise: 1; /* 隣の物の上に出す（押せる所を重ねるとき） */
+    --z-tip: 2; /* ⓘ の重ねて開く中身 */
+
+    /* DADS のフォーカス: 黒 4px ＋ 黄 2px（変えない）。内から黄 2px・その外に黒 4px */
+    --focus-ring: 0 0 0 2px var(--yellow-300), 0 0 0 6px var(--black);
+
+    color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text-1);
+    font-family: var(--font);
+    font-size: var(--t-body);
+    line-height: var(--lh-body);
+    letter-spacing: 0.02em;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+button,
+input,
+select,
+textarea {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+}
+.num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    letter-spacing: 0;
+}
+/* フォーカスの形は --focus-ring だけで描く。透明の outline は、強い色の設定（影が消える）で枠を残すため */
+:focus-visible,
+.toggle:has(input:focus-visible) .track {
+    outline: 4px solid transparent;
+    outline-offset: 2px;
+    box-shadow: var(--focus-ring);
+}
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        transition: none !important;
+        animation: none !important;
+        scroll-behavior: auto !important;
+    }
+}
+.sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+/* 線のアイコンの束（layouts/app.blade.php の先頭）。場所を取らせない */
+.sprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}

@@ -8,7 +8,9 @@
 @section('heading', '現場')
 
 @section('content')
-    <x-button :href="route('ops.sites.create')" variant="outline"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-plus"/></svg>現場を作る</x-button>
+    <x-button :href="route('ops.sites.create')" variant="outline"><svg class="ico ico--sm" aria-hidden="true">
+            <use href="#i-plus" />
+        </svg>現場を作る</x-button>
 
     @if ($sites->isEmpty())
         <p class="lead">現場はまだありません</p>
@@ -23,7 +25,9 @@
                             <span class="state state--alert">止めています</span>
                         @endif
                     </span>
-                    <svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg>
+                    <svg class="ico" aria-hidden="true">
+                        <use href="#i-chevron" />
+                    </svg>
                 </a>
             @endforeach
         </div>

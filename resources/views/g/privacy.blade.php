@@ -26,8 +26,14 @@
         <h2>いただく情報と使い道</h2>
         <table class="g-table g-table--stack">
             <tbody>
-                <tr><th scope="row">注文の中身（品目・数・お弁当の日）</th><td>作る・届ける・返金する・記録を残すため</td></tr>
-                <tr><th scope="row">この端末に残す注文の手がかり</th><td>受取番号の画面を開き直すため。この端末の中だけに残します</td></tr>
+                <tr>
+                    <th scope="row">注文の中身（品目・数・お弁当の日）</th>
+                    <td>作る・届ける・返金する・記録を残すため</td>
+                </tr>
+                <tr>
+                    <th scope="row">この端末に残す注文の手がかり</th>
+                    <td>受取番号の画面を開き直すため。この端末の中だけに残します</td>
+                </tr>
             </tbody>
         </table>
 
@@ -36,10 +42,24 @@
 
         <h2>外国の会社</h2>
         <table class="g-table">
-            <thead><tr><th scope="col">会社</th><th scope="col" class="nw">国</th><th scope="col">預けるもの</th></tr></thead>
+            <thead>
+                <tr>
+                    <th scope="col">会社</th>
+                    <th scope="col" class="nw">国</th>
+                    <th scope="col">預けるもの</th>
+                </tr>
+            </thead>
             <tbody>
-                <tr><td>Stripe</td><td class="nw">米国</td><td>お支払いの情報</td></tr>
-                <tr><td>Resend</td><td class="nw">米国</td><td>お店への注文の知らせ</td></tr>
+                <tr>
+                    <td>Stripe</td>
+                    <td class="nw">米国</td>
+                    <td>お支払いの情報</td>
+                </tr>
+                <tr>
+                    <td>Resend</td>
+                    <td class="nw">米国</td>
+                    <td>お店への注文の知らせ</td>
+                </tr>
             </tbody>
         </table>
         <p>Stripe と Resend とは、個人情報の扱いの取り決めを結び、日本の法と同じ水準の扱いを続けるよう求めています。取り決めが守られているかと、米国の制度で妨げが無いかを、年に 1 回確かめます。米国には、国の全体にかかる個人情報の法律はありません（州ごとの法律があります）。取り決めの中身は、お求めに応じてお知らせします。</p>
@@ -47,8 +67,14 @@
         <h2>残す期間</h2>
         <table class="g-table">
             <tbody>
-                <tr><td>受取番号の画面</td><td class="r">お弁当の日から 200 日</td></tr>
-                <tr><td>注文の記録</td><td class="r">8 年目の 4/1 まで</td></tr>
+                <tr>
+                    <td>受取番号の画面</td>
+                    <td class="r">お弁当の日から 200 日</td>
+                </tr>
+                <tr>
+                    <td>注文の記録</td>
+                    <td class="r">8 年目の 4/1 まで</td>
+                </tr>
             </tbody>
         </table>
 

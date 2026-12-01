@@ -45,7 +45,9 @@
         };
     @endphp
     @unless ($launched)
-        <p class="g-trial"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-alert"/></svg>試験中（お金は動きません）</p>
+        <p class="g-trial"><svg class="ico ico--sm" aria-hidden="true">
+                <use href="#i-alert" />
+            </svg>試験中（お金は動きません）</p>
     @endunless
     <header class="g-head">
         <p class="g-brand">昼タス</p>
@@ -58,11 +60,15 @@
     <main class="content" @if ($pending) x-data="orderStatus" data-status-url="{{ route('public.guest.order.status', ['token' => $token]) }}" data-waiting="お支払いを確かめています" data-exhausted="お支払いをまだ確かめられていません" @endif>
         @include('kitchen.partials.flash-notice', ['for' => OrderCancelController::NOTICE])
         @if ($pending)
+            {{-- Feature テスト（Guest/OrderStatusTest）が字の並びで比べる。整形の道具に折らせない --}}
+            {{-- blade-formatter-disable-next-line --}}
             <noscript><meta http-equiv="refresh" content="10"></noscript>
             <div class="staterow"><span class="state state--open">確認中</span></div>
             <p class="g-big" role="status" x-text="message">お支払いを確かめています</p>
             <template x-if="exhausted">
-                <x-button variant="outline" :href="route('public.guest.order', ['token' => $token])"><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg>もう一度確かめる</x-button>
+                <x-button variant="outline" :href="route('public.guest.order', ['token' => $token])"><svg class="ico" aria-hidden="true">
+                        <use href="#i-undo" />
+                    </svg>もう一度確かめる</x-button>
             </template>
         @elseif ($paid)
             <div class="staterow"><span class="state state--done">支払い済み</span><span class="g-when num">{{ $paidAt }}</span></div>
@@ -76,7 +82,9 @@
                 <x-tip label="時間切れのこと">決済の画面は 10 分で閉じます。お金は動いていません。</x-tip>
             </div>
             <div class="g-empty">
-                <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+                <svg class="ico" aria-hidden="true">
+                    <use href="#i-clock" />
+                </svg>
                 <p class="g-big">時間切れです</p>
             </div>
         @elseif ($canceledAfterPaid)
@@ -84,12 +92,15 @@
             <div class="staterow"><span class="state state--fixed">取消済み</span></div>
             <section class="g-sec" aria-labelledby="g-refund">
                 <h2 class="g-h2" id="g-refund">取消と返金</h2>
+                {{-- Feature テスト（Guest/OrderCancelTest など）が字の並び（空白なし）で比べる。整形の道具に折らせない --}}
+                {{-- blade-formatter-disable --}}
                 <dl class="g-kv">
                     <div><dt>返金</dt><dd class="num">{{ number_format($order->amount) }} 円（全額）</dd></div>
                     @if ($refund !== null)
                         <div><dt>返金の状態</dt><dd><span class="state {{ $refund['class'] }}">{{ $refund['label'] }}</span></dd></div>
                     @endif
                 </dl>
+                {{-- blade-formatter-enable --}}
                 @if ($refundContact !== null)
                     <p class="g-text">お手数ですが、{{ $refundContact }} へこの画面の受取番号（No.{{ $order->receipt_no }}）をお知らせください。運営から返金します。</p>
                 @endif
@@ -98,12 +109,15 @@
             {{-- 受取番号を振る前に取り消した＝支払いが届いたが受けられなかった（締めの後・止めた店など・自動の返金） --}}
             <div class="staterow"><span class="state state--fixed">お受けできませんでした</span></div>
             <p class="g-big">お申込みはお受けできませんでした。代金は直ちにお支払いのカードに返金します</p>
+            {{-- Feature テスト（Guest/OrderCancelTest など）が字の並び（空白なし）で比べる。整形の道具に折らせない --}}
+            {{-- blade-formatter-disable --}}
             <dl class="g-kv">
                 <div><dt>返金</dt><dd class="num">{{ number_format($order->amount) }} 円</dd></div>
                 @if ($refund !== null)
                     <div><dt>返金の状態</dt><dd><span class="state {{ $refund['class'] }}">{{ $refund['label'] }}</span></dd></div>
                 @endif
             </dl>
+            {{-- blade-formatter-enable --}}
         @endif
 
         @if ($pending || $paid)
@@ -116,15 +130,19 @@
             <p class="g-total"><span class="g-total-label">合計</span><b class="num">{{ number_format($order->amount) }}</b><span>円（税込・送料込み）</span></p>
         @endif
 
-        @if (! $order->livemode && ! $pending && ! $expired)
+        @if (!$order->livemode && !$pending && !$expired)
             {{-- 試験の注文（livemode=false）には、承諾の通知と領収書の代わりにこの 1 行を出す（§9-10・計画 A-7） --}}
-            <div class="notice notice--quiet"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span class="grow">試験の注文です（お金は動いていません）</span></div>
+            <div class="notice notice--quiet"><svg class="ico" aria-hidden="true">
+                    <use href="#i-info" />
+                </svg><span class="grow">試験の注文です（お金は動いていません）</span></div>
         @endif
 
         @if ($paid)
             <section class="g-sec g-noprint" aria-labelledby="g-cancel">
                 <h2 class="section-label" id="g-cancel">取消</h2>
                 @if ($cancelable)
+                    {{-- 「まで」と「。」の間に空白を入れない（整形の道具は @if を別の行に分ける） --}}
+                    {{-- blade-formatter-disable-next-line --}}
                     <p class="g-text"><b class="num">{{ $cancelUntil }}</b> まで@if ($order->livemode)。代金の全額をカードに返金します@endif</p>
                     <x-confirm-twice :action="route('public.guest.order.cancel', ['token' => $token])" label="注文を取り消す" confirm="もう一度押すと取り消します" variant="outline" />
                 @else

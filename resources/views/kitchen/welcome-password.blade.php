@@ -19,7 +19,7 @@
     <x-action-form :action="route('public.kitchen.welcome.password')" submit="決める" class="content">
         <input type="hidden" name="token" value="{{ $token }}">
         <input class="sr" type="email" autocomplete="username" value="{{ $email }}" readonly tabindex="-1" aria-hidden="true">
-        <x-field name="password" type="password" :label="'パスワード（'.WelcomeRequest::PASSWORD_MIN.' 文字以上）'" required autocomplete="new-password" :minlength="WelcomeRequest::PASSWORD_MIN" />
+        <x-field name="password" type="password" :label="'パスワード（' . WelcomeRequest::PASSWORD_MIN . ' 文字以上）'" required autocomplete="new-password" :minlength="WelcomeRequest::PASSWORD_MIN" />
         <x-field name="password_confirmation" type="password" label="もう一度" required autocomplete="new-password" :minlength="WelcomeRequest::PASSWORD_MIN" />
     </x-action-form>
 @endsection

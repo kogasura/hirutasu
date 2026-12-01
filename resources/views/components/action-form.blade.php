@@ -9,12 +9,7 @@
     「取り消す」は undo があるときだけ出す。flash なので出るのは次の 1 回だけ（最後に押した 1 つだけを取り消せる）。
     読み込んだときに知らせへフォーカスを移し、読み上げさせる（tabindex="-1"・app.js の flashNotice）。
 --}}
-@props([
-    'action',
-    'submit' => null,
-    'variant' => 'fill',
-    'notice' => null,
-])
+@props(['action', 'submit' => null, 'variant' => 'fill', 'notice' => null])
 @php
     // 送っている間の字。<x-confirm-twice> の幅を取る字も同じ（ComponentsTest で確かめる）
     $busyLabel = '送っています';
@@ -37,9 +32,15 @@
     @endif
 </form>
 @if ($shown !== null)
-    <div @class(['notice', 'notice--quiet' => $shown['tone'] === 'quiet', 'notice--alert' => $shown['tone'] === 'alert']) role="status" tabindex="-1" x-data="flashNotice">
+    <div @class([
+        'notice',
+        'notice--quiet' => $shown['tone'] === 'quiet',
+        'notice--alert' => $shown['tone'] === 'alert',
+    ]) role="status" tabindex="-1" x-data="flashNotice">
         @if ($shown['tone'] === 'ok')
-            <svg class="ico ok" aria-hidden="true"><use href="#i-check"/></svg>
+            <svg class="ico ok" aria-hidden="true">
+                <use href="#i-check" />
+            </svg>
         @endif
         <span class="grow">{{ $shown['text'] }}</span>
         @if ($shown['undo'] !== null)

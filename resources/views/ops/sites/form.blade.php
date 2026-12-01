@@ -29,8 +29,7 @@
                 id="f-prefecture"
                 name="prefecture"
                 required
-                @if ($prefectureError !== '') aria-invalid="true" aria-describedby="f-prefecture-err" @endif
-            >
+                @if ($prefectureError !== '') aria-invalid="true" aria-describedby="f-prefecture-err" @endif>
                 <option value="" @selected($prefectureCurrent === '')>選んでください</option>
                 @foreach ($prefectures as $code => $prefectureName)
                     <option value="{{ $code }}" @selected($prefectureCurrent === (string) $code)>{{ $prefectureName }}</option>

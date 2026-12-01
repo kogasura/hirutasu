@@ -19,7 +19,7 @@
 @section('content')
     @if ($image !== null && $image->disabled_at !== null)
         <p class="lead">この写真は止めています</p>
-    @elseif ($image !== null && ! $served)
+    @elseif ($image !== null && !$served)
         <p class="lead">いまは配っていません</p>
     @elseif ($image !== null)
         <img class="photo photo--lg" src="{{ route('public.photo', ['token' => $image->public_key]) }}" alt="いまの写真（{{ $item->name }}）">
@@ -27,7 +27,9 @@
 
     <x-action-form :action="route('kitchen.menu.photo.store', ['menuItem' => $item->id])" notice="menu-photo" enctype="multipart/form-data" class="content">
         <div class="field" x-data="photoPicker">
-            <label class="btn btn--outline menu-file"><input class="sr" type="file" id="f-photo" name="photo" accept="image/*" required x-on:change="pick" @if ($photoError !== '') aria-invalid="true" aria-describedby="f-photo-err" @endif><svg class="ico ico--sm" aria-hidden="true"><use href="#i-camera"/></svg>{{ $pickLabel }}</label>
+            <label class="btn btn--outline menu-file"><input class="sr" type="file" id="f-photo" name="photo" accept="image/*" required x-on:change="pick" @if ($photoError !== '') aria-invalid="true" aria-describedby="f-photo-err" @endif><svg class="ico ico--sm" aria-hidden="true">
+                    <use href="#i-camera" />
+                </svg>{{ $pickLabel }}</label>
             @if ($photoError !== '')
                 <p class="error" id="f-photo-err">＊{{ $photoError }}</p>
             @endif

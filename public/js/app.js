@@ -298,8 +298,10 @@ document.addEventListener('alpine:init', () => {
         },
 
         get totalText() {
-            const total = Object.keys(this.counts)
-                .reduce((sum, itemId) => sum + this.countOf(itemId) * (this.prices[itemId] ?? 0), 0);
+            const total = Object.keys(this.counts).reduce(
+                (sum, itemId) => sum + this.countOf(itemId) * (this.prices[itemId] ?? 0),
+                0,
+            );
             return yen(total);
         },
     }));

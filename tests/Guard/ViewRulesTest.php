@@ -349,7 +349,7 @@ function viewRulesJs(): array
 describe('画面のファイル', function (): void {
     it('見るファイルがある', function (): void {
         expect(viewRulesBlade())->toContain('resources/views/layouts/app.blade.php')
-            ->and(viewRulesCss())->toContain('public/css/app.css')
+            ->and(viewRulesCss())->toContain('public/css/base.css', 'public/css/components.css', 'public/css/screens.css')
             ->and(viewRulesJs())->toContain('public/js/app.js')
             ->and(viewRulesJs())->each->not->toStartWith('public/js/vendor/');
     });
@@ -503,7 +503,7 @@ describe('見分けの関数', function (): void {
     })->with([
         '要素' => ['<style>.a { color: red }</style>', 1],
         '大文字と属性' => ['<STYLE media="print">', 1],
-        'link' => ['<link rel="stylesheet" href="/css/app.css">', 0],
+        'link' => ['<link rel="stylesheet" href="/css/base.css">', 0],
         '似た名前の要素' => ['<styled-box>', 0],
         '注釈' => ['{{-- <style> を書かない --}}', 0],
     ]);

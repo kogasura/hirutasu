@@ -19,7 +19,9 @@
 
 @section('body')
     @unless ($launched)
-        <p class="g-trial"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-alert"/></svg>試験中（お金は動きません）</p>
+        <p class="g-trial"><svg class="ico ico--sm" aria-hidden="true">
+                <use href="#i-alert" />
+            </svg>試験中（お金は動きません）</p>
     @endunless
     <header class="g-head">
         <p class="g-brand">昼タス</p>
@@ -28,11 +30,15 @@
     </header>
     <main class="content">
         @if (is_string(session('orderRefused')))
-            <div class="notice notice--alert" role="alert"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span class="grow">{{ session('orderRefused') }}</span></div>
+            <div class="notice notice--alert" role="alert"><svg class="ico" aria-hidden="true">
+                    <use href="#i-alert" />
+                </svg><span class="grow">{{ session('orderRefused') }}</span></div>
         @endif
         @if ($menu['day'] === null)
             <div class="g-empty">
-                <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+                <svg class="ico" aria-hidden="true">
+                    <use href="#i-clock" />
+                </svg>
                 <p class="g-big">いま受け付けているお弁当の日はありません</p>
             </div>
         @else
@@ -46,22 +52,27 @@
                     </ul>
                 </nav>
             @endif
+            {{-- Feature テスト（GuestMenuTest）が字の並び（空白なし）で比べる。整形の道具に折らせない --}}
+            {{-- blade-formatter-disable --}}
             <div class="kakegami"><span class="day">{{ $day['label'] }}</span>@if ($day['when'] !== null)<span class="when">{{ $day['when'] }}</span>@endif</div>
             <dl class="g-terms">
                 <div><dt>受付終了</dt><dd class="num">{{ $day['orderingEnds'] }}</dd></div>
                 <div><dt>取消の期限</dt><dd class="num">{{ $day['cancelableUntil'] }}</dd></div>
             </dl>
+            {{-- blade-formatter-enable --}}
             @if ($menu['items'] === [])
                 <div class="g-empty">
-                    <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+                    <svg class="ico" aria-hidden="true">
+                        <use href="#i-clock" />
+                    </svg>
                     <p class="g-big">この日に頼めるお弁当はありません</p>
                 </div>
             @else
                 <div class="g-submit" x-data="orderForm">
                     <ul class="list g-items">
                         @foreach ($menu['items'] as $item)
-                            @php($typed = old('qty.'.$item['id']))
-                            @php($qtyError = $errors->first('qty.'.$item['id']))
+                            @php($typed = old('qty.' . $item['id']))
+                            @php($qtyError = $errors->first('qty.' . $item['id']))
                             <li x-data="orderItem" data-item-id="{{ $item['id'] }}" data-price="{{ $item['price'] }}" x-bind:class="rowClass">
                                 @if ($item['photoUrl'] !== null)
                                     <img class="photo photo--md" src="{{ $item['photoUrl'] }}" alt="" loading="lazy">
@@ -72,9 +83,13 @@
                                     <span class="name g-item-name" id="g-item-{{ $item['id'] }}">{{ $item['name'] }}</span>
                                     <span class="g-price"><span class="num">{{ number_format($item['price']) }}</span> 円</span>
                                     <div class="g-qty" role="group" aria-labelledby="g-item-{{ $item['id'] }}">
-                                        <button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true" x-on:click="decrease" x-bind:aria-disabled="minusOff"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button>
+                                        <button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true" x-on:click="decrease" x-bind:aria-disabled="minusOff"><svg class="ico" aria-hidden="true">
+                                                <use href="#i-minus" />
+                                            </svg></button>
                                         <input class="g-qty-in" type="number" name="qty[{{ $item['id'] }}]" form="g-order" inputmode="numeric" min="0" max="99" value="{{ is_string($typed) && $typed !== '' ? $typed : '0' }}" aria-label="数" @if ($qtyError !== '') aria-invalid="true" aria-describedby="g-item-{{ $item['id'] }}-err" @endif x-bind:value="countText" x-on:input="typed">
-                                        <button class="g-qty-btn" type="button" aria-label="1 つ増やす" x-on:click="increase" x-bind:aria-disabled="plusOff"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
+                                        <button class="g-qty-btn" type="button" aria-label="1 つ増やす" x-on:click="increase" x-bind:aria-disabled="plusOff"><svg class="ico" aria-hidden="true">
+                                                <use href="#i-plus" />
+                                            </svg></button>
                                         <span class="g-unit">食</span>
                                     </div>
                                     @if ($qtyError !== '')
@@ -93,6 +108,8 @@
                             @endforeach
                         </ul>
                         <p class="g-total"><span class="g-total-label">合計</span><b class="num" x-text="totalText">0</b><span>円（税込・送料込み）</span></p>
+                        {{-- Feature テスト（GuestMenuTest）が字の並び（空白なし）で比べる。整形の道具に折らせない --}}
+                        {{-- blade-formatter-disable --}}
                         <dl class="g-kv">
                             <div><dt>数量</dt><dd>1 品目 1〜99 食</dd></div>
                             <div><dt>支払</dt><dd>カードで前払い</dd></div>
@@ -100,6 +117,7 @@
                             <div><dt>受付終了</dt><dd>{{ $day['orderingEnds'] }}</dd></div>
                             <div><dt>取消</dt><dd>{{ $day['cancelableUntil'] }} まで・全額を返金</dd></div>
                         </dl>
+                        {{-- blade-formatter-enable --}}
                         <p class="g-seller">販売：{{ $seller->trade_name }}／調理・お届け：{{ $kitchen->name }}</p>
                     </section>
                     <p class="g-consent">ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）</p>
@@ -118,7 +136,9 @@
             <h2 class="section-label" id="g-recent-label">直近の注文</h2>
             <ul class="list g-links">
                 <template x-for="order in orders">
-                    <li x-data="recentOrder"><a x-bind:href="orderHref"><span class="grow" x-text="orderLabel"></span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a></li>
+                    <li x-data="recentOrder"><a x-bind:href="orderHref"><span class="grow" x-text="orderLabel"></span><svg class="ico" aria-hidden="true">
+                                <use href="#i-chevron" />
+                            </svg></a></li>
                 </template>
             </ul>
         </section>

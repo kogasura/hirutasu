@@ -12,7 +12,7 @@
 
 @php
     $qrs = $siteQrs->qrsOf($site);
-    $shopNames = $qrs->mapWithKeys(fn ($qr) => [$qr->id => KitchenDirectory::displayName($qr->kitchen)]);
+    $shopNames = $qrs->mapWithKeys(fn($qr) => [$qr->id => KitchenDirectory::displayName($qr->kitchen)]);
     $assignable = $site->stopped_at === null ? $siteQrs->assignableKitchens($site) : collect();
     $kitchenError = $errors->first('kitchen_id');
 @endphp
@@ -39,7 +39,7 @@
         </ul>
         @foreach ($qrs as $qr)
             @if ($qr->token_hash !== null)
-                <x-confirm-twice :action="route('ops.sites.qrs.stop', [$site, $qr])" :label="$shopNames[$qr->id].'の QR を止める'" confirm="もう一度押すと止めます" variant="outline" />
+                <x-confirm-twice :action="route('ops.sites.qrs.stop', [$site, $qr])" :label="$shopNames[$qr->id] . 'の QR を止める'" confirm="もう一度押すと止めます" variant="outline" />
             @endif
         @endforeach
     @endif
@@ -58,8 +58,7 @@
                 id="f-kitchen_id"
                 name="kitchen_id"
                 required
-                @if ($kitchenError !== '') aria-invalid="true" aria-describedby="f-kitchen_id-err" @endif
-            >
+                @if ($kitchenError !== '') aria-invalid="true" aria-describedby="f-kitchen_id-err" @endif>
                 <option value="">選んでください</option>
                 @foreach ($assignable as $kitchen)
                     <option value="{{ $kitchen->id }}" @selected((string) old('kitchen_id') === (string) $kitchen->id)>{{ KitchenDirectory::displayName($kitchen) }}</option>

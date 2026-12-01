@@ -3,25 +3,20 @@
   エラーは検証の $errors から name で引く。あれば aria-invalid と aria-describedby を付け、項目の下に「＊」で始めて出す。
   前の入力（old）を戻す。password は戻さない。ほかの属性（autocomplete・inputmode など）はそのまま input に付く。
 --}}
-@props([
-    'name',
-    'label',
-    'type' => 'text',
-    'value' => null,
-    'required' => false,
-    'id' => null,
-])
+@props(['name', 'label', 'type' => 'text', 'value' => null, 'required' => false, 'id' => null])
 @php
     // items[0][qty] の形の name は、検証のキー items.0.qty で引く
     $key = str_replace(['[]', '[', ']'], ['', '.', ''], $name);
-    $id = $id ?? 'f-'.preg_replace('/[^A-Za-z0-9_-]/', '-', $key);
-    $errorId = $id.'-err';
+    $id = $id ?? 'f-' . preg_replace('/[^A-Za-z0-9_-]/', '-', $key);
+    $errorId = $id . '-err';
     $bag = $errors ?? null;
     $message = $bag instanceof \Illuminate\Support\ViewErrorBag ? $bag->first($key) : '';
     $current = $type === 'password' ? null : old($key, $value);
     $current = is_scalar($current) ? (string) $current : null;
 @endphp
 <div class="field">
+    {{-- 字の間に空白を入れない（入れると見た目の字の間が開く）。整形の道具に折らせない --}}
+    {{-- blade-formatter-disable-next-line --}}
     <label class="label" for="{{ $id }}">{{ $label }}@if ($required)<span class="req">必須</span>@endif</label>
     <input
         {{ $attributes->class('input') }}
@@ -30,8 +25,7 @@
         type="{{ $type }}"
         @if ($current !== null) value="{{ $current }}" @endif
         @required($required)
-        @if ($message !== '') aria-invalid="true" aria-describedby="{{ $errorId }}" @endif
-    >
+        @if ($message !== '') aria-invalid="true" aria-describedby="{{ $errorId }}" @endif>
     @if ($message !== '')
         <p class="error" id="{{ $errorId }}">＊{{ $message }}</p>
     @endif

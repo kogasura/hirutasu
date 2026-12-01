@@ -36,7 +36,9 @@
     </x-action-form>
 
     @if ($item !== null)
-        <x-button variant="outline" :href="route('kitchen.menu.photo', ['menuItem' => $item->id])"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-camera"/></svg>写真</x-button>
+        <x-button variant="outline" :href="route('kitchen.menu.photo', ['menuItem' => $item->id])"><svg class="ico ico--sm" aria-hidden="true">
+                <use href="#i-camera" />
+            </svg>写真</x-button>
         <x-confirm-twice :action="route('kitchen.menu.destroy', ['menuItem' => $item->id])" label="この弁当を消す" confirm="もう一度押すと消します" variant="outline">
             @method('DELETE')
         </x-confirm-twice>

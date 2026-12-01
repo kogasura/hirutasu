@@ -128,6 +128,7 @@
 | D-47 | 2026-12-01 | 作業員のメニューは受付中の日のうち近い 5 件だけを見る。5 件のどれにも品目が無ければ「いま受け付けているお弁当の日はありません」と出し、6 件目より先は出さない。領収書の「調理・お届け」の店名は今の `kitchens.name` を出す（注文の時の写しは持たない）。支払い済みの画面にもメニューへ戻る入口を置かない（注文は QR のトークンをハッシュでしか持たず、メニューの URL を組めない）。D-42 の 4 はこれで外す（ユーザーの決定・§6-3 G-4・§13-2） |
 | D-48 | 2026-12-01 | 公開の前（`HIRUTASU_LAUNCHED=false`）は、`STRIPE_SECRET` に制限なしの test の鍵（`sk_test_`）も受ける（`rk_test_` と両方）。test の鍵は本物のお金を動かせない。公開の後は live の鍵（`rk_live_` か、渡された制限なしの `sk_live_`）を受ける（`rk_test_`・`sk_test_` は止まる）。テストも本番も、TACT から渡された鍵で進める（ユーザーの決定・2026-12-01）。`sk_live_` は全部の権限を持つので、M6 の前に制限付きへ替えられないかを確かめる（U-85）。Stripe のアカウントは TACT が発行した昼タス専用の物で、ユーザーはそのダッシュボードに入れない（制限付きのキーを自分で作れない・2026-12-01）。D-27 の「ユーザー個人のアカウント」と食い違うので、M6 の前に確かめる（U-85）（セキュリティの技術の選択は任されている・§9-8） |
 | D-49 | 2026-12-01 | 公開の後は、お店の登録の画面（`/kitchen/signup`）だけを検索に載せる。ほかの画面（トップ・トークンの URL・ログイン・表記・エラー画面）と、登録の画面で起きたエラー画面は載せない。公開の前は全部載せない（ユーザーの決定・`docs/plan/url-design.md` §6 の問い 3 の (b)・§9-10・§13-2） |
+| D-50 | 2026-12-01 | Blade・JS・CSS の書き方を道具でそろえる（ユーザーの決定・§8・§16-8） |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -481,14 +482,14 @@ Atlas の TypeScript のコードは使えない。引き継ぐのは、決ま�
 | QR の生成 | `bacon/bacon-qr-code`（`SvgImageBackEnd` で札の QR を SVG で作る。imagick も GD も要らない。中で `ext-xmlwriter`・`ext-iconv` を使う） | 3.1.1（`^3.1`・BSD-2-Clause・2026-11-30 に入れたときの最新）。依存に `dasprid/enum` 1.0.7（BSD-2-Clause） | 運営者の札の画面だけで使う（`App\Support\Qr\QrSvg`・誤り訂正 Q・余白 4 マス）。発行の返事でだけ作り、インラインの svg 要素で埋める（style 属性・外の参照を持たない・CSP に当たらない）。ファイルに書かない・キャッシュしない。前の案の `chillerlan/php-qrcode` から替えた。サーバーの PHP の CLI と Web の両方に `xmlwriter`・`iconv` がある（2026-11-30 に実測・§9-2 C-2・`docs/ops/server-check.md`） |
 | PII の暗号 | Laravel の Encrypter を `aes-256-gcm` で、PII 専用の鍵（`PII_ENCRYPTION_KEY`・`APP_KEY` と別）で作る | — | 暗号文の形は Atlas と合わせなくてよい（データを引き継がない・D-10） |
 | トークンのハッシュ | `hash_hmac('sha256', …, PII_INDEX_KEY)`。乱数は `random_bytes`（QR は `random_int` で 1 字ずつ・§10-3 `site_qrs`） | — | QR・完了画面・登録のリンク（写真の URL は公開の物なので、`publicKey` を生のまま持つ・§9-9） |
-| デザイントークン | `@digital-go-jp/design-tokens` の値を CSS 変数として `:root` に写す | 2.1.0（見本の注記） | npm を使わず値だけ `public/css/app.css` に写す。出典の版を CSS に書く（§19 U-28）。字は `@fontsource/noto-sans-jp` 5.3.1 の woff2（400・700）を `public/fonts/noto-sans-jp/` に置き、`public/css/fonts.css` で読む |
+| デザイントークン | `@digital-go-jp/design-tokens` の値を CSS 変数として `:root` に写す | 2.1.0（見本の注記） | npm を使わず値だけ `public/css/base.css` に写す。出典の版を CSS に書く（§19 U-28）。字は `@fontsource/noto-sans-jp` 5.3.1 の woff2（400・700）を `public/fonts/noto-sans-jp/` に置き、`public/css/fonts.css` で読む |
 | テスト | Pest（PHPUnit の上） | — | 全部、本番と同じ版の MySQL 8.4 で走らせる。SQLite を使わない（§14-4） |
 | 静的解析 | Larastan（PHPStan） | レベル 9 から始める【おすすめ（未決）】 | `@phpstan-ignore` には理由を必須にする（Atlas の「`any`・`@ts-ignore` 禁止」に当たる） |
-| 整形 | Laravel Pint | — | 手で揃えない |
+| 整形 | Laravel Pint。Blade は blade-formatter、JS と CSS は Prettier（D-50） | blade-formatter 1.44.6・Prettier 3.10.1（`tools/format/package-lock.json`） | 手で揃えない。Blade・JS・CSS の道具は手元の入れ物だけで動かす（§16-8） |
 | E2E | Pest の browser testing（中は Playwright） | Laravel 13 で使えるかは未確認（§19 U-47） | 言語を PHP 1 つにする【決定 D-25・Q-36】 |
-| 手元 | 軽い Docker（`compose.yaml`・`docker/`）。入れ物は 2 つ: app（`php:8.5-cli-alpine` に要る拡張を足した物）と db（`mysql:8.4.13`・本番に合わせて `--default-time-zone=+09:00`）。画面は `php artisan serve` で見る。Sail は使わない【決定 D-33】。Windows は WSL2 の上 | サーバーと同じ版 | サーバーと違う版で緑にしない |
+| 手元 | 軽い Docker（`compose.yaml`・`docker/`）。入れ物は 2 つ: app（`php:8.5-cli-alpine` に要る拡張を足した物）と db（`mysql:8.4.13`・本番に合わせて `--default-time-zone=+09:00`）。ほかに整形の道具の format（`node:24.23.0-alpine`・`profiles: tools` でふだんは起動しない・D-50）。画面は `php artisan serve` で見る。Sail は使わない【決定 D-33】。Windows は WSL2 の上 | サーバーと同じ版 | サーバーと違う版で緑にしない |
 
-持ち込まない: Next.js・React・tRPC・Prisma・Zod・Supabase（DB・Auth）・Vercel・Upstash・Node の道具一式（eslint・prettier・knip・dependency-cruiser・vitest）。
+持ち込まない: Next.js・React・tRPC・Prisma・Zod・Supabase（DB・Auth）・Vercel・Upstash・Node の道具一式（eslint・knip・dependency-cruiser・vitest）。Prettier は整形だけに手元で使う（D-50・§16-8）。
 
 **フォルダの形**【おすすめ（未決）】（Laravel の既定の形に寄せる）
 
@@ -519,7 +520,7 @@ hirutasu/
 - DB の接続のタイムゾーンも UTC（`config/database.php` の mysql に `'timezone' => '+00:00'`・PR #2 で入れる）。ロリポップの MySQL は既定が JST（§9-2 C-6）で、無いと `NOW()` が 9 時間ずれる。時刻の比べ（期限内かなど）は SQL の `NOW()` を使わず、PHP で決めた時刻を渡す。
 - スケジューラも UTC で動く。JST の時刻で回すものは `->timezone('Asia/Tokyo')` を付ける（記録の整理の 03:45 など）。
 - お金は整数（円）。
-- **サーバーで npm を動かさない**【決定 D-23・2026-11-29】（ロリポップでは使えない）。最初は Node の組み立てを持たない。後で Vite などを入れるときは、GitHub Actions で `npm ci && npm run build` し、`public/build/` を成果物に入れる（§9-4 の 2）。版は `package-lock.json` で固定する。手元の Docker にも Node は無い（D-33）。入れるときに手元の入れ方を決める。
+- **サーバーで npm を動かさない**【決定 D-23・2026-11-29】（ロリポップでは使えない）。最初は Node の組み立てを持たない。後で Vite などを入れるときは、GitHub Actions で `npm ci && npm run build` し、`public/build/` を成果物に入れる（§9-4 の 2）。版は `package-lock.json` で固定する。手元の Docker の Node は整形の道具の入れ物（format・D-50）だけ。Vite などを入れるときに手元の組み立て方を決める。
 - パッケージ名（`composer.json` の `name`）は `hirutasu/hirutasu`。名前は中身どおりにする（Atlas の `AUTH_MODE="cognito"` の中身が Supabase のような食い違いを持ち込まない・TS:21）。
 
 ---
@@ -1361,6 +1362,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | Pint（整形） | `pint.json`（preset `laravel` に `declare_strict_types` を足す）。手で揃えない | `composer format`（書き換え）／`composer format:check`（`pint --test`） | 差分があれば通さない |
 | PHP_CodeSniffer（使っていない変数） | `phpcs.xml`。slevomat の `UnusedVariable`・`UselessVariable` の 2 つだけ（整形は Pint の受け持ち） | `composer lint` | 見つかれば通さない |
 | composer-dependency-analyser（依存の過不足） | `composer-dependency-analyser.php`。使っていない依存・`composer.json` に無いのに使っている依存・dev と本番の置き違え。外す物には理由 | `composer deps` | 見つかれば通さない |
+| blade-formatter・Prettier（Blade・JS・CSS の整形・D-50） | `tools/format/format.sh`（対象・外す物・設定の理由は頭の注釈）・`tools/format/prettier.config.mjs`。手元の入れ物 `format` だけで動かす。成果物に入れない（`scripts/deploy/build.sh` が `tools/` を外す）。テストが HTML の字そのままで比べる所は `{{-- blade-formatter-disable --}}`〜`enable` で囲む（閉じ忘れは `tests/Guard/FormatTargetsTest.php` が見る） | `docker compose run --rm format`（書き換え）／`docker compose run --rm format --check` | 回さない（`composer check` にも入らない） |
 | まとめて | Pint の検査 → lint → deps → analyse → test の順 | `composer check` | — |
 
 **テストの種類**

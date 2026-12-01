@@ -23,9 +23,12 @@ it('エラー画面は共通のレイアウトで出て、公開の前は noinde
         ->toContain('<div class="screen">')
         ->toContain('<h1>'.$heading.'</h1>');
 
-    foreach (['css/fonts.css', 'css/app.css'] as $path) {
-        expect($html)->toContain('<link rel="stylesheet" href="/'.$path.'?v='.filemtime(public_path($path)).'">');
-    }
+    // CSS は読む順（カスケードの順）に並ぶ
+    $links = array_map(
+        fn (string $path): string => '<link rel="stylesheet" href="/'.$path.'?v='.filemtime(public_path($path)).'">',
+        ['css/fonts.css', ...array_map(fn (string $file): string => 'css/'.$file, SCREEN_CSS_FILES)],
+    );
+    expect($html)->toContain(implode("\n    ", $links));
 
     // Alpine のファイルは版を書かずに探す（版を上げてもテストを直さない）
     $alpine = glob(public_path('js/vendor/alpinejs-csp-*.min.js')) ?: [];

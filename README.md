@@ -44,6 +44,16 @@ docker compose run --rm app composer check
 
 テストは DB の `hirutasu_test` を使う（SQLite は使わない）。
 
+Blade・JS・CSS の整形は別の入れ物で回す（`composer check` と CI には入らない）。対象と外す物は `tools/format/format.sh` の頭。
+
+```sh
+# 整える（ファイルを書き換える）
+docker compose run --rm format
+
+# そろっているかだけを見る
+docker compose run --rm format --check
+```
+
 ## CI
 
 GitHub Actions（`.github/workflows/ci.yml`）が、PR ごとと main への push で回る。

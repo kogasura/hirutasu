@@ -154,7 +154,7 @@ function cancelForms(string $html, string $token): int
 }
 
 /**
- * app.css と print.css の規則のうち、ページで使う class を含む物の color の値（OrderStatusTest と同じ見方）。
+ * 画面の CSS（screenCss）と print.css の規則のうち、ページで使う class を含む物の color の値（OrderStatusTest と同じ見方）。
  *
  * @return list<string> 「セレクタ => 値」
  */
@@ -169,7 +169,7 @@ function textColors(string $html): array
         }
     }
 
-    $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('css/app.css')).(string) file_get_contents(public_path('css/print.css')));
+    $css = (string) preg_replace('#/\*.*?\*/#s', '', screenCss().(string) file_get_contents(public_path('css/print.css')));
     preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
 
     $colors = [];

@@ -8,7 +8,9 @@
 @section('body')
     @hasSection('back_url')
         <header class="appbar appbar--sub">
-            <a class="back" href="@yield('back_url')"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>@yield('back_label', '戻る')</a>
+            <a class="back" href="@yield('back_url')"><svg class="ico" aria-hidden="true">
+                    <use href="#i-back" />
+                </svg>@yield('back_label', '戻る')</a>
             @hasSection('shopname')
                 <span class="shopname">@yield('shopname')</span>
             @endif

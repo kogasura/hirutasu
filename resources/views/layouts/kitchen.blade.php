@@ -12,7 +12,9 @@
 
 @section('body')
     @parent
-    @if (request()->routeIs('kitchen.*') && ! request()->routeIs('kitchen.setup', 'kitchen.setup.*'))
+    @if (request()->routeIs('kitchen.*') && !request()->routeIs('kitchen.setup', 'kitchen.setup.*'))
+        {{-- 長い行を折らない設定で 1 行に詰まるので外す --}}
+        {{-- blade-formatter-disable --}}
         @php
             $tabs = array_filter([
                 ['route' => 'kitchen.home', 'label' => 'ホーム', 'icon' => 'i-today'],
@@ -20,9 +22,12 @@
                 ['route' => 'kitchen.shop', 'label' => 'お店', 'icon' => 'i-store'],
             ], fn (array $tab): bool => \Illuminate\Support\Facades\Route::has($tab['route']));
         @endphp
+        {{-- blade-formatter-enable --}}
         <nav class="tabbar" aria-label="弁当屋のナビ">
             @foreach ($tabs as $tab)
-                <a href="{{ route($tab['route']) }}" @if (request()->routeIs($tab['route'], $tab['route'].'.*')) aria-current="page" @endif><svg class="ico" aria-hidden="true"><use href="#{{ $tab['icon'] }}"/></svg>{{ $tab['label'] }}</a>
+                <a href="{{ route($tab['route']) }}" @if (request()->routeIs($tab['route'], $tab['route'] . '.*')) aria-current="page" @endif><svg class="ico" aria-hidden="true">
+                        <use href="#{{ $tab['icon'] }}" />
+                    </svg>{{ $tab['label'] }}</a>
             @endforeach
         </nav>
     @endif

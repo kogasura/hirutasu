@@ -53,7 +53,7 @@ git -C "$root" archive --format=tar "$sha" | tar -x -C "$stage"
 # 成果物に入れない物。storage/ はサーバーの物を使う（上書きしない）
 rm -rf "$stage/.env" "$stage/storage" "$stage/tests" "$stage/.github" "$stage/docs" "$stage/.claude"
 # 本番で読まない物。composer.json・composer.lock・cron/ は残す（name の確かめ・cron が読む）
-rm -rf "$stage/CLAUDE.md" "$stage/README.md" "$stage/compose.yaml" "$stage/docker" "$stage/scripts" \
+rm -rf "$stage/CLAUDE.md" "$stage/README.md" "$stage/compose.yaml" "$stage/docker" "$stage/scripts" "$stage/tools" \
     "$stage/phpunit.xml" "$stage/phpstan.neon" "$stage/pint.json" "$stage/phpcs.xml" "$stage/composer-dependency-analyser.php" \
     "$stage/.env.example" "$stage/.editorconfig" "$stage/.gitattributes" "$stage/.gitignore" "$stage/.gitleaks.toml"
 

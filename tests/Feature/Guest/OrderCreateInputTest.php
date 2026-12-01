@@ -272,7 +272,7 @@ describe('メニューの画面', function (): void {
             ->and($html)->not->toMatch('/\sstyle\s*=/i');
 
         // 知らせの部品の字の色は、灰でない色だけ
-        $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('css/app.css')));
+        $css = (string) preg_replace('#/\*.*?\*/#s', '', screenCss());
         preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
         $colors = [];
 

@@ -8,6 +8,8 @@
 <section class="g-sec" aria-labelledby="g-notice">
     <h2 class="g-h2" id="g-notice">ご注文の承諾のお知らせ</h2>
     <p class="g-text">次のとおり、ご注文をお受けしました。</p>
+    {{-- Feature テスト（Guest/OrderReceiptTest）が字の並び（空白なし）で比べる。品目の間・販売業者の名にも空白を入れない。整形の道具に折らせない --}}
+    {{-- blade-formatter-disable --}}
     <dl class="g-kv">
         <div><dt>販売業者</dt><dd>@if ($notice['legalName'] !== null){{ $notice['legalName'] }}（{{ $notice['tradeName'] }}）@else{{ $notice['tradeName'] }}@endif</dd></div>
         @if ($notice['address'] !== null)
@@ -23,4 +25,5 @@
         <div><dt>受取番号</dt><dd class="num">No.{{ $notice['receiptNo'] }}</dd></div>
         <div><dt>取消の方法</dt><dd>この画面の「注文を取り消す」で。{{ $notice['cancelUntil'] }} まで。代金の全額をカードに返金します</dd></div>
     </dl>
+    {{-- blade-formatter-enable --}}
 </section>

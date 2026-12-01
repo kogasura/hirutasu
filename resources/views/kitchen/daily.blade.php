@@ -5,7 +5,7 @@
 
 @php
     [$year, $mon] = array_map('intval', explode('-', $month));
-    $monthLabel = $year.'年'.$mon.'月';
+    $monthLabel = $year . '年' . $mon . '月';
     $formError = $errors->first('names') ?: $errors->first('month');
 @endphp
 
@@ -16,14 +16,20 @@
 @section('shopname', $shopName)
 
 @section('content')
-    <div class="kakegami"><span class="day num">{{ $monthLabel }}</span></div>
+    <div class="kakegami">
+        <span class="day num">{{ $monthLabel }}</span>
+    </div>
 
     <div class="staterow">
         @if ($prev !== null)
-            <x-button variant="text" :href="route('kitchen.daily', ['month' => $prev])"><svg class="ico ico--sm" aria-hidden="true"><use href="#i-back"/></svg>前の月</x-button>
+            <x-button variant="text" :href="route('kitchen.daily', ['month' => $prev])"><svg class="ico ico--sm" aria-hidden="true">
+                    <use href="#i-back" />
+                </svg>前の月</x-button>
         @endif
         @if ($next !== null)
-            <x-button variant="text" :href="route('kitchen.daily', ['month' => $next])">次の月<svg class="ico ico--sm" aria-hidden="true"><use href="#i-chevron"/></svg></x-button>
+            <x-button variant="text" :href="route('kitchen.daily', ['month' => $next])">次の月<svg class="ico ico--sm" aria-hidden="true">
+                    <use href="#i-chevron" />
+                </svg></x-button>
         @endif
         <x-tip label="日替わりのこと">品名の無い日は、その枠を出しません。過ぎた日は変えられません。</x-tip>
     </div>
@@ -51,12 +57,14 @@
                 <tbody>
                     @foreach ($days as $day)
                         <tr>
+                            {{-- 字の間に空白を入れない。整形の道具に折らせない --}}
+                            {{-- blade-formatter-disable-next-line --}}
                             <th scope="row"><span class="num">{{ $day['day'] }}</span>（{{ $day['weekday'] }}）@if ($day['today'])<span class="meta">今日</span>@endif</th>
                             @foreach ($slots as $slot)
                                 @php
                                     $saved = $names[$day['date']][$slot->id] ?? null;
-                                    $key = 'names.'.$day['date'].'.'.$slot->id;
-                                    $cellId = 'f-daily-'.$day['date'].'-'.$slot->id;
+                                    $key = 'names.' . $day['date'] . '.' . $slot->id;
+                                    $cellId = 'f-daily-' . $day['date'] . '-' . $slot->id;
                                 @endphp
                                 <td>
                                     @if ($day['past'])

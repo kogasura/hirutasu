@@ -1,0 +1,10 @@
+{
+    "name": "hirutasu-format",
+    "private": true,
+    "description": "Blade・JS・CSS の書き方をそろえる道具。決まりは format.sh の頭。",
+    "license": "UNLICENSED",
+    "devDependencies": {
+        "blade-formatter": "1.44.6",
+        "prettier": "3.10.1"
+    }
+}
