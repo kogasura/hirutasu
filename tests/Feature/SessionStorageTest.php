@@ -27,7 +27,8 @@ uses(RefreshDatabase::class);
 */
 
 beforeEach(function (): void {
-    config(['session.driver' => 'database']);
+    // 手元の .env の SESSION_ENCRYPT に頼らない（既定が true であることは下の試験が見る）
+    config(['session.driver' => 'database', 'session.encrypt' => true]);
 
     // セッションに 1 つ書くだけの仮の route
     Route::middleware('web')->get('/__test/session/touch', function (): string {
@@ -124,12 +125,12 @@ it('QR の URL を開いた後、sessions の表の payload にトークンが�
     $response = $this->get('/g/'.$token)->assertOk();
     $sessionId = (string) $response->getCookie(config()->string('session.cookie'))?->getValue();
 
-    // 表の値（base64）も、base64 を解いた中身も、トークンと URL を持たない
+    // base64 を解いた中身は暗号の包み（さらに base64 の JSON）で、トークンも、トークンを含む URL も持たない
     $payload = (string) DB::table('sessions')->where('id', $sessionId)->value('payload');
-    expect($payload)->not->toBe('')
-        ->and($payload)->not->toContain($token)
-        ->and(base64_decode($payload))->not->toContain($token)
-        ->and(base64_decode($payload))->not->toContain('/g/');
+    $decoded = base64_decode($payload);
+    expect(json_decode(base64_decode($decoded), true))->toHaveKeys(['iv', 'value', 'mac'])
+        ->and($decoded)->not->toContain($token)
+        ->and($decoded)->not->toContain(url('/g/'.$token));
 
     // 暗号を解くと、StartSession が書いた URL がある（表を見る場所が正しい）
     expect(sessionPayload($sessionId))->toHaveKey('_previous.url', url('/g/'.$token));
