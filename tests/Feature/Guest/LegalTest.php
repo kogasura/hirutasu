@@ -250,6 +250,42 @@ describe('route と画面の決まり', function (): void {
         ['HEAD', '/g/privacy', 'public.guest.privacy'],
     ]);
 
+    it('route 名は前のままで、新しい URL（/legal・/privacy）の字を指す。前の URL の転送先も同じ字', function (string $name, string $from, string $to): void {
+        expect(route($name))->toBe(url($to));
+
+        $this->get($from)
+            ->assertStatus(301)
+            ->assertHeader('Location', url($to));
+    })->with([
+        ['public.guest.legal', '/g/legal', '/legal'],
+        ['public.guest.privacy', '/g/privacy', '/privacy'],
+    ]);
+
+    it('トップ・404・表記・プライバシーの画面のリンクは、字で /legal・/privacy を指し、/g/legal・/g/privacy を指さない', function (string $path): void {
+        legalTestSeller();
+
+        $html = $path === '404'
+            ? (string) $this->get('/no-such-page')->assertNotFound()->getContent()
+            : (string) $this->get($path)->assertOk()->getContent();
+
+        $hrefs = [];
+        foreach (HTMLDocument::createFromString($html, LIBXML_NOERROR)->querySelectorAll('a[href]') as $link) {
+            $hrefs[] = (string) $link->getAttribute('href');
+        }
+
+        $expected = match ($path) {
+            '/legal' => [url('/privacy')],
+            '/privacy' => [url('/legal')],
+            default => [url('/legal'), url('/privacy')],
+        };
+
+        foreach ($expected as $href) {
+            expect($hrefs)->toContain($href);
+        }
+        expect($html)->not->toContain('/g/legal')
+            ->and($html)->not->toContain('/g/privacy');
+    })->with(['/', '404', '/legal', '/privacy']);
+
     it('灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ）', function (string $path, bool $launched): void {
         config(['hirutasu.launched' => $launched]);
         legalTestSeller();
