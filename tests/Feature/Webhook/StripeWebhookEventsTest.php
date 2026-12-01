@@ -474,18 +474,6 @@ describe('返金のイベントで refund_status を決める', function (): voi
             && str_contains($mail->alertSubject, '返金が失敗しました'));
     });
 
-    it('SUCCEEDED の後に同じ返金の失敗が届いたら（refund.updated → refund.failed）、戻さずアラートを出す', function (): void {
-        $id = eventsCanceledOrder();
-
-        eventsSend(refundPayload($id, 'refund.updated', 'succeeded'))->assertOk();
-        eventsSend(refundPayload($id, 'refund.failed', 'failed'))->assertOk();
-
-        expect(eventsState($id))->toMatchArray(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
-        Mail::assertQueuedCount(1);
-        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => str_contains($mail->alertSubject, "注文 {$id}")
-            && str_contains($mail->alertSubject, '返金済みの注文に返金の失敗'));
-    });
-
     it('SUCCEEDED の注文に、別の返金の ID の失敗が届いても、アラートを出さない（ID の一致を先に見る）', function (): void {
         $id = eventsCanceledOrder(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
 

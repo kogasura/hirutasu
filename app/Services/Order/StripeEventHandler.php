@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Log;
  * - 決済画面の期限切れ（checkout.session.expired）: PENDING の注文だけを EXPIRED にする。
  * - 返金の 3 つ（refund.created・refund.updated・refund.failed）: 返金の status から注文の refund_status を決める。
  *   返金の状態を決めるのはこの 3 つだけ（RefundRequester の「返金済み」の返事でも charge.refunded でも決めない・2026-11-30 と
- *   波 5 の後の決め）。
+ *   波 5 の後の決め）。取り消した後の「返金済み」の返事では状態を書き換えず、refund のイベントで決める。
  * - charge.refunded: 状態を何も書かない。使うのは、昼タスが頼んでいない全額の返金（ダッシュボードの手の返金）の
  *   アラートの判定だけ（波 5 の後の決め）。
  * ほかの種類は何もしない。
@@ -53,10 +53,6 @@ use Illuminate\Support\Facades\Log;
  * - 新しく FAILED になったら、tx の後にアラートを出す（自動ではやり直さない・O-20）。
  * - SUCCEEDED の注文に同じ返金の失敗（failed・canceled）が届いたら、状態は戻さず、warning と tx の後のアラートを出す
  *   （Stripe の返金は succeeded の後に failed になりうる）。状態を残さないので、同じ失敗の通知の再送ではアラートがもう 1 回出る。
- *
- * 頼んでいない返金（charge.refunded）: PAID か PENDING の注文が全額返金されたら、状態は変えず、注文 ID と額だけのアラートを出す
- * （ダッシュボードで返金したら、昼タスでも取り消す・手順書）。取り消した後の「返金済み」の返事では状態を書き換えず（RefundRequester）、
- * refund のイベントで決める。状態を残さないので、同じ通知の再送ではアラートがもう 1 回出る。
  *
  * 監査（A-16）: 期限切れ（order.expired）と返金の状態の変化（order.refund_updated）に 1 行ずつ、actor は WEBHOOK。
  * metadata に PII と決済の ID を書かない。
@@ -385,8 +381,7 @@ final class StripeEventHandler
     }
 
     /**
-     * どちらかが無いか、両方あって同じか（期限切れの決済画面は PaymentIntent を持たないことがある。
-     * 返金の ID を知っている注文には、PaymentIntent の無い返金の通知が届きうる）。
+     * どちらかが無いか、両方あって同じか（期限切れの決済画面は PaymentIntent を持たないことがある）。
      */
     private static function matchesWhenKnown(?string $stored, ?string $incoming): bool
     {

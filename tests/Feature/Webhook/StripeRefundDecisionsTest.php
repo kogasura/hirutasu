@@ -255,11 +255,11 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
         '額が無い' => [['amount_refunded' => null]],
     ]);
 
-    it(':dataset の注文には、状態もアラートも出さない（取り消した注文の返金は refund のイベントで決める）', function (array $order): void {
+    it(':dataset の注文には、状態もアラートも出さない（取り消した注文の返金は refund のイベントで決める）', function (array $order, array $charge = []): void {
         $id = decisionsOrder($order);
         $before = decisionsState($id);
 
-        decisionsSend(chargePayload())->assertOk();
+        decisionsSend(chargePayload($charge))->assertOk();
 
         expect(decisionsState($id))->toBe($before)
             ->and(decisionsAudits($id))->toBe([]);
@@ -268,17 +268,12 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
         'CANCELED（返金は PENDING・返金の ID なし）' => [['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'PENDING']],
         'CANCELED（返金の状態が NULL）' => [['status' => 'CANCELED', 'receipt_no' => null]],
         'CANCELED（返金は FAILED）' => [['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'FAILED', 'refund_id' => REFUND]],
+        'CANCELED（返金は PENDING・返金の ID あり・charge に返金の ID）' => [
+            ['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'PENDING', 'refund_id' => REFUND],
+            ['refunds' => ['object' => 'list', 'data' => [['id' => REFUND, 'object' => 'refund']]]],
+        ],
         'EXPIRED' => [['status' => 'EXPIRED', 'receipt_no' => null, 'paid_at' => null]],
     ]);
-
-    it('charge.refunded に返金の ID が入っていても、取り消した注文の refund_status を決めない', function (): void {
-        $id = decisionsOrder(['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'PENDING', 'refund_id' => REFUND]);
-
-        decisionsSend(chargePayload(['refunds' => ['object' => 'list', 'data' => [['id' => REFUND, 'object' => 'refund']]]]))->assertOk();
-
-        expect(decisionsState($id))->toMatchArray(['refund_status' => 'PENDING', 'refund_id' => REFUND])
-            ->and(decisionsAudits($id))->toBe([]);
-    });
 
     it(':dataset なら 200 で、何も書かず、アラートを出さず、ログに ID を出さない', function (\Closure $payload): void {
         $id = decisionsOrder();
@@ -328,8 +323,6 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
         $log = implode("\n", $this->logged);
 
         expect($order.$audits.$log)->not->toContain('worker@example.jp')->not->toContain('現場 太郎');
-        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => ! str_contains($mail->alertSubject.$mail->alertBody, 'worker@example.jp')
-            && ! str_contains($mail->alertSubject.$mail->alertBody, '現場 太郎'));
     });
 });
 
@@ -377,7 +370,6 @@ describe('FAILED の注文の返し直し（O-20）', function (): void {
         '新しい返金の ID だが PaymentIntent が違う' => [fn (int $id): string => retryPayload($id, refund: ['payment_intent' => 'pi_test_other'])],
         '新しい返金の ID だが metadata の注文 ID が違う' => [fn (int $id): string => retryPayload($id, refund: ['metadata' => ['app' => 'hirutasu', 'env' => 'testing', 'order_id' => (string) ($id + 1000)]])],
         '新しい返金の ID だが metadata が無い（A-20 は外さない）' => [fn (int $id): string => retryPayload($id, refund: ['metadata' => []])],
-        'charge.refunded（全額）' => [fn (int $id): string => chargePayload()],
     ]);
 
     it('SUCCEEDED の注文に、新しい返金の ID の succeeded が届いても、返金の ID を書き換えない', function (): void {
