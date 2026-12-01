@@ -46,6 +46,9 @@ use Illuminate\Support\Facades\Log;
  * - SUCCEEDED と FAILED は終わりの状態で、ほかへ動かさない（通知は前後しうる。SUCCEEDED を戻さない・
  *   後から届いた pending や charge.refunded で失敗を消さない）。決めてよいのは、状態が無いか PENDING の注文だけ。
  * - 新しく FAILED になったら、tx の後にアラートを出す（自動ではやり直さない・O-20）。
+ * - SUCCEEDED の注文に失敗（refund.* の failed・canceled）が届いたら、状態は戻さず、warning と tx の後のアラートを出す。
+ *   charge.refunded は返金が pending の間にも届きうるので、SUCCEEDED の後の失敗を黙って捨てない。
+ *   状態を残さないので、同じ失敗の通知の再送ではアラートがもう 1 回出る。
  *
  * 監査（A-16）: 期限切れ（order.expired）と返金の状態の変化（order.refund_updated）に 1 行ずつ、actor は WEBHOOK。
  * metadata に PII と決済の ID を書かない。
@@ -65,6 +68,12 @@ final class StripeEventHandler
 
     /** 返金で charge が変わったイベント（metadata を持たない・返金が成り立った） */
     private const string CHARGE_REFUNDED_EVENT = 'charge.refunded';
+
+    /** applyRefund の返り: 新しく FAILED にした */
+    private const string ALERT_FAILED = 'failed';
+
+    /** applyRefund の返り: SUCCEEDED の注文に失敗が届いた（状態は変えない） */
+    private const string ALERT_FAILED_AFTER_SUCCEEDED = 'failed_after_succeeded';
 
     public function __construct(
         private readonly StripeGateway $stripe,
@@ -181,12 +190,17 @@ final class StripeEventHandler
         }
 
         $orderId = $order->id;
-        $failed = DB::transaction(fn (): bool => $this->applyRefund($orderId, $event));
+        $alert = DB::transaction(fn (): ?string => $this->applyRefund($orderId, $event));
 
-        if ($failed) {
+        if ($alert === self::ALERT_FAILED) {
             Alert::send(
                 "返金が失敗しました（注文 {$orderId}）",
                 "注文 {$orderId} の返金を Stripe が失敗にしました。自動ではやり直しません。運営者の注文の一覧で確かめ、人の手で返金してください。",
+            );
+        } elseif ($alert === self::ALERT_FAILED_AFTER_SUCCEEDED) {
+            Alert::send(
+                "返金済みの注文に返金の失敗が届きました（注文 {$orderId}）",
+                "注文 {$orderId} は返金済み（SUCCEEDED）ですが、後から Stripe が返金を失敗にしました。注文の状態は変えていません。Stripe のダッシュボードで返金を確かめ、届いていなければ人の手で返金してください。",
             );
         }
     }
@@ -194,14 +208,14 @@ final class StripeEventHandler
     /**
      * 注文の行を握って、返金の状態を書く。
      *
-     * @return bool 新しく FAILED にしたら true（tx の後にアラートを出す）
+     * @return self::ALERT_*|null tx の後に出すアラートの種類（出さなければ null）
      */
-    private function applyRefund(int $orderId, WebhookEvent $event): bool
+    private function applyRefund(int $orderId, WebhookEvent $event): ?string
     {
         $order = self::orders()->whereKey($orderId)->lockForUpdate()->first();
 
         if ($order === null) {
-            return false;
+            return null;
         }
 
         if (($event->orderId !== null && $event->orderId !== $order->id)
@@ -209,26 +223,32 @@ final class StripeEventHandler
             || ! self::matchesWhenKnown($order->payment_intent_id, $event->paymentIntentId)) {
             Log::warning('届いた返金の注文 ID・返金の ID・PaymentIntent が注文と違うので、扱いませんでした。');
 
-            return false;
+            return null;
         }
 
         if ($order->status !== OrderStatus::Canceled) {
             Log::warning('取り消していない注文に返金の通知が届いたので、状態を変えませんでした。', ['type' => $event->type]);
 
-            return false;
+            return null;
         }
 
         if ($event->amount === null || $event->amount < $order->amount) {
             Log::warning('部分返金（または額の無い返金）の通知なので、返金の状態を変えませんでした。', ['type' => $event->type]);
 
-            return false;
+            return null;
         }
 
         $from = $order->refund_status;
         $to = self::refundStatusOf($event);
 
         if (! self::canMove($from, $to)) {
-            return false;
+            if ($from === RefundStatus::Succeeded && $to === RefundStatus::Failed) {
+                Log::warning('返金済みの注文に返金の失敗が届いたので、状態を変えずにアラートを出します。', ['type' => $event->type]);
+
+                return self::ALERT_FAILED_AFTER_SUCCEEDED;
+            }
+
+            return null;
         }
 
         $order->forceFill([
@@ -239,7 +259,7 @@ final class StripeEventHandler
 
         // 状態も返金の ID も変わらない再送は、書かず監査も残さない
         if (! $order->isDirty()) {
-            return false;
+            return null;
         }
 
         StateWrites::run(fn (): bool => $order->save());
@@ -248,7 +268,7 @@ final class StripeEventHandler
             'detail' => ['event' => $event->type, 'from' => $from?->value, 'refundStatus' => $to->value],
         ]);
 
-        return $to === RefundStatus::Failed && $from !== RefundStatus::Failed;
+        return $to === RefundStatus::Failed && $from !== RefundStatus::Failed ? self::ALERT_FAILED : null;
     }
 
     /**

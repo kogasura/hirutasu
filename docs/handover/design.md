@@ -1005,7 +1005,7 @@ sequenceDiagram
   - `checkout.session.completed`・`checkout.session.async_payment_succeeded`: 上の PAID の経路。
   - `checkout.session.expired`: 注文 ID と決済画面の ID で注文の行だけを握り、PENDING の注文だけを EXPIRED にする（PAID・CANCELED・EXPIRED は触らない）。監査 `order.expired`。
   - `refund.created`・`refund.updated`・`refund.failed`・`charge.refunded`: tx の外で返金の ID で引き、知らなければ PaymentIntent で引く。注文の行だけを握って `refundStatus` を決める。`refundStatus` を決めるのはこのイベントだけ（2026-11-30 に決めた）。`refund.*` は返金の status で決める（`succeeded`→SUCCEEDED・`failed` と `canceled`→FAILED・ほか→PENDING）。`charge.refunded` は SUCCEEDED。返金の ID がまだ無ければ同じ tx で書く。監査 `order.refund_updated`。新しく FAILED になったら tx の後に注文 ID だけのアラートを出す。
-  - 返金のイベントの守り【おすすめ（未決）】: 書くのは CANCELED の注文だけ（ほかの状態は変えず warning）。部分返金（額が注文の額に足りない・額が無い）では変えない。SUCCEEDED と FAILED は終わりの状態で動かさない（通知は前後しうる）。`charge.refunded` は `metadata` を持たない（決済画面の `metadata` は charge に写らない）ので、`app`・`env` を見ず、`livemode` と PaymentIntent の一致で決める。
+  - 返金のイベントの守り【おすすめ（未決）】: 書くのは CANCELED の注文だけ（ほかの状態は変えず warning）。部分返金（額が注文の額に足りない・額が無い）では変えない。SUCCEEDED と FAILED は終わりの状態で動かさない（通知は前後しうる）。ただし SUCCEEDED の注文に同じ返金の失敗（`refund.*` の `failed`・`canceled`）が届いたら、状態は戻さず、warning と注文 ID だけのアラートを出す（`charge.refunded` は返金が pending の間にも届きうるので、失敗を黙って捨てない）。`charge.refunded` は `metadata` を持たない（決済画面の `metadata` は charge に写らない）ので、`app`・`env` を見ず、`livemode` と PaymentIntent の一致で決める。
 
 **返金**
 

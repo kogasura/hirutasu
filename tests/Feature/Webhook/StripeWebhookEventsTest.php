@@ -434,11 +434,52 @@ describe('返金のイベントで refund_status を決める', function (): voi
         Mail::assertNothingQueued();
     })->with([
         'SUCCEEDED ← refund.created（pending）' => ['SUCCEEDED', fn (int $id): string => refundPayload($id, 'refund.created', 'pending')],
-        'SUCCEEDED ← refund.failed（failed）' => ['SUCCEEDED', fn (int $id): string => refundPayload($id, 'refund.failed', 'failed')],
-        'SUCCEEDED ← refund.updated（canceled）' => ['SUCCEEDED', fn (int $id): string => refundPayload($id, 'refund.updated', 'canceled')],
         'FAILED ← refund.created（pending）' => ['FAILED', fn (int $id): string => refundPayload($id, 'refund.created', 'pending')],
         'FAILED ← charge.refunded' => ['FAILED', fn (int $id): string => chargeRefundedPayload()],
     ]);
+
+    it('SUCCEEDED の注文に :dataset が届いたら、状態は戻さず、warning と注文 ID だけのアラートを出す', function (string $type, string $status): void {
+        $id = eventsCanceledOrder(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
+
+        eventsSend(refundPayload($id, $type, $status))->assertOk();
+
+        expect(eventsState($id))->toMatchArray(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND])
+            ->and(eventsAudits($id))->toBe([])
+            ->and($this->logged)->toContain('warning 返金済みの注文に返金の失敗が届いたので、状態を変えずにアラートを出します。 {"type":"'.$type.'"}');
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => $mail->hasTo('alert@hirutasu.example.jp')
+            && str_contains($mail->alertSubject, "注文 {$id}")
+            && str_contains($mail->alertSubject, '返金済みの注文に返金の失敗')
+            && ! str_contains($mail->alertSubject.$mail->alertBody, PI)
+            && ! str_contains($mail->alertSubject.$mail->alertBody, REFUND));
+    })->with([
+        'refund.failed（failed）' => ['refund.failed', 'failed'],
+        'refund.updated（canceled）' => ['refund.updated', 'canceled'],
+    ]);
+
+    it('pending の返金 → charge.refunded → refund.failed の順でも、失敗を黙って捨てずアラートを出す', function (): void {
+        $id = eventsCanceledOrder();
+
+        eventsSend(refundPayload($id, 'refund.created', 'pending'))->assertOk();
+        eventsSend(chargeRefundedPayload())->assertOk();
+        Mail::assertNothingQueued();
+
+        eventsSend(refundPayload($id, 'refund.failed', 'failed'))->assertOk();
+
+        expect(eventsState($id))->toMatchArray(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => str_contains($mail->alertSubject, "注文 {$id}")
+            && str_contains($mail->alertSubject, '返金済みの注文に返金の失敗'));
+    });
+
+    it('SUCCEEDED の注文に、別の返金の ID の失敗が届いても、アラートを出さない（ID の一致を先に見る）', function (): void {
+        $id = eventsCanceledOrder(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
+
+        eventsSend(refundPayload($id, 'refund.failed', 'failed', ['id' => 're_test_events_other']))->assertOk();
+
+        expect(eventsState($id))->toMatchArray(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
+        Mail::assertNothingQueued();
+    });
 
     it('部分返金（:dataset）は状態を変えない', function (\Closure $payload, string $type): void {
         $id = eventsCanceledOrder();
