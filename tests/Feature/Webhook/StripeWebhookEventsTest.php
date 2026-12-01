@@ -30,8 +30,9 @@ uses(RefreshDatabase::class);
 /*
 | Stripe の Webhook の残りの 5 イベント（設計書 §12-1・§5-3・M3 の計画 PR-11b・A-16・A-20）。HTTP で POST /stripe/webhook を送る。
 | - checkout.session.expired: PENDING の注文だけを EXPIRED にする。
-| - refund.created・refund.updated・refund.failed・charge.refunded: 取り消した注文の refund_status を決める
-|   （RefundRequester の「返金済み」の返事では決めず、このイベントで決める・2026-11-30 の決め）。
+| - refund.created・refund.updated・refund.failed: 取り消した注文の refund_status を決める
+|   （RefundRequester の「返金済み」の返事でも charge.refunded でも決めず、このイベントで決める・2026-11-30 と波 5 の後の決め）。
+| - charge.refunded は状態を書かない。頼んでいない返金のアラートと、FAILED からの返し直しは StripeRefundDecisionsTest。
 | Stripe は FakeStripeGateway にする（署名の検証は本物と同じ物）。注文の行は DB に直に足す。今の時刻は 2026-12-08 01:05（UTC）。
 */
 
@@ -353,7 +354,7 @@ describe('返金のイベントで refund_status を決める', function (): voi
             'status' => 'CANCELED',
             'payment_intent_id' => PI,
             'refund_status' => $status,
-            'refund_id' => $type === 'charge.refunded' ? null : REFUND,
+            'refund_id' => REFUND,
         ])->and(eventsAudits($id))->toEqual([
             ['order.refund_updated', ActorType::Webhook, ['detail' => ['event' => $type, 'from' => 'PENDING', 'refundStatus' => $status]]],
         ]);
@@ -363,7 +364,6 @@ describe('返金のイベントで refund_status を決める', function (): voi
         'refund.updated（succeeded）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded'), 'refund.updated', 'SUCCEEDED'],
         'refund.failed（failed）' => [fn (int $id): string => refundPayload($id, 'refund.failed', 'failed'), 'refund.failed', 'FAILED'],
         'refund.updated（canceled）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'canceled'), 'refund.updated', 'FAILED'],
-        'charge.refunded（metadata なし・返金の ID なし）' => [fn (int $id): string => chargeRefundedPayload(), 'charge.refunded', 'SUCCEEDED'],
     ]);
 
     it(':dataset の返金（まだ決まっていない）は PENDING のまま返金の ID だけを書く', function (string $status): void {
@@ -457,13 +457,27 @@ describe('返金のイベントで refund_status を決める', function (): voi
         'refund.updated（canceled）' => ['refund.updated', 'canceled'],
     ]);
 
-    it('pending の返金 → charge.refunded → refund.failed の順でも、失敗を黙って捨てずアラートを出す', function (): void {
+    it('pending の返金 → charge.refunded → refund.failed の順なら、charge.refunded で決めず、失敗で FAILED にしてアラートを出す', function (): void {
         $id = eventsCanceledOrder();
 
         eventsSend(refundPayload($id, 'refund.created', 'pending'))->assertOk();
         eventsSend(chargeRefundedPayload())->assertOk();
+
+        expect(eventsState($id))->toMatchArray(['refund_status' => 'PENDING', 'refund_id' => REFUND]);
         Mail::assertNothingQueued();
 
+        eventsSend(refundPayload($id, 'refund.failed', 'failed'))->assertOk();
+
+        expect(eventsState($id))->toMatchArray(['refund_status' => 'FAILED', 'refund_id' => REFUND]);
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => str_contains($mail->alertSubject, "注文 {$id}")
+            && str_contains($mail->alertSubject, '返金が失敗しました'));
+    });
+
+    it('SUCCEEDED の後に同じ返金の失敗が届いたら（refund.updated → refund.failed）、戻さずアラートを出す', function (): void {
+        $id = eventsCanceledOrder();
+
+        eventsSend(refundPayload($id, 'refund.updated', 'succeeded'))->assertOk();
         eventsSend(refundPayload($id, 'refund.failed', 'failed'))->assertOk();
 
         expect(eventsState($id))->toMatchArray(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
@@ -492,7 +506,6 @@ describe('返金のイベントで refund_status を決める', function (): voi
     })->with([
         'refund.updated の額が足りない' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['amount' => 500]), 'refund.updated'],
         'refund.updated の額が無い' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['amount' => null]), 'refund.updated'],
-        'charge.refunded の累計が足りない' => [fn (int $id): string => chargeRefundedPayload(['amount_refunded' => 500]), 'charge.refunded'],
     ]);
 
     it(':dataset の注文に届いた返金は、状態を変えず warning を残す（返金するのは取り消した注文だけ）', function (array $order): void {
@@ -589,19 +602,6 @@ describe('返金のイベントで refund_status を決める', function (): voi
 
         expect(eventsState($id))->toMatchArray(['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
         $this->stripe->assertCalled('createRefund');
-    });
-
-    it('charge.refunded の billing_details（メール・名前）を注文・監査・ログに写さない', function (): void {
-        $id = eventsCanceledOrder();
-
-        eventsSend(chargeRefundedPayload())->assertOk();
-
-        $order = json_encode(DB::table('orders')->where('id', $id)->first(), JSON_UNESCAPED_UNICODE);
-        $audits = json_encode(DB::table('audit_logs')->get(), JSON_UNESCAPED_UNICODE);
-        $log = implode("\n", $this->logged);
-
-        expect(eventsState($id)['refund_status'])->toBe('SUCCEEDED')
-            ->and($order.$audits.$log)->not->toContain('worker@example.jp')->not->toContain('現場 太郎');
     });
 
     it('読みの順: 注文を引くのは tx の外で、お弁当の日の行を取りにいかず、tx の最初の読みは注文の行の FOR UPDATE', function (): void {
