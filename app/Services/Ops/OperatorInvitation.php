@@ -142,12 +142,7 @@ final class OperatorInvitation
     {
         $token = $broker->createToken($operator);
 
-        $url = route(self::WELCOME_ROUTE).'?'.http_build_query(
-            ['token' => $token, 'email' => $operator->email],
-            '',
-            '&',
-            PHP_QUERY_RFC3986,
-        );
+        $url = route(self::WELCOME_ROUTE, ['token' => $token, 'email' => $operator->email]);
 
         Mail::to($operator->email)->queue(new InviteMail($url));
     }

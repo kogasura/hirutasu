@@ -85,7 +85,7 @@ final class KitchenSignupService
             $signup->save();
         });
 
-        $url = route(self::WELCOME_ROUTE).'?'.http_build_query(['token' => $token], '', '&', PHP_QUERY_RFC3986);
+        $url = route(self::WELCOME_ROUTE, ['token' => $token]);
 
         Mail::to($email)->queue(new SignupLinkMail($url));
     }
