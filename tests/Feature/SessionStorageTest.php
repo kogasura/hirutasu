@@ -2,8 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Domain\Kitchen\ApprovedVia;
+use App\Domain\Kitchen\KitchenStatus;
+use App\Models\Kitchen;
 use App\Models\KitchenAccount;
+use App\Models\MenuItem;
 use App\Models\Operator;
+use App\Models\Seller;
+use App\Models\Site;
+use App\Models\SiteQr;
+use App\Support\Crypto\Tokens;
 use App\Support\Session\NoTrackingDatabaseSessionHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -14,6 +22,7 @@ uses(RefreshDatabase::class);
 
 /*
 | セッションの表（sessions）に、誰か・IP・ブラウザを書かない（設計書 §10-5・D-30・U-78）。
+| 中身（payload）は暗号にし、URL のトークンを生で残さない（StartSession が GET の URL を _previous.url に書くため）。
 | テストの既定は array の driver なので、database にしてから要求を流す。
 */
 
@@ -48,6 +57,84 @@ function sessionTrackingColumns(): array
         ->all();
 }
 
+/**
+ * sessions の行の payload を、暗号を解いて読む（書いた側と同じ APP_KEY で）。
+ *
+ * @return array<string, mixed>
+ */
+function sessionPayload(string $sessionId): array
+{
+    $payload = (string) DB::table('sessions')->where('id', $sessionId)->value('payload');
+    $data = json_decode((string) app('encrypter')->decrypt(base64_decode($payload)), true);
+
+    return is_array($data) ? $data : [];
+}
+
+/**
+ * 掲載中の店・現場・QR・今効く売り手の版を置き、QR のトークンを返す（G-01 が 200 で開く形）。
+ */
+function sessionStorageQrToken(): string
+{
+    $kitchen = Kitchen::factory()->create([
+        'status' => KitchenStatus::Approved,
+        'approved_via' => ApprovedVia::Auto,
+        'published_at' => now(),
+    ]);
+    MenuItem::factory()->create(['kitchen_id' => $kitchen->id]);
+    $site = Site::factory()->create();
+    $token = Tokens::generate();
+    SiteQr::factory()->create([
+        'site_id' => $site->id,
+        'kitchen_id' => $kitchen->id,
+        'token_hash' => app(Tokens::class)->hash($token),
+    ]);
+    Seller::factory()->create(['valid_from' => now()->subDay()]);
+
+    return $token;
+}
+
+it('SESSION_ENCRYPT を書かなければ、セッションは暗号にする', function (): void {
+    // .env と phpunit.xml の値に頼らず、env に無いときの config/session.php の既定を見る
+    $server = $_SERVER['SESSION_ENCRYPT'] ?? null;
+    $env = $_ENV['SESSION_ENCRYPT'] ?? null;
+    $putenv = getenv('SESSION_ENCRYPT');
+    unset($_SERVER['SESSION_ENCRYPT'], $_ENV['SESSION_ENCRYPT']);
+    putenv('SESSION_ENCRYPT');
+
+    try {
+        $config = require config_path('session.php');
+    } finally {
+        if ($server !== null) {
+            $_SERVER['SESSION_ENCRYPT'] = $server;
+        }
+        if ($env !== null) {
+            $_ENV['SESSION_ENCRYPT'] = $env;
+        }
+        if ($putenv !== false) {
+            putenv("SESSION_ENCRYPT={$putenv}");
+        }
+    }
+
+    expect($config['encrypt'])->toBeTrue();
+});
+
+it('QR の URL を開いた後、sessions の表の payload にトークンが生で入らない', function (): void {
+    $token = sessionStorageQrToken();
+
+    $response = $this->get('/g/'.$token)->assertOk();
+    $sessionId = (string) $response->getCookie(config()->string('session.cookie'))?->getValue();
+
+    // 表の値（base64）も、base64 を解いた中身も、トークンと URL を持たない
+    $payload = (string) DB::table('sessions')->where('id', $sessionId)->value('payload');
+    expect($payload)->not->toBe('')
+        ->and($payload)->not->toContain($token)
+        ->and(base64_decode($payload))->not->toContain($token)
+        ->and(base64_decode($payload))->not->toContain('/g/');
+
+    // 暗号を解くと、StartSession が書いた URL がある（表を見る場所が正しい）
+    expect(sessionPayload($sessionId))->toHaveKey('_previous.url', url('/g/'.$token));
+});
+
 it('database の driver は、名前のまま、書かない handler に替えてある', function (): void {
     expect(app('session')->driver()->getHandler())->toBeInstanceOf(NoTrackingDatabaseSessionHandler::class);
 });
@@ -74,9 +161,7 @@ it(':dataset でログインした後も、行に誰か・IP・ブラウザが�
 
     // ログインの印はセッションの中身にある（行は確かにこのログインの物）
     $sessionId = (string) $response->getCookie(config()->string('session.cookie'))?->getValue();
-    $payload = DB::table('sessions')->where('id', $sessionId)->value('payload');
-    $data = json_decode(base64_decode((string) $payload), true);
-    expect($data)->toHaveKey(Auth::guard($guard)->getName(), $user->id);
+    expect(sessionPayload($sessionId))->toHaveKey(Auth::guard($guard)->getName(), $user->id);
 
     // 次の要求（同じセッションの書き直し）でも書かない
     Auth::forgetGuards();

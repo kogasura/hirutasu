@@ -67,6 +67,8 @@ it(':dataset なら、その 1 件だけが問題に出る', function (array $ov
     'SESSION_HTTP_ONLY が false' => [['session.http_only' => false], 'SESSION_HTTP_ONLY'],
     'SESSION_SAME_SITE が none' => [['session.same_site' => 'none'], 'SESSION_SAME_SITE'],
     'SESSION_SAME_SITE が strict' => [['session.same_site' => 'strict'], 'SESSION_SAME_SITE'],
+    'SESSION_ENCRYPT が false' => [['session.encrypt' => false], 'SESSION_ENCRYPT'],
+    'SESSION_ENCRYPT が無い' => [['session.encrypt' => null], 'SESSION_ENCRYPT'],
     'CACHE_STORE が file' => [['cache.default' => 'file'], 'CACHE_STORE'],
     'QUEUE_CONNECTION が sync' => [['queue.default' => 'sync'], 'QUEUE_CONNECTION'],
     'LOG_CHANNEL が stack' => [['logging.default' => 'stack'], 'LOG_CHANNEL'],

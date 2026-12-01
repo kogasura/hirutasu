@@ -29,6 +29,7 @@ final class ProductionEnvCheck
         'session.path' => ['SESSION_PATH', '/'], // __Host- の cookie は Path が / でなければならない。
         'session.http_only' => ['SESSION_HTTP_ONLY', true],
         'session.same_site' => ['SESSION_SAME_SITE', 'lax'],
+        'session.encrypt' => ['SESSION_ENCRYPT', true], // URL のトークンとメールが sessions の表に生で残らないように。
         'cache.default' => ['CACHE_STORE', 'database'],
         'queue.default' => ['QUEUE_CONNECTION', 'database'],
         'logging.default' => ['LOG_CHANNEL', 'daily'],

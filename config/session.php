@@ -49,7 +49,9 @@ return [
     |
     */
 
-    'encrypt' => env('SESSION_ENCRYPT', false),
+    // StartSession は GET のたびに URL を丸ごと _previous.url に書く。QR・完了画面・招待と再設定の
+    // トークンとメールが sessions の表に生で残らないよう、既定で暗号にする（本番は ProductionEnvCheck が false を止める）。
+    'encrypt' => env('SESSION_ENCRYPT', true),
 
     /*
     |--------------------------------------------------------------------------

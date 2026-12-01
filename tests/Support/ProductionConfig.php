@@ -28,6 +28,7 @@ final class ProductionConfig
             'session.path' => '/',
             'session.http_only' => true,
             'session.same_site' => 'lax',
+            'session.encrypt' => true,
             'cache.default' => 'database',
             'queue.default' => 'database',
             'logging.default' => 'daily',
