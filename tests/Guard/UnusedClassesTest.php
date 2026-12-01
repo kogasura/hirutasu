@@ -15,14 +15,18 @@ use Illuminate\Support\Facades\Event;
 |    - PHP: use・::class・new・extends・implements・型・属性・trait の use・静的な呼び出し（use と名前空間で FQCN に直す）と、字の中の FQCN（'App\Models\Order'）
 |    - Blade: 字の中の FQCN（\App\Support\Assets・@use('App\…')・@inject）
 | 2. 本番のコードの入口からたどる（使っていないクラスからしか使われない物は、使っていないとする）。入口は:
-|    - config・routes・database・bootstrap（app.php・providers.php）・resources/views・phpstan の中の参照
+|    - config・routes・database/migrations・bootstrap（app.php・providers.php）・resources/views・phpstan の中の参照
 |    - Laravel が名前でなく場所で見つけて、本当に登録した物（app/Console/Commands のコマンド・app/Listeners のリスナー）
-| 3. tests の中の参照は数えない（試験だけが使うクラスは、本番で使っていない）。落ちたときは「試験だけから参照」と出す。
+|    - Policy の自動の見つけ方・app/View/Components の Blade 部品（<x-foo>）は数えない（今は無い）。足すときは、ここに入口を足すか表に書く。
+| 3. tests・database/factories・database/seeders の中の参照は数えない（試験と手元のための物。factory は require-dev の faker が要り、本番では動かない）。
+|    試験だけが使うクラスは、本番で使っていない。落ちたときは「試験だけから参照」と出す。
 | 誤りなく判定できない物は UNUSED_CLASSES_EXEMPT に 1 つずつ理由を書いて外す。
 */
 
 /** 名前で参照する所が無いクラス（FQCN => 理由）。ここに載せた物も、そこから参照する物をたどる。 */
-const UNUSED_CLASSES_EXEMPT = [];
+const UNUSED_CLASSES_EXEMPT = [
+    'App\\Models\\User' => 'Laravel の雛形のまま。D-03 で User の仕組みは使わない。users の表と一緒に消す（表の削除は Expand-Contract で別の PR）。今は tests/PHPStan/data の題材と StoresDatesInUtcTest の users の行が使う',
+];
 
 function unusedClassesRoot(): string
 {
@@ -296,7 +300,17 @@ function unusedClassesReferencesIn(array $dirs): array
  */
 function unusedClassesProductionRoots(): array
 {
-    return unusedClassesReferencesIn(['config', 'routes', 'database', 'bootstrap/app.php', 'bootstrap/providers.php', 'resources/views', 'phpstan']);
+    return unusedClassesReferencesIn(['config', 'routes', 'database/migrations', 'bootstrap/app.php', 'bootstrap/providers.php', 'resources/views', 'phpstan']);
+}
+
+/**
+ * 試験と手元のための物の中の参照（本番では動かない）。
+ *
+ * @return list<string>
+ */
+function unusedClassesTestRoots(): array
+{
+    return unusedClassesReferencesIn(['tests', 'database/factories', 'database/seeders']);
 }
 
 /**
@@ -380,7 +394,7 @@ function unusedClassesUnreached(array $roots, array $testRoots, array $graph): a
 it('どこからも使われていない app/ の下のクラスが無い（試験だけから使う物も落とす）', function (): void {
     $unreached = unusedClassesUnreached(
         [...unusedClassesProductionRoots(), ...unusedClassesFrameworkRegistered(), ...array_keys(UNUSED_CLASSES_EXEMPT)],
-        unusedClassesReferencesIn(['tests']),
+        unusedClassesTestRoots(),
         unusedClassesAppGraph(),
     );
 
@@ -395,6 +409,14 @@ it('外す表のクラスは全部あり、本番のコードからたどり着�
 
     expect(array_values(array_diff($exempt, array_keys($graph))))->toBe([])
         ->and(array_values(array_intersect($exempt, array_keys($reached))))->toBe([]);
+});
+
+it('database/factories と database/seeders からだけ参照する物は、本番で使っていないとする（題材は User・消したら別の題材に替える）', function (): void {
+    $graph = unusedClassesAppGraph();
+    $reached = unusedClassesReached([...unusedClassesProductionRoots(), ...unusedClassesFrameworkRegistered()], $graph);
+
+    expect(unusedClassesReferencesIn(['database/factories', 'database/seeders']))->toContain('App\\Models\\User')
+        ->and($reached)->not->toHaveKey('App\\Models\\User');
 });
 
 it('app/Console/Commands のコマンドと app/Listeners のリスナーは、Laravel が見つけて登録している', function (): void {
