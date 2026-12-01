@@ -265,6 +265,10 @@ it('呼び方 :dataset を数える', function (string $source, array $expected)
     '無名の部品' => ['<x-field name="a" /><x-confirm-twice>', ['components.field', 'components.field.index', 'components.confirm-twice', 'components.confirm-twice.index']],
     '部品の中の slot は数えない' => ['<x-slot:title>題</x-slot:title>', []],
     '名前の似た関数は数えない' => ["preview('a.b'); \$review('c.d'); \$this->overview('e.f');", []],
+    'Mailable の Content の view と markdown' => ["return new Content(view: 'mail.a', markdown: 'mail.b');", ['mail.a', 'mail.b']],
+    '@includeIf・@includeUnless・@includeFirst' => ["@includeIf('a.b')\n@includeUnless(\$x, 'c.d')\n@includeFirst(['e.f', 'g.h'])", ['a.b', 'c.d', 'e.f', 'g.h']],
+    '@each と @component' => ["@each('g.row', \$items, 'item', 'g.empty')\n@component('components.old')", ['g.row', 'item', 'g.empty', 'components.old']],
+    '入れ子の部品' => ['<x-ops.card />', ['components.ops.card', 'components.ops.card.index']],
 ]);
 
 it('注釈の中の名前は数えない', function (): void {
