@@ -258,17 +258,51 @@ it('Stripe の鍵がそろっていなければ頼まず、依頼し損ねのま
     Mail::assertNothingQueued();
 });
 
-it('「返金済み」の返事は FAILED にせず、状態を書き換えない', function (): void {
+it('「返金済み」の返事は FAILED にせず SUCCEEDED にし（返金の ID は無いまま）、監査を 1 行書き、拾い直しでもう頼まない', function (): void {
     $id = refundOrder();
     $this->stripe->willThrow('createRefund', new AlreadyRefunded('もう返金済みです。', 400, 'charge_already_refunded'));
 
     requester()->request(refundOrderModel($id), ActorType::Cron);
 
     $this->stripe->assertCalled('createRefund');
-    expect(refundState($id))->toBe(['status' => 'CANCELED', 'refund_status' => 'PENDING', 'refund_id' => null])
-        ->and(refundAudits($id))->toBe([]);
+    expect(refundState($id))->toBe(['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED', 'refund_id' => null]);
+
+    $audits = refundAudits($id);
+    expect($audits)->toHaveCount(1)
+        ->and($audits[0]->action)->toBe('order.refund_requested')
+        ->and($audits[0]->actor_type)->toBe(ActorType::Cron)
+        ->and($audits[0]->metadata)->toBe(['detail' => ['refundStatus' => 'SUCCEEDED', 'alreadyRefunded' => true]]);
     Mail::assertNothingQueued();
+
+    // 拾い直し（同じ関数）が来ても、もう頼まない
+    requester()->request(refundOrderModel($id), ActorType::Cron);
+
+    $this->stripe->assertCalled('createRefund', 1);
+    expect(refundAudits($id))->toHaveCount(1);
 });
+
+it('「返金済み」の返事を受ける間に Webhook が :dataset を書いていたら、書き換えない（監査も書かない）', function (array $written): void {
+    $id = refundOrder();
+    $this->stripe->willThrow('createRefund', new AlreadyRefunded('もう返金済みです。', 400, 'charge_already_refunded'));
+    $order = refundOrderModel($id);
+
+    // 注文を引き直した直後（頼む前）に、Webhook が書いた形にする（引き直しの前に書くと、そもそも頼まない）
+    $done = false;
+    DB::listen(static function (QueryExecuted $query) use (&$done, $id, $written): void {
+        if (! $done && str_starts_with(strtolower($query->sql), 'select') && str_contains($query->sql, '`orders`')) {
+            $done = true;
+            DB::table('orders')->where('id', $id)->update($written);
+        }
+    });
+
+    requester()->request($order, ActorType::Cron);
+
+    expect(refundState($id))->toMatchArray($written)
+        ->and(refundAudits($id))->toBe([]);
+})->with([
+    'FAILED と返金の ID' => [['refund_status' => 'FAILED', 'refund_id' => 're_test_webhook']],
+    'PENDING と返金の ID' => [['refund_status' => 'PENDING', 'refund_id' => 're_test_webhook']],
+]);
 
 it(':dataset のときは例外を外へ出さず依頼し損ねとして残し、次の拾い直しで頼み直す', function (StripeRequestFailed $error): void {
     $id = refundOrder();

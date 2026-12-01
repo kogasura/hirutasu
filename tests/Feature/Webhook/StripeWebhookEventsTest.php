@@ -564,7 +564,7 @@ describe('返金のイベントで refund_status を決める', function (): voi
         expect(eventsState($id)['refund_status'])->toBe('SUCCEEDED');
     });
 
-    it('「返金済み」の返事では決めず、後から届いた返金のイベントで SUCCEEDED に決める', function (): void {
+    it('「返金済み」の返事で SUCCEEDED にし、後から届いた返金のイベントは返金の ID を埋めるだけ', function (): void {
         // 締めた日に支払いが届く → 取り消して返金を頼む → Stripe の返事は「返金済み」
         $id = eventsOrder(['checkout_session_id' => SESSION]);
         DB::table('service_days')->where('id', DB::table('orders')->where('id', $id)->value('service_day_id'))->update(['status' => 'CLOSED']);
@@ -583,9 +583,9 @@ describe('返金のイベントで refund_status を決める', function (): voi
         ]))->assertOk();
 
         $this->stripe->assertCalled('createRefund');
-        expect(eventsState($id))->toMatchArray(['status' => 'CANCELED', 'refund_status' => 'PENDING', 'refund_id' => null]);
+        expect(eventsState($id))->toMatchArray(['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED', 'refund_id' => null]);
 
-        // 返金の ID は注文の行にまだ無いが、PaymentIntent で引いて決める
+        // 返金の ID は注文の行にまだ無いが、PaymentIntent で引いて埋める（SUCCEEDED のまま）
         eventsSend(refundPayload($id, 'refund.updated', 'succeeded'))->assertOk();
 
         expect(eventsState($id))->toMatchArray(['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);

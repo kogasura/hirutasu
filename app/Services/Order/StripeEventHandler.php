@@ -25,8 +25,8 @@ use Illuminate\Support\Facades\Log;
  * - 支払いが届いた 2 つ（checkout.session.completed・checkout.session.async_payment_succeeded）: PaymentRecorder に渡す。
  * - 決済画面の期限切れ（checkout.session.expired）: PENDING の注文だけを EXPIRED にする。
  * - 返金の 3 つ（refund.created・refund.updated・refund.failed）: 返金の status から注文の refund_status を決める。
- *   返金の状態を決めるのはこの 3 つだけ（RefundRequester の「返金済み」の返事でも charge.refunded でも決めない・2026-11-30 と
- *   波 5 の後の決め）。取り消した後の「返金済み」の返事では状態を書き換えず、refund のイベントで決める。
+ *   Webhook で返金の状態を決めるのはこの 3 つだけ（charge.refunded では決めない・波 5 の後の決め）。ほかに決めるのは
+ *   RefundRequester だけ（頼んだ返事と、「返金済み」の返事で SUCCEEDED）。
  * - charge.refunded: 状態を何も書かない。使うのは、昼タスが頼んでいない全額の返金（ダッシュボードの手の返金）の
  *   アラートの判定だけ（波 5 の後の決め）。
  * ほかの種類は何もしない。
@@ -36,6 +36,9 @@ use Illuminate\Support\Facades\Log;
  * - metadata の app が StripeGateway::APP でない・env が今の APP_ENV でない（手元と公開前の本番が同じテストのアカウントを使う・A-19）。
  *   charge.refunded は metadata を持たない（決済画面の metadata は charge に写らない）ので、A-20 の例外としてここは見ず、
  *   payment_intent_id で注文を引く。PaymentIntent は自分の決済画面から生まれた物なので、別の環境の注文の行が同じ ID を持つことは無い。
+ *   refund.* でも、metadata の app と env が両方無い返金（ダッシュボードで手で返した物）は同じ理屈で通す。ただし終わりの状態
+ *   （FAILED・SUCCEEDED）の取り消した注文にだけ当てる（返し直しと、返金済みの後の失敗のアラート）。状態がまだ決まっていない
+ *   注文の状態は、昼タスが頼んだ（印のある）返金でしか決めない。app か env が別の値なら、今までどおり扱わない。
  * - 決済画面・期限切れ: 注文 ID・決済画面の ID が無い。支払い: payment_status が paid でない。
  * - 決済の ID（決済画面・PaymentIntent・返金）が注文の行と違う（行がまだ持っていなければ通し、同じ tx で書く）。
  *
@@ -49,7 +52,7 @@ use Illuminate\Support\Facades\Log;
  * - SUCCEEDED と FAILED は終わりの状態で、ほかへ動かさない（通知は前後しうる。SUCCEEDED を戻さない・
  *   後から届いた pending で失敗を消さない）。決めてよいのは、状態が無いか PENDING の注文だけ。
  * - ただ 1 つの例外: FAILED の注文に、新しい返金の ID の succeeded が届いたら SUCCEEDED にし、返金の ID を新しい物にする
- *   （運営者が手で返し直した・O-20）。SUCCEEDED から戻すことはしない。
+ *   （運営者が手で返し直した・O-20。ダッシュボードの返金は印が無いので、上の A-20 の例外で通す）。SUCCEEDED から戻すことはしない。
  * - 新しく FAILED になったら、tx の後にアラートを出す（自動ではやり直さない・O-20）。
  * - SUCCEEDED の注文に同じ返金の失敗（failed・canceled）が届いたら、状態は戻さず、warning と tx の後のアラートを出す
  *   （Stripe の返金は succeeded の後に failed になりうる）。状態を残さないので、同じ失敗の通知の再送ではアラートがもう 1 回出る。
@@ -242,7 +245,7 @@ final class StripeEventHandler
         }
 
         $orderId = $order->id;
-        $alert = DB::transaction(fn (): ?string => $this->applyRefund($orderId, $event));
+        $alert = DB::transaction(fn (): ?string => $this->applyRefund($orderId, $event, self::isUnmarked($event)));
 
         if ($alert === self::ALERT_FAILED) {
             Alert::send(
@@ -262,11 +265,18 @@ final class StripeEventHandler
      *
      * @return self::ALERT_*|null tx の後に出すアラートの種類（出さなければ null）
      */
-    private function applyRefund(int $orderId, WebhookEvent $event): ?string
+    private function applyRefund(int $orderId, WebhookEvent $event, bool $unmarked): ?string
     {
         $order = self::orders()->whereKey($orderId)->lockForUpdate()->first();
 
         if ($order === null) {
+            return null;
+        }
+
+        // 印の無い返金（ダッシュボードの手の返金）は、終わりの状態の注文にだけ当てる（A-20 の例外の範囲）
+        if ($unmarked && $order->refund_status !== RefundStatus::Failed && $order->refund_status !== RefundStatus::Succeeded) {
+            Log::info('昼タスの印が無い返金の通知は、返金の状態が決まっていない注文には使いません。', ['type' => $event->type]);
+
             return null;
         }
 
@@ -326,17 +336,27 @@ final class StripeEventHandler
 
     /**
      * イベントが、この app とこの環境の物か。違えば理由を返す（A-20）。
-     * charge.refunded は metadata を持たないので、app と env は見ない（livemode だけを見る）。
+     * charge.refunded と、印の無い refund.*（ダッシュボードの手の返金）は metadata を持たないので、app と env は見ない
+     * （livemode だけを見る）。
      */
     private function foreignReason(WebhookEvent $event): ?string
     {
         return match (true) {
             $event->livemode !== $this->stripe->livemode() => 'livemode が今の鍵と違う',
-            $event->type === self::CHARGE_REFUNDED_EVENT => null,
+            $event->type === self::CHARGE_REFUNDED_EVENT, self::isUnmarked($event) => null,
             $event->app !== StripeGateway::APP => 'app の印が違う',
             $event->env !== $this->environment => 'env が違う',
             default => null,
         };
+    }
+
+    /**
+     * 昼タスの印（metadata の app と env）を持たない返金のイベントか（ダッシュボードで手で返した物）。
+     * どちらか 1 つでもあれば印のある物として A-20 で見る。
+     */
+    private static function isUnmarked(WebhookEvent $event): bool
+    {
+        return in_array($event->type, self::REFUND_EVENTS, true) && $event->app === null && $event->env === null;
     }
 
     /**
