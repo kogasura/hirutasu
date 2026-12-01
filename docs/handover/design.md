@@ -1128,6 +1128,7 @@ sequenceDiagram
 | 現場の一覧・作る | `/ops/sites` | 現場名・都道府県・住所・申し送り・加算額・止める／再開（O-1・O-1b・O-5） |
 | 現場の詳細 | `/ops/sites/<id>` | 割り当てた店・QR の発行／停止／再発行（止めてから出し直す）・札の印刷（O-2・O-4） |
 | 注文の一覧 | `/ops/orders` | O-9・一括返金（O-10）・手で締める（O-17）・発注の送り直し（O-18）・締めずに返金（O-19）・返金の失敗（O-20）・領収書（O-22） |
+| 注文の領収書 | `/ops/orders/<注文の id>/receipt` | O-22。G-4 の領収書と同じ部品（`g/partials/receipt`）と出す条件（`livemode=true` の PAID だけ）。開いたら監査に 1 行（`order.receipt_viewed`・`OPERATOR`・metadata なし）。無い注文と領収書の無い注文は一律 404 で監査を書かない。M3 は 1 件を開く口だけ（一覧からのリンクは M4 の O-9） |
 | 特商法の表記 | `/ops/legal` | `sellers` の新しい版を足す（O-12） |
 | 決済の準備状況 | `/ops/payments` | Stripe の env の有無（O-13） |
 | 月の集計 | `/ops/monthly` | 後でやる（§3-2・O-15） |
