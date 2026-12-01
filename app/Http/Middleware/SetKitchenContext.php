@@ -36,7 +36,7 @@ final class SetKitchenContext
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return redirect('/kitchen/login');
+            return redirect()->route('public.kitchen.login');
         }
 
         // 版が違うときは、この端末だけを切る。logout() は remember_token を作り直し、入り直した別の端末の「ログインしたまま」まで消すため
@@ -45,7 +45,7 @@ final class SetKitchenContext
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return redirect('/kitchen/login');
+            return redirect()->route('public.kitchen.login');
         }
 
         app(KitchenContext::class)->set($account);

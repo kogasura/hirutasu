@@ -11,7 +11,7 @@
 
 @section('content')
     @if ($refused)
-        <x-button :href="url('/kitchen/signup')">登録をやり直す</x-button>
+        <x-button :href="route('public.kitchen.signup')">登録をやり直す</x-button>
     @else
         <div>
             <div class="staterow">

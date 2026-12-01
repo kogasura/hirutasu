@@ -208,9 +208,10 @@ final class SiteQrIssuer
 
     /**
      * 札と画面に出す URL（設計書 §9-10: APP_URL から組む。ドメインをコードと DB に書かない）。
+     * パスは注文者のメニューの route（public.guest.menu）から組む（字で二重に持たない）。
      */
     private static function urlFor(#[\SensitiveParameter] string $token): string
     {
-        return rtrim(config()->string('app.url'), '/').'/g/'.$token;
+        return rtrim(config()->string('app.url'), '/').route('public.guest.menu', ['token' => $token], absolute: false);
     }
 }

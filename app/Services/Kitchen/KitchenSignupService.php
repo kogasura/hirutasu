@@ -25,14 +25,14 @@ use Illuminate\Support\Facades\Mail;
  */
 final class KitchenSignupService
 {
-    /** ログインの入口。route は別の PR で足すので字で組む */
-    private const string LOGIN_PATH = '/kitchen/login';
+    /** ログインの入口の route */
+    private const string LOGIN_ROUTE = 'public.kitchen.login';
 
-    /** パスワードの再設定の入口。route は別の PR で足すので字で組む */
-    private const string FORGOT_PATH = '/kitchen/forgot';
+    /** パスワードの再設定の入口の route */
+    private const string FORGOT_ROUTE = 'public.kitchen.forgot';
 
-    /** 登録を続ける入口。route は別の PR で足すので字で組む */
-    private const string WELCOME_PATH = '/kitchen/welcome';
+    /** 登録を続ける入口の route */
+    private const string WELCOME_ROUTE = 'public.kitchen.welcome';
 
     /** リンクの期限（時間） */
     private const int LINK_HOURS = 24;
@@ -51,7 +51,7 @@ final class KitchenSignupService
     public function process(string $email, string $consentVersion, CarbonImmutable $consentAt, CarbonImmutable $now): void
     {
         if (KitchenAccount::emailTaken($email)) {
-            Mail::to($email)->queue(new AlreadyRegisteredMail(url(self::LOGIN_PATH), url(self::FORGOT_PATH)));
+            Mail::to($email)->queue(new AlreadyRegisteredMail(route(self::LOGIN_ROUTE), route(self::FORGOT_ROUTE)));
 
             return;
         }
@@ -85,7 +85,7 @@ final class KitchenSignupService
             $signup->save();
         });
 
-        $url = url(self::WELCOME_PATH).'?'.http_build_query(['token' => $token], '', '&', PHP_QUERY_RFC3986);
+        $url = route(self::WELCOME_ROUTE, ['token' => $token]);
 
         Mail::to($email)->queue(new SignupLinkMail($url));
     }

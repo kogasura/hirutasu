@@ -22,8 +22,8 @@ use LogicException;
  */
 final class LoginController extends Controller
 {
-    /** ログインした後の行き先。運営者のホームは後の PR で作る */
-    private const string HOME = '/ops';
+    /** ログインした後の行き先（運営者のホーム）の route */
+    private const string HOME_ROUTE = 'ops.home';
 
     public function create(): View
     {
@@ -60,7 +60,7 @@ final class LoginController extends Controller
         $operator->forceFill(['last_login_at' => CarbonImmutable::now('UTC')]);
         $operator->save();
 
-        return redirect(self::HOME);
+        return redirect()->route(self::HOME_ROUTE);
     }
 
     public function destroy(Request $request): RedirectResponse

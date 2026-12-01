@@ -52,7 +52,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // ログインしていない人の戻り先。/ops の組は運営者の、ほかは店のオーナーのログインへ。
         $middleware->redirectGuestsTo(
-            static fn (Request $request): string => $request->is('ops', 'ops/*') ? '/ops/login' : '/kitchen/login',
+            static fn (Request $request): string => route($request->is('ops', 'ops/*') ? 'public.ops.login' : 'public.kitchen.login'),
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
