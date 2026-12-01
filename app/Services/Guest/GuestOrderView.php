@@ -112,11 +112,7 @@ final class GuestOrderView
      */
     public function present(Order $order): array
     {
-        $day = ServiceDay::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->whereKey($order->service_day_id)
-            ->where('kitchen_id', $order->kitchen_id)
-            ->firstOrFail();
+        $day = self::dayOf($order);
 
         $kitchen = Kitchen::withTrashed()->whereKey($order->kitchen_id)->firstOrFail();
 
@@ -169,6 +165,42 @@ final class GuestOrderView
             'cancelable' => OrderCancellation::allows($order->status, $day->status, $day->cutoff_at, CarbonImmutable::now('UTC')),
             'refundContact' => is_string($refundContact) ? $refundContact : null,
         ];
+    }
+
+    /**
+     * 運営者の領収書（O-22・M3 の計画 A-7）に出す値。中身は完了画面の領収書と同じで、PAID だけに組む（取り消した注文では消す・D-42 の 5）。
+     * 完了画面（present）と違い、試験の注文（livemode=false）でも組む。「試験の注文です」の印は呼ぶ側が出す。
+     *
+     * @return Receipt|null
+     */
+    public function receiptOf(Order $order): ?array
+    {
+        $paidAt = $order->paid_at;
+
+        if ($order->status !== OrderStatus::Paid || $paidAt === null) {
+            return null;
+        }
+
+        $day = self::dayOf($order);
+        $kitchen = Kitchen::withTrashed()->whereKey($order->kitchen_id)->firstOrFail();
+        $seller = Seller::query()->whereKey($order->seller_id)->firstOrFail();
+
+        /** @var Collection<int, OrderLine> $lines */
+        $lines = $order->lines()->orderBy('id')->get();
+
+        return self::receipt($order, $paidAt, $seller, $kitchen, JstDate::dateOf($day->service_date), $lines);
+    }
+
+    /**
+     * 注文のお弁当の日の行。注文の行の service_day_id・kitchen_id で引く（複合 FK があるので必ずある）。
+     */
+    private static function dayOf(Order $order): ServiceDay
+    {
+        return ServiceDay::query()
+            ->withoutGlobalScope(KitchenScope::class)
+            ->whereKey($order->service_day_id)
+            ->where('kitchen_id', $order->kitchen_id)
+            ->firstOrFail();
     }
 
     /**

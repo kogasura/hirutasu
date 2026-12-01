@@ -23,8 +23,8 @@ uses(RefreshDatabase::class);
 /*
 | 運営者が注文の領収書を開く（GET /ops/orders/{order}/receipt・設計書 §6-1 O-22・§13-2・M3 の計画 PR-13・A-16）。
 | 見る所: 運営者だけが開ける（オーナーのログインでは /ops/login へ）・中身は完了画面の領収書と同じ部品・店名は今の kitchens.name
-| （ユーザーの決定 2026-12-01）・開いたら監査に 1 行（OPERATOR・metadata なし）・領収書の無い注文と無い注文は一律 404 で監査を書かない・
-| 監査が書けなければ出さない。
+| （ユーザーの決定 2026-12-01）・開いたら監査に 1 行（OPERATOR・metadata なし）・試験の注文（livemode=false）も印つきで開き監査も 1 行
+| （計画 A-7）・領収書の無い注文と無い注文は一律 404 で監査を書かない・監査が書けなければ出さない。
 | 店・現場・QR は factory、注文の行は DB に直に足す（factory はまだ無い。tests/Feature/Guest/OrderReceiptTest と同じ置き方）。
 */
 
@@ -246,6 +246,53 @@ describe('運営者が開く', function (): void {
     });
 });
 
+describe('試験の注文（livemode=false・計画 A-7）', function (): void {
+    it('支払い済みの試験の注文も開き、領収書の上に「試験の注文です（お金は動いていません）」の印を出す', function (): void {
+        $seed = opsReceiptSeed(['livemode' => false]);
+
+        $this->actingAs($this->operator, 'operator')
+            ->get("/ops/orders/{$seed['orderId']}/receipt")
+            ->assertOk()
+            ->assertSeeInOrder([
+                '<h1>注文の領収書</h1>',
+                '<div class="notice notice--alert" role="note">',
+                '<strong class="grow">試験の注文です（お金は動いていません）</strong>',
+                '<h2 class="g-h2" id="g-receipt">領収書</h2>',
+                '<tr><td>唐揚げ弁当 ※</td><td class="r">2</td><td class="r">650</td><td class="r">1,300</td></tr>',
+                '<tr><th scope="row" colspan="3">合計（税込）</th><td class="r">1,600 円</td></tr>',
+                '<dt>注文の番号</dt><dd class="num">'.$seed['orderId'].'</dd>',
+                '<dt>発行</dt><dd>昼タス hello@hirutasu.example</dd>',
+            ], false)
+            // 承諾の通知は運営者の領収書に置かない（本物の注文と同じ）
+            ->assertDontSee('ご注文の承諾のお知らせ')
+            ->assertDontSee('山田 太郎');
+    });
+
+    it('開いたら本物の注文と同じく監査に 1 行書く（OPERATOR・metadata なし）', function (): void {
+        $seed = opsReceiptSeed(['livemode' => false]);
+
+        $this->actingAs($this->operator, 'operator')->get("/ops/orders/{$seed['orderId']}/receipt")->assertOk();
+
+        expect(AuditLog::query()->get())->toHaveCount(1)
+            ->sequence(fn ($log) => $log->actor_type->toBe(ActorType::Operator)
+                ->actor_id->toBe($this->operator->id)
+                ->action->toBe('order.receipt_viewed')
+                ->target_type->toBe('order')
+                ->target_id->toBe((string) $seed['orderId'])
+                ->metadata->toBeNull());
+    });
+
+    it('本物の注文（livemode=true）には試験の印を出さない', function (): void {
+        $seed = opsReceiptSeed();
+
+        $this->actingAs($this->operator, 'operator')
+            ->get("/ops/orders/{$seed['orderId']}/receipt")
+            ->assertOk()
+            ->assertDontSee('試験の注文')
+            ->assertDontSee('お金は動いていません');
+    });
+});
+
 describe('開けない注文（一律 404・監査を書かない）', function (): void {
     it('領収書の無い注文は 404', function (array $order): void {
         $seed = opsReceiptSeed($order);
@@ -257,13 +304,14 @@ describe('開けない注文（一律 404・監査を書かない）', function 
 
         expect(AuditLog::query()->count())->toBe(0);
     })->with([
-        // 試験の注文には領収書を出さない（計画 A-7・§9-10）
-        '試験の注文（livemode=false）の支払い済み' => [['livemode' => false]],
         '確認中' => [['status' => 'PENDING', 'receipt_no' => null, 'paid_at' => null]],
         '時間切れ' => [['status' => 'EXPIRED', 'receipt_no' => null, 'paid_at' => null]],
         // 取り消した注文では領収書を消す（D-42 の 5）
         '受けた後に取り消した' => [['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED']],
         '受け付けられなかった支払い' => [['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'PENDING']],
+        // 試験の注文でも、PAID でなければ領収書は無い
+        '試験の注文の確認中' => [['livemode' => false, 'status' => 'PENDING', 'receipt_no' => null, 'paid_at' => null]],
+        '試験の注文を受けた後に取り消した' => [['livemode' => false, 'status' => 'CANCELED', 'refund_status' => 'SUCCEEDED']],
     ]);
 
     it('無い注文の id は 404', function (): void {
