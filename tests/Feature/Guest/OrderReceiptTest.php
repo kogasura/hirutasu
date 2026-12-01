@@ -366,7 +366,7 @@ describe('印刷（G-4 の (5)・見本 o7）', function (): void {
             ->and($print)->not->toMatch('/\.g-sec\s*\{[^}]*display\s*:\s*none/');
     });
 
-    it('通知と領収書の画面に灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ・app.css と print.css）', function (): void {
+    it('通知と領収書の画面に灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ・画面の CSS と print.css）', function (): void {
         $seed = receiptOrderSeed(receiptOrderPaid(), receiptLaunchedSeller(), [
             ['唐揚げ弁当', 650, 2, 'REDUCED', 8],
             ['保冷バッグ', 300, 1, 'STANDARD', 10],
@@ -384,7 +384,7 @@ describe('印刷（G-4 の (5)・見本 o7）', function (): void {
 
         $colors = [];
 
-        foreach (['app.css', 'print.css'] as $file) {
+        foreach ([...SCREEN_CSS_FILES, 'print.css'] as $file) {
             preg_match_all('/([^{}]+)\{([^{}]*)\}/', receiptCss($file), $rules, PREG_SET_ORDER);
 
             foreach ($rules as [, $selector, $body]) {

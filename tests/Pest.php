@@ -15,6 +15,17 @@ use Tests\TestCase;
 */
 pest()->extend(TestCase::class)->in('Feature', 'Guard');
 
+/** 全部の画面が読む CSS（layouts/app.blade.php の link と同じ順）。fonts.css と print.css は入れない */
+const SCREEN_CSS_FILES = ['base.css', 'components.css', 'screens.css'];
+
+/**
+ * 画面の CSS（SCREEN_CSS_FILES）を読む順につないだ中身。注釈は外さない。アプリを起こさずに読む（DesignSystemTest のため）。
+ */
+function screenCss(): string
+{
+    return implode("\n", array_map(fn (string $file): string => (string) file_get_contents(dirname(__DIR__).'/public/css/'.$file), SCREEN_CSS_FILES));
+}
+
 /**
  * 決まった状態のエラー画面を出す（419・429・500 は仮の route で起こす。503 はメンテ中にする）。
  *

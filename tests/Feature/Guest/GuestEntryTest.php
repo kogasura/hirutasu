@@ -70,7 +70,7 @@ function guestEntryGet(string $token, string $ip = '203.0.113.10'): TestResponse
 }
 
 /**
- * app.css の規則のうち、ページで使う class を含む物の color の値。注釈は外して見る。
+ * 画面の CSS（screenCss）の規則のうち、ページで使う class を含む物の color の値。注釈は外して見る。
  *
  * @return list<string> 「セレクタ => 値」
  */
@@ -85,7 +85,7 @@ function guestEntryTextColors(string $html): array
         }
     }
 
-    $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('css/app.css')));
+    $css = (string) preg_replace('#/\*.*?\*/#s', '', screenCss());
     preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
 
     $colors = [];

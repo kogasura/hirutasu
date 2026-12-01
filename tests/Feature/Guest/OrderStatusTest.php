@@ -113,7 +113,7 @@ function guestOrderStatusGet(string $token, string $ip = '203.0.113.10'): TestRe
 }
 
 /**
- * app.css の規則のうち、ページで使う class を含む物の color の値。注釈は外して見る（GuestEntryTest と同じ見方）。
+ * 画面の CSS（screenCss）の規則のうち、ページで使う class を含む物の color の値。注釈は外して見る（GuestEntryTest と同じ見方）。
  *
  * @return list<string> 「セレクタ => 値」
  */
@@ -128,7 +128,7 @@ function guestOrderTextColors(string $html): array
         }
     }
 
-    $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('css/app.css')));
+    $css = (string) preg_replace('#/\*.*?\*/#s', '', screenCss());
     preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
 
     $colors = [];
@@ -501,11 +501,11 @@ describe('画面の決まり', function (): void {
         '受け付けられなかった' => [['status' => 'CANCELED', 'refund_status' => 'FAILED'], false],
     ]);
 
-    it('完了画面だけの部品（受取番号・支払った時刻）は app.css の PR-10a の区画に形がある', function (): void {
+    it('完了画面だけの部品（受取番号・支払った時刻）は screens.css の PR-10a の区画に形がある', function (): void {
         $seed = guestOrderSeed(guestOrderPaid());
 
         $html = (string) guestOrderGet($seed['token'])->assertOk()->getContent();
-        $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('css/app.css')));
+        $css = (string) preg_replace('#/\*.*?\*/#s', '', screenCss());
 
         expect($html)->toContain('class="g-pickup"')
             ->and($html)->toContain('g-when')

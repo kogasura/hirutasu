@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /**
  * public/ の CSS・JS の URL に、ファイルの更新時刻を付ける（設計書 §8・§13-3）。
  * 中身を替えると URL が変わるので、ブラウザに古い物を使わせない。
- * 例: Assets::url('css/app.css') → /css/app.css?v=1764400000
+ * 例: Assets::url('css/base.css') → /css/base.css?v=1764400000
  */
 final class Assets
 {

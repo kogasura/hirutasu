@@ -12,7 +12,9 @@
     {{-- blade-formatter-disable-next-line --}}
     <title>@hasSection('title')@yield('title')｜昼タス@else昼タス@endif</title>
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/fonts.css') }}">
-    <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/app.css') }}">
+    <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/base.css') }}">
+    <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/components.css') }}">
+    <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/screens.css') }}">
     {{-- app.js を先に読む（Alpine は読まれた直後に動き出すので、alpine:init の登録が先に要る） --}}
     <script src="{{ \App\Support\Assets::url('js/app.js') }}" defer></script>
     <script src="{{ \App\Support\Assets::url('js/vendor/alpinejs-csp-3.17.5.min.js') }}" defer></script>

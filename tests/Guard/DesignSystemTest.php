@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /*
 | デザインシステムの決まり（設計書 §13・見本 docs/handover/ref/kitchen-mockup/shared.css）を、ファイルを読んで確かめる。
-| アプリも DB も起こさない。見る所: public/css/app.css・public/css/fonts.css・public/.htaccess・public の下の物。
+| アプリも DB も起こさない。見る所: 画面の CSS（public/css/base.css・components.css・screens.css）・public/css/fonts.css・public/.htaccess・public の下の物。
 | 注釈は決まりを説明する字が入るので、外してから見る。
 */
 
@@ -13,10 +13,10 @@ function designRoot(): string
     return dirname(__DIR__, 2);
 }
 
-/** app.css の中身（注釈を外した物） */
+/** 画面の CSS（screenCss）の中身（注釈を外した物） */
 function designCss(): string
 {
-    return (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(designRoot().'/public/css/app.css'));
+    return (string) preg_replace('#/\*.*?\*/#s', '', screenCss());
 }
 
 /**
