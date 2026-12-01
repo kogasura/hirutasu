@@ -441,7 +441,7 @@ describe('扱わない通知（A-20・200 で何もしない）', function (): v
         'PaymentIntent が注文と違う' => [fn (int $id): string => webhookPayload($id), ['payment_intent_id' => 'pi_test_other']],
         '支払いが済んでいない（unpaid）' => [fn (int $id): string => webhookPayload($id, ['payment_status' => 'unpaid']), []],
         '注文 ID が無い' => [fn (int $id): string => webhookPayload($id, ['client_reference_id' => null, 'metadata' => ['app' => 'hirutasu', 'env' => 'testing']]), []],
-        'この PR で扱わない種類（expired）' => [fn (int $id): string => webhookPayload($id, ['status' => 'expired', 'payment_status' => 'unpaid'], 'checkout.session.expired'), []],
+        '取消済みの注文への期限切れ（expired）' => [fn (int $id): string => webhookPayload($id, ['status' => 'expired', 'payment_status' => 'unpaid'], 'checkout.session.expired'), []],
     ]);
 
     it(':dataset なら、ID を変えずに warning を残す', function (array $order): void {

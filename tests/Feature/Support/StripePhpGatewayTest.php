@@ -572,7 +572,7 @@ describe('Webhook の署名', function (): void {
             'status' => 'succeeded',
             'payment_intent' => 'pi_test_1',
             'amount' => 1950,
-            'metadata' => ['app' => 'hirutasu', 'order_id' => '42'],
+            'metadata' => ['app' => 'hirutasu', 'env' => 'staging', 'order_id' => '42'],
         ]);
 
         expect($event)->toEqual(new WebhookEvent(
@@ -581,6 +581,7 @@ describe('Webhook の署名', function (): void {
             livemode: false,
             orderId: 42,
             app: 'hirutasu',
+            env: 'staging',
             paymentIntentId: 'pi_test_1',
             refundId: 're_test_1',
             refundStatus: 'succeeded',
