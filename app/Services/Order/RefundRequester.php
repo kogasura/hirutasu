@@ -39,7 +39,11 @@ use Illuminate\Support\Facades\Log;
  *    （依頼が 2 本重なっても、監査とアラートは 1 回）。failed・canceled なら FAILED にしてアラートを出す（自動ではやり直さない・O-20）。
  *
  * 頼み損ねても例外を外へ出さない（取消は確定させ、拾い直しに任せる・§12-1）:
- * - 「返金済み」の返事は失敗にしない。状態は書き換えず、返金の Webhook に任せる。
+ * - 「返金済み」の返事（Stripe の charge_already_refunded＝charge が全額返金済み）は失敗にしない。返金の状態がまだ決まって
+ *   いない（NULL か PENDING・refund_id なし）行だけを SUCCEEDED にする（返金の ID は分からないので NULL のまま）。
+ *   ダッシュボードで返金した後に取り消した注文は、その返金の refund のイベントが取り消す前に届いていて、もう来ないので、
+ *   ここで決めないと PENDING のまま片付けが頼み直し続ける（波 5 の後の決め・2026-11-30 の「返事では決めない」を直した）。
+ *   後からその返金が失敗になれば、refund.failed で「返金済みの注文に返金の失敗」のアラートが出る（StripeEventHandler）。
  * - 同じ冪等キーの 409・打ち切り・そのほかの失敗は、状態を変えずに「依頼し損ね」として残す。
  *
  * ログとアラートに出すのは注文 ID と Stripe のコードだけ。PII と決済の ID を出さない。
@@ -106,7 +110,8 @@ final class RefundRequester
         try {
             $refund = $this->stripe->createRefund($order->id, $order->payment_intent_id);
         } catch (AlreadyRefunded $e) {
-            Log::info('Stripe の返事では返金済みでした。状態は返金の Webhook に任せます。', ['order_id' => $order->id, ...$e->context()]);
+            Log::info('Stripe の返事では返金済みでした。返金の状態が決まっていなければ SUCCEEDED にします。', ['order_id' => $order->id, ...$e->context()]);
+            $this->recordAlreadyRefunded($order->id, $actor);
 
             return;
         } catch (StripeIdempotencyConflict $e) {
@@ -160,6 +165,32 @@ final class RefundRequester
             ]);
 
             return true;
+        });
+    }
+
+    /**
+     * 「返金済み」の返事を受けた。取り消した注文で、返金の状態が決まっていない（NULL か PENDING）・refund_id が無い行だけを
+     * SUCCEEDED にする（先に届いた Webhook の状態と返金の ID を書き換えない）。書いたら監査を 1 行書く。
+     */
+    private function recordAlreadyRefunded(int $orderId, ActorType $actor): void
+    {
+        DB::transaction(function () use ($orderId, $actor): void {
+            $affected = StateWrites::run(fn (): int => self::orders()
+                ->whereKey($orderId)
+                ->where('status', OrderStatus::Canceled->value)
+                ->whereNull('refund_id')
+                ->where(fn (Builder $query): Builder => $query
+                    ->whereNull('refund_status')
+                    ->orWhere('refund_status', RefundStatus::Pending->value))
+                ->update(['refund_status' => RefundStatus::Succeeded->value]));
+
+            if ($affected !== 1) {
+                return;
+            }
+
+            $this->audit->write($actor, null, 'order.refund_requested', 'order', $orderId, [
+                'detail' => ['refundStatus' => RefundStatus::Succeeded->value, 'alreadyRefunded' => true],
+            ]);
         });
     }
 
