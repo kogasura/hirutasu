@@ -29,9 +29,6 @@ use Carbon\CarbonImmutable;
 #[UnscopedAccess(reason: '公開の経路は店の文脈を張らず、QR のトークンのハッシュで引く（§11-2 の 3）')]
 final class GuestAccess
 {
-    /** 今の QR のトークンの形（Tokens::generateQr の 16 字・小文字にそろえた後に見る） */
-    private const string QR_TOKEN_PATTERN = '/\A[a-km-np-z2-9]{16}\z/';
-
     /** 16 字にする前に出した QR のトークンの形（Tokens::generate の base64url の 32 字） */
     private const string LEGACY_TOKEN_PATTERN = '/\A[A-Za-z0-9_-]{32}\z/';
 
@@ -73,14 +70,15 @@ final class GuestAccess
     }
 
     /**
-     * ハッシュにする字。16 字の形は小文字にそろえ、前の 32 字の形はそのまま。どちらの形でもなければ null。
+     * ハッシュにする字。Tokens::normalizeQr で 16 字の形は小文字にそろえ、前の 32 字の形はそのまま。
+     * どちらの形でもなければ null。レート制限の guest_qr も同じ normalizeQr でそろえて数える（RateLimits）。
      */
     private static function lookupToken(#[\SensitiveParameter] string $token): ?string
     {
-        $lowered = strtolower($token);
+        $normalized = Tokens::normalizeQr($token);
 
-        if (preg_match(self::QR_TOKEN_PATTERN, $lowered) === 1) {
-            return $lowered;
+        if (preg_match(Tokens::QR_PATTERN, $normalized) === 1) {
+            return $normalized;
         }
 
         return preg_match(self::LEGACY_TOKEN_PATTERN, $token) === 1 ? $token : null;

@@ -18,6 +18,7 @@ use RuntimeException;
  * レート制限の名前を決める（route に throttle:<名前> で付ける）。
  * 回数は config/hirutasu.php の rate_limits。超えたら 429。
  * トークンは route の引数 {token} から取り、Tokens::hash の HMAC にしてから数える。
+ * QR のトークン（guest_qr）は、入口の照合（GuestAccess）と同じく Tokens::normalizeQr でそろえてから数える（大小を変えても同じ数え）。
  * メールは入力の email から取り、前後の空白を落とし、NFKC と小文字にそろえ、Tokens::hash の HMAC にしてから数える。
  * メールが空か文字列でない要求は、IP ごとに数える。
  */
@@ -30,7 +31,7 @@ final class RateLimits
     {
         // QR トークンごと（menu・create）
         RateLimiter::for('guest_qr', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('guest_qr'))
-            ->by(self::tokenKey($request)));
+            ->by(self::tokenKey($request, qr: true)));
 
         // 完了画面のトークンごと（status・cancel）
         RateLimiter::for('guest_order', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('guest_order'))
@@ -95,8 +96,9 @@ final class RateLimits
 
     /**
      * route の引数 {token} の HMAC。生のトークンを cache に置かない。
+     * $qr のときは Tokens::normalizeQr でそろえてから（完了画面と写真のトークンは大小を区別するので、そろえない）。
      */
-    private static function tokenKey(Request $request): string
+    private static function tokenKey(Request $request, bool $qr = false): string
     {
         $token = $request->route('token');
 
@@ -104,7 +106,7 @@ final class RateLimits
             throw new RuntimeException('このレート制限には route の引数 {token} が要ります。');
         }
 
-        return app(Tokens::class)->hash($token);
+        return app(Tokens::class)->hash($qr ? Tokens::normalizeQr($token) : $token);
     }
 
     /**

@@ -478,7 +478,7 @@ Atlas の TypeScript のコードは使えない。引き継ぐのは、決ま�
 | キュー | Laravel のキュー（`database`） | — | 常駐の worker は置けない（未確認）。cron が 1 分ごとに `queue:work --stop-when-empty` を回す（§9-6） |
 | レート制限 | Laravel の RateLimiter（cache は `database`） | — | Upstash は使わない。値は Atlas から写す（§6-5） |
 | 画像 | GD（JPEG を作り直して EXIF を落とす） | GD の JPEG 対応はある（2026-11-29 に CLI と Web で確認・§9-2 C-2） | 作り直しの筋書きとテストの画像を Atlas から写す（§14） |
-| QR の生成 | `bacon/bacon-qr-code`（`SvgImageBackEnd` で札の QR を SVG で作る。imagick も GD も要らない。中で `ext-xmlwriter`・`ext-iconv` を使う） | 3.1.1（`^3.1`・BSD-2-Clause・2026-11-30 に入れたときの最新）。依存に `dasprid/enum` 1.0.7（BSD-2-Clause） | 運営者の札の画面だけで使う（`App\Support\Qr\QrSvg`・誤り訂正 M・余白 4 マス）。発行の返事でだけ作り、インラインの svg 要素で埋める（style 属性・外の参照を持たない・CSP に当たらない）。ファイルに書かない・キャッシュしない。前の案の `chillerlan/php-qrcode` から替えた。サーバーの PHP の CLI と Web の両方に `xmlwriter`・`iconv` がある（2026-11-30 に実測・§9-2 C-2・`docs/ops/server-check.md`） |
+| QR の生成 | `bacon/bacon-qr-code`（`SvgImageBackEnd` で札の QR を SVG で作る。imagick も GD も要らない。中で `ext-xmlwriter`・`ext-iconv` を使う） | 3.1.1（`^3.1`・BSD-2-Clause・2026-11-30 に入れたときの最新）。依存に `dasprid/enum` 1.0.7（BSD-2-Clause） | 運営者の札の画面だけで使う（`App\Support\Qr\QrSvg`・誤り訂正 Q・余白 4 マス）。発行の返事でだけ作り、インラインの svg 要素で埋める（style 属性・外の参照を持たない・CSP に当たらない）。ファイルに書かない・キャッシュしない。前の案の `chillerlan/php-qrcode` から替えた。サーバーの PHP の CLI と Web の両方に `xmlwriter`・`iconv` がある（2026-11-30 に実測・§9-2 C-2・`docs/ops/server-check.md`） |
 | PII の暗号 | Laravel の Encrypter を `aes-256-gcm` で、PII 専用の鍵（`PII_ENCRYPTION_KEY`・`APP_KEY` と別）で作る | — | 暗号文の形は Atlas と合わせなくてよい（データを引き継がない・D-10） |
 | トークンのハッシュ | `hash_hmac('sha256', …, PII_INDEX_KEY)`。乱数は `random_bytes` | — | QR・完了画面・登録のリンク（写真の URL は公開の物なので、`publicKey` を生のまま持つ・§9-9） |
 | デザイントークン | `@digital-go-jp/design-tokens` の値を CSS 変数として `:root` に写す | 2.1.0（見本の注記） | npm を使わず値だけ `public/css/app.css` に写す。出典の版を CSS に書く（§19 U-28）。字は `@fontsource/noto-sans-jp` 5.3.1 の woff2（400・700）を `public/fonts/noto-sans-jp/` に置き、`public/css/fonts.css` で読む |
@@ -805,7 +805,7 @@ erDiagram
 | `kitchen_accounts`（ログイン） | `id`・`kitchenId`・`email`・`password`（ハッシュ）・`ownerNameEnc`・`ownerPhoneEnc`・`rememberToken`・`loginVersion`（O-7）・`consentVersion`・`consentAt`・`disabledAt`・`deletedAt`・`lastLoginAt` | guard `kitchen`。1 店にオーナー 1 人・消していない行でメールが一意を、生成列と一意で守る（`activeKitchenKey = IF(deletedAt IS NULL, kitchenId, NULL)`・`activeEmailKey = IF(deletedAt IS NULL, email, NULL)`）。1 ログインに店は 1 つ。メールは平文（ログインに使う。`notifyEmail` と同じ扱い）【おすすめ（未決）】。`kitchenId`・`disabledAt`・`deletedAt` は `$fillable` に入れない（P-9）。`consentVersion`・`consentAt` は K-1 の同意の記録【方針 D-29】 | 【v4 案】v4:323-345・v4:440 を Laravel の認証に合わせた |
 | `kitchen_signups`（登録のリンク） | `id`・`email`・`tokenHash`（一意）・`consentVersion`・`consentAt`・`expiresAt`・`usedAt`・`createdAt` | 登録で 1 行（同意のチェックの後だけ・K-1【方針 D-29】）。期限 24 時間【おすすめ（未決）・§19 U-21】。使ったら `usedAt`。期限から 1 日を過ぎた行は、使った行も使っていない行も片付けで消す（同意の写しは `kitchen_accounts` にある） | v4:741-748 の考え |
 | `sites`（届け先＝現場） | `id`・`name`・`prefecture`・`address`・`deliveryNote`・`markup`（CHECK `BETWEEN 0 AND 10000`）・`stoppedAt`・`createdAt` | 運営者が作る。会社のチャネルにぶら下げない。`stoppedAt` で止める（O-1b・扱いは Q-20）。使える期間は Q-24 | Atlas `DropOffPoint`（SCH:978-1012）から会社の列を外す |
-| `site_qrs`（QR） | `id`・`siteId`・`kitchenId`・`tokenHash`（null＝停止・一意・`ascii_bin`）・`issuedAt` | 一意 `(siteId, kitchenId)`。トークンは乱数だけ（24 バイト・base64url 32 文字）。DB はハッシュだけ | Atlas `GuestQr`（SCH:1230-1244）・`guest-token.ts` |
+| `site_qrs`（QR） | `id`・`siteId`・`kitchenId`・`tokenHash`（null＝停止・一意・`ascii_bin`）・`issuedAt` | 一意 `(siteId, kitchenId)`。トークンは乱数だけで 16 字（小文字と数字から 0 o 1 l を除いた 32 種・80 bit）。照合の前に小文字にそろえる。16 字にする前に出した 32 字の base64url も、そのまま照合する。DB はハッシュだけ | Atlas `GuestQr`（SCH:1230-1244）・`guest-token.ts` |
 | `menu_items` | `id`・`kitchenId`・`name`・`unitPrice`（CHECK `>= 0`）・`taxCategory`（`REDUCED`／`STANDARD`・既定 `REDUCED`・CHECK）・`isDaily`・`sortOrder`・`deletedAt` | soft delete。品目の「休み」を持つなら列を足す（Q-43）。率は区分 × お弁当の日で決める（§6-5）【方針 D-28】 | SCH:881-906 |
 | `menu_item_images` | `id`・`menuItemId`（一意）・`publicKey`（24 バイトの乱数・一意）・`contentType`・`byteSize` | 中身はファイル（§9-9 の案 B・Q-25）。CHECK: `contentType IN ('image/jpeg','image/png','image/webp')`・`byteSize > 0 AND byteSize <= 1048576`。新しく保存するのは JPEG だけ | SCH:914-929・migration `20261126150000` |
 | `daily_menus` | `id`・`menuItemId`・`serviceDate`・`name` | 一意 `(menuItemId, serviceDate)` | SCH:939-954 |
@@ -1179,7 +1179,7 @@ sequenceDiagram
 - 写真は canvas で長い辺 1200px の JPEG にし、input に入れ直して 1 回の multipart で送る（K-7）。
 - 日替わりの月表は 1 つの form で 1 回 POST。未保存は印と `beforeunload`、下書きは localStorage。
 - 休業日の月表は日ごとの `<x-toggle-form>` でその場で保存する（1 日ずつ POST・監査も 1 日ずつ）。
-- QR の発行は POST の応答で札を描く。トークンの URL はその応答だけ（`no-store`）。
+- QR の発行は POST の応答で札を描く。トークンの URL はその応答だけ（`no-store`）。札の URL の字は `https://` を外す（QR の中身は https のまま）。
 
 **部品**（最初に作る。画面ごとの独自の書き方を許さない）
 - `<x-action-form>`（知らせと、session に 1 世代の「取り消す」）・`<x-toggle-form>`（その場で保存）・`<x-confirm-twice>`（2 回押させる・4 秒で戻る・K-11）・写真の部品・完了画面の読み直し。

@@ -20,6 +20,9 @@ final class Tokens
     /** QR のトークンの長さ（5 bit × 16 = 80 bit） */
     public const int QR_LENGTH = 16;
 
+    /** QR のトークンの形（小文字にそろえた後に見る） */
+    public const string QR_PATTERN = '/\A['.self::QR_ALPHABET.']{'.self::QR_LENGTH.'}\z/';
+
     public function __construct(private readonly PiiKeys $keys) {}
 
     /**
@@ -44,6 +47,17 @@ final class Tokens
         }
 
         return $token;
+    }
+
+    /**
+     * QR のトークンを照合と数えの前にそろえる。小文字にして QR_PATTERN に合えば小文字にする（スマホが頭を大文字にする）。
+     * 合わなければそのまま返す（16 字にする前に出した 32 字の base64url は大小を区別する）。形が正しいかは呼ぶ側が見る。
+     */
+    public static function normalizeQr(#[\SensitiveParameter] string $token): string
+    {
+        $lowered = strtolower($token);
+
+        return preg_match(self::QR_PATTERN, $lowered) === 1 ? $lowered : $token;
     }
 
     /**

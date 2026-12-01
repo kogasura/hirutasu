@@ -72,7 +72,9 @@ function siteQrAudits(): array
 /** 札の画面から URL のトークン（16 字の小文字と数字）を取り出す（無ければ null） */
 function siteQrTokenFrom(TestResponse $response): ?string
 {
-    return preg_match('#/g/([a-km-np-z2-9]{16})(?![A-Za-z0-9_-])#', (string) $response->getContent(), $m) === 1 ? $m[1] : null;
+    $pattern = '#/g/(['.Tokens::QR_ALPHABET.']{'.Tokens::QR_LENGTH.'})(?![A-Za-z0-9_-])#';
+
+    return preg_match($pattern, (string) $response->getContent(), $m) === 1 ? $m[1] : null;
 }
 
 /** 現場の詳細から QR を出す（断られたときに詳細へ戻すので、詳細から送った形にする） */

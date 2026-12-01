@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
-use App\Models\Operator;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
@@ -18,7 +17,9 @@ uses(RefreshDatabase::class);
 
 /*
 | QR のトークンを 16 字にした形（docs/plan/url-design.md §3 の H）を HTTP で確かめる。
-| - 運営者が出す札のトークンは 16 字の小文字と数字で、頭だけ・全部を大文字にして開いても入口が開く（照合の前に小文字にそろえる）。
+| - 16 字のトークンは、頭だけ・全部を大文字にして開いても入口が開く（照合の前に小文字にそろえる）。
+|   出した札が 16 字か・DB がハッシュだけか・札の字は tests/Feature/Ops/SiteQrTest.php で見る。
+| - QR のトークンごとのレート制限（guest_qr）も小文字にそろえて数える（大小を変えても同じ数え）。
 | - 16 字の形でない字（0 o 1 l・記号・長さ違い）は、ハッシュが合っても一律 404。
 | - 16 字にする前に出した 32 字のトークンは、そのまま開く（刷り直さずに使える）。大小は区別する。
 | - 完了画面（/g/order/{token}）のトークンは 32 字のまま。16 字の形は受けず、小文字にもそろえない。
@@ -53,9 +54,15 @@ function qrTokenPlace(array $seed, string $token): SiteQr
     ]);
 }
 
-function qrTokenGet(string $token): TestResponse
+function qrTokenGet(string $token, string $ip = '203.0.113.10'): TestResponse
 {
-    return test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])->get('/g/'.$token);
+    return test()->withServerVariables(['REMOTE_ADDR' => $ip])->get('/g/'.$token);
+}
+
+/** 頭から見て最初の英字を 1 字だけ大文字にする（スマホの自動の大文字。頭が数字のときも空振りしない） */
+function qrTokenUpperFirstLetter(string $token): string
+{
+    return (string) preg_replace_callback('/[a-z]/', fn (array $m): string => strtoupper($m[0]), $token, 1);
 }
 
 /** 小文字を含む 32 字の古い形のトークン（大小を入れ替えると別の字になる物） */
@@ -104,37 +111,45 @@ function qrTokenOrder(array $seed, string $accessToken): void
 }
 
 beforeEach(function (): void {
-    config(['hirutasu.launched' => false, 'app.url' => 'https://hirutasu.example.test']);
+    config(['hirutasu.launched' => false]);
 });
 
 describe('今出す 16 字のトークン', function (): void {
-    it('運営者が出した札のトークンは 16 字の小文字と数字で、大文字にして開いても入口が開く', function (callable $typed): void {
+    it('大文字にして開いても入口が開く（:dataset）', function (callable $typed, bool $changed): void {
         $seed = qrTokenSeed();
-        $this->actingAs(Operator::factory()->create(), 'operator');
+        $token = Tokens::generateQr();
+        qrTokenPlace($seed, $token);
 
-        $card = (string) $this->post('/ops/sites/'.$seed['site']->id.'/qrs', ['kitchen_id' => $seed['kitchen']->id])
-            ->assertOk()
-            ->getContent();
-
-        expect(preg_match('#<p class="qr-card__url">hirutasu\.example\.test/g/([^<]*)</p>#', $card, $m))->toBe(1);
-        $token = $m[1];
-
-        // DB にはそろえた小文字のハッシュだけ
-        expect($token)->toMatch('/\A[a-km-np-z2-9]{16}\z/')
-            ->and(SiteQr::query()->sole()->token_hash)->toBe(app(Tokens::class)->hash($token));
+        // 大文字にした字が、元の字と違うこと（空振りしていない）
+        expect($typed($token) !== $token)->toBe($changed);
 
         qrTokenGet($typed($token))
             ->assertOk()
             ->assertSee('<h1>福島 庁舎改修現場</h1>', false);
     })->with([
-        'そのまま' => [fn (string $token): string => $token],
-        '頭だけ大文字（スマホの自動の大文字）' => [fn (string $token): string => ucfirst($token)],
-        '全部大文字' => [fn (string $token): string => strtoupper($token)],
+        'そのまま' => [fn (string $token): string => $token, false],
+        '頭の英字だけ大文字（スマホの自動の大文字）' => [fn (string $token): string => qrTokenUpperFirstLetter($token), true],
+        '全部大文字' => [fn (string $token): string => strtoupper($token), true],
     ]);
+
+    it('QR のトークンごとの数え（guest_qr）は、大小を変えても同じ数えに入る', function (): void {
+        config(['hirutasu.rate_limits.guest_qr' => 2, 'hirutasu.rate_limits.anon_ip' => 100]);
+        $seed = qrTokenSeed();
+        $token = Tokens::generateQr();
+        qrTokenPlace($seed, $token);
+
+        qrTokenGet($token, '203.0.113.1')->assertOk();
+        qrTokenGet(qrTokenUpperFirstLetter($token), '203.0.113.2')->assertOk();
+
+        qrTokenGet(strtoupper($token), '203.0.113.3')->assertStatus(429);
+        qrTokenGet(qrTokenUpperFirstLetter($token), '203.0.113.4')->assertStatus(429);
+        qrTokenGet($token, '203.0.113.5')->assertStatus(429);
+    });
 
     it('16 字の形でない字は、ハッシュが合っても一律 404', function (string $token): void {
         $seed = qrTokenSeed();
-        qrTokenPlace($seed, $token);
+        // 小文字にそろえた字のハッシュを置いても開かない（大文字の O・L は小文字にすると外した字になる）
+        qrTokenPlace($seed, strtolower($token));
 
         qrTokenGet($token)->assertNotFound();
     })->with([
@@ -142,19 +157,11 @@ describe('今出す 16 字のトークン', function (): void {
         'o を含む' => ['abcdefghijkmnpqo'],
         '1 を含む' => ['abcdefghijkmnpq1'],
         'l を含む' => ['abcdefghijkmnpql'],
+        '大文字の O' => ['ABCDEFGHIJKMNPQO'],
+        '大文字の L' => ['ABCDEFGHIJKMNPQL'],
         '記号を含む' => ['abcdefghijkmnpq-'],
         '15 字' => ['abcdefghijkmnpq'],
         '17 字' => ['abcdefghijkmnpqrs'],
-    ]);
-
-    it('大文字の O・L は小文字にすると外した字になるので 404', function (string $typed): void {
-        $seed = qrTokenSeed();
-        qrTokenPlace($seed, strtolower($typed));
-
-        qrTokenGet($typed)->assertNotFound();
-    })->with([
-        'O' => ['ABCDEFGHIJKMNPQO'],
-        'L' => ['ABCDEFGHIJKMNPQL'],
     ]);
 });
 
