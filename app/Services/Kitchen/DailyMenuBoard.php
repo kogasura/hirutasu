@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services\Kitchen;
 
 use App\Domain\Audit\ActorType;
+use App\Domain\ServiceDay\CutoffPolicy;
 use App\Domain\Time\JstDate;
 use App\Models\DailyMenu;
 use App\Models\KitchenAccount;
 use App\Models\MenuItem;
 use App\Services\Audit\AuditLogger;
 use Carbon\CarbonImmutable;
+use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +23,8 @@ use InvalidArgumentException;
  * 日替わりの月表（設計書 §6-2 K-6・D-41）。行は日・列は日替わりの枠・中は品名。
  * 店の文脈の中で呼ぶ。枠と品名は文脈の店の物だけを引く（BelongsToKitchen の scope）。
  * 枠は日替わりの印の付いた品目（is_daily）だけ。消した品目は枠にしない。
- * 月は今月（JST）から 12 か月先まで。今日より前の日は変えない（送られても見ない）。
+ * 月は今月（JST）から 12 か月先まで。締切（前日 12:00 JST・CutoffPolicy）を過ぎた日は変えない（送られても見ない・D-51）。
+ * 締切ちょうどは過ぎた側。今日より前の日も締切を過ぎているので、同じ決まりで変えない。
  */
 final class DailyMenuBoard
 {
@@ -65,7 +68,7 @@ final class DailyMenuBoard
      *
      * @return array{
      *     slots: Collection<int, MenuItem>,
-     *     days: list<array{date: string, day: int, weekday: string, past: bool, today: bool}>,
+     *     days: list<array{date: string, day: int, weekday: string, locked: bool, today: bool}>,
      *     names: array<string, array<int, string>>,
      *     prev: string|null,
      *     next: string|null,
@@ -84,7 +87,8 @@ final class DailyMenuBoard
             }
         }
 
-        $today = self::today();
+        $now = CarbonImmutable::now();
+        $today = JstDate::dateOf($now);
         $days = [];
         foreach (self::datesOf($month) as $date) {
             $at = CarbonImmutable::parse($date, 'UTC')->settings(['locale' => 'ja']);
@@ -92,7 +96,7 @@ final class DailyMenuBoard
                 'date' => $date,
                 'day' => $at->day,
                 'weekday' => $at->isoFormat('dd'),
-                'past' => $date < $today,
+                'locked' => self::isLocked($date, $now),
                 'today' => $date === $today,
             ];
         }
@@ -111,7 +115,7 @@ final class DailyMenuBoard
 
     /**
      * その月の品名をまとめて保存する。1 つのトランザクションで、変わった所だけを書く。
-     * 空の品名は「その日は無し」で、行を消す。今日より前の日は見ない。
+     * 空の品名は「その日は無し」で、行を消す。締切を過ぎた日は見ない（断らずに飛ばす）。
      * 何か変えたら監査を 1 行書く（metadata は月と変えた件数だけ。品名は書かない）。
      *
      * @param  array<string, array<int, string>>  $names  日（'Y-m-d'）→ 枠の id → 品名
@@ -127,8 +131,10 @@ final class DailyMenuBoard
         }
 
         $dates = array_flip(self::datesOf($month));
+        // 締切と比べる時刻は PHP で 1 回だけ決める
+        $now = CarbonImmutable::now();
 
-        return DB::transaction(function () use ($actor, $month, $names, $dates): int {
+        return DB::transaction(function () use ($actor, $month, $names, $dates, $now): int {
             // 枠の行の鍵を取る。同じ店の保存を 1 つずつにし、保存の間に枠を消させない
             $slotIds = [];
             foreach (self::slots()->lockForUpdate()->get() as $slot) {
@@ -154,11 +160,10 @@ final class DailyMenuBoard
                 }
             }
 
-            $today = self::today();
             $changed = 0;
 
             foreach ($names as $date => $cells) {
-                if ($date < $today) {
+                if (self::isLocked($date, $now)) {
                     continue;
                 }
 
@@ -182,6 +187,15 @@ final class DailyMenuBoard
 
             return $changed;
         });
+    }
+
+    /**
+     * その日（'Y-m-d'）の品名がもう変えられないか。締切（CutoffPolicy）ちょうどは変えられない側（D-51）。
+     * 枠を外すときの断り（MenuService）も、この 1 か所で見る。
+     */
+    public static function isLocked(string $date, DateTimeInterface $now): bool
+    {
+        return $now >= CutoffPolicy::cutoffAt($date);
     }
 
     /**

@@ -1,4 +1,4 @@
-{{-- 運営者のホーム（GET /ops・設計書 §13-2・D-41）。下のナビは置かず、行き先の一覧を並べる。 --}}
+{{-- 運営者のホーム（GET /ops・設計書 §13-2・D-41）。下のナビは置かず、行き先の一覧を並べる。いちばん下にログアウト（POST・CSRF）。 --}}
 @extends('layouts.ops')
 
 @section('title', '運営のホーム')
@@ -14,4 +14,6 @@
             @endforeach
         </div>
     </nav>
+
+    <x-action-form :action="route('ops.logout')" submit="ログアウト" variant="outline" />
 @endsection
