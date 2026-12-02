@@ -74,3 +74,11 @@ it('いちばん下に、ログアウトの form を出す', function (): void {
         // 行き先の一覧の後
         ->and($form?->previousElementSibling?->getAttribute('aria-label'))->toBe('行き先');
 });
+
+it('ログアウトの form は POST で送り、CSRF の印を付ける', function (): void {
+    $html = (string) $this->actingAs(Operator::factory()->create(), 'operator')->get('/ops')->assertOk()->getContent();
+    $form = HTMLDocument::createFromString($html, LIBXML_NOERROR)->querySelector('form[action="'.route('ops.logout').'"]');
+
+    expect(strtoupper((string) $form?->getAttribute('method')))->toBe('POST')
+        ->and($form?->querySelector('input[type="hidden"][name="_token"]')?->getAttribute('value'))->toBe(session()->token());
+});

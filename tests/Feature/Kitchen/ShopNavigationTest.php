@@ -41,3 +41,10 @@ it('いちばん下に、ログアウトの form を出す', function (): void {
         // 画面の form の最後
         ->and(end($forms)?->getAttribute('action'))->toBe(route('kitchen.logout'));
 });
+
+it('ログアウトの form は POST で送り、CSRF の印を付ける', function (): void {
+    $form = shopNavTestDom()->querySelector('form[action="'.route('kitchen.logout').'"]');
+
+    expect(strtoupper((string) $form?->getAttribute('method')))->toBe('POST')
+        ->and($form?->querySelector('input[type="hidden"][name="_token"]')?->getAttribute('value'))->toBe(session()->token());
+});
