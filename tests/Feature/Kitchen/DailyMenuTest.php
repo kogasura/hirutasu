@@ -20,7 +20,8 @@ uses(RefreshDatabase::class);
 
 /*
 | 日替わりの月表（設計書 §6-2 K-6・D-41）を、オーナーの組の HTTP で確かめる。
-| 今は 2026-12-10 12:00（JST）に止める。今月は 2026-12。今日より前（12/1〜12/9）は変えない。
+| 今は 2026-12-10 12:00（JST）に止める。今月は 2026-12。締切（前日 12:00）を過ぎた日（12/1〜12/11）は変えない（D-51）。
+| 12/11 の締切は 12/10 12:00 ちょうどで、締切ちょうどは過ぎた側。締切の境目は DailyMenuCutoffTest で見る。
 | 店 A のオーナーでログインする。店 B の枠と品名には触れないことも見る。
 | テストの中は店の文脈が無いので、行は scope を外して引く。
 */
@@ -129,7 +130,7 @@ describe('月表', function (): void {
             ->assertDontSee('消した枠');
     });
 
-    it('今日より前の日は字だけで出し、今日からは入れられる', function (): void {
+    it('締切を過ぎた日は字だけで出す', function (): void {
         dailyTestRow($this->slotA, '2026-12-09', '昨日の弁当');
 
         $response = $this->get('/kitchen/daily');
@@ -137,7 +138,7 @@ describe('月表', function (): void {
 
         expect(dailyTestCell($dom, '2026-12-09', $this->slotA))->toBeNull()
             ->and(dailyTestCell($dom, '2026-12-01', $this->slotA))->toBeNull()
-            ->and(dailyTestCell($dom, '2026-12-10', $this->slotA))->not->toBeNull();
+            ->and(dailyTestCell($dom, '2026-12-10', $this->slotA))->toBeNull();
         $response->assertSee('昨日の弁当');
     });
 
@@ -171,8 +172,10 @@ describe('月表', function (): void {
 
         $dom = dailyTestDom('/kitchen/daily');
 
+        // 12/2 の締切（12/1 12:00 JST）の前。12/1 の締切は 11/30 12:00 で過ぎている
         expect($dom->querySelector('input[name="month"]')?->getAttribute('value'))->toBe('2026-12')
-            ->and(dailyTestCell($dom, '2026-12-01', $this->slotA))->not->toBeNull();
+            ->and(dailyTestCell($dom, '2026-12-01', $this->slotA))->toBeNull()
+            ->and(dailyTestCell($dom, '2026-12-02', $this->slotA))->not->toBeNull();
         $this->get('/kitchen/daily?month=2026-11')->assertStatus(404);
     });
 
@@ -301,7 +304,7 @@ describe('保存', function (): void {
             ->and(AuditLog::query()->count())->toBe(0);
     });
 
-    it('今日より前の日は、送られても変えない', function (): void {
+    it('今日より前の日は、送られても変えない（締切を過ぎている）', function (): void {
         dailyTestRow($this->slotA, '2026-12-09', '昨日の弁当');
 
         dailyTestSave([
@@ -316,14 +319,16 @@ describe('保存', function (): void {
             ->and(AuditLog::query()->count())->toBe(0);
     });
 
-    it('今日より前の日を混ぜても、今日からの日だけを書く', function (): void {
+    it('締切を過ぎた日を混ぜても、締切の前の日だけを書く', function (): void {
         dailyTestSave([
             '2026-12-09' => [$this->slotA->id => '昨日の弁当'],
             '2026-12-10' => [$this->slotA->id => '今日の弁当'],
+            '2026-12-12' => [$this->slotA->id => 'あさっての弁当'],
         ])->assertSessionHasNoErrors();
 
         expect(dailyTestName($this->slotA, '2026-12-09'))->toBeNull()
-            ->and(dailyTestName($this->slotA, '2026-12-10'))->toBe('今日の弁当')
+            ->and(dailyTestName($this->slotA, '2026-12-10'))->toBeNull()
+            ->and(dailyTestName($this->slotA, '2026-12-12'))->toBe('あさっての弁当')
             ->and(AuditLog::query()->sole()->metadata)->toBe(['detail' => ['month' => '2026-12', 'changed' => 1]]);
     });
 

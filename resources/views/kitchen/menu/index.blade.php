@@ -1,5 +1,6 @@
 {{-- メニューの一覧（設計書 §6-2 K-5・Q-43・§13-2・見本 hirutasu-vendor.html の「メニューの一覧」と「空のとき」）。
      品目ごとに値段・出す／休み（<x-toggle-form>）・直すへの口。並びは並び順の小さい順。
+     日替わりの枠（K-6）の品目には「日替わりの枠」の印を出す。
      「酒類は出せません」は取り決めに近い決まりなので、ⓘ に入れず地の字で出す（D-41）。 --}}
 @extends('layouts.kitchen')
 
@@ -28,6 +29,9 @@
                 <li>
                     <div class="grow">
                         <span class="name">{{ $item->name }}</span>
+                        @if ($item->is_daily)
+                            <span class="meta" data-daily-slot>日替わりの枠</span>
+                        @endif
                         <span class="meta"><span class="num">{{ number_format($item->unit_price) }}</span>円</span>
                         <x-toggle-form :action="route('kitchen.menu.rest', ['menuItem' => $item->id])" name="serve" :label="$item->name . 'を出す'" :checked="!$item->is_resting" :notice="'menu-item-' . $item->id" />
                     </div>

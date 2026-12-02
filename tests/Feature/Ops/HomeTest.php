@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\KitchenAccount;
 use App\Models\Operator;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 
@@ -61,4 +62,23 @@ it('オーナーのログインでは入れない', function (): void {
     $this->actingAs(KitchenAccount::factory()->create(), 'kitchen')
         ->get('/ops')
         ->assertRedirect('/ops/login');
+});
+
+it('いちばん下に、ログアウトの form を出す', function (): void {
+    $html = (string) $this->actingAs(Operator::factory()->create(), 'operator')->get('/ops')->assertOk()->getContent();
+    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+    $form = $dom->querySelector('form[action="'.route('ops.logout').'"]');
+
+    expect($form)->not->toBeNull()
+        ->and(trim((string) $form?->querySelector('button[type="submit"]')?->textContent))->toContain('ログアウト')
+        // 行き先の一覧の後
+        ->and($form?->previousElementSibling?->getAttribute('aria-label'))->toBe('行き先');
+});
+
+it('ログアウトの form は POST で送り、CSRF の印を付ける', function (): void {
+    $html = (string) $this->actingAs(Operator::factory()->create(), 'operator')->get('/ops')->assertOk()->getContent();
+    $form = HTMLDocument::createFromString($html, LIBXML_NOERROR)->querySelector('form[action="'.route('ops.logout').'"]');
+
+    expect(strtoupper((string) $form?->getAttribute('method')))->toBe('POST')
+        ->and($form?->querySelector('input[type="hidden"][name="_token"]')?->getAttribute('value'))->toBe(session()->token());
 });

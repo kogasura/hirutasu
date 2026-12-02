@@ -37,14 +37,21 @@ final class DailyMenuController extends Controller
     public function update(DailyMenuRequest $request, KitchenContext $context, DailyMenuBoard $board): RedirectResponse
     {
         $month = $request->month();
-        $changed = $board->saveMonth($context->account(), $month, $request->names());
+        ['changed' => $changed, 'skipped' => $skipped] = $board->saveMonth($context->account(), $month, $request->names());
+
+        // 締切を過ぎた日の値（締切の前に開いた月表から送ったとき）は書かないので、黙らずに知らせる（D-51）
+        [$text, $tone] = match (true) {
+            $skipped > 0 => [($changed > 0 ? '保存しました。' : '').'締切を過ぎた日は保存しませんでした', 'alert'],
+            $changed > 0 => ['保存しました', 'ok'],
+            default => ['変えた所はありません', 'quiet'],
+        };
 
         return redirect()->route('kitchen.daily', ['month' => $month])->with('notice', [
             // 月表の <x-action-form> の notice と同じ名前
             'for' => 'daily',
-            'text' => $changed > 0 ? '保存しました' : '変えた所はありません',
+            'text' => $text,
             'undo' => null,
-            'tone' => $changed > 0 ? 'ok' : 'quiet',
+            'tone' => $tone,
         ]);
     }
 }
