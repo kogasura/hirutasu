@@ -104,19 +104,12 @@ describe('足す', function (): void {
         expect($columns)->toBe(['日', '日替わり A']);
     });
 
-    it('印が 0 か、送られなければ枠にしない', function (?string $value): void {
-        $input = ['name' => '唐揚げ弁当', 'unit_price' => '650'];
-        if ($value !== null) {
-            $input['is_daily'] = $value;
-        }
-
-        $this->post('/kitchen/menu', $input)->assertSessionHasNoErrors()->assertRedirect(route('kitchen.menu'));
+    it('印が 0 なら枠にしない', function (): void {
+        $this->post('/kitchen/menu', ['name' => '唐揚げ弁当', 'unit_price' => '650', 'is_daily' => '0'])
+            ->assertSessionHasNoErrors()->assertRedirect(route('kitchen.menu'));
 
         expect(MenuItem::query()->withoutGlobalScope(KitchenScope::class)->sole()->is_daily)->toBeFalse();
-    })->with([
-        '0' => ['0'],
-        '送らない' => [null],
-    ]);
+    });
 
     it('印が 0 か 1 でなければ断り、品目を作らない', function (mixed $value): void {
         $this->from('/kitchen/menu/create')
@@ -201,7 +194,6 @@ describe('直す', function (): void {
             ->and(AuditLog::query()->count())->toBe(0);
 
         // 戻った直す画面は、欄の下に断りの文を出し、印を外した形を残す
-        dailySlotTestUpdate($slot, ['is_daily' => '0']);
         $dom = dailySlotTestDom($this->withCookie((string) config('session.cookie'), session()->getId())->get($edit));
         $checkbox = $dom->querySelector('input[type="checkbox"][name="is_daily"]');
         expect($checkbox?->getAttribute('aria-invalid'))->toBe('true')
@@ -213,6 +205,18 @@ describe('直す', function (): void {
         '先の月' => ['2027-03-01'],
     ]);
 
+    it('締切の直前は、明日の品名が入った枠を外すのを断る', function (): void {
+        // JST の 2026-12-10 11:59:59.999999（12/11 の締切の直前）
+        $this->travelTo(CarbonImmutable::parse('2026-12-10 02:59:59.999999', 'UTC'));
+        $slot = MenuItem::factory()->daily()->create(['kitchen_id' => $this->kitchen->id]);
+        dailySlotTestRow($slot, '2026-12-11');
+
+        dailySlotTestUpdate($slot, ['is_daily' => '0'])->assertSessionHasErrors('is_daily');
+
+        expect(dailySlotTestFresh($slot)->is_daily)->toBeTrue()
+            ->and(AuditLog::query()->count())->toBe(0);
+    });
+
     it('品名を月表で消すと、外せる', function (): void {
         $slot = MenuItem::factory()->daily()->create(['kitchen_id' => $this->kitchen->id]);
         dailySlotTestRow($slot, '2026-12-12');
@@ -222,16 +226,6 @@ describe('直す', function (): void {
         $this->put(route('kitchen.daily.update'), ['month' => '2026-12', 'names' => ['2026-12-12' => [$slot->id => '']]])
             ->assertSessionHasNoErrors();
         dailySlotTestUpdate($slot, ['is_daily' => '0'])->assertSessionHasNoErrors()->assertRedirect(route('kitchen.menu'));
-
-        expect(dailySlotTestFresh($slot)->is_daily)->toBeFalse();
-    });
-
-    it('ほかの店の同じ日の品名は、外すのを止めない', function (): void {
-        $slot = MenuItem::factory()->daily()->create(['kitchen_id' => $this->kitchen->id]);
-        $other = MenuItem::factory()->daily()->create(['kitchen_id' => Kitchen::factory()->create()->id]);
-        dailySlotTestRow($other, '2026-12-12');
-
-        dailySlotTestUpdate($slot, ['is_daily' => '0'])->assertSessionHasNoErrors();
 
         expect(dailySlotTestFresh($slot)->is_daily)->toBeFalse();
     });

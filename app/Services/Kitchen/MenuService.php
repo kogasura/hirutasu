@@ -6,6 +6,7 @@ namespace App\Services\Kitchen;
 
 use App\Domain\Audit\ActorType;
 use App\Domain\Menu\TaxCategory;
+use App\Domain\ServiceDay\CutoffPolicy;
 use App\Domain\Time\JstDate;
 use App\Models\DailyMenu;
 use App\Models\KitchenAccount;
@@ -127,7 +128,7 @@ final class MenuService
     }
 
     /**
-     * 枠に、まだ変えられる日（締切の前）の品名があるか。締切の決まりは DailyMenuBoard の 1 か所で見る。
+     * 枠に、まだ変えられる日（締切の前）の品名があるか。締切の決まりは CutoffPolicy の 1 か所で見る。
      */
     private static function hasUpcomingDailyNames(MenuItem $item): bool
     {
@@ -138,7 +139,7 @@ final class MenuService
             // 今日より前は締切を過ぎているので引かない
             ->where('service_date', '>=', JstDate::dateOf($now))
             ->pluck('service_date')
-            ->contains(fn (CarbonImmutable $date): bool => ! DailyMenuBoard::isLocked($date->format('Y-m-d'), $now));
+            ->contains(fn (CarbonImmutable $date): bool => ! CutoffPolicy::hasPassed($date->format('Y-m-d'), $now));
     }
 
     /**

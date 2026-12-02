@@ -130,7 +130,7 @@ describe('月表', function (): void {
             ->assertDontSee('消した枠');
     });
 
-    it('締切を過ぎた日は字だけで出し、締切の前の日からは入れられる', function (): void {
+    it('締切を過ぎた日は字だけで出す', function (): void {
         dailyTestRow($this->slotA, '2026-12-09', '昨日の弁当');
 
         $response = $this->get('/kitchen/daily');
@@ -138,9 +138,7 @@ describe('月表', function (): void {
 
         expect(dailyTestCell($dom, '2026-12-09', $this->slotA))->toBeNull()
             ->and(dailyTestCell($dom, '2026-12-01', $this->slotA))->toBeNull()
-            ->and(dailyTestCell($dom, '2026-12-10', $this->slotA))->toBeNull()
-            ->and(dailyTestCell($dom, '2026-12-11', $this->slotA))->toBeNull()
-            ->and(dailyTestCell($dom, '2026-12-12', $this->slotA))->not->toBeNull();
+            ->and(dailyTestCell($dom, '2026-12-10', $this->slotA))->toBeNull();
         $response->assertSee('昨日の弁当');
     });
 

@@ -12,7 +12,6 @@ use App\Models\KitchenAccount;
 use App\Models\MenuItem;
 use App\Services\Audit\AuditLogger;
 use Carbon\CarbonImmutable;
-use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -96,7 +95,7 @@ final class DailyMenuBoard
                 'date' => $date,
                 'day' => $at->day,
                 'weekday' => $at->isoFormat('dd'),
-                'locked' => self::isLocked($date, $now),
+                'locked' => CutoffPolicy::hasPassed($date, $now),
                 'today' => $date === $today,
             ];
         }
@@ -163,7 +162,7 @@ final class DailyMenuBoard
             $changed = 0;
 
             foreach ($names as $date => $cells) {
-                if (self::isLocked($date, $now)) {
+                if (CutoffPolicy::hasPassed($date, $now)) {
                     continue;
                 }
 
@@ -187,15 +186,6 @@ final class DailyMenuBoard
 
             return $changed;
         });
-    }
-
-    /**
-     * その日（'Y-m-d'）の品名がもう変えられないか。締切（CutoffPolicy）ちょうどは変えられない側（D-51）。
-     * 枠を外すときの断り（MenuService）も、この 1 か所で見る。
-     */
-    public static function isLocked(string $date, DateTimeInterface $now): bool
-    {
-        return $now >= CutoffPolicy::cutoffAt($date);
     }
 
     /**

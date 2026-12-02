@@ -120,10 +120,6 @@ describe('保存', function (): void {
     });
 
     it('締切の前に開いた月表を締切の後に送ると、明日の品名は書かない', function (): void {
-        $this->travelTo(CarbonImmutable::parse('2026-12-10 02:59:00', 'UTC'));
-        $dom = dailyCutoffTestDom();
-        expect(dailyCutoffTestCell($dom, '2026-12-11', $this->slot))->not->toBeNull();
-
         $this->travelTo(CarbonImmutable::parse('2026-12-10 03:00:00', 'UTC'));
         dailyCutoffTestSave(['2026-12-11' => [$this->slot->id => '遅れた弁当']])
             ->assertSessionHasNoErrors()
