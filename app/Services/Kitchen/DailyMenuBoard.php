@@ -22,7 +22,7 @@ use InvalidArgumentException;
  * 日替わりの月表（設計書 §6-2 K-6・D-41）。行は日・列は日替わりの枠・中は品名。
  * 店の文脈の中で呼ぶ。枠と品名は文脈の店の物だけを引く（BelongsToKitchen の scope）。
  * 枠は日替わりの印の付いた品目（is_daily）だけ。消した品目は枠にしない。
- * 月は今月（JST）から 12 か月先まで。締切（前日 12:00 JST・CutoffPolicy）を過ぎた日は変えない（送られても見ない・D-51）。
+ * 月は今月（JST）から 12 か月先まで。締切（前日 12:00 JST・CutoffPolicy）を過ぎた日は変えない（送られても書かない・D-51）。
  * 締切ちょうどは過ぎた側。今日より前の日も締切を過ぎているので、同じ決まりで変えない。
  */
 final class DailyMenuBoard
@@ -114,16 +114,16 @@ final class DailyMenuBoard
 
     /**
      * その月の品名をまとめて保存する。1 つのトランザクションで、変わった所だけを書く。
-     * 空の品名は「その日は無し」で、行を消す。締切を過ぎた日は見ない（断らずに飛ばす）。
+     * 空の品名は「その日は無し」で、行を消す。締切を過ぎた日は書かない（断らずに飛ばし、今と違う値の件数を返す）。
      * 何か変えたら監査を 1 行書く（metadata は月と変えた件数だけ。品名は書かない）。
      *
      * @param  array<string, array<int, string>>  $names  日（'Y-m-d'）→ 枠の id → 品名
-     * @return int 変えた件数
+     * @return array{changed: int, skipped: int} 変えた件数と、締切を過ぎた日で今と違うので書かなかった件数
      *
      * @throws ValidationException 開けない月のとき（送った後に月が替わったときも）と、
      *                             日替わりの枠でない品目（ほかの店の品目・消した品目を含む）を指したとき
      */
-    public function saveMonth(KitchenAccount $actor, string $month, array $names): int
+    public function saveMonth(KitchenAccount $actor, string $month, array $names): array
     {
         if (! self::isOpenMonth($month)) {
             throw ValidationException::withMessages(['month' => '月を選び直してください']);
@@ -133,7 +133,7 @@ final class DailyMenuBoard
         // 締切と比べる時刻は PHP で 1 回だけ決める
         $now = CarbonImmutable::now();
 
-        return DB::transaction(function () use ($actor, $month, $names, $dates, $now): int {
+        return DB::transaction(function () use ($actor, $month, $names, $dates, $now): array {
             // 枠の行の鍵を取る。同じ店の保存を 1 つずつにし、保存の間に枠を消させない
             $slotIds = [];
             foreach (self::slots()->lockForUpdate()->get() as $slot) {
@@ -160,9 +160,17 @@ final class DailyMenuBoard
             }
 
             $changed = 0;
+            $skipped = 0;
 
             foreach ($names as $date => $cells) {
                 if (CutoffPolicy::hasPassed($date, $now)) {
+                    // 書かない。黙って捨てないように、今と違う値だけを数えて知らせに使う
+                    foreach ($cells as $slotId => $name) {
+                        if (($existing[$date.'|'.$slotId]->name ?? '') !== $name) {
+                            $skipped++;
+                        }
+                    }
+
                     continue;
                 }
 
@@ -184,7 +192,7 @@ final class DailyMenuBoard
                 );
             }
 
-            return $changed;
+            return ['changed' => $changed, 'skipped' => $skipped];
         });
     }
 

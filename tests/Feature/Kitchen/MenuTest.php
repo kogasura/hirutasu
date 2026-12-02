@@ -59,6 +59,7 @@ function menuTestInput(array $overrides = []): array
         'unit_price' => '650',
         'tax_category' => 'REDUCED',
         'sort_order' => '1',
+        'is_daily' => '0',
     ];
 }
 

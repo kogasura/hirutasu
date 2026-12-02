@@ -111,6 +111,13 @@ describe('足す', function (): void {
         expect(MenuItem::query()->withoutGlobalScope(KitchenScope::class)->sole()->is_daily)->toBeFalse();
     });
 
+    it('印を送らなければ枠にしない', function (): void {
+        $this->post('/kitchen/menu', ['name' => '唐揚げ弁当', 'unit_price' => '650'])
+            ->assertSessionHasNoErrors()->assertRedirect(route('kitchen.menu'));
+
+        expect(MenuItem::query()->withoutGlobalScope(KitchenScope::class)->sole()->is_daily)->toBeFalse();
+    });
+
     it('印が 0 か 1 でなければ断り、品目を作らない', function (mixed $value): void {
         $this->from('/kitchen/menu/create')
             ->post('/kitchen/menu', ['name' => '唐揚げ弁当', 'unit_price' => '650', 'is_daily' => $value])
@@ -161,6 +168,27 @@ describe('直す', function (): void {
 
         expect(dailySlotTestFresh($item)->is_daily)->toBeTrue()
             ->and(AuditLog::query()->sole()->metadata)->toBe(['detail' => ['changed' => ['is_daily']]]);
+    });
+
+    it('印を送らなければ断り、枠を黙って外さない（印の欄の無い古い画面から送ったとき）', function (): void {
+        // 先の日の品名が無い枠（外すのを断る決まりに当たらない）
+        $slot = MenuItem::factory()->daily()->create(['kitchen_id' => $this->kitchen->id, 'unit_price' => 700]);
+        $edit = route('kitchen.menu.edit', ['menuItem' => $slot->id]);
+
+        $this->from($edit)
+            ->put(route('kitchen.menu.update', ['menuItem' => $slot->id]), [
+                'name' => $slot->name,
+                'unit_price' => '750',
+                'tax_category' => $slot->tax_category->value,
+                'sort_order' => (string) $slot->sort_order,
+            ])
+            ->assertRedirect($edit)
+            ->assertSessionHasErrors(['is_daily' => '日替わりの枠にするかを選び直してください']);
+
+        $fresh = dailySlotTestFresh($slot);
+        expect($fresh->is_daily)->toBeTrue()
+            ->and($fresh->unit_price)->toBe(700)
+            ->and(AuditLog::query()->count())->toBe(0);
     });
 
     it('先の日の品名が無い枠は外せる（締切を過ぎた日の品名は見ない）', function (): void {

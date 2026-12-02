@@ -20,6 +20,7 @@ uses(RefreshDatabase::class);
 | 日替わりの締切（設計書 §6-2 K-6・D-51・ユーザーの決定 2026-12-02）を、オーナーの組の HTTP で確かめる。
 | 締切（前日 12:00 JST・CutoffPolicy）を過ぎた日の品名は変えられない。締切ちょうどは過ぎた側。
 | 月表は過ぎた日を字だけで出す。保存は過ぎた日の値を送られても書かない（断らずに飛ばし、ほかの日は書く）。
+| 過ぎた日に今と違う値が送られていれば、黙らずに「締切を過ぎた日は保存しませんでした」と知らせる。
 | 12/11 の締切は 12/10 12:00（JST）= 12/10 03:00（UTC）。
 */
 
@@ -111,7 +112,8 @@ describe('保存', function (): void {
             '2026-12-12' => [$this->slot->id => 'あさっての弁当'],
         ])->assertRedirect(route('kitchen.daily', ['month' => '2026-12']))
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('notice.text', '保存しました');
+            ->assertSessionHas('notice.text', '保存しました。締切を過ぎた日は保存しませんでした')
+            ->assertSessionHas('notice.tone', 'alert');
 
         expect(dailyCutoffTestName($this->slot, '2026-12-11'))->toBe('明日の弁当')
             ->and(dailyCutoffTestName($other, '2026-12-11'))->toBe('明日の焼き鮭')
@@ -119,13 +121,33 @@ describe('保存', function (): void {
             ->and(AuditLog::query()->sole()->metadata)->toBe(['detail' => ['month' => '2026-12', 'changed' => 1]]);
     });
 
-    it('締切の前に開いた月表を締切の後に送ると、明日の品名は書かない', function (): void {
+    it('締切の前に開いた月表を締切の後に送ると、明日の品名は書かず、書かなかったと知らせる', function (): void {
         $this->travelTo(CarbonImmutable::parse('2026-12-10 03:00:00', 'UTC'));
         dailyCutoffTestSave(['2026-12-11' => [$this->slot->id => '遅れた弁当']])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('notice.text', '変えた所はありません');
+            ->assertSessionHas('notice.text', '締切を過ぎた日は保存しませんでした')
+            ->assertSessionHas('notice.tone', 'alert');
 
         expect(dailyCutoffTestName($this->slot, '2026-12-11'))->toBeNull()
             ->and(AuditLog::query()->count())->toBe(0);
+
+        // 戻った月表に知らせを出す
+        $this->get(route('kitchen.daily', ['month' => '2026-12']))->assertSee('締切を過ぎた日は保存しませんでした');
+    });
+
+    it('締切を過ぎた日に今と同じ値が送られても、書かなかったとは知らせない', function (): void {
+        $this->travelTo(CarbonImmutable::parse('2026-12-10 03:00:00', 'UTC'));
+        DailyMenu::factory()->forItem($this->slot)->create(['service_date' => '2026-12-11', 'name' => '明日の弁当']);
+        $other = MenuItem::factory()->daily()->create(['kitchen_id' => $this->kitchen->id, 'name' => '日替わり B']);
+
+        dailyCutoffTestSave([
+            // 品名の無い枠に空を送るのも、今と同じ
+            '2026-12-11' => [$this->slot->id => '明日の弁当', $other->id => ''],
+            '2026-12-12' => [$this->slot->id => 'あさっての弁当'],
+        ])->assertSessionHasNoErrors()
+            ->assertSessionHas('notice.text', '保存しました')
+            ->assertSessionHas('notice.tone', 'ok');
+
+        expect(dailyCutoffTestName($this->slot, '2026-12-12'))->toBe('あさっての弁当');
     });
 });

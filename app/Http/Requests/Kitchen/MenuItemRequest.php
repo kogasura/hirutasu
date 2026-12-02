@@ -13,7 +13,8 @@ use Illuminate\Validation\Rule;
  * 品目の追加と直しの入力（設計書 §6-2 K-5）。
  * 品名は前後の空白を落として 1〜50 字・1 行。値段は円の整数（税込）で 0〜100,000。
  * 税の区分は、足すときだけ送られなければ飲食料品（REDUCED）。直すときは必須（黙って税率を変えない）。並び順は空なら 0。
- * 日替わりの枠の印（is_daily）は 1 か 0。送られなければ枠にしない（form は hidden の 0 と checkbox の 1 で必ず送る・K-6）。
+ * 日替わりの枠の印（is_daily）は 1 か 0。足すときだけ送られなければ枠にしない。直すときは必須（黙って枠を外さない）。
+ * form は hidden の 0 と checkbox の 1 で必ず送る（K-6）。
  * 店の id は受けない（店は文脈で決まる・§11-1）。
  */
 final class MenuItemRequest extends FormRequest
@@ -41,7 +42,7 @@ final class MenuItemRequest extends FormRequest
             'unit_price' => ['required', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,100000'],
             'tax_category' => ['required', Rule::enum(TaxCategory::class)],
             'sort_order' => ['nullable', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,9999'],
-            'is_daily' => ['nullable', 'in:0,1'],
+            'is_daily' => ['required', 'in:0,1'],
         ];
     }
 
@@ -83,7 +84,8 @@ final class MenuItemRequest extends FormRequest
 
     /**
      * 品名の前後の空白を落とす。値段と並び順は全角の数字と桁の区切り（, ，）を直してから見る。
-     * 税の区分の既定は足すときだけ入れる（直すときに入れると、標準税率の品目が黙って軽減税率になる）。
+     * 税の区分と日替わりの枠の印の既定は足すときだけ入れる（直すときに入れると、標準税率の品目が黙って軽減税率になり、
+     * 枠が黙って外れる）。
      */
     protected function prepareForValidation(): void
     {
@@ -103,6 +105,10 @@ final class MenuItemRequest extends FormRequest
 
         if ($this->route('menuItem') === null && ! $this->has('tax_category')) {
             $merge['tax_category'] = TaxCategory::Reduced->value;
+        }
+
+        if ($this->route('menuItem') === null && $this->input('is_daily') === null) {
+            $merge['is_daily'] = '0';
         }
 
         $this->merge($merge);
