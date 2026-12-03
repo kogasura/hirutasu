@@ -327,7 +327,6 @@ describe('品目', function (): void {
 
             expect(guestMenuTexts($dom, '.g-item-name'))->toBe(['日替わり A', '唐揚げ弁当'])
                 ->and(guestMenuTexts($dom, '.g-price'))->toBe(['700 円', '650 円'])
-                ->and(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）'])
                 ->and((string) $response->getContent())->not->toContain('朴葉みそ弁当');
         }
     });

@@ -145,7 +145,8 @@ describe('足す', function (): void {
     });
 
     it('品目を文脈の店に作り、監査を 1 行書いて一覧へ戻す', function (): void {
-        $this->post('/kitchen/menu', menuTestInput(['name' => '  唐揚げ弁当　', 'tax_category' => 'STANDARD']))
+        // 日替わりの枠の印（is_daily）を送られても受けず、枠にしない（監査にも書かない・D-53）
+        $this->post('/kitchen/menu', menuTestInput(['name' => '  唐揚げ弁当　', 'tax_category' => 'STANDARD', 'is_daily' => '1']))
             ->assertRedirect(route('kitchen.menu'));
 
         $item = menuTestItems()->sole();

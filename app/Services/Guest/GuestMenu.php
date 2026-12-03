@@ -52,9 +52,10 @@ final class GuestMenu
         $accepting = AcceptingDays::of($kitchen, $now)['accepting'];
 
         $items = $accepting === [] ? [] : $this->items($kitchen, $site);
-        $withItems = $items === [] ? [] : $accepting;
+        // 品目はどの日も同じなので、品目が無ければ日の選択肢を出さない
+        $listedDays = $items === [] ? [] : $accepting;
 
-        $selected = array_find($accepting, fn (AcceptingServiceDay $day): bool => $day->serviceDate === $requestedDate) ?? $withItems[0] ?? null;
+        $selected = array_find($accepting, fn (AcceptingServiceDay $day): bool => $day->serviceDate === $requestedDate) ?? $listedDays[0] ?? null;
 
         if ($selected === null) {
             return ['days' => [], 'day' => null, 'items' => []];
@@ -64,7 +65,7 @@ final class GuestMenu
             'date' => $day->serviceDate,
             'label' => self::dateLabel($day->serviceDate),
             'current' => $day === $selected,
-        ], $withItems);
+        ], $listedDays);
 
         return [
             'days' => $days,
