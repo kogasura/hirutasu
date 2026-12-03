@@ -19,7 +19,7 @@ final readonly class AcceptingServiceDay
      */
     public function __construct(
         public string $serviceDate,
-        public DateTimeImmutable $cutoffAt, // @phpstan-ignore shipmonk.deadProperty.neverRead (締切の値。ServiceCalendarTest が確かめる。画面は orderingEndsAt と cancelableUntil を読む)
+        public DateTimeImmutable $cutoffAt,
         public DateTimeImmutable $orderingEndsAt,
         public DateTimeImmutable $cancelableUntil,
     ) {}

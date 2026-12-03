@@ -70,14 +70,9 @@ final class ServiceCalendar
             // UTC にも JST にも夏時間は無いので、今日の 0:00（JST）に n 日足すと n 日後の 0:00 になる。
             $date = JstDate::dateOf($todayStart->add(new DateInterval("P{$offset}D")));
 
-            if (isset($closed[$date])) {
-                continue;
-            }
-
             $row = $created[$date] ?? null;
 
-            // PAID か PENDING の注文がある日だけ曜日を見ない。行が無い日と、注文が残っていない日は営業する曜日で決める
-            if ($row?->hasPaidOrPendingOrders !== true && ! $weekdays->has(JstDate::isoWeekdayOf($date))) {
+            if (! self::serves($date, $weekdays, isset($closed[$date]), $row)) {
                 continue;
             }
 
@@ -102,5 +97,38 @@ final class ServiceCalendar
         }
 
         return $accepting;
+    }
+
+    /**
+     * その日（JST の 'Y-m-d'）がその店のお弁当の日か。受付中か（締切・行の status）は見ない（弁当屋の「今日」の画面・D-52）。
+     *
+     * @param  string  $date  JST の日付（'Y-m-d'）
+     * @param  int  $businessWeekdayBits  kitchens.business_weekdays（0〜127）
+     * @param  bool  $closed  その日が休業日か
+     * @param  CreatedServiceDay|null  $createdDay  その日の作り済みのお弁当の日（無ければ null）
+     *
+     * @throws InvalidArgumentException 日付の形が 'Y-m-d' でないとき・営業する曜日のビットが 0〜127 の外のとき・作り済みの日が別の日のとき
+     */
+    public static function isServiceDate(string $date, int $businessWeekdayBits, bool $closed, ?CreatedServiceDay $createdDay): bool
+    {
+        JstDate::startOfDay($date);
+
+        if ($createdDay !== null && $createdDay->serviceDate !== $date) {
+            throw new InvalidArgumentException('作り済みの日が、見る日と違います。');
+        }
+
+        return self::serves($date, BusinessWeekdays::fromBits($businessWeekdayBits), $closed, $createdDay);
+    }
+
+    /**
+     * 休業日なら違う。PAID か PENDING の注文がある日だけ営業する曜日を見ない。行が無い日と、注文が残っていない日は営業する曜日で決める。
+     */
+    private static function serves(string $date, BusinessWeekdays $weekdays, bool $closed, ?CreatedServiceDay $row): bool
+    {
+        if ($closed) {
+            return false;
+        }
+
+        return $row?->hasPaidOrPendingOrders === true || $weekdays->has(JstDate::isoWeekdayOf($date));
     }
 }

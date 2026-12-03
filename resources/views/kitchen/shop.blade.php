@@ -4,7 +4,7 @@
     切り替えの送り先は今の形の逆の口（出していれば /kitchen/shop/unpublish）。始める前の店には /kitchen/start への口を置く。
     切り替えの無い店（始める前・止められている）にも、古いタブから送ったときの知らせ（for が shop-publish）を出す。
     お店の情報と営業する曜日は 1 つの form で保存する（PRG）。
-    お店の情報の form のすぐ下（営業する曜日と保存の後）に、休業日の画面（/kitchen/closures）への口を置く。
+    休業日の画面（/kitchen/closures）への口は、営業する曜日の箱の中（曜日の一覧のすぐ下）に置く（D-52）。
     運営の連絡先は config の運営のメールがあるときだけ出す。いちばん下にログアウト（POST・CSRF）を置く。
 --}}
 @extends('layouts.kitchen')
@@ -97,10 +97,9 @@
             @if ($weekdaysError !== '')
                 <p class="error" id="f-business_weekdays-err">＊{{ $weekdaysError }}</p>
             @endif
+            <x-button variant="text" :href="route('kitchen.closures')">休業日</x-button>
         </div>
     </x-action-form>
-    {{-- form の外に置く（form の中だと、欄を直したまま押したときに保存されずに移る） --}}
-    <x-button variant="text" :href="route('kitchen.closures')">休業日</x-button>
 
     @if ($operatorEmail !== null)
         <section aria-labelledby="shop-help">

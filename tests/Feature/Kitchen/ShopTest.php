@@ -171,8 +171,8 @@ it('下のナビに「お店」が出て、この画面で今いる所の印が�
         ->and($link?->getAttribute('aria-current'))->toBe($current ? 'page' : null);
 })->with([
     'お店の画面' => ['/kitchen/shop', true],
-    // ほかの画面（ホーム）でも出る。今いる所の印は付かない
-    'ホーム' => ['/kitchen', false],
+    // ほかの画面（今日）でも出る。今いる所の印は付かない
+    '今日' => ['/kitchen', false],
 ]);
 
 it('保存すると、店の行に書いてお店の画面へ戻し、知らせを出す', function (): void {
