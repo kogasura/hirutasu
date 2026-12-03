@@ -214,8 +214,8 @@ describe('その日がお弁当の日か（isServiceDate・弁当屋の「今日
         expect(ServiceCalendar::isServiceDate('2026-12-03', 31, false, $row))->toBeTrue();
     })->with([
         '行が無い' => [null],
-        '締切を過ぎて CLOSED の行' => [new CreatedServiceDay('2026-12-03', new DateTimeImmutable('2026-12-02 03:00:00', new DateTimeZone('UTC')), 'CLOSED', false)],
-        'DISPATCHED の行' => [new CreatedServiceDay('2026-12-03', new DateTimeImmutable('2026-12-02 03:00:00', new DateTimeZone('UTC')), 'DISPATCHED', true)],
+        '締切を過ぎて CLOSED の行' => [new CreatedServiceDay('2026-12-03', serviceCalendarUtc('2026-12-02 03:00:00'), 'CLOSED', false)],
+        'DISPATCHED の行' => [new CreatedServiceDay('2026-12-03', serviceCalendarUtc('2026-12-02 03:00:00'), 'DISPATCHED', true)],
     ]);
 
     it('営業しない曜日は、行が無いか注文が残っていなければお弁当の日でない', function (): void {
@@ -243,7 +243,12 @@ describe('その日がお弁当の日か（isServiceDate・弁当屋の「今日
         $created = [new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN', true)];
         $closed = ['2026-12-02'];
 
-        foreach (ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, $closed, $created) as $day) {
+        $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, $closed, $created);
+
+        // 日が無いと何も確かめずに通るので、先に数を見る
+        expect($days)->toHaveCount(5);
+
+        foreach ($days as $day) {
             $row = $day->serviceDate === '2026-12-05' ? $created[0] : null;
             expect(ServiceCalendar::isServiceDate($day->serviceDate, 31, in_array($day->serviceDate, $closed, true), $row))->toBeTrue();
         }
@@ -254,7 +259,7 @@ describe('その日がお弁当の日か（isServiceDate・弁当屋の「今日
     })->throws(InvalidArgumentException::class)->with([
         '時刻つきの日付' => ['2026-12-03 00:00:00', null],
         '無い日' => ['2026-02-30', null],
-        '作り済みの日が別の日' => ['2026-12-03', new CreatedServiceDay('2026-12-04', new DateTimeImmutable('2026-12-03 03:00:00', new DateTimeZone('UTC')), 'OPEN', true)],
+        '作り済みの日が別の日' => ['2026-12-03', new CreatedServiceDay('2026-12-04', serviceCalendarUtc('2026-12-03 03:00:00'), 'OPEN', true)],
     ]);
 
     it('営業する曜日のビットが 0〜127 の外なら断る', function (): void {

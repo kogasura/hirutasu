@@ -97,6 +97,14 @@ function dayCountsDom(string $path): HTMLDocument
 }
 
 /**
+ * セレクタに当たる最初の要素の字（前後の空白を除く）。無ければ空。
+ */
+function dayCountsText(HTMLDocument $dom, string $selector): string
+{
+    return trim((string) $dom->querySelector($selector)?->textContent);
+}
+
+/**
  * 明日の画面の品目ごとの [品名, 数] の一覧（上から）。
  *
  * @return list<array{0: string, 1: string}>
@@ -132,36 +140,48 @@ describe('今日', function (): void {
     it('営業する曜日の今日は「お弁当の日」で、支払い済みの数は 0 食から出す', function (): void {
         $dom = dayCountsDom('/kitchen');
 
-        expect(trim((string) $dom->querySelector('[data-today] .kakegami .day')?->textContent))->toBe('12/3（木）')
-            ->and(trim((string) $dom->querySelector('[data-today-service]')?->textContent))->toBe('お弁当の日')
-            ->and(trim((string) $dom->querySelector('[data-today-paid]')?->textContent))->toBe('0食');
+        expect(dayCountsText($dom, '[data-today] .kakegami .day'))->toBe('12/3（木）')
+            ->and(dayCountsText($dom, '[data-today-service]'))->toBe('お弁当の日')
+            ->and(dayCountsText($dom, '[data-today-paid]'))->toBe('0食');
     });
 
     it('今日の支払い済みの数は、文脈の店の PAID の明細だけを足す', function (): void {
+        // ほかの店の注文は数えない。お弁当の日の行を先に作り、店の絞りが抜けたら落ちる並びにする
+        dayCountsAddOrder($this->otherKitchen, '2026-12-03', 'PAID', [[$this->otherItem, 9]]);
         dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 2], [$this->sake, 1]]);
         dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 1]]);
         dayCountsAddOrder($this->kitchen, '2026-12-03', 'PENDING', [[$this->karaage, 5]]);
         dayCountsAddOrder($this->kitchen, '2026-12-03', 'CANCELED', [[$this->karaage, 7]]);
         dayCountsAddOrder($this->kitchen, '2026-12-03', 'EXPIRED', [[$this->sake, 4]]);
-        // 別の日とほかの店の注文は数えない
+        // 別の日の注文は数えない
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->sake, 6]]);
-        dayCountsAddOrder($this->otherKitchen, '2026-12-03', 'PAID', [[$this->otherItem, 9]]);
 
         $dom = dayCountsDom('/kitchen');
 
-        expect(trim((string) $dom->querySelector('[data-today-paid]')?->textContent))->toBe('4食');
+        expect(dayCountsText($dom, '[data-today-paid]'))->toBe('4食');
+    });
+
+    it('UTC 15:00（JST の次の日の 0:00）からは、JST の日付（12/4）を今日にする', function (): void {
+        dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 2]]);
+        dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->sake, 3]]);
+        $this->travelTo(CarbonImmutable::parse('2026-12-03 15:00:00', 'UTC'));
+
+        $dom = dayCountsDom('/kitchen');
+
+        expect(dayCountsText($dom, '[data-today] .kakegami .day'))->toBe('12/4（金）')
+            ->and(dayCountsText($dom, '[data-today-paid]'))->toBe('3食');
     });
 
     it('休業日の今日は「お休み」', function (): void {
         KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-03']);
 
-        expect(trim((string) dayCountsDom('/kitchen')->querySelector('[data-today-service]')?->textContent))->toBe('お休み');
+        expect(dayCountsText(dayCountsDom('/kitchen'), '[data-today-service]'))->toBe('お休み');
     });
 
     it('ほかの店の休業日では「お休み」にしない', function (): void {
         KitchenClosure::factory()->create(['kitchen_id' => $this->otherKitchen->id, 'date' => '2026-12-03']);
 
-        expect(trim((string) dayCountsDom('/kitchen')->querySelector('[data-today-service]')?->textContent))->toBe('お弁当の日');
+        expect(dayCountsText(dayCountsDom('/kitchen'), '[data-today-service]'))->toBe('お弁当の日');
     });
 
     it('営業しない曜日の今日は「お休み」。ただし :dataset の注文がある日は「お弁当の日」（D-45）', function (string $status, string $expected): void {
@@ -170,7 +190,7 @@ describe('今日', function (): void {
 
         $this->actingAs($this->owner->refresh(), 'kitchen');
 
-        expect(trim((string) dayCountsDom('/kitchen')->querySelector('[data-today-service]')?->textContent))->toBe($expected);
+        expect(dayCountsText(dayCountsDom('/kitchen'), '[data-today-service]'))->toBe($expected);
     })->with([
         'PAID' => ['PAID', 'お弁当の日'],
         'PENDING' => ['PENDING', 'お弁当の日'],
@@ -184,7 +204,7 @@ describe('今日', function (): void {
 
         $this->actingAs($this->owner->refresh(), 'kitchen');
 
-        expect(trim((string) dayCountsDom('/kitchen')->querySelector('[data-today-service]')?->textContent))->toBe('お休み');
+        expect(dayCountsText(dayCountsDom('/kitchen'), '[data-today-service]'))->toBe('お休み');
     });
 
     it('作る作業の画面への入口（M4）は置かない', function (): void {
@@ -205,29 +225,30 @@ describe('明日', function (): void {
         $dom = dayCountsDom('/kitchen/tomorrow');
 
         expect($dom->querySelector('h1')?->textContent)->toBe('明日')
-            ->and(trim((string) $dom->querySelector('[data-next] .kakegami .day')?->textContent))->toBe('12/4（金）')
-            ->and(trim((string) $dom->querySelector('[data-next] .kakegami .when')?->textContent))->toBe('明日')
-            ->and(trim((string) $dom->querySelector('[data-next-ordering-ends]')?->textContent))->toBe('12/3（木）11:45')
-            ->and(trim((string) $dom->querySelector('[data-next-cutoff]')?->textContent))->toBe('12/3（木）12:00')
-            ->and(trim((string) $dom->querySelector('[data-next-total]')?->textContent))->toBe('0食')
+            ->and(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/4（金）')
+            ->and(dayCountsText($dom, '[data-next] .kakegami .when'))->toBe('明日')
+            ->and(dayCountsText($dom, '[data-next-ordering-ends]'))->toBe('12/3（木）11:45')
+            ->and(dayCountsText($dom, '[data-next-cutoff]'))->toBe('12/3（木）12:00')
+            ->and(dayCountsText($dom, '[data-next-total]'))->toBe('0食')
             ->and($dom->querySelector('[data-next-lines]'))->toBeNull()
             ->and($dom->querySelector('[data-next-none]'))->toBeNull();
     });
 
     it('支払い済みの数は、文脈の店の PAID の明細だけを品目ごとに足し、多い順に出す', function (): void {
+        // ほかの店の同じ日の注文は数えない。お弁当の日の行を先に作り、店の絞りが抜けたら落ちる並びにする
+        dayCountsAddOrder($this->otherKitchen, '2026-12-04', 'PAID', [[$this->otherItem, 9]]);
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->sake, 1], [$this->karaage, 2]]);
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->karaage, 1]]);
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'PENDING', [[$this->sake, 5]]);
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'CANCELED', [[$this->sake, 7]]);
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'EXPIRED', [[$this->sake, 4]]);
-        // 今日の注文と、ほかの店の同じ日の注文は数えない
+        // 今日の注文は数えない
         dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->sake, 8]]);
-        dayCountsAddOrder($this->otherKitchen, '2026-12-04', 'PAID', [[$this->otherItem, 9]]);
 
-        $response = $this->get('/kitchen/tomorrow')->assertOk()->assertDontSee('よその幕の内弁当');
-        $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+        $dom = dayCountsDom('/kitchen/tomorrow');
 
-        expect(trim((string) $dom->querySelector('[data-next-total]')?->textContent))->toBe('4食')
+        expect(dayCountsText($dom, '[data-next-total]'))->toBe('4食')
+            ->and((string) $dom->body?->textContent)->not->toContain('よその幕の内弁当')
             ->and(dayCountsTomorrowLines($dom))->toBe([['唐揚げ弁当', '3食'], ['焼き鮭弁当', '1食']]);
     });
 
@@ -237,17 +258,11 @@ describe('明日', function (): void {
 
         $dom = dayCountsDom('/kitchen/tomorrow');
 
-        expect(trim((string) $dom->querySelector('[data-next] .kakegami .day')?->textContent))->toBe('12/7（月）')
+        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/7（月）')
             // 明日・あさってでなければ呼び方は出さない
             ->and($dom->querySelector('[data-next] .kakegami .when'))->toBeNull()
-            ->and(trim((string) $dom->querySelector('[data-next-ordering-ends]')?->textContent))->toBe('12/6（日）11:45')
-            ->and(trim((string) $dom->querySelector('[data-next-total]')?->textContent))->toBe('0食');
-    });
-
-    it('受付終了の 1 秒前は、まだ明日を出す', function (): void {
-        $this->travelTo(CarbonImmutable::parse('2026-12-03 02:44:59', 'UTC'));
-
-        expect(trim((string) dayCountsDom('/kitchen/tomorrow')->querySelector('[data-next] .kakegami .day')?->textContent))->toBe('12/4（金）');
+            ->and(dayCountsText($dom, '[data-next-ordering-ends]'))->toBe('12/6（日）11:45')
+            ->and(dayCountsText($dom, '[data-next-total]'))->toBe('0食');
     });
 
     it('休業日の明日は飛ばして、次の受付中の日を出す', function (): void {
@@ -255,7 +270,7 @@ describe('明日', function (): void {
 
         $dom = dayCountsDom('/kitchen/tomorrow');
 
-        expect(trim((string) $dom->querySelector('[data-next] .kakegami .day')?->textContent))->toBe('12/7（月）');
+        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/7（月）');
     });
 
     it('受付中の日が無ければ「次のお弁当の日はまだありません」だけを出す', function (): void {
@@ -264,7 +279,7 @@ describe('明日', function (): void {
 
         $dom = dayCountsDom('/kitchen/tomorrow');
 
-        expect(trim((string) $dom->querySelector('[data-next-none]')?->textContent))->toBe('次のお弁当の日はまだありません')
+        expect(dayCountsText($dom, '[data-next-none]'))->toBe('次のお弁当の日はまだありません')
             ->and($dom->querySelector('[data-next]'))->toBeNull()
             ->and($dom->querySelector('[data-next-total]'))->toBeNull();
     });

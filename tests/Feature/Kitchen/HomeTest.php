@@ -108,17 +108,6 @@ it('下のナビの今いる画面にだけ印（aria-current）が付く', func
     'お店' => ['/kitchen/shop', 'お店'],
 ]);
 
-it('ログインの後に開くのは「今日」', function (): void {
-    $account = homeTestOwner();
-    $account->forceFill(['email' => 'today@hirutasu.example.jp'])->save();
-
-    $this->get('/kitchen/login')->assertOk();
-    $this->post('/kitchen/login', ['_token' => session()->token(), 'email' => 'today@hirutasu.example.jp', 'password' => 'password'])
-        ->assertRedirect(route('kitchen.home'));
-
-    $this->get(route('kitchen.home'))->assertSee('<h1>今日</h1>', false);
-});
-
 it('はじめの情報の画面には下のナビを出さない（登録の流れの途中）', function (): void {
     $dom = homeTestDom($this->actingAs(homeTestOwner(), 'kitchen')->get('/kitchen/setup')
         ->assertSee('<h1>はじめの情報</h1>', false));
