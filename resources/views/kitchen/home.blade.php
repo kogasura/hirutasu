@@ -1,7 +1,7 @@
 {{--
     弁当屋の「今日」（設計書 §13-2・K-15・D-52）。下のナビの 1 番目で、ログインの後に開く画面（route は kitchen.home・/kitchen）。
     今日（JST）がお弁当の日かと、今日の支払い済みの数を読むだけで出す（作る作業の画面への入口は M4）。
-    次のお弁当の日は「明日」（/kitchen/tomorrow）に出す。掲載中でない店には、今日のお弁当の日と数を出さず $unlisted の字だけを出す。月の個数は注文ができるまで「まだありません」の空の形。
+    次のお弁当の日は「明日」（/kitchen/tomorrow）に出す。掲載中でない店は、今日に払い済みの注文があれば日と数に $today['notice'] の字を添え、無ければ $unlisted の字だけを出す。月の個数は注文ができるまで「まだありません」の空の形。
     はじめの情報が済んでいなければ、/kitchen/setup への帯を出す。済んでいて、まだお店を始めていなければ（DRAFT）、/kitchen/start への帯を出す。
     知らせ（session の flash 'notice' の for が setup の物）は <x-action-form> の知らせと同じ形で出す。
 --}}
@@ -42,6 +42,11 @@
     @if ($unlisted !== null)
         <p class="lead" data-unlisted>{{ $unlisted }}</p>
     @else
+        @if ($today['notice'] !== null)
+            <div class="notice notice--quiet" data-paid-notice>
+                <span class="grow">{{ $today['notice'] }}</span>
+            </div>
+        @endif
         <section aria-label="今日のお弁当" data-today>
             <div class="kakegami"><span class="day">{{ $today['label'] }}</span><span class="when" data-today-service>{{ $today['isServiceDay'] ? 'お弁当の日' : 'お休み' }}</span></div>
             <ul class="list">

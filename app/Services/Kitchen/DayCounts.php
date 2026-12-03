@@ -25,7 +25,8 @@ use Illuminate\Database\Eloquent\Builder;
  * 店の文脈の中で、文脈の店を渡して呼ぶ。お弁当の日・休業日・注文は文脈の店の物だけを引く（BelongsToKitchen の scope）。
  * 次のお弁当の日は、今日（JST）より後の最初のお弁当の日（ServiceCalendar::nextServiceDate）。締切の後の日も出す（締切の後は確定の数）。
  * 数えるのは PAID の注文の明細の数だけ（PENDING・EXPIRED・CANCELED は数えない）。
- * 掲載中でない店（始める前・止められている・公開していない）には、お弁当の日と数を出さず、unlistedNotice の字を出す。
+ * 掲載中でない店でも、公開していない店と止められている店は、払い済みの注文がある日だけを出し（作り忘れを防ぐ）、paidNotice の字を添える。
+ * 払い済みの注文が無いときと始める前の店は、お弁当の日と数を出さず、unlistedNotice の字を出す（today・next は null）。
  */
 final class DayCounts
 {
@@ -46,13 +47,36 @@ final class DayCounts
     }
 
     /**
-     * 今日（JST）がお弁当の日かと、今日の支払い済みの数（食）。
-     *
-     * @return array{label: string, isServiceDay: bool, paidTotal: int}
+     * 掲載中でない店が払い済みの注文のある日を出すときに添える字。掲載中なら null。始める前などの店（注文が無い）も null で、日と数を出さない。
      */
-    public function today(Kitchen $kitchen, CarbonImmutable $now): array
+    private static function paidNotice(Kitchen $kitchen): ?string
+    {
+        if (KitchenDirectory::isPublished($kitchen)) {
+            return null;
+        }
+
+        return match ($kitchen->status) {
+            KitchenStatus::Suspended => 'お店は止められていますが、払い済みの注文があります',
+            KitchenStatus::Approved => 'お店は休み中ですが、払い済みの注文があります',
+            default => null,
+        };
+    }
+
+    /**
+     * 今日（JST）がお弁当の日かと、今日の支払い済みの数（食）と、添える字（notice・掲載中なら null）。
+     * 掲載中でない店は、今日に払い済みの注文が無ければ（始める前の店はいつも）null。
+     *
+     * @return array{label: string, isServiceDay: bool, paidTotal: int, notice: string|null}|null
+     */
+    public function today(Kitchen $kitchen, CarbonImmutable $now): ?array
     {
         $date = JstDate::dateOf($now);
+        $published = KitchenDirectory::isPublished($kitchen);
+        $notice = self::paidNotice($kitchen);
+
+        if (! $published && ($notice === null || ! self::paidLines($date)->exists())) {
+            return null;
+        }
 
         return [
             'label' => JstLabel::shortDate($date),
@@ -64,20 +88,35 @@ final class DayCounts
                 AcceptingDays::of($kitchen, $now)['created'][$date] ?? null,
             ),
             'paidTotal' => (int) self::paidLines($date)->sum('quantity'),
+            'notice' => $notice,
         ];
     }
 
     /**
-     * 次のお弁当の日（今日より後の最初のお弁当の日）と、その日の締切・受付終了・支払い済みの数。無ければ null。
+     * 次のお弁当の日（今日より後の最初のお弁当の日）と、その日の締切・受付終了・支払い済みの数と、添える字（notice・掲載中なら null）。無ければ null。
+     * 掲載中でない店は、払い済みの注文がある日だけを候補にする（始める前の店はいつも null）。
      * confirmed は締切を過ぎたか（締切ちょうどは確定の側）。締切の前は受付中の数、後は確定の数。
      *
-     * @return array{label: string, when: string|null, confirmed: bool, cutoff: string, orderingEnds: string, lines: list<array{name: string, quantity: int}>, total: int}|null
+     * @return array{label: string, when: string|null, confirmed: bool, cutoff: string, orderingEnds: string, lines: list<array{name: string, quantity: int}>, total: int, notice: string|null}|null
      */
     public function next(Kitchen $kitchen, CarbonImmutable $now): ?array
     {
         $today = JstDate::dateOf($now);
+        $published = KitchenDirectory::isPublished($kitchen);
+        $notice = self::paidNotice($kitchen);
+
+        if (! $published && $notice === null) {
+            return null;
+        }
+
         $days = AcceptingDays::of($kitchen, $now);
-        $date = ServiceCalendar::nextServiceDate($today, $kitchen->business_weekdays, $days['closed'], array_values($days['created']));
+        $date = ServiceCalendar::nextServiceDate(
+            $today,
+            $kitchen->business_weekdays,
+            $days['closed'],
+            array_values($days['created']),
+            $published ? null : self::paidDatesAfter($today),
+        );
 
         if ($date === null) {
             return null;
@@ -105,7 +144,23 @@ final class DayCounts
             'orderingEnds' => JstLabel::shortDateTime(CutoffPolicy::orderingEndsAt($cutoffAt)),
             'lines' => $lines,
             'total' => array_sum(array_column($lines, 'quantity')),
+            'notice' => $notice,
         ];
+    }
+
+    /**
+     * 今日（JST の 'Y-m-d'）より後で、PAID の注文があるお弁当の日（JST の 'Y-m-d'）。
+     *
+     * @return list<string>
+     */
+    private static function paidDatesAfter(string $today): array
+    {
+        return array_values(ServiceDay::query()
+            ->where('service_date', '>', $today)
+            ->whereIn('id', Order::query()->where('status', OrderStatus::Paid->value)->select('service_day_id'))
+            ->get(['service_date'])
+            ->map(static fn (ServiceDay $day): string => JstDate::dateOf($day->service_date))
+            ->all());
     }
 
     /**

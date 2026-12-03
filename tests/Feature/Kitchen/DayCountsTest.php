@@ -27,7 +27,7 @@ uses(RefreshDatabase::class);
 | 今は JST の 2026-12-03（木）10:00（UTC 01:00）。店は掲載中（始めていて、公開している）で、月〜金に営業する。
 | 明日（12/4 金）の締切は JST 12/3 12:00（UTC 03:00）、受付終了は 11:45（UTC 02:45）。
 | 明日の画面は、今日より後の最初のお弁当の日を、締切の前は「受付中」、締切の後は「確定」として出す。
-| 掲載中でない店には、今日と明日にお弁当の日と数を出さず、店の状態の字を出す。
+| 掲載中でない店は、公開していない店と止められている店だけ、払い済みの注文がある日を字を添えて出す。払い済みの注文が無ければ（始める前の店はいつも）店の状態の字だけを出す。
 | お弁当の日と注文の行は DB に直に足す（factory はまだ無い）。
 */
 
@@ -368,7 +368,7 @@ describe('明日', function (): void {
 });
 
 describe('掲載中でない店', function (): void {
-    it(':dataset の店には、今日と明日にお弁当の日と締切と数を出さず、「:dataset」の字を出す', function (array $state, string $notice): void {
+    it('始める前の店には、今日と明日にお弁当の日と締切と数を出さず、「:dataset」の字を出す', function (array $state, string $notice): void {
         dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 2]]);
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->sake, 3]]);
         StateWrites::run(fn (): bool => $this->kitchen->forceFill($state)->save());
@@ -387,7 +387,93 @@ describe('掲載中でない店', function (): void {
         }
     })->with([
         '始める前' => [['status' => KitchenStatus::Draft, 'approved_via' => null, 'published_at' => null], 'お店を始めると、ここに次のお弁当の日と数が出ます'],
+    ]);
+
+    it(':dataset の店でも、今日と明日に PAID の注文があれば、日と締切と数を出し、払い済みの注文があると添える', function (array $state, string $paidNotice): void {
+        dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 2]]);
+        dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->sake, 1], [$this->karaage, 2]]);
+        dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->sake, 2]]);
+        dayCountsAddOrder($this->kitchen, '2026-12-04', 'PENDING', [[$this->sake, 5]]);
+        StateWrites::run(fn (): bool => $this->kitchen->forceFill($state)->save());
+        $this->actingAs($this->owner->refresh(), 'kitchen');
+
+        $today = dayCountsDom('/kitchen');
+
+        expect(dayCountsText($today, '[data-paid-notice]'))->toBe($paidNotice)
+            ->and($today->querySelector('[data-unlisted]'))->toBeNull()
+            ->and(dayCountsText($today, '[data-today] .kakegami .day'))->toBe('12/3（木）')
+            ->and(dayCountsText($today, '[data-today-service]'))->toBe('お弁当の日')
+            ->and(dayCountsText($today, '[data-today-paid]'))->toBe('2食');
+
+        $tomorrow = dayCountsDom('/kitchen/tomorrow');
+
+        expect(dayCountsText($tomorrow, '[data-paid-notice]'))->toBe($paidNotice)
+            ->and($tomorrow->querySelector('[data-unlisted]'))->toBeNull()
+            ->and(dayCountsText($tomorrow, '[data-next] .kakegami .day'))->toBe('12/4（金）')
+            ->and(dayCountsText($tomorrow, '[data-next-state]'))->toBe('受付中')
+            ->and(dayCountsText($tomorrow, '[data-next-cutoff]'))->toBe('12/3（木）12:00')
+            ->and(dayCountsText($tomorrow, '[data-next-total]'))->toBe('5食')
+            ->and(dayCountsTomorrowLines($tomorrow))->toBe([['焼き鮭弁当', '3食'], ['唐揚げ弁当', '2食']]);
+
+        // 締切（12:00）からは同じ日を「確定」で出す
+        $this->travelTo(CarbonImmutable::parse('2026-12-03 03:00:00', 'UTC'));
+
+        expect(dayCountsText(dayCountsDom('/kitchen/tomorrow'), '[data-next-state]'))->toBe('確定');
+    })->with([
+        '公開していない' => [['published_at' => null], 'お店は休み中ですが、払い済みの注文があります'],
+        '止められている' => [['status' => KitchenStatus::Suspended, 'suspended_at' => CarbonImmutable::parse('2026-12-02 00:00:00', 'UTC')], 'お店は止められていますが、払い済みの注文があります'],
+    ]);
+
+    it(':dataset の店の明日は、営業する曜日でも払い済みの注文が無い日を飛ばし、PAID の注文がある最初の日（営業しない曜日も）を出す', function (array $state, string $paidNotice): void {
+        // 12/4（金）は PENDING だけ。12/5（土）は営業しない曜日だが PAID がある。12/7（月）にも PAID がある
+        dayCountsAddOrder($this->kitchen, '2026-12-04', 'PENDING', [[$this->karaage, 4]]);
+        dayCountsAddOrder($this->kitchen, '2026-12-05', 'PAID', [[$this->sake, 3]]);
+        dayCountsAddOrder($this->kitchen, '2026-12-07', 'PAID', [[$this->karaage, 1]]);
+        // ほかの店の PAID の注文（12/4）では選ばない
+        dayCountsAddOrder($this->otherKitchen, '2026-12-04', 'PAID', [[$this->otherItem, 9]]);
+        StateWrites::run(fn (): bool => $this->kitchen->forceFill($state)->save());
+        $this->actingAs($this->owner->refresh(), 'kitchen');
+
+        $dom = dayCountsDom('/kitchen/tomorrow');
+
+        expect(dayCountsText($dom, '[data-paid-notice]'))->toBe($paidNotice)
+            ->and(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/5（土）')
+            ->and(dayCountsText($dom, '[data-next-total]'))->toBe('3食');
+    })->with([
+        '公開していない' => [['published_at' => null], 'お店は休み中ですが、払い済みの注文があります'],
+        '止められている' => [['status' => KitchenStatus::Suspended, 'suspended_at' => CarbonImmutable::parse('2026-12-02 00:00:00', 'UTC')], 'お店は止められていますが、払い済みの注文があります'],
+    ]);
+
+    it('公開していない店と止められている店に、払い済みの注文が無いときは、今日と明日に日と数を出さず、店の状態の字だけを出す', function (array $state, string $notice, ?string $status): void {
+        if ($status !== null) {
+            dayCountsAddOrder($this->kitchen, '2026-12-03', $status, [[$this->karaage, 2]]);
+            dayCountsAddOrder($this->kitchen, '2026-12-04', $status, [[$this->sake, 3]]);
+        }
+        // ほかの店の PAID の注文では出さない
+        dayCountsAddOrder($this->otherKitchen, '2026-12-03', 'PAID', [[$this->otherItem, 9]]);
+        dayCountsAddOrder($this->otherKitchen, '2026-12-04', 'PAID', [[$this->otherItem, 9]]);
+        StateWrites::run(fn (): bool => $this->kitchen->forceFill($state)->save());
+        $this->actingAs($this->owner->refresh(), 'kitchen');
+
+        foreach (['/kitchen', '/kitchen/tomorrow'] as $path) {
+            $dom = dayCountsDom($path);
+
+            expect(dayCountsText($dom, '[data-unlisted]'))->toBe($notice)
+                ->and($dom->querySelector('[data-paid-notice]'))->toBeNull()
+                ->and($dom->querySelector('[data-today]'))->toBeNull()
+                ->and($dom->querySelector('[data-next]'))->toBeNull()
+                ->and($dom->querySelector('[data-next-total]'))->toBeNull()
+                ->and($dom->querySelector('[data-next-none]'))->toBeNull()
+                ->and((string) $dom->body?->textContent)->not->toContain('締切')
+                ->and((string) $dom->body?->textContent)->not->toContain('12/4（金）');
+        }
+    })->with([
         '公開していない' => [['published_at' => null], 'お店を出すと、ここに次のお弁当の日と数が出ます'],
         '止められている' => [['status' => KitchenStatus::Suspended, 'suspended_at' => CarbonImmutable::parse('2026-12-02 00:00:00', 'UTC')], 'お店は止められています'],
+    ])->with([
+        '注文なし' => [null],
+        'PENDING だけ' => ['PENDING'],
+        'EXPIRED だけ' => ['EXPIRED'],
+        'CANCELED だけ' => ['CANCELED'],
     ]);
 });

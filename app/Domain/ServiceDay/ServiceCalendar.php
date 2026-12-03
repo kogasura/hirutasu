@@ -123,24 +123,27 @@ final class ServiceCalendar
     /**
      * 今日（JST）より後の最初のお弁当の日（'Y-m-d'）。締切や受付終了を過ぎた日も、行の status が OPEN でない日も含む
      * （弁当屋の「明日」・D-52。締切の後に確定の数を見るため）。日の決まりは isServiceDate と同じ。探す範囲に無ければ null。
+     * $onlyDates を渡すと、その中の日だけを候補にする（掲載中でない店の、払い済みの注文がある日だけ・D-52）。
      *
      * @param  string  $today  今日（JST の 'Y-m-d'）
      * @param  int  $businessWeekdayBits  kitchens.business_weekdays（0〜127）
      * @param  list<string>  $closedDates  休業日（JST の 'Y-m-d'）
      * @param  list<CreatedServiceDay>  $createdDays  作り済みのお弁当の日
+     * @param  list<string>|null  $onlyDates  候補にする日（JST の 'Y-m-d'）。null なら全部の日
      *
      * @throws InvalidArgumentException 日付の形が 'Y-m-d' でないとき・営業する曜日のビットが 0〜127 の外のとき
      */
-    public static function nextServiceDate(string $today, int $businessWeekdayBits, array $closedDates, array $createdDays): ?string
+    public static function nextServiceDate(string $today, int $businessWeekdayBits, array $closedDates, array $createdDays, ?array $onlyDates = null): ?string
     {
         $weekdays = BusinessWeekdays::fromBits($businessWeekdayBits);
 
-        // 時刻つきの字などを黙って通すと、休業日がお弁当の日として出るので断る。
-        foreach ($closedDates as $closedDate) {
-            JstDate::startOfDay($closedDate);
+        // 時刻つきの字などを黙って通すと、休業日がお弁当の日として出る（候補の日が黙って外れる）ので断る。
+        foreach ([...$closedDates, ...($onlyDates ?? [])] as $date) {
+            JstDate::startOfDay($date);
         }
 
         $closed = array_fill_keys($closedDates, true);
+        $only = $onlyDates === null ? null : array_fill_keys($onlyDates, true);
 
         $created = [];
         foreach ($createdDays as $day) {
@@ -151,6 +154,10 @@ final class ServiceCalendar
 
         for ($offset = 1; $offset < self::SEARCH_DAYS; $offset++) {
             $date = JstDate::dateOf($todayStart->add(new DateInterval("P{$offset}D")));
+
+            if ($only !== null && ! isset($only[$date])) {
+                continue;
+            }
 
             if (self::serves($date, $weekdays, isset($closed[$date]), $created[$date] ?? null)) {
                 return $date;
