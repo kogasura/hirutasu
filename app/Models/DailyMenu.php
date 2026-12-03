@@ -18,8 +18,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * 日替わりの品名（設計書 §10-3・§6-2 K-6・D-41）。日替わりの枠 × お弁当の日 → 品名。
  * 店の持ち物で、店の文脈で絞って引く（§11-2 の 1）。kitchen_id は枠の店と同じ（複合 FK）。
  * service_date は JST の日付。'Y-m-d' の字はそのまま、時刻は JST の日付にして書く（WritesJstDates）。
- * 指す枠が日替わりの枠（is_daily = true）であることは、表では縛らない。日替わりを書く Service で確かめる。
+ * 指す枠が日替わりの枠（is_daily = true）であることは、表では縛らない（戻すときは、日替わりを書く Service で確かめる）。
  * 書くのは Service から forceFill で行う。
+ * 日替わりは一旦なくした（D-53）。今はどの画面も Service も読まず書かない。表（と menu_items.is_daily）は戻すときに使うので残し、
+ * モデルも表の形の試験（MenuModelsTest）のために残す。表を消すときは、モデルと factory も一緒に消す（Expand-Contract・別の PR）。
  *
  * @property int $id
  * @property int $menu_item_id

@@ -6,15 +6,10 @@ namespace App\Services\Kitchen;
 
 use App\Domain\Audit\ActorType;
 use App\Domain\Menu\TaxCategory;
-use App\Domain\ServiceDay\CutoffPolicy;
-use App\Domain\Time\JstDate;
-use App\Models\DailyMenu;
 use App\Models\KitchenAccount;
 use App\Models\MenuItem;
 use App\Services\Audit\AuditLogger;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 /**
  * 品目を作る・直す・消す・休みにする（設計書 §6-2 K-5・Q-43）。
@@ -29,7 +24,7 @@ final class MenuService
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * @param  array{name: string, unit_price: int, tax_category: TaxCategory, sort_order: int, is_daily: bool}  $input
+     * @param  array{name: string, unit_price: int, tax_category: TaxCategory, sort_order: int}  $input
      */
     public function create(KitchenAccount $actor, array $input): MenuItem
     {
@@ -43,7 +38,6 @@ final class MenuService
                 'unitPrice' => $item->unit_price,
                 'taxCategory' => $item->tax_category->value,
                 'sortOrder' => $item->sort_order,
-                'isDaily' => $item->is_daily,
             ]);
 
             return $item;
@@ -51,26 +45,12 @@ final class MenuService
     }
 
     /**
-     * 日替わりの枠を外すとき、まだ変えられる日（締切の前・D-51）の品名が 1 つでもあれば断る（K-6）。
-     * 品名を残したまま外すと、その日に枠の名前で売ってしまうため。締切を過ぎた日の品名は変えられず、
-     * 新しい注文も受けないので、見ない（注文の明細は品名を控えている）。
-     * 枠の行の鍵を取ってから見るので、月表の保存（枠の行の鍵を先に取る）と重ならない。
-     *
-     * @param  array{name: string, unit_price: int, tax_category: TaxCategory, sort_order: int, is_daily: bool}  $input
-     *
-     * @throws ValidationException 先の日の品名が残っている枠を外そうとしたとき
+     * @param  array{name: string, unit_price: int, tax_category: TaxCategory, sort_order: int}  $input
      */
     public function update(KitchenAccount $actor, MenuItem $item, array $input): MenuItem
     {
         return DB::transaction(function () use ($actor, $item, $input): MenuItem {
             $locked = self::lock($item);
-
-            if ($locked->is_daily && ! $input['is_daily'] && self::hasUpcomingDailyNames($locked)) {
-                throw ValidationException::withMessages([
-                    'is_daily' => '先の日の日替わりの品名が入っているので、枠を外せません。日替わりで品名を消してから外してください',
-                ]);
-            }
-
             $locked->forceFill($input);
             $changed = array_keys($locked->getDirty());
 
@@ -125,21 +105,6 @@ final class MenuService
 
             return true;
         });
-    }
-
-    /**
-     * 枠に、まだ変えられる日（締切の前）の品名があるか。締切の決まりは CutoffPolicy の 1 か所で見る。
-     */
-    private static function hasUpcomingDailyNames(MenuItem $item): bool
-    {
-        $now = CarbonImmutable::now();
-
-        return DailyMenu::query()
-            ->where('menu_item_id', $item->id)
-            // 今日より前は締切を過ぎているので引かない
-            ->where('service_date', '>=', JstDate::dateOf($now))
-            ->pluck('service_date')
-            ->contains(fn (CarbonImmutable $date): bool => ! CutoffPolicy::hasPassed($date->format('Y-m-d'), $now));
     }
 
     /**

@@ -59,7 +59,6 @@ function menuTestInput(array $overrides = []): array
         'unit_price' => '650',
         'tax_category' => 'REDUCED',
         'sort_order' => '1',
-        'is_daily' => '0',
     ];
 }
 
@@ -160,7 +159,7 @@ describe('足す', function (): void {
 
         $log = menuTestAudit('menu_item.created', $this->owner, $item);
         // JSON の列はキーの並びを変えるので、並びは見ない
-        expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'STANDARD', 'sortOrder' => 1, 'isDaily' => false]]);
+        expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'STANDARD', 'sortOrder' => 1]]);
     });
 
     it('税の区分を送らなければ飲食料品・並び順が空なら 0 にする', function (): void {

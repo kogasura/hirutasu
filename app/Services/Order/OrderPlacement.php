@@ -14,7 +14,6 @@ use App\Domain\Order\TaxRates;
 use App\Domain\ServiceDay\AcceptingServiceDay;
 use App\Domain\ServiceDay\CutoffPolicy;
 use App\Domain\ServiceDay\ServiceDayStatus;
-use App\Models\DailyMenu;
 use App\Models\Kitchen;
 use App\Models\KitchenClosure;
 use App\Models\MenuItem;
@@ -324,22 +323,23 @@ final class OrderPlacement
      */
     private function lines(int $kitchenId, Site $site, string $serviceDate, array $quantities): array
     {
-        return array_map(static fn (array $orderable): array => [
-            'menu_item_id' => $orderable['item']->id,
-            'name' => $orderable['name'],
-            'unit_price' => $orderable['item']->unit_price,
-            'sale_price' => SalePrice::of($orderable['item']->unit_price, $site->markup),
-            'tax_category' => $orderable['item']->tax_category,
-            'tax_rate' => TaxRates::rateFor($orderable['item']->tax_category, $serviceDate),
-            'quantity' => $quantities[$orderable['item']->id],
+        return array_map(static fn (MenuItem $item): array => [
+            'menu_item_id' => $item->id,
+            'name' => $item->name,
+            'unit_price' => $item->unit_price,
+            'sale_price' => SalePrice::of($item->unit_price, $site->markup),
+            'tax_category' => $item->tax_category,
+            'tax_rate' => TaxRates::rateFor($item->tax_category, $serviceDate),
+            'quantity' => $quantities[$item->id],
         ], $this->orderableItems($kitchenId, $serviceDate, $quantities));
     }
 
     /**
-     * 選んだ品目と、写す品名（品目の並び順 → id の順）。どれか 1 つでも、その店のその日に頼めない品目なら断る。
+     * 選んだ品目（品目の並び順 → id の順）。どれか 1 つでも、その店のその日に頼めない品目なら断る。
+     * 日替わりの枠の印（is_daily）は見ず、ふつうの品目として品目の名前を写す（日替わりは一旦なくした・D-53）。
      *
      * @param  array<int, int>  $quantities
-     * @return list<array{item: MenuItem, name: string}>
+     * @return list<MenuItem>
      *
      * @throws OrderRefused
      */
@@ -358,28 +358,7 @@ final class OrderPlacement
             throw OrderRefused::because(OrderRefused::MENU_CHANGED, $serviceDate);
         }
 
-        $dailyNames = DailyMenu::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->where('kitchen_id', $kitchenId)
-            ->where('service_date', $serviceDate)
-            ->whereIn('menu_item_id', array_keys($quantities))
-            ->get()
-            ->mapWithKeys(static fn (DailyMenu $daily): array => [$daily->menu_item_id => $daily->name])
-            ->all();
-
-        $orderable = [];
-
-        foreach ($items as $item) {
-            $name = $item->is_daily ? ($dailyNames[$item->id] ?? '') : $item->name;
-
-            if ($name === '') {
-                throw OrderRefused::because(OrderRefused::MENU_CHANGED, $serviceDate);
-            }
-
-            $orderable[] = ['item' => $item, 'name' => $name];
-        }
-
-        return $orderable;
+        return array_values($items->all());
     }
 
     /**
