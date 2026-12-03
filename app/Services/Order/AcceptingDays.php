@@ -29,24 +29,26 @@ use Illuminate\Database\Eloquent\Builder;
 final class AcceptingDays
 {
     /**
-     * 受付中の日（近い順・ServiceCalendar）と、今日から探す範囲の作り済みのお弁当の日（日付 => 値）。
+     * 受付中の日（近い順・ServiceCalendar）と、今日から探す範囲の作り済みのお弁当の日（日付 => 値）と休業日（JST の 'Y-m-d'）。
      *
-     * @return array{accepting: list<AcceptingServiceDay>, created: array<string, CreatedServiceDay>}
+     * @return array{accepting: list<AcceptingServiceDay>, created: array<string, CreatedServiceDay>, closed: list<string>}
      */
     public static function of(Kitchen $kitchen, CarbonImmutable $now): array
     {
         $today = JstDate::dateOf($now);
         $until = JstDate::dateOf(JstDate::startOfDay($today)->add(new DateInterval('P'.ServiceCalendar::SEARCH_DAYS.'D')));
         $created = self::createdDays($kitchen->id, $today, $until);
+        $closed = self::closedDates($kitchen->id, $today, $until);
 
         return [
             'accepting' => ServiceCalendar::acceptingDays(
                 $now,
                 $kitchen->business_weekdays,
-                self::closedDates($kitchen->id, $today, $until),
+                $closed,
                 array_values($created),
             ),
             'created' => $created,
+            'closed' => $closed,
         ];
     }
 

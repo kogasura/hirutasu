@@ -9,7 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-// お店の画面（設計書 §13-2）からの行き先: お店の情報の form のすぐ後の「休業日」と、いちばん下の「ログアウト」。
+// お店の画面（設計書 §13-2・D-52）からの行き先: 営業する曜日の箱の中の「休業日」と、いちばん下の「ログアウト」。
 
 beforeEach(function (): void {
     $this->kitchen = Kitchen::factory()->create();
@@ -22,16 +22,20 @@ function shopNavTestDom(): HTMLDocument
     return HTMLDocument::createFromString((string) test()->get('/kitchen/shop')->assertOk()->getContent(), LIBXML_NOERROR);
 }
 
-it('お店の情報の form のすぐ後（form の外）に休業日の画面への口を出す', function (): void {
+it('休業日の画面への口を、営業する曜日の箱の中（曜日の一覧のすぐ下）に出す', function (): void {
     $dom = shopNavTestDom();
-    $link = $dom->querySelector('a[href="'.route('kitchen.closures').'"]');
+    $links = $dom->querySelectorAll('a[href="'.route('kitchen.closures').'"]');
+    $link = $links->item(0);
+    $group = $dom->querySelector('[role="group"][aria-labelledby="f-business_weekdays-label"]');
 
-    expect(trim((string) $link?->textContent))->toBe('休業日')
-        // 欄を直したまま押しても、保存の form を送らずに移るだけにする
-        ->and($link?->closest('form'))->toBeNull()
-        // 営業する曜日の欄を持つ form のすぐ後
-        ->and($link?->previousElementSibling?->getAttribute('action'))->toBe(route('kitchen.shop.update'))
-        ->and($link?->previousElementSibling?->querySelector('[aria-labelledby="f-business_weekdays-label"]'))->not->toBeNull();
+    expect($links->length)->toBe(1)
+        ->and(trim((string) $link?->textContent))->toBe('休業日')
+        ->and($group)->not->toBeNull()
+        ->and($link?->parentElement?->isSameNode($group))->toBeTrue()
+        // 曜日の一覧（チェックの箱）のすぐ下
+        ->and($link?->previousElementSibling?->querySelector('input[name="business_weekdays[]"]'))->not->toBeNull()
+        // 保存の form の中でも、送るボタンではない（押しても保存の form を送らずに移るだけ）
+        ->and($link?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.shop.update'));
 });
 
 it('いちばん下に、ログアウトの form を出す', function (): void {

@@ -67,6 +67,7 @@ final class LoginController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('public.kitchen.login');
+        // 捨てた後の新しいセッションに入れる（ログインの画面の上の知らせ・D-52）
+        return redirect()->route('public.kitchen.login')->with('kitchen_login_notice', 'ログアウトしました');
     }
 }

@@ -3,8 +3,7 @@
     @section('title')・@section('heading') の見出し・@section('shopname') の店の名前・@section('content') の中身。
     戻るのある画面は @section('back_url') と @section('back_label') を足す（戻るの下に見出し）。
 
-    下のナビ（見本の 3 列の tabbar・D-41）は、オーナーの組の route（kitchen.*）でだけ出す。1 番目はホーム。
-    明日の数はナビに置かない（ホームの「次のお弁当の日」から行く）。
+    下のナビ（4 列の tabbar・D-52）は、オーナーの組の route（kitchen.*）でだけ出す。今日・明日・メニュー・お店の順で、1 番目の今日がログインの後に開く画面。
     はじめの情報（kitchen.setup*）は登録の流れの途中なので出さない（見本 g-entry.html の entry-profile に合わせる）。
     ほかの行き先は route があるときだけ出す（無い route へのリンクを置かない）。
 --}}
@@ -17,7 +16,8 @@
         {{-- blade-formatter-disable --}}
         @php
             $tabs = array_filter([
-                ['route' => 'kitchen.home', 'label' => 'ホーム', 'icon' => 'i-today'],
+                ['route' => 'kitchen.home', 'label' => '今日', 'icon' => 'i-today'],
+                ['route' => 'kitchen.tomorrow', 'label' => '明日', 'icon' => 'i-clock'],
                 ['route' => 'kitchen.menu', 'label' => 'メニュー', 'icon' => 'i-menu'],
                 ['route' => 'kitchen.shop', 'label' => 'お店', 'icon' => 'i-store'],
             ], fn (array $tab): bool => \Illuminate\Support\Facades\Route::has($tab['route']));

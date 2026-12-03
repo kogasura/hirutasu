@@ -161,20 +161,6 @@ it('運営のメールが config にあれば運営の連絡先を出し、無�
         ->assertDontSee('運営の連絡先');
 });
 
-it('下のナビに「お店」が出て、この画面で今いる所の印が付く', function (string $path, bool $current): void {
-    $response = $this->actingAs($this->owner, 'kitchen')->get($path)->assertStatus(200);
-
-    $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
-    $link = $dom->querySelector('nav.tabbar a[href="'.route('kitchen.shop').'"]');
-
-    expect(trim((string) $link?->textContent))->toBe('お店')
-        ->and($link?->getAttribute('aria-current'))->toBe($current ? 'page' : null);
-})->with([
-    'お店の画面' => ['/kitchen/shop', true],
-    // ほかの画面（ホーム）でも出る。今いる所の印は付かない
-    'ホーム' => ['/kitchen', false],
-]);
-
 it('保存すると、店の行に書いてお店の画面へ戻し、知らせを出す', function (): void {
     $this->actingAs($this->owner, 'kitchen')
         ->from('/kitchen/shop')

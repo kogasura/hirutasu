@@ -121,7 +121,7 @@ it('保存したら、ホームに知らせを出し、案内の帯は消える'
     // テストの actingAs は前の要求のモデルを持ち続けるので、読み直してから次の要求を送る（本物の要求は毎回 DB から読む）
     $this->actingAs($this->owner->refresh(), 'kitchen')->get(route('kitchen.home'))
         ->assertStatus(200)
-        ->assertSee('<h1>ホーム</h1>', false)
+        ->assertSee('<h1>今日</h1>', false)
         ->assertSee('はじめの情報を保存しました')
         ->assertDontSee('はじめの情報がまだです');
 });

@@ -185,6 +185,20 @@ it('ログアウトすると、ログインを外し、セッションを捨て�
         ->and(session()->has('left'))->toBeFalse();
 });
 
+it('ログアウトした後のログインの画面に「ログアウトしました」を出す（1 回だけ）', function (): void {
+    $account = KitchenAccount::factory()->create();
+
+    $this->actingAs($account, 'kitchen')->post('/kitchen/logout')
+        ->assertRedirect(route('public.kitchen.login'))
+        ->assertSessionHas('kitchen_login_notice', 'ログアウトしました');
+
+    $this->get('/kitchen/login')->assertOk()
+        ->assertSee('<span class="grow">ログアウトしました</span>', false);
+
+    // 知らせは flash なので、開き直すと消える
+    $this->get('/kitchen/login')->assertOk()->assertDontSee('ログアウトしました');
+});
+
 it('ログインしていなければ、ログアウトはログインの画面へ戻すだけ', function (): void {
     $this->post('/kitchen/logout')->assertRedirect('/kitchen/login');
 
