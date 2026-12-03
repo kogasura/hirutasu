@@ -260,6 +260,16 @@ describe('作る', function (): void {
             ->and($this->stripe->calls('createCheckoutSession')[0]['lineItems'])->toBe([['name' => '日替わり A', 'unit_amount' => 750, 'quantity' => 1]]);
     });
 
+    it('日替わりの枠の印の付いた品目は、その日の品名が無くても断らずに受ける（D-53）', function (): void {
+        $seed = orderCreateSeed();
+        $daily = orderCreateItem($seed['kitchen'], ['name' => '日替わり A', 'is_daily' => true, 'unit_price' => 750]);
+
+        orderCreatePost($seed['token'], orderCreateData([$daily->id => '1']))->assertStatus(303);
+
+        expect(OrderLine::query()->sole()->name)->toBe('日替わり A');
+        $this->stripe->assertCalled('createCheckoutSession');
+    });
+
     it('別の店に同じ日のお弁当の日があっても、QR の店の日にしか入らない（お弁当の日の id と店の id は受けない）', function (): void {
         $other = orderCreateSeed(kitchenName: '別の店');
         $otherDayId = orderCreateServiceDay($other['kitchen'], '2026-12-03', '2026-12-02 03:00:00');
