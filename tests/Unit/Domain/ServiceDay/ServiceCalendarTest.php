@@ -266,3 +266,33 @@ describe('その日がお弁当の日か（isServiceDate・弁当屋の「今日
         ServiceCalendar::isServiceDate('2026-12-03', 128, false, null);
     })->throws(InvalidArgumentException::class);
 });
+
+describe('今日より後の最初のお弁当の日（nextServiceDate・弁当屋の「明日」・D-52）', function (): void {
+    it('今日は選ばず、明日から探す（締切や行の status は見ない）', function (): void {
+        // 2026-12-03 は木曜。月〜金（31）。12/4 の締切を過ぎて CLOSED の行でも選ぶ
+        $row = new CreatedServiceDay('2026-12-04', serviceCalendarUtc('2026-12-03 03:00:00'), 'CLOSED', false);
+
+        expect(ServiceCalendar::nextServiceDate('2026-12-03', 31, [], []))->toBe('2026-12-04')
+            ->and(ServiceCalendar::nextServiceDate('2026-12-03', 31, [], [$row]))->toBe('2026-12-04');
+    });
+
+    it('休業日と営業しない曜日をはさんで次の日を選ぶ', function (): void {
+        // 12/4（金）は休業日、12/5・12/6 は土日
+        expect(ServiceCalendar::nextServiceDate('2026-12-03', 31, ['2026-12-04'], []))->toBe('2026-12-07');
+    });
+
+    it('営業しない曜日でも PAID か PENDING の注文がある日を選ぶ（D-45）。休業日なら選ばない', function (): void {
+        $row = new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN', true);
+
+        expect(ServiceCalendar::nextServiceDate('2026-12-04', 31, [], [$row]))->toBe('2026-12-05')
+            ->and(ServiceCalendar::nextServiceDate('2026-12-04', 31, ['2026-12-05'], [$row]))->toBe('2026-12-07');
+    });
+
+    it('探す範囲にお弁当の日が無ければ null', function (): void {
+        expect(ServiceCalendar::nextServiceDate('2026-12-03', 0, [], []))->toBeNull();
+    });
+
+    it('休業日の日付が時刻つきなら断る', function (): void {
+        ServiceCalendar::nextServiceDate('2026-12-03', 31, ['2026-12-04 00:00:00'], []);
+    })->throws(InvalidArgumentException::class);
+});

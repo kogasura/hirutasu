@@ -41,7 +41,7 @@ it('見出しは「今日」で、月の個数を空の形で出し、次のお�
         ->assertSee('<h1>今日</h1>', false)
         ->assertSee('おんたけ弁当')
         ->assertSeeInOrder(['月の個数', 'まだありません'])
-        ->assertDontSee('次のお弁当の日');
+        ->assertDontSee('data-next', false);
 });
 
 it('はじめの情報が済んでいれば、案内の帯を出さない', function (): void {

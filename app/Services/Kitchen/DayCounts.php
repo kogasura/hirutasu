@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Kitchen;
 
+use App\Domain\Kitchen\KitchenStatus;
 use App\Domain\Order\OrderStatus;
+use App\Domain\ServiceDay\CutoffPolicy;
 use App\Domain\ServiceDay\ServiceCalendar;
 use App\Domain\Time\JstDate;
 use App\Domain\Time\JstLabel;
@@ -13,6 +15,7 @@ use App\Models\KitchenClosure;
 use App\Models\Order;
 use App\Models\OrderLine;
 use App\Models\ServiceDay;
+use App\Services\Ops\KitchenDirectory;
 use App\Services\Order\AcceptingDays;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,11 +23,28 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * 弁当屋の「今日」と「明日」の画面に出す、お弁当の日と支払い済みの数（設計書 §13-2・K-10・D-52）。読むだけで、何も書かない。
  * 店の文脈の中で、文脈の店を渡して呼ぶ。お弁当の日・休業日・注文は文脈の店の物だけを引く（BelongsToKitchen の scope）。
- * 次のお弁当の日は、注文者のメニューと同じ判定（AcceptingDays・ServiceCalendar の受付中の日の最初）で決める。
+ * 次のお弁当の日は、今日（JST）より後の最初のお弁当の日（ServiceCalendar::nextServiceDate）。締切の後の日も出す（締切の後は確定の数）。
  * 数えるのは PAID の注文の明細の数だけ（PENDING・EXPIRED・CANCELED は数えない）。
+ * 掲載中でない店（始める前・止められている・公開していない）には、お弁当の日と数を出さず、unlistedNotice の字を出す。
  */
 final class DayCounts
 {
+    /**
+     * 掲載中でない店に、お弁当の日と数の代わりに出す字。掲載中（KitchenDirectory::isPublished）なら null。
+     */
+    public static function unlistedNotice(Kitchen $kitchen): ?string
+    {
+        if (KitchenDirectory::isPublished($kitchen)) {
+            return null;
+        }
+
+        return match ($kitchen->status) {
+            KitchenStatus::Suspended => 'お店は止められています',
+            KitchenStatus::Approved => 'お店を出すと、ここに次のお弁当の日と数が出ます',
+            default => 'お店を始めると、ここに次のお弁当の日と数が出ます',
+        };
+    }
+
     /**
      * 今日（JST）がお弁当の日かと、今日の支払い済みの数（食）。
      *
@@ -48,20 +68,26 @@ final class DayCounts
     }
 
     /**
-     * 次のお弁当の日（受付中の日の最初）と、その日の締切・受付終了・今入っている支払い済みの数。無ければ null。
+     * 次のお弁当の日（今日より後の最初のお弁当の日）と、その日の締切・受付終了・支払い済みの数。無ければ null。
+     * confirmed は締切を過ぎたか（締切ちょうどは確定の側）。締切の前は受付中の数、後は確定の数。
      *
-     * @return array{label: string, when: string|null, cutoff: string, orderingEnds: string, lines: list<array{name: string, quantity: int}>, total: int}|null
+     * @return array{label: string, when: string|null, confirmed: bool, cutoff: string, orderingEnds: string, lines: list<array{name: string, quantity: int}>, total: int}|null
      */
     public function next(Kitchen $kitchen, CarbonImmutable $now): ?array
     {
-        $first = AcceptingDays::of($kitchen, $now)['accepting'][0] ?? null;
+        $today = JstDate::dateOf($now);
+        $days = AcceptingDays::of($kitchen, $now);
+        $date = ServiceCalendar::nextServiceDate($today, $kitchen->business_weekdays, $days['closed'], array_values($days['created']));
 
-        if ($first === null) {
+        if ($date === null) {
             return null;
         }
 
+        // 作り済みの日は行の締切を正にする（ServiceCalendar と同じ）
+        $cutoffAt = $days['created'][$date]->cutoffAt ?? CutoffPolicy::cutoffAt($date);
+
         // 品目（と注文の時の品名）ごとに足し、数の多い順 → 品目の id → 最初の明細の順に並べる
-        $lines = array_values(self::paidLines($first->serviceDate)
+        $lines = array_values(self::paidLines($date)
             ->groupBy('menu_item_id', 'name')
             ->selectRaw('name, SUM(quantity) AS quantity')
             ->orderByRaw('SUM(quantity) DESC')
@@ -72,10 +98,11 @@ final class DayCounts
             ->all());
 
         return [
-            'label' => JstLabel::shortDate($first->serviceDate),
-            'when' => JstLabel::when(JstDate::dateOf($now), $first->serviceDate),
-            'cutoff' => JstLabel::shortDateTime($first->cutoffAt),
-            'orderingEnds' => JstLabel::shortDateTime($first->orderingEndsAt),
+            'label' => JstLabel::shortDate($date),
+            'when' => JstLabel::when($today, $date),
+            'confirmed' => $now >= $cutoffAt,
+            'cutoff' => JstLabel::shortDateTime($cutoffAt),
+            'orderingEnds' => JstLabel::shortDateTime(CutoffPolicy::orderingEndsAt($cutoffAt)),
             'lines' => $lines,
             'total' => array_sum(array_column($lines, 'quantity')),
         ];

@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\BusinessWeekdays;
+use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\KitchenClosure;
@@ -10,6 +12,7 @@ use App\Models\MenuItem;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
+use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,8 +24,10 @@ uses(RefreshDatabase::class);
 /*
 | 弁当屋の「今日」（/kitchen）と「明日」（/kitchen/tomorrow）に出す、お弁当の日と支払い済みの数（設計書 §13-2・K-10・D-52）。
 | 数えるのは文脈の店の PAID の注文の明細だけ。PENDING・EXPIRED・CANCELED と、ほかの店の注文は数えない。
-| 今は JST の 2026-12-03（木）10:00（UTC 01:00）。店は月〜金に営業する。
+| 今は JST の 2026-12-03（木）10:00（UTC 01:00）。店は掲載中（始めていて、公開している）で、月〜金に営業する。
 | 明日（12/4 金）の締切は JST 12/3 12:00（UTC 03:00）、受付終了は 11:45（UTC 02:45）。
+| 明日の画面は、今日より後の最初のお弁当の日を、締切の前は「受付中」、締切の後は「確定」として出す。
+| 掲載中でない店には、今日と明日にお弁当の日と数を出さず、店の状態の字を出す。
 | お弁当の日と注文の行は DB に直に足す（factory はまだ無い）。
 */
 
@@ -125,6 +130,9 @@ beforeEach(function (): void {
     $this->kitchen = Kitchen::factory()->create([
         'name' => 'おんたけ弁当',
         'business_weekdays' => BusinessWeekdays::fromIsoDays([1, 2, 3, 4, 5])->toBits(),
+        'status' => KitchenStatus::Approved,
+        'approved_via' => ApprovedVia::Auto,
+        'published_at' => CarbonImmutable::parse('2026-12-01 00:00:00', 'UTC'),
     ]);
     $this->owner = KitchenAccount::factory()->create(['kitchen_id' => $this->kitchen->id]);
     $this->karaage = MenuItem::factory()->create(['kitchen_id' => $this->kitchen->id, 'name' => '唐揚げ弁当']);
@@ -221,12 +229,14 @@ describe('明日', function (): void {
         $this->get('/kitchen/tomorrow')->assertRedirect('/kitchen/login');
     });
 
-    it('次のお弁当の日（受付中の最初の日）と、受付終了・締切を JST で出す', function (): void {
+    it('次のお弁当の日と、受付終了・締切を JST で出し、締切の前は「受付中」の「いまの数」にする', function (): void {
         $dom = dayCountsDom('/kitchen/tomorrow');
 
         expect($dom->querySelector('h1')?->textContent)->toBe('明日')
             ->and(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/4（金）')
             ->and(dayCountsText($dom, '[data-next] .kakegami .when'))->toBe('明日')
+            ->and(dayCountsText($dom, '[data-next-state]'))->toBe('受付中')
+            ->and(dayCountsText($dom, '#next-paid'))->toBe('いまの数')
             ->and(dayCountsText($dom, '[data-next-ordering-ends]'))->toBe('12/3（木）11:45')
             ->and(dayCountsText($dom, '[data-next-cutoff]'))->toBe('12/3（木）12:00')
             ->and(dayCountsText($dom, '[data-next-total]'))->toBe('0食')
@@ -252,26 +262,73 @@ describe('明日', function (): void {
             ->and(dayCountsTomorrowLines($dom))->toBe([['唐揚げ弁当', '3食'], ['焼き鮭弁当', '1食']]);
     });
 
-    it('受付終了（11:45）ちょうどを過ぎたら、次の受付中の日（土日を飛ばして 12/7 月）を出す', function (): void {
+    it('受付終了（11:45）を過ぎても締切（12:00）の前は、同じ日を「受付中」で出す', function (): void {
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->karaage, 2]]);
-        $this->travelTo(CarbonImmutable::parse('2026-12-03 02:45:00', 'UTC'));
+        $this->travelTo(CarbonImmutable::parse('2026-12-03 02:59:59', 'UTC'));
+
+        $dom = dayCountsDom('/kitchen/tomorrow');
+
+        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/4（金）')
+            ->and(dayCountsText($dom, '[data-next-state]'))->toBe('受付中')
+            ->and(dayCountsText($dom, '[data-next-total]'))->toBe('2食');
+    });
+
+    it('締切（12:00）ちょうどからは、同じ日を「確定」の「合計」で出す（受付終了を過ぎた日も飛ばさない）', function (): void {
+        dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->karaage, 2], [$this->sake, 1]]);
+        dayCountsAddOrder($this->kitchen, '2026-12-04', 'PENDING', [[$this->sake, 5]]);
+        $this->travelTo(CarbonImmutable::parse('2026-12-03 03:00:00', 'UTC'));
+
+        $dom = dayCountsDom('/kitchen/tomorrow');
+
+        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/4（金）')
+            ->and(dayCountsText($dom, '[data-next] .kakegami .when'))->toBe('明日')
+            ->and(dayCountsText($dom, '[data-next-state]'))->toBe('確定')
+            ->and($dom->querySelector('[data-next-state]')?->getAttribute('class'))->toBe('state state--fixed')
+            ->and(dayCountsText($dom, '#next-paid'))->toBe('合計')
+            ->and(dayCountsText($dom, '[data-next-cutoff]'))->toBe('12/3（木）12:00')
+            ->and(dayCountsText($dom, '[data-next-total]'))->toBe('3食')
+            ->and(dayCountsTomorrowLines($dom))->toBe([['唐揚げ弁当', '2食'], ['焼き鮭弁当', '1食']]);
+    });
+
+    it('お弁当の日になったら（JST 12/4 0:00）、営業しない土日をはさんで次の日（12/7 月）を「受付中」で出す', function (): void {
+        dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->karaage, 2]]);
+        $this->travelTo(CarbonImmutable::parse('2026-12-03 15:00:00', 'UTC'));
 
         $dom = dayCountsDom('/kitchen/tomorrow');
 
         expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/7（月）')
             // 明日・あさってでなければ呼び方は出さない
             ->and($dom->querySelector('[data-next] .kakegami .when'))->toBeNull()
+            ->and(dayCountsText($dom, '[data-next-state]'))->toBe('受付中')
             ->and(dayCountsText($dom, '[data-next-ordering-ends]'))->toBe('12/6（日）11:45')
             ->and(dayCountsText($dom, '[data-next-total]'))->toBe('0食');
     });
 
-    it('休業日の明日は飛ばして、次の受付中の日を出す', function (): void {
-        KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-04']);
+    it('営業しない曜日でも PAID の注文がある日（D-45）は、締切の後に「確定」で出す', function (): void {
+        // 金曜 12/4 の 13:00（JST）。土曜 12/5 は営業しない曜日だが、PAID の注文がある
+        dayCountsAddOrder($this->kitchen, '2026-12-05', 'PAID', [[$this->sake, 3]]);
+        $this->travelTo(CarbonImmutable::parse('2026-12-04 04:00:00', 'UTC'));
 
         $dom = dayCountsDom('/kitchen/tomorrow');
 
-        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/7（月）');
+        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/5（土）')
+            ->and(dayCountsText($dom, '[data-next] .kakegami .when'))->toBe('明日')
+            ->and(dayCountsText($dom, '[data-next-state]'))->toBe('確定')
+            ->and(dayCountsText($dom, '[data-next-total]'))->toBe('3食');
     });
+
+    it('休業日の明日と営業しない土日をはさんで、次のお弁当の日（12/7 月）を出す（締切の前と後の両方）', function (string $nowUtc): void {
+        KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-04']);
+        $this->travelTo(CarbonImmutable::parse($nowUtc, 'UTC'));
+
+        $dom = dayCountsDom('/kitchen/tomorrow');
+
+        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/7（月）')
+            ->and(dayCountsText($dom, '[data-next-state]'))->toBe('受付中');
+    })->with([
+        '12/4 の締切の前' => ['2026-12-03 01:00:00'],
+        '12/4 の締切の後' => ['2026-12-03 03:00:00'],
+    ]);
 
     it('次のお弁当の日は文脈の店で決める（ほかの店の休業日で飛ばさず、ほかの店の注文で営業しない曜日を選ばない）', function (): void {
         // ほかの店の休業日（12/4）では、文脈の店の 12/4 を飛ばさない
@@ -289,7 +346,7 @@ describe('明日', function (): void {
             ->and(dayCountsText($dom, '[data-next-total]'))->toBe('0食');
     });
 
-    it('受付中の日が無ければ「次のお弁当の日はまだありません」だけを出す', function (): void {
+    it('お弁当の日が無ければ「次のお弁当の日はまだありません」だけを出す', function (): void {
         $this->kitchen->forceFill(['business_weekdays' => 0])->save();
         $this->actingAs($this->owner->refresh(), 'kitchen');
 
@@ -308,4 +365,29 @@ describe('明日', function (): void {
         expect($dom->querySelectorAll('form')->length)->toBe(0)
             ->and((string) $dom->body?->textContent)->not->toContain('この数で作ります');
     });
+});
+
+describe('掲載中でない店', function (): void {
+    it(':dataset の店には、今日と明日にお弁当の日と締切と数を出さず、「:dataset」の字を出す', function (array $state, string $notice): void {
+        dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 2]]);
+        dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->sake, 3]]);
+        StateWrites::run(fn (): bool => $this->kitchen->forceFill($state)->save());
+        $this->actingAs($this->owner->refresh(), 'kitchen');
+
+        foreach (['/kitchen', '/kitchen/tomorrow'] as $path) {
+            $dom = dayCountsDom($path);
+
+            expect(dayCountsText($dom, '[data-unlisted]'))->toBe($notice)
+                ->and($dom->querySelector('[data-today]'))->toBeNull()
+                ->and($dom->querySelector('[data-next]'))->toBeNull()
+                ->and($dom->querySelector('[data-next-total]'))->toBeNull()
+                ->and($dom->querySelector('[data-next-none]'))->toBeNull()
+                ->and((string) $dom->body?->textContent)->not->toContain('締切')
+                ->and((string) $dom->body?->textContent)->not->toContain('12/4（金）');
+        }
+    })->with([
+        '始める前' => [['status' => KitchenStatus::Draft, 'approved_via' => null, 'published_at' => null], 'お店を始めると、ここに次のお弁当の日と数が出ます'],
+        '公開していない' => [['published_at' => null], 'お店を出すと、ここに次のお弁当の日と数が出ます'],
+        '止められている' => [['status' => KitchenStatus::Suspended, 'suspended_at' => CarbonImmutable::parse('2026-12-02 00:00:00', 'UTC')], 'お店は止められています'],
+    ]);
 });

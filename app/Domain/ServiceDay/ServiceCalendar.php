@@ -121,6 +121,46 @@ final class ServiceCalendar
     }
 
     /**
+     * 今日（JST）より後の最初のお弁当の日（'Y-m-d'）。締切や受付終了を過ぎた日も、行の status が OPEN でない日も含む
+     * （弁当屋の「明日」・D-52。締切の後に確定の数を見るため）。日の決まりは isServiceDate と同じ。探す範囲に無ければ null。
+     *
+     * @param  string  $today  今日（JST の 'Y-m-d'）
+     * @param  int  $businessWeekdayBits  kitchens.business_weekdays（0〜127）
+     * @param  list<string>  $closedDates  休業日（JST の 'Y-m-d'）
+     * @param  list<CreatedServiceDay>  $createdDays  作り済みのお弁当の日
+     *
+     * @throws InvalidArgumentException 日付の形が 'Y-m-d' でないとき・営業する曜日のビットが 0〜127 の外のとき
+     */
+    public static function nextServiceDate(string $today, int $businessWeekdayBits, array $closedDates, array $createdDays): ?string
+    {
+        $weekdays = BusinessWeekdays::fromBits($businessWeekdayBits);
+
+        // 時刻つきの字などを黙って通すと、休業日がお弁当の日として出るので断る。
+        foreach ($closedDates as $closedDate) {
+            JstDate::startOfDay($closedDate);
+        }
+
+        $closed = array_fill_keys($closedDates, true);
+
+        $created = [];
+        foreach ($createdDays as $day) {
+            $created[$day->serviceDate] = $day;
+        }
+
+        $todayStart = JstDate::startOfDay($today);
+
+        for ($offset = 1; $offset < self::SEARCH_DAYS; $offset++) {
+            $date = JstDate::dateOf($todayStart->add(new DateInterval("P{$offset}D")));
+
+            if (self::serves($date, $weekdays, isset($closed[$date]), $created[$date] ?? null)) {
+                return $date;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * 休業日なら違う。PAID か PENDING の注文がある日だけ営業する曜日を見ない。行が無い日と、注文が残っていない日は営業する曜日で決める。
      */
     private static function serves(string $date, BusinessWeekdays $weekdays, bool $closed, ?CreatedServiceDay $row): bool
