@@ -273,6 +273,22 @@ describe('明日', function (): void {
         expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/7（月）');
     });
 
+    it('次のお弁当の日は文脈の店で決める（ほかの店の休業日で飛ばさず、ほかの店の注文で営業しない曜日を選ばない）', function (): void {
+        // ほかの店の休業日（12/4）では、文脈の店の 12/4 を飛ばさない
+        KitchenClosure::factory()->create(['kitchen_id' => $this->otherKitchen->id, 'date' => '2026-12-04']);
+
+        expect(dayCountsText(dayCountsDom('/kitchen/tomorrow'), '[data-next] .kakegami .day'))->toBe('12/4（金）');
+
+        // 文脈の店が 12/4 を休むとき、ほかの店の土曜（12/5）の PAID の注文では 12/5 を選ばず、月曜（12/7）を出す
+        KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-04']);
+        dayCountsAddOrder($this->otherKitchen, '2026-12-05', 'PAID', [[$this->otherItem, 3]]);
+
+        $dom = dayCountsDom('/kitchen/tomorrow');
+
+        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/7（月）')
+            ->and(dayCountsText($dom, '[data-next-total]'))->toBe('0食');
+    });
+
     it('受付中の日が無ければ「次のお弁当の日はまだありません」だけを出す', function (): void {
         $this->kitchen->forceFill(['business_weekdays' => 0])->save();
         $this->actingAs($this->owner->refresh(), 'kitchen');
