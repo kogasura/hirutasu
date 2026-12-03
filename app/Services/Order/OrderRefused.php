@@ -22,7 +22,7 @@ final class OrderRefused extends DomainException
     /** 受付中の日でない（営業しない日・休業日・今日より前・5 件より先） */
     public const string NOT_ACCEPTING = 'not_accepting';
 
-    /** 選んだ品目に、その店のその日に頼めない物がある（休みにした・消した・別の店・日替わりの品名が無い） */
+    /** 選んだ品目に、その店のその日に頼めない物がある（休みにした・消した・別の店） */
     public const string MENU_CHANGED = 'menu_changed';
 
     /** 合計の金額が受ける範囲（ChargeableAmount・50〜99,999,999 円）の外 */

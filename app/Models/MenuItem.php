@@ -18,7 +18,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * 店の品目（設計書 §10-3・§6-2 K-5・K-6・Q-43・D-28）。店の持ち物で、店の文脈で絞って引く（§11-2 の 1）。
- * 単価は円の整数で税込。is_daily は日替わりの枠。is_resting は品目の「休み」（QR に出さない）。
+ * 単価は円の整数で税込。is_daily は日替わりの枠（一旦なくした・D-53。アプリは見ず、戻すときのために列を残す）。
+ * is_resting は品目の「休み」（QR に出さない）。
  * 消すのは soft delete。書くのは Service から forceFill で行う。
  *
  * @property int $id

@@ -7,7 +7,6 @@ namespace App\Services\Guest;
 use App\Domain\Order\SalePrice;
 use App\Domain\ServiceDay\AcceptingServiceDay;
 use App\Domain\Time\JstDate;
-use App\Models\DailyMenu;
 use App\Models\Kitchen;
 use App\Models\MenuItem;
 use App\Models\Scopes\KitchenScope;
@@ -23,11 +22,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * 入口（GuestAccess）で開けると決まった QR の店と現場について、受付中のお弁当の日・選んだ日の品目・売値・写真の URL を組む。
  *
  * - 受付中の日は AcceptingDays（ServiceCalendar・注文の作成と同じ判定）で決める（営業する曜日・休業日・作り済みの日の締切と status・PAID か PENDING の注文の有無）。近い順に 5 件。
- * - 日の選択肢は、受付中の日のうち品目が 1 つ以上ある日だけ。
- * - 選ぶ日は、受付中の日のどれかと同じときだけ受ける（品目の無い日も受け、空の画面にする・古いリンク）。
- *   違う・無いときは、品目のある近い日（形の違う字も同じ）。品目のある日が無ければ、受付中の日が無いときと同じ空の画面。
- * - 品目は、その店の休みでない品目（消した品目は SoftDeletes の既定の scope で外れる）。並びは並び順 → id。
- * - 日替わりの枠は、選んだ日の品名がある枠だけを出し、品名はその日の品名にする。
+ * - 品目は、その店の休みでない品目（消した品目は SoftDeletes の既定の scope で外れる）。並びは並び順 → id。どの日も同じ品目。
+ *   日替わりの枠の印（is_daily）は見ず、ふつうの品目として品目の名前で出す（日替わりは一旦なくした・D-53）。
+ * - 日の選択肢は、出す品目が 1 つ以上あるときだけ出す。
+ * - 選ぶ日は、受付中の日のどれかと同じときだけ受ける（品目が無くても受け、空の画面にする・古いリンク）。
+ *   違う・無いときは近い日（形の違う字も同じ）。品目が無ければ、受付中の日が無いときと同じ空の画面。
  * - 売値は店の価格＋現場の加算額（SalePrice）。写真は止めていない写真だけ（配信の URL）。
  * - 店の id は入力で受けない。全部の表を、QR の行から決まった店の id で絞る。
  */
@@ -52,14 +51,11 @@ final class GuestMenu
         $today = JstDate::dateOf($now);
         $accepting = AcceptingDays::of($kitchen, $now)['accepting'];
 
-        $itemsByDate = $this->itemsByDate(
-            $kitchen,
-            $site,
-            array_map(fn (AcceptingServiceDay $day): string => $day->serviceDate, $accepting),
-        );
-        $withItems = array_values(array_filter($accepting, fn (AcceptingServiceDay $day): bool => $itemsByDate[$day->serviceDate] !== []));
+        $items = $accepting === [] ? [] : $this->items($kitchen, $site);
+        // 品目はどの日も同じなので、品目が無ければ日の選択肢を出さない
+        $listedDays = $items === [] ? [] : $accepting;
 
-        $selected = array_find($accepting, fn (AcceptingServiceDay $day): bool => $day->serviceDate === $requestedDate) ?? $withItems[0] ?? null;
+        $selected = array_find($accepting, fn (AcceptingServiceDay $day): bool => $day->serviceDate === $requestedDate) ?? $listedDays[0] ?? null;
 
         if ($selected === null) {
             return ['days' => [], 'day' => null, 'items' => []];
@@ -69,7 +65,7 @@ final class GuestMenu
             'date' => $day->serviceDate,
             'label' => self::dateLabel($day->serviceDate),
             'current' => $day === $selected,
-        ], $withItems);
+        ], $listedDays);
 
         return [
             'days' => $days,
@@ -80,7 +76,7 @@ final class GuestMenu
                 'orderingEnds' => self::dateTimeLabel($selected->orderingEndsAt),
                 'cancelableUntil' => self::dateTimeLabel($selected->cancelableUntil),
             ],
-            'items' => $itemsByDate[$selected->serviceDate],
+            'items' => $items,
         ];
     }
 
@@ -103,60 +99,27 @@ final class GuestMenu
     }
 
     /**
-     * 受付中の日ごとに出す品目（日付 => 品目。品目の無い日は空）。
+     * 出す品目。
      *
-     * @param  list<string>  $serviceDates  JST の日付（'Y-m-d'）
-     * @return array<string, list<array{id: int, name: string, price: int, photoUrl: string|null}>>
+     * @return list<array{id: int, name: string, price: int, photoUrl: string|null}>
      */
-    private function itemsByDate(Kitchen $kitchen, Site $site, array $serviceDates): array
+    private function items(Kitchen $kitchen, Site $site): array
     {
-        if ($serviceDates === []) {
-            return [];
-        }
-
-        $dailyNames = [];
-
-        foreach (DailyMenu::query()
-            ->withoutGlobalScope(KitchenScope::class)
-            ->where('kitchen_id', $kitchen->id)
-            ->whereIn('service_date', $serviceDates)
-            ->get() as $daily) {
-            $dailyNames[JstDate::dateOf($daily->service_date)][$daily->menu_item_id] = $daily->name;
-        }
-
-        $menuItems = MenuItem::query()
+        return array_values(MenuItem::query()
             ->withoutGlobalScope(KitchenScope::class)
             ->where('kitchen_id', $kitchen->id)
             ->where('is_resting', false)
             ->with(['image' => fn (HasOne $query): HasOne => $query->withoutGlobalScope(KitchenScope::class)->whereNull('disabled_at')])
             ->orderBy('sort_order')
             ->orderBy('id')
-            ->get();
-
-        $itemsByDate = [];
-
-        foreach ($serviceDates as $serviceDate) {
-            $items = [];
-
-            foreach ($menuItems as $item) {
-                $name = $item->is_daily ? ($dailyNames[$serviceDate][$item->id] ?? '') : $item->name;
-
-                if ($name === '') {
-                    continue;
-                }
-
-                $items[] = [
-                    'id' => $item->id,
-                    'name' => $name,
-                    'price' => SalePrice::of($item->unit_price, $site->markup),
-                    'photoUrl' => $item->image !== null ? route('public.photo', ['token' => $item->image->public_key]) : null,
-                ];
-            }
-
-            $itemsByDate[$serviceDate] = $items;
-        }
-
-        return $itemsByDate;
+            ->get()
+            ->map(fn (MenuItem $item): array => [
+                'id' => $item->id,
+                'name' => $item->name,
+                'price' => SalePrice::of($item->unit_price, $site->markup),
+                'photoUrl' => $item->image !== null ? route('public.photo', ['token' => $item->image->public_key]) : null,
+            ])
+            ->all());
     }
 
     /**

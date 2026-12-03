@@ -248,16 +248,26 @@ describe('作る', function (): void {
             ->and(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 1, 'days' => 1]);
     });
 
-    it('日替わりの枠は、その日の品名で写す', function (): void {
+    it('日替わりの枠の印（is_daily）は見ず、ふつうの品目として品目の名前で写す（残った日替わりの品名は見ない・D-53）', function (): void {
         $seed = orderCreateSeed();
         $daily = orderCreateItem($seed['kitchen'], ['name' => '日替わり A', 'is_daily' => true, 'unit_price' => 750]);
+        // 日替わりをなくす前に入れた品名（表は残す）
         DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-03', 'name' => '朴葉みそ弁当']);
-        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-04', 'name' => '生姜焼き弁当']);
 
         orderCreatePost($seed['token'], orderCreateData([$daily->id => '1']))->assertStatus(303);
 
-        expect(OrderLine::query()->sole()->name)->toBe('朴葉みそ弁当')
-            ->and($this->stripe->calls('createCheckoutSession')[0]['lineItems'])->toBe([['name' => '朴葉みそ弁当', 'unit_amount' => 750, 'quantity' => 1]]);
+        expect(OrderLine::query()->sole()->name)->toBe('日替わり A')
+            ->and($this->stripe->calls('createCheckoutSession')[0]['lineItems'])->toBe([['name' => '日替わり A', 'unit_amount' => 750, 'quantity' => 1]]);
+    });
+
+    it('日替わりの枠の印の付いた品目は、その日の品名が無くても断らずに受ける（D-53）', function (): void {
+        $seed = orderCreateSeed();
+        $daily = orderCreateItem($seed['kitchen'], ['name' => '日替わり A', 'is_daily' => true, 'unit_price' => 750]);
+
+        orderCreatePost($seed['token'], orderCreateData([$daily->id => '1']))->assertStatus(303);
+
+        expect(OrderLine::query()->sole()->name)->toBe('日替わり A');
+        $this->stripe->assertCalled('createCheckoutSession');
     });
 
     it('別の店に同じ日のお弁当の日があっても、QR の店の日にしか入らない（お弁当の日の id と店の id は受けない）', function (): void {
@@ -428,12 +438,6 @@ describe('断る', function (): void {
             $item->delete();
 
             return $item->id;
-        }],
-        'その日の品名が無い日替わり' => [function (Kitchen $kitchen): int {
-            $daily = orderCreateItem($kitchen, ['is_daily' => true]);
-            DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-04', 'name' => 'あさっての B']);
-
-            return $daily->id;
         }],
         '無い品目' => [fn (Kitchen $kitchen): int => 999999],
     ]);

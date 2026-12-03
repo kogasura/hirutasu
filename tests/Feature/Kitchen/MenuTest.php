@@ -59,7 +59,6 @@ function menuTestInput(array $overrides = []): array
         'unit_price' => '650',
         'tax_category' => 'REDUCED',
         'sort_order' => '1',
-        'is_daily' => '0',
     ];
 }
 
@@ -146,7 +145,8 @@ describe('足す', function (): void {
     });
 
     it('品目を文脈の店に作り、監査を 1 行書いて一覧へ戻す', function (): void {
-        $this->post('/kitchen/menu', menuTestInput(['name' => '  唐揚げ弁当　', 'tax_category' => 'STANDARD']))
+        // 日替わりの枠の印（is_daily）を送られても受けず、枠にしない（監査にも書かない・D-53）
+        $this->post('/kitchen/menu', menuTestInput(['name' => '  唐揚げ弁当　', 'tax_category' => 'STANDARD', 'is_daily' => '1']))
             ->assertRedirect(route('kitchen.menu'));
 
         $item = menuTestItems()->sole();
@@ -160,7 +160,7 @@ describe('足す', function (): void {
 
         $log = menuTestAudit('menu_item.created', $this->owner, $item);
         // JSON の列はキーの並びを変えるので、並びは見ない
-        expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'STANDARD', 'sortOrder' => 1, 'isDaily' => false]]);
+        expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'STANDARD', 'sortOrder' => 1]]);
     });
 
     it('税の区分を送らなければ飲食料品・並び順が空なら 0 にする', function (): void {

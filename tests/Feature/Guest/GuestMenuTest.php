@@ -25,7 +25,7 @@ uses(RefreshDatabase::class);
 
 /*
 | 注文者のメニュー（G-01 の中身・設計書 §13-2・§6-5・M3 の計画 PR-7b）を HTTP で確かめる。ログインしない。
-| 受付中のお弁当の日（近い順に 5 件・受付終了を過ぎた日・休業日・作り済みの日・曜日を外した後の注文のある日・品目の無い日）・選ぶ日・品目（別の店・休み・日替わり・消した品目）・
+| 受付中のお弁当の日（近い順に 5 件・受付終了を過ぎた日・休業日・作り済みの日・曜日を外した後の注文のある日・品目が無いとき）・選ぶ日・品目（別の店・休み・日替わりの枠の印を見ない・消した品目）・
 | 売値（店の価格＋加算額）・写真・申込みの内容・承諾の文を見る（灰色の字が無いことは GuestEntryTest で同じ画面を見る）。
 | 時刻は 2026-12-02（水）10:28（JST）に止める（見本の場面）。営業する曜日は既定の月〜金。
 */
@@ -280,59 +280,6 @@ describe('お弁当の日', function (): void {
         expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）']);
     });
 
-    it('品目の無い日は日の選択肢から外し、品目のある近い日を最初に開く', function (): void {
-        $seed = guestMenuSeed();
-        // 日替わりだけの店。品名は 12-04 と 12-08 だけ
-        $daily = guestMenuItem($seed['kitchen'], ['is_daily' => true]);
-        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-04', 'name' => '生姜焼き弁当']);
-        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-08', 'name' => '朴葉みそ弁当']);
-
-        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
-
-        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/4（金）', '12/8（火）'])
-            ->and(guestMenuAttributes($dom, '.g-days a', 'href'))->toBe(['?date=2026-12-04', '?date=2026-12-08'])
-            ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe(['date', null])
-            ->and(guestMenuTexts($dom, '.kakegami'))->toBe(['12/4（金）あさって'])
-            ->and(guestMenuTexts($dom, '.g-item-name'))->toBe(['生姜焼き弁当']);
-    });
-
-    it('?date= が受付中でない日・形の違う字なら、品目のある近い日を開く（:dataset）', function (string $query): void {
-        $seed = guestMenuSeed();
-        // 日替わりだけの店。いちばん近い受付中の日（12-03）には品名が無い
-        $daily = guestMenuItem($seed['kitchen'], ['is_daily' => true]);
-        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-04', 'name' => '生姜焼き弁当']);
-        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-08', 'name' => '朴葉みそ弁当']);
-
-        $dom = guestMenuDom(guestMenuGet($seed['token'], $query)->assertOk());
-
-        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/4（金）', '12/8（火）'])
-            ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe(['date', null])
-            ->and(guestMenuTexts($dom, '.kakegami'))->toBe(['12/4（金）あさって'])
-            ->and(guestMenuTexts($dom, '.g-item-name'))->toBe(['生姜焼き弁当']);
-    })->with([
-        '営業しない土曜' => ['?date=2026-12-05'],
-        '今日' => ['?date=2026-12-02'],
-        '形の違う字' => ['?date=2026-12-3'],
-        '配列' => ['?date[]=2026-12-08'],
-    ]);
-
-    it('品目の無い受付中の日を直に開いたら、その日を空の画面で出し、選択肢には品目のある日だけを出す', function (): void {
-        $seed = guestMenuSeed();
-        $daily = guestMenuItem($seed['kitchen'], ['is_daily' => true]);
-        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-04', 'name' => '生姜焼き弁当']);
-
-        $response = guestMenuGet($seed['token'], '?date=2026-12-03')->assertOk()
-            ->assertSee('<p class="g-big">この日に頼めるお弁当はありません</p>', false)
-            ->assertDontSee('申込みの内容')
-            ->assertDontSee('x-data="orderForm"', false);
-        $dom = guestMenuDom($response);
-
-        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/4（金）'])
-            ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe([null])
-            ->and(guestMenuTexts($dom, '.kakegami'))->toBe(['12/3（木）明日'])
-            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限12/2（水）12:00']);
-    });
-
     it('受付中の日が無ければ、空の画面にし、品目と申込みの内容を出さない', function (): void {
         $seed = guestMenuSeed();
         guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当']);
@@ -367,31 +314,21 @@ describe('品目', function (): void {
             ->not->toContain('別の店の弁当');
     });
 
-    it('日替わりの枠は、選んだ日の品名がある枠だけをその日の品名で出す（別の日・別の店の品名は見ない）', function (): void {
+    it('日替わりの枠の印（is_daily）は見ず、ふつうの品目として品目の名前でどの日にも出す（残った日替わりの品名は見ない・D-53）', function (): void {
         $seed = guestMenuSeed();
         $daily = guestMenuItem($seed['kitchen'], ['name' => '日替わり A', 'is_daily' => true, 'unit_price' => 700, 'sort_order' => 1]);
-        $empty = guestMenuItem($seed['kitchen'], ['name' => '日替わり B', 'is_daily' => true, 'sort_order' => 2]);
+        guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'unit_price' => 650, 'sort_order' => 2]);
+        // 日替わりをなくす前に入れた品名（表は残す）
         DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-03', 'name' => '朴葉みそ弁当']);
-        DailyMenu::factory()->forItem($daily)->create(['service_date' => '2026-12-04', 'name' => '生姜焼き弁当']);
-        DailyMenu::factory()->forItem($empty)->create(['service_date' => '2026-12-04', 'name' => 'あさっての B']);
-        // 別の店の日替わりの品名（同じ日）
-        $other = Kitchen::factory()->create();
-        $otherDaily = guestMenuItem($other, ['is_daily' => true]);
-        DailyMenu::factory()->forItem($otherDaily)->create(['service_date' => '2026-12-03', 'name' => '別の店の日替わり']);
 
-        $response = guestMenuGet($seed['token'], '?date=2026-12-03')->assertOk();
-        $dom = guestMenuDom($response);
+        foreach (['?date=2026-12-03', '?date=2026-12-04'] as $query) {
+            $response = guestMenuGet($seed['token'], $query)->assertOk();
+            $dom = guestMenuDom($response);
 
-        expect(guestMenuTexts($dom, '.g-item-name'))->toBe(['朴葉みそ弁当'])
-            ->and(guestMenuTexts($dom, '.g-price'))->toBe(['700 円'])
-            ->and((string) $response->getContent())->not->toContain('日替わり A')
-            ->not->toContain('日替わり B')
-            ->not->toContain('生姜焼き弁当')
-            ->not->toContain('別の店の日替わり');
-
-        $nextDom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-04')->assertOk());
-
-        expect(guestMenuTexts($nextDom, '.g-item-name'))->toBe(['生姜焼き弁当', 'あさっての B']);
+            expect(guestMenuTexts($dom, '.g-item-name'))->toBe(['日替わり A', '唐揚げ弁当'])
+                ->and(guestMenuTexts($dom, '.g-price'))->toBe(['700 円', '650 円'])
+                ->and((string) $response->getContent())->not->toContain('朴葉みそ弁当');
+        }
     });
 
     it('売値は店の価格＋現場の加算額', function (int $markup, string $price): void {

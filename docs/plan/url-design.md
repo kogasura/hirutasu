@@ -50,7 +50,7 @@
 |---|---|---|---|---|
 | E | パスを字で書いた所を route 名から組む。`SiteQrIssuer.php:214` の `'/g/'`（APP_URL＋`route('public.guest.menu', …, absolute: false)` にし、「札の URL が public.guest.menu に当たる」テストを足す）・`SetKitchenContext` の `redirect('/kitchen/login')` 2 か所・`WelcomeController::SETUP_PATH`・`KitchenSignupService` の `LOGIN_PATH`/`WELCOME_PATH`・`OperatorInvitation::WELCOME_PATH`・`kitchen/signup.blade.php` の back_url など。 | パスを替えたときの直し漏れの元。とくに札の URL が route と二重になっている。 | 小（10〜15 行＋テスト）。 | refactor・1 本 |
 | F | M4 の URL を決める。弁当屋: `GET /kitchen/day/{date}`（`{date}` は JST の Y-m-d・`where` で `\d{4}-\d{2}-\d{2}`）、届け先 `GET /kitchen/day/{date}/sites/{site}`、操作は その下の POST。`/kitchen/today` などの別名は作らない（ホームのボタンが正しい日へ飛ばす）。運営: `GET /ops/orders`（絞りは `?date=&kitchen=&site=`）、店の日の進み `GET /ops/kitchens/{kitchen}/days/{date}`、手で締める・発注の送り直し・一括返金はその下の POST（一括返金は 2 回押しと監査）。 | パスの引数なら RouteCoverageTest と CrossKitchenTest が自動で見る。`?at=` は網をすり抜ける。`Site` は BelongsToKitchen を持たない（`app/Models/Site.php` で確かめた）ので、`{site}` を route のモデル解決だけで引くと、ほかの店の届け先の住所と数が見える。Service で「その店がその日にその現場へ届けるか」を注文から確かめ、違えば一律 404。CrossKitchenTest の入れ子の登録を広げる（テストの注記 31〜32 行のとおり）。 | 今は設計書だけ。実装は M4 の各 PR。 | M4 の各 PR |
-| G | `/kitchen/daily` を `/kitchen/menu/daily` へ移す（route 名 `kitchen.daily` はそのまま）。 | M4 の `/kitchen/day/...` と並ぶと紛らわしい。設計書も日替わりをメニューの一部に置く。`/kitchen/menu/{menuItem}` は数だけなので吸われない。 | 小（route 2 行・テストの字の 13 行）。 | refactor・1 本・優先は低い |
+| G | （D-53 で外した）`/kitchen/daily` を移す | 日替わりの画面ごと外した。 | — | — |
 
 ### M5 の前（トライアルの札を刷る前）
 

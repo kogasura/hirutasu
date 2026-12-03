@@ -130,6 +130,7 @@
 | D-49 | 2026-12-01 | 公開の後は、お店の登録の画面（`/kitchen/signup`）だけを検索に載せる。ほかの画面（トップ・トークンの URL・ログイン・表記・エラー画面）と、登録の画面で起きたエラー画面は載せない。公開の前は全部載せない（ユーザーの決定・`docs/plan/url-design.md` §6 の問い 3 の (b)・§9-10・§13-2） |
 | D-50 | 2026-12-01 | Blade・JS・CSS の書き方を道具でそろえる（ユーザーの決定・§8・§16-8） |
 | D-51 | 2026-12-02 | 締切（前日 12:00 JST）を過ぎた日の日替わりの品名は、店が変えられない（月表では読むだけにし、送られても保存しない）。日替わりの枠は、メニューの「日替わりの枠にする」の印で店が作る。これから先の品名が入っている枠は外せない。弁当屋の画面に休業日の入口とログアウトを置く（弁当屋向けの使い方を作る確かめで見つかった・ユーザーの決定） |
+| D-53 | 2026-12-03 | 日替わりを一旦なくす。日替わりの画面（月表）とメニューの「日替わりの枠にする」を外す。作業員のメニューと注文は `is_daily` を見ず、品目の名前のふつうの品目として扱う。表 `daily_menus` と列 `menu_items.is_daily` は戻すときのために残す（Expand-Contract）。D-41 の日替わりの形と D-51 の日替わりの決まりは、戻すまで使わない（ユーザーの決定） |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -157,7 +158,7 @@
 ### 3-1. やる（販売を始めるまで・M0〜M6）
 
 - kitchen の自分での登録・ログイン・「お店を始める」（自動で公開）・運営者への知らせ
-- kitchen のお店の情報・メニュー・日替わり・品目の写真・営業する曜日と休業日（Q-04）・公開の出し入れ
+- kitchen のお店の情報・メニュー・品目の写真・営業する曜日と休業日（Q-04）・公開の出し入れ
 - 運営者の最初の 1 人の作成・招待・ログイン・届け先（現場）・QR（現場 × kitchen）・加算額・QR の札の印刷・店を止める／再開・現場を止める・オーナーの連絡先を見る
 - QR の注文: メニュー・注文・先払い（Stripe）・受取番号・取消と返金
 - 締め（自動）・店への発注の知らせ・作る数を確かめた → 作り終えた → 届けた・道案内
@@ -206,7 +207,7 @@
 | ロール | 入り方 | できること | できないこと |
 |---|---|---|---|
 | **運営者** | メール＋パスワード。最初の 1 人はスクリプト、後は招待で作る（公開の登録の口なし・§11-5）【決定 D-25・Q-10】 | 現場を作る・直す・止める／現場に kitchen を割り当てる／QR の発行・再発行・停止・札の印刷／加算額を決める／店を止める・再開する／オーナーのログインを止める／オーナーの氏名・電話を見る（閲覧を監査）／店の登録の知らせを受ける／注文の一覧と領収書を見る／締まらなかった日を手で締める・発注を送り直す／配達できなかった日の一括返金／`sellers` の版を足す（特商法の表記・承諾の通知・領収書の元）／店の取り決め・営業許可・保険を記録する／決済の準備状況・店の進みを見る | 店を作る（弁当屋さん自身だけ・D-09）／店のメニュー・お店の情報を書き換える |
-| **kitchen のオーナー** | 自分で登録（メール → リンク → パスワード）。1 つのログインは 1 店だけ | 登録・「お店を始める」／お店の情報・メニュー・日替わり・写真を直す／締めの後の作る数を見る／確かめた → 作り終えた → 届けた／道案内を開く／月の個数を見る／公開を出す・外す（K-16） | 他の店を見る・書く／店の状態（認める・止める）を変える（「お店を始める」の自動の認めを除く）・止められた店を再開する／ログインを足す（D-11） |
+| **kitchen のオーナー** | 自分で登録（メール → リンク → パスワード）。1 つのログインは 1 店だけ | 登録・「お店を始める」／お店の情報・メニュー・写真を直す／締めの後の作る数を見る／確かめた → 作り終えた → 届けた／道案内を開く／月の個数を見る／公開を出す・外す（K-16） | 他の店を見る・書く／店の状態（認める・止める）を変える（「お店を始める」の自動の認めを除く）・止められた店を再開する／ログインを足す（D-11） |
 | **現場の注文者** | QR を読む。アカウントなし | メニューを見る／注文して先に払う／受取番号を受け取る／締切まで取り消す（全額返金）／直近の注文を端末で開き直す／完了画面で承諾の通知と領収書を見る／特商法の表記・プライバシーを見る | 他の人の注文を見る／締切の後に取り消す・変える／現場や店を選ぶ（QR で決まる・H-03） |
 
 - 止められた店のオーナーも入れ、締め切った注文の確認と「届けた」を続けられる。できないのは公開と「お店を始める」だけ【v4 案・v4:901・v4:1431】。
@@ -348,7 +349,7 @@ stateDiagram-v2
 | K-3 | お店の情報 | 店名・発注の知らせの宛先（必須）・都道府県・所在地・電話・営業時間・定休日・紹介文。電話は日本の番号（0 で始まる 10〜11 桁・ハイフンは数字の間だけ・`App\Domain\Kitchen\KitchenReadiness` と同じ・D-42）。店の連絡先は公開する法人の情報として平文。定休日は表示の文字だけ（休業日・締めにつながない）。お店を始めた後は電話も必須（ユーザーの決定 2026-11-30） | 【引継】AB:1072-1077・SCH:815-861 のコメント・QR に出すかは Q-23 |
 | K-4 | オーナーの氏名・電話 | 暗号化して持つ。blind index は作らない。SMS で確かめない（運営が後から電話する・O-16） | 【v4 案】v4:324・v4:966 |
 | K-5 | メニュー（品目） | 品名・単価（円・税込・整数）・税の区分（飲食料品／飲食料品でないもの〔お酒は出せません〕・既定は飲食料品）・写真。追加・更新・削除（soft delete）。画面に「酒類は出せません」（取り決めにも書く）。品目ごとの「出す／休み」は Q-43 | 【引継】SCH:887-888・AB:388・税の区分と酒は【方針 D-27・D-28】 |
-| K-6 | 日替わり | 枠（例: 日替わり A）を持ち、`日付 × 枠 → 品名` を月表で入れる。品名の無い日の枠は QR に出さない（枠の名前を品名に流用しない）。枠は品目の「日替わりの枠にする」（`is_daily`）で作る。締切（前日 12:00 JST・ちょうどを含む）を過ぎた日の品名は変えない（送られても書かず「締切を過ぎた日は保存しませんでした」と出す）。締切の前の日の品名が残る枠は外せない | 【引継】AB:54・`backend/src/apps/bento/daily-menu.ts` |
+| K-6 | （D-53 で一旦外した）日替わり | 画面と枠の印を持たない。表と列は残す（§10-3）。戻すときの形は D-41・D-51 | 【決定 D-53】 |
 | K-7 | 品目の写真 | 1 品目 1 枚・1MB まで・JPEG だけ。ブラウザで長い辺 1200px の JPEG に縮め、サーバーで作り直して EXIF を落とす。認証なしの URL で配る。運営が止めた写真は、オーナーが替えても消して上げ直しても止めたまま（品目の単位）。枠は消していない品目の写真を数える。止めた店・差し戻しの店のオーナーの写真の画面は「いまは配っていません」 | 【引継】AB:1139-1144・枠の数と置き場は Q-25 |
 | K-8 | （D-38 で外した）配達できる都道府県 | 持たない。割り当ては運営者が決める（O-3） | 【決定 D-38】 |
 | K-9 | 営業する曜日・休業日 | 営業する曜日と休業日（祝日・臨時休業）を kitchen の画面で入れる。祝日は `jp-holidays.ts` の表からまとめて休業日にする口を置く（Atlas は `MonthlyCycleSetup.tsx` だけ）。持ち方は Q-04。注文のある日の扱いは D-45（A-17）のとおり。休業日にする 1 日・まとめての祝日とも、PAID か PENDING の注文がある日は入れない（まとめてのときは飛ばして残りを入れる・`ClosureCalendar`）。営業する曜日を外しても、PAID か PENDING の注文がある日だけは受付を続ける（`ServiceCalendar`） | 【おすすめ（未決）】・Q-04 |
@@ -808,9 +809,9 @@ erDiagram
 | `kitchen_signups`（登録のリンク） | `id`・`email`・`tokenHash`（一意）・`consentVersion`・`consentAt`・`expiresAt`・`usedAt`・`createdAt` | 登録で 1 行（同意のチェックの後だけ・K-1【方針 D-29】）。期限 24 時間【おすすめ（未決）・§19 U-21】。使ったら `usedAt`。期限から 1 日を過ぎた行は、使った行も使っていない行も片付けで消す（同意の写しは `kitchen_accounts` にある） | v4:741-748 の考え |
 | `sites`（届け先＝現場） | `id`・`name`・`prefecture`・`address`・`deliveryNote`・`markup`（CHECK `BETWEEN 0 AND 10000`）・`stoppedAt`・`createdAt` | 運営者が作る。会社のチャネルにぶら下げない。`stoppedAt` で止める（O-1b・扱いは Q-20）。使える期間は Q-24 | Atlas `DropOffPoint`（SCH:978-1012）から会社の列を外す |
 | `site_qrs`（QR） | `id`・`siteId`・`kitchenId`・`tokenHash`（null＝停止・一意・`ascii_bin`）・`issuedAt` | 一意 `(siteId, kitchenId)`。トークンは乱数だけで 16 字（小文字と数字から 0 o 1 l を除いた 32 種・80 bit）。照合とレート制限（`guest_qr`）の前に小文字にそろえる。16 字にする前に出した 32 字の base64url も、そのまま照合する。DB はハッシュだけ | Atlas `GuestQr`（SCH:1230-1244）・`guest-token.ts` |
-| `menu_items` | `id`・`kitchenId`・`name`・`unitPrice`（CHECK `>= 0`）・`taxCategory`（`REDUCED`／`STANDARD`・既定 `REDUCED`・CHECK）・`isDaily`・`sortOrder`・`deletedAt` | soft delete。品目の「休み」を持つなら列を足す（Q-43）。率は区分 × お弁当の日で決める（§6-5）【方針 D-28】 | SCH:881-906 |
+| `menu_items` | `id`・`kitchenId`・`name`・`unitPrice`（CHECK `>= 0`）・`taxCategory`（`REDUCED`／`STANDARD`・既定 `REDUCED`・CHECK）・`isDaily`（アプリは見ない・D-53）・`sortOrder`・`deletedAt` | soft delete。品目の「休み」を持つなら列を足す（Q-43）。率は区分 × お弁当の日で決める（§6-5）【方針 D-28】 | SCH:881-906 |
 | `menu_item_images` | `id`・`menuItemId`（一意）・`publicKey`（24 バイトの乱数・一意）・`contentType`・`byteSize` | 中身はファイル（§9-9 の案 B・Q-25）。CHECK: `contentType IN ('image/jpeg','image/png','image/webp')`・`byteSize > 0 AND byteSize <= 1048576`。新しく保存するのは JPEG だけ | SCH:914-929・migration `20261126150000` |
-| `daily_menus` | `id`・`menuItemId`・`serviceDate`・`name` | 一意 `(menuItemId, serviceDate)` | SCH:939-954 |
+| `daily_menus` | `id`・`menuItemId`・`serviceDate`・`name` | 一意 `(menuItemId, serviceDate)`。日替わりを戻すときのために残し、アプリは読まず書かない（D-53） | SCH:939-954 |
 | `kitchen_closures`（休業日） | `kitchenId`・`date` | 営業しない曜日は `kitchens` の曜日で判定し、祝日・臨時休業だけを行に持つ。一意 `(kitchenId, date)` | Atlas `BentoNonBusinessDay`（SCH:1185-1197）・Q-04 |
 | `service_days`（お弁当の日） | `id`・`kitchenId`・`serviceDate`（`DATE`・JST の日付）・`status`（`OPEN`・`CLOSED`・`DISPATCHED`・既定は `OPEN`〔`kitchens` の `DRAFT` と同じ流儀〕）・`cutoffAt`（作るときに焼き込む） | 一意 `(kitchenId, serviceDate)`（Q-01 の おすすめ）と一意 `(id, kitchenId)`（`orders` の複合 FK の相手）。**この行が、その店のその日の注文・支払い・取消・締めのロックの的**（§12-1） | Atlas `OrderCycle`（SCH:1015-1033）・`cycle.ts:112` |
 | `orders`（注文） | `id`・`serviceDayId`・`siteId`・`kitchenId`・`status`（既定は `PENDING`）・`holdExpiresAt`・`checkoutSessionId`（一意）・`livemode`（boolean・決済を作った鍵の種類。集計で試験の注文を外す・§9-10）・`paymentIntentId`（一意）・`accessTokenHash`（一意）・`receiptNo`・`amount`・`refundStatus`・`refundId`・`siteNameSnapshot`・`sitePrefectureSnapshot`（`sites.prefecture` と同じコード・CHECK `BETWEEN 1 AND 47`）・`siteAddressSnapshot`・`sellerId`（NOT NULL）・`stripeAccountId`（`acct_…`・NOT NULL）・`paidAt`・`noticeConsentVersion`（G-2 で出した文の版・文字列）・`createdAt`・`updatedAt` | CHECK: `status IN ('PENDING','PAID','CANCELED','EXPIRED')`・`refundStatus IS NULL OR refundStatus IN ('PENDING','SUCCEEDED','FAILED')`・`amount >= 0`・`receiptNo IS NULL OR receiptNo >= 1`・**`status <> 'PAID' OR receiptNo IS NOT NULL`**・**`receiptNo IS NULL OR status IN ('PAID','CANCELED')`**。一意 `(serviceDayId, receiptNo)`（null は重なってよい）。索引 `(serviceDayId, kitchenId, status)` と `(status, holdExpiresAt)`（1 分ごとの片付け S-2 が期限切れの PENDING と返金の拾い直しを status で絞る）。複合 FK: `(serviceDayId, kitchenId)` → `service_days(id, kitchenId)`、`(siteId, kitchenId)` → `site_qrs(siteId, kitchenId)`（店 A の QR で店 B のお弁当の日に入れない・P-6）【おすすめ（未決）】。現場名・都道府県・住所の控えで、現場を直しても過去の注文が書き換わらない（AB:516）【決定 D-25・Q-24】。都道府県は `sites` と同じく住所と別の列に写す（住所の控えに足すと 255 字に収まらない）。`sellerId` は作ったときの売り手の版。`stripeAccountId` は作ったときの `.env` の `STRIPE_ACCOUNT_ID` から写す（返金の前に確かめる・§12-1・M3 の計画 A-9）。`paidAt` は PAID にした時刻、承諾の時刻は `createdAt`。`accessTokenHash` はお弁当の日から 200 日で NULL（§10-5）。モデルの配列と JSON に出さない（`#[Hidden]`）【方針 D-27・D-29・D-30】 | Atlas `GuestOrder`（SCH:1281-1310）・migration `20261028120000_bento_guest_order:94-136` |
@@ -1132,7 +1133,7 @@ sequenceDiagram
 | 今日の数 | 同上 | 作る数・作り終えた品目に緑の点・「全部作り終えました」（K-11・D-41） |
 | 今日の届け | 同上 | 届け先の一覧・全部を回る道案内（K-13） |
 | 届け先 | `/kitchen/day/<日>/sites/<現場>` | 詰める数ほか（K-12）・道案内。料理の写真を出さない（D-41） |
-| メニュー | `/kitchen/menu` | 一覧・空のとき・弁当を直す（K-5・K-7）・日替わり（月表・K-6）・品目の出す／休み（Q-43） |
+| メニュー | `/kitchen/menu` | 一覧・空のとき・弁当を直す（K-5・K-7）・品目の出す／休み（Q-43） |
 | お店 | `/kitchen/shop` | お店の情報（K-3）・営業する曜日・休業日への口（保存の form の外）・いまのお店（公開を出す／外す・K-16・止められている）・運営の連絡先・ログアウト。店の状態の字はオーナー向けに持つ（「始めています」「止められています」など・運営向けの字とは別） |
 | 休業日 | `/kitchen/closures` | 月表で休業日（祝日・臨時）・「この月の祝日を休業日にする」（`jp-holidays.ts`）（K-9・Q-04）。注文のある日は「<n月j日>は注文があるので休業日にできません」、まとめてのときは「注文のある <n> 日は休業日にできません」と出す（D-45） |
 
@@ -1175,11 +1176,10 @@ sequenceDiagram
 **作り方**
 - 状態を変える操作は例外なく route＋FormRequest＋サービスの PRG。読んだ状態を条件にした更新で冪等に（押し直しで二重に届け・返金しない）。
 - 何も変わらない直しと押し直しは、行も監査も書かない。押し直しは「もう止めてあります」「もう再開してあります」「もう始めています」のように出し分ける。
-- 1 行の名前の欄と整数の欄の断る文は D-45。壊れた UTF-8 は黙って空にせず「<欄>に使えない字が入っています」で断る。今そう断るのは `ShopRequest`・`DailyMenuRequest`・`SellerVersionRequest`・`KitchenComplianceRequest` と、`SiteRequest` の `delivery_note`（「配達の申し送りに使えない字が入っています」）だけ。`SetupRequest`・`MenuItemRequest`・`OperatorInviteRequest` と `SiteRequest` の現場名・住所は `JpText::trim` で空にしてから「<欄>を入れてください」で断る（`SetupRequest` の電話だけは形の文・未対応・試験も無い）。
+- 1 行の名前の欄と整数の欄の断る文は D-45。壊れた UTF-8 は黙って空にせず「<欄>に使えない字が入っています」で断る。今そう断るのは `ShopRequest`・`SellerVersionRequest`・`KitchenComplianceRequest` と、`SiteRequest` の `delivery_note`（「配達の申し送りに使えない字が入っています」）だけ。`SetupRequest`・`MenuItemRequest`・`OperatorInviteRequest` と `SiteRequest` の現場名・住所は `JpText::trim` で空にしてから「<欄>を入れてください」で断る（`SetupRequest` の電話だけは形の文・未対応・試験も無い）。
 - JSON の口は G-02 の読み直しの GET 1 本だけ（API Resource で形を `{"data":{"status":"…"}}` に固定・間隔 2→10 秒・10 回・計 60 秒で止めて「もう一度確かめる」を出す・PENDING でなくなったら画面を読み直す・`<noscript>` に 10 秒の meta refresh。meta は本文の中に置く〔`<head>` は `layouts.app` が持つ〕ので、効くかは未確認）。ほかの poll は作らない。
 - G-01 の数量・合計・申込みの内容は Alpine で計算。「決済へ」は普通の POST。JS が読めなくても注文できる。
 - 写真は canvas で長い辺 1200px の JPEG にし、input に入れ直して 1 回の multipart で送る（K-7）。
-- 日替わりの月表は 1 つの form で 1 回 POST。未保存は印と `beforeunload`、下書きは localStorage。
 - 休業日の月表は日ごとの `<x-toggle-form>` でその場で保存する（1 日ずつ POST・監査も 1 日ずつ）。
 - QR の発行は POST の応答で札を描く。トークンの URL はその応答だけ（`no-store`）。札の URL の字は `https://` を外す（QR の中身は https のまま）。
 
@@ -1203,7 +1203,7 @@ sequenceDiagram
 - CI の検査（grep）: views に `wire:` 0 件・`fetch(` は完了画面の 1 か所だけ・`x-data` に式を書かない。画面の操作は HTTP の Feature テスト（§16-8）。
 
 **Livewire に切り替える合図**
-- 足すのは (1) M0 で Livewire の更新と一時アップロードが WAF を通り、(2) メニュー・お店・日替わり・休業日のどれかが PRG で使いにくいと分かったときだけ。画面単位で。
+- 足すのは (1) M0 で Livewire の更新と一時アップロードが WAF を通り、(2) メニュー・お店・休業日のどれかが PRG で使いにくいと分かったときだけ。画面単位で。
 - 対象はログイン後の店の設定画面だけ（お金・現場・入口・QR・PII は不可）。モデルを public プロパティに置かない。id は `#[Locked]` の int で店の scope で引き直す。更新の口と一時アップロードに auth と throttle。レイアウトを分ける。
 - 当日の画面は、弱い電波で押してから知らせまでの中央値が 2〜3 秒を越え、試作がはっきり速いときだけ。
 - 普通の form や multipart も WAF に止められたら置き場の問題（Q-31）。

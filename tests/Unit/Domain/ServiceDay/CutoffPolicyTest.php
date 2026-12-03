@@ -32,14 +32,6 @@ it('今が :dataset なら受け付けるかは :expected', function (string $no
     '締切の後' => ['2026-11-30 03:00:00.000001', false],
 ]);
 
-it('今が :dataset なら 12/11 の締切を過ぎたかは :expected', function (string $now, bool $expected): void {
-    expect(CutoffPolicy::hasPassed('2026-12-11', new DateTimeImmutable($now, new DateTimeZone('UTC'))))->toBe($expected);
-})->with([
-    '締切の 1 マイクロ秒前' => ['2026-12-10 02:59:59.999999', false],
-    '締切ちょうど' => ['2026-12-10 03:00:00.000000', true],
-    '締切の後' => ['2026-12-10 03:00:00.000001', true],
-]);
-
 it('締切は形の違う日付を断る', function (): void {
     CutoffPolicy::cutoffAt('2026-02-30');
 })->throws(InvalidArgumentException::class);
