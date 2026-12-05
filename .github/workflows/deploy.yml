@@ -85,7 +85,8 @@ jobs:
     # ubuntu-latest は版が勝手に替わるので使わない
     runs-on: ubuntu-24.04
     # 成果物を作る数分＋出さない窓の待ち（最大 90 分）＋処理の待ち（最大 3 分）＋上書きと migrate
-    timeout-minutes: 120
+    # ＋フォルダに入れないときの入り直し（artisan ごとに最大 3 分・up は最大 10 分・deploy.sh）
+    timeout-minutes: 150
     steps:
       # 検査（ci.yml）と同じく、main の先頭（github.sha）を取る
       - name: コードを取る
@@ -117,7 +118,8 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
 
-      # 宛先は vars から渡す（秘密ではない）。既定は持たない（無ければ deploy.sh が止める）
+      # 宛先は vars から渡す（秘密ではない）。既定は持たない（無ければ deploy.sh が止める）。
+      # deploy.sh はメンテナンスに入るときに DEPLOY_MAINTENANCE_FILE を書き、up が通ったら消す（最後の段で見る・キャンセルで止まっても残る）
       - name: 送って当てる
         env:
           DEPLOY_SSH_HOST: ${{ vars.DEPLOY_SSH_HOST }}
@@ -129,8 +131,18 @@ jobs:
         run: |
           DEPLOY_SSH_KEY_FILE="$RUNNER_TEMP/deploy_key" \
           DEPLOY_KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts" \
+          DEPLOY_MAINTENANCE_FILE="$RUNNER_TEMP/maintenance-left" \
             scripts/deploy/deploy.sh "$RUNNER_TEMP/hirutasu.tar.gz"
 
       - name: SSH の鍵を消す
         if: always()
         run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
+
+      # 2026-12-03 は up まで落ち、本番が 2 日半 503 のまま残った。落ちた知らせに埋もれないよう、ジョブの最後に目立つ形で出す
+      - name: メンテナンスのままかを見る
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/maintenance-left" ]; then
+            echo "::error title=本番がメンテナンスのまま::本番がメンテナンスのまま残っています（503）。出力の「!!」の行を読み、手当ては docs/ops/deploy.md の「止まったとき」を見てください。"
+            exit 1
+          fi
