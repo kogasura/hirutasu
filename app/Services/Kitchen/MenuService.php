@@ -25,7 +25,7 @@ final class MenuService
 
     /**
      * いちばん下に足す（並び順は、いま並んでいる品目のいちばん大きい値＋1・無ければ 1）。
-     * いちばん大きい値は行の鍵を取って読む（並べ替えと重ねて同じ値を振らない）。
+     * いちばん大きい値は行の鍵を取って読む（並べ替えの途中の値を読まない）。同じ値になっても、一覧は id の順で並ぶ。
      *
      * @param  array{name: string, unit_price: int, tax_category: TaxCategory}  $input
      */
