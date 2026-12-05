@@ -515,10 +515,6 @@
 .menu-more[open] > summary .ico {
     transform: rotate(-90deg);
 }
-.menu-more > summary:focus-visible {
-    outline: transparent;
-    box-shadow: var(--focus-ring);
-}
 .menu-more[open] > summary {
     margin-bottom: var(--s3);
 }
