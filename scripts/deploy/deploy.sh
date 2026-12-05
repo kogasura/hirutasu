@@ -189,11 +189,6 @@ remote_in() {
     ssh "${ssh_opts[@]}" "$target" "$1"
 }
 
-# サーバーでアプリのフォルダに入るコマンド。cd が落ちたら APP_DIR_RETRY_WAIT 秒あけて
-# APP_DIR_RETRIES 回まで入り直し、そのたびに出す。それでも入れなければ、最後の cd のエラーを出して落ちる（今までと同じく止める）。
-# 上書きの rsync はフォルダを消さないのに、migrate の cd で「No such file or directory」が出て止まったことがある
-# （2026-12-01・次の回は通った）。落ちたのは cd（chdir）なので、[ -d ]（stat）ではなく cd そのもので確かめる
-# \$ はサーバーで展開する（$app・$APP_DIR_RETRIES・$APP_DIR_RETRY_WAIT は手元で展開する）
 # 入れなかったときの様子を出す（原因を探るため・2026-12-03 と 12-05 は SSH からだけ見えず、Web からは見えていた）。
 # サーバーの名前・時刻・アプリのフォルダまでの道すじの各段・親の一覧に名前があるか（数だけ・ほかのサイトの名前は出さない）
 diag_paths="'$app/composer.json'"
@@ -207,6 +202,12 @@ app_diag+="echo \"host=\$(hostname 2>&1) user=\$(id -un 2>&1) time=\$(date '+%F 
 app_diag+="for p in $diag_paths; do ls -ld \"\$p\" 2>&1; done; "
 app_diag+="echo \"$(dirname "$app") の一覧に $(basename "$app") がある数: \$(ls -a '$(dirname "$app")' 2>&1 | grep -cxF '$(basename "$app")')\"; "
 app_diag+="} >&2; "
+
+# サーバーでアプリのフォルダに入るコマンド。cd が落ちたら APP_DIR_RETRY_WAIT 秒あけて
+# APP_DIR_RETRIES 回まで入り直し、そのたびに出す。それでも入れなければ、最後の cd のエラーを出して落ちる（今までと同じく止める）。
+# 上書きの rsync はフォルダを消さないのに、migrate の cd で「No such file or directory」が出て止まったことがある
+# （2026-12-01・次の回は通った）。落ちたのは cd（chdir）なので、[ -d ]（stat）ではなく cd そのもので確かめる
+# \$ はサーバーで展開する（$app・$APP_DIR_RETRIES・$APP_DIR_RETRY_WAIT は手元で展開する）
 
 cd_app="tries=0; entered=0; "
 cd_app+="while :; do if cd '$app' 2>/dev/null; then entered=1; break; fi; "
@@ -225,7 +226,9 @@ artisan() {
     local rc round=0
     while :; do
         rc=0
-        remote "$cd_app && '$php' artisan $*" || rc=$?
+        # artisan そのものが CD_FAILED_RC で終わったら 1 に替えて返す（入れなかったときと見分け、二重に流さないため）。
+        # 付け替えは前に置く関数で行い、行の終わりは「artisan <コマンド>」のままにする
+        remote "no_cd_rc() { \"\$@\"; rc=\$?; [ \"\$rc\" -ne $CD_FAILED_RC ] || rc=1; return \"\$rc\"; }; $cd_app && no_cd_rc '$php' artisan $*" || rc=$?
         if [ "$rc" -ne "$CD_FAILED_RC" ] || [ "$round" -ge "$APP_DIR_RECONNECTS" ]; then
             return "$rc"
         fi

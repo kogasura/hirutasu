@@ -348,6 +348,8 @@ release_removed() { [ "$(tail -n 1 "$SSH_LOG")" = "$release_rm" ]; }
 # migrate が落ちたら up しない
 fail_at "artisan migrate --force"
 if [ "$RC" -ne 0 ] && ! did_up && grep -qF "migrate:status" <<<"$OUT" && grep -qF "migrate:rollback" <<<"$OUT"; then ok; else ng "migrate が落ちたのに up した・手順を出していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+# フォルダに入れなかった（86）のではない失敗では、つなぎ直さない（migrate は 1 回だけ打つ）
+if ! grep -qF "SSH をつなぎ直して" <<<"$OUT" && [ "$(grep -cF "artisan migrate --force" "$SSH_LOG")" -eq 1 ]; then ok; else ng "migrate そのものが落ちたのに、つなぎ直して打ち直した" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
 if release_removed; then ok; else ng "migrate が落ちたとき、一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
 
 # 待ちきれなければ、上書きせずに up して非 0
@@ -621,7 +623,7 @@ if [ "$RC" -ne 0 ] && ! did_up && [ "$(retry_sleeps)" -eq 36 ] && [ "$(retry_lin
     && grep -qF "$TMP/vanish の一覧に app がある数: 0" <<<"$OUT" && grep -qF "host=" <<<"$OUT" \
     && grep -qF "（18 / 18 回目）" <<<"$OUT" && ! grep -qF "に入れました" <<<"$OUT" \
     && grep -qF "cd: $TMP/vanish/app: No such file or directory" <<<"$OUT" && grep -qF "migrate が落ちました" <<<"$OUT" && grep -qF "メンテナンスのまま" <<<"$OUT" \
-    && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG" && release_removed; then ok; else ng "フォルダが 3 回とも無いのに落ちない・up した・印を消した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+    && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG" && release_removed; then ok; else ng "フォルダが 2 回り（36 回）とも無いのに落ちない・up した・印を消した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 1 回り目の 18 回は無く、つなぎ直した 2 回り目の 1 回目の寝（19 回目）の後に見える: 最後まで通し、様子は 1 回だけ出す
 set_env
 rm -rf "$TMP/vanish"
@@ -758,7 +760,8 @@ same_app "name が似た別の物" '{
 same_app "composer.json が無い" "" 1
 # 読めないときは、10 秒ずつ 18 回（3 分）読み直してから止める
 if [ "$(retry_sleeps)" -eq 18 ] && [ "$(grep -cF "の composer.json を読めません。10 秒あけて読み直します" <<<"$OUT")" -eq 18 ] \
-    && grep -qF "（18 / 18 回目）" <<<"$OUT" && grep -qF "終了コード 2" <<<"$OUT"; then ok; else ng "composer.json を読めないのに 18 回読み直していない" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+    && grep -qF "（18 / 18 回目）" <<<"$OUT" && grep -qF "終了コード 2" <<<"$OUT" \
+    && [ "$(grep -cF -- "-- 入れなかったときの様子（原因を探るため）" <<<"$OUT")" -eq 1 ]; then ok; else ng "composer.json を読めないのに 18 回読み直していない・様子を出していない" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 2 回読めずに 3 回目で読めた（一時的に見えなかった）: 止めずに進む
 set_env
 rm -rf "$TMP/same" && mkdir -p "$TMP/same/app"
