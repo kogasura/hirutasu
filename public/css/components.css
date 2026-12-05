@@ -571,6 +571,30 @@ img.photo {
 .tip-box--float {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
 } /* 重ねて開くときだけ、DADS の elevation に倣って影で浮かせる */
+/* 項目のラベルの右の ⓘ（<x-field tip>・.field--tip）: ⓘ はラベルの行の右に置き、中身は重ねずにラベルと入力の間に開く（打ちながら読める） */
+.field--tip {
+    position: relative;
+}
+.field--tip > .label {
+    padding-right: var(--s6);
+}
+.tip.tip--inline {
+    position: static;
+    display: block;
+}
+.tip--inline:not([open]) {
+    margin-top: calc(var(--s2) * -1);
+} /* 閉じているときは高さ 0。.field の gap の分を戻す */
+.tip--inline > summary {
+    position: absolute;
+    top: 0;
+    right: 0;
+}
+.tip.tip--inline > .tip-box {
+    position: static;
+    width: auto;
+    box-shadow: none;
+}
 
 /* ---- 下のナビ ---- */
 .tabbar {

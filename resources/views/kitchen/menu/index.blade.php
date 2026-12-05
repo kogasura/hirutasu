@@ -1,6 +1,8 @@
 {{-- メニューの一覧（設計書 §6-2 K-5・Q-43・§13-2・見本 hirutasu-vendor.html の「メニューの一覧」と「空のとき」）。
-     品目ごとに値段・出す／休み（<x-toggle-form>）・直すへの口。並びは並び順の小さい順。
-     「酒類は出せません」は取り決めに近い決まりなので、ⓘ に入れず地の字で出す（D-41）。 --}}
+     品目ごとに写真・値段・出す／休み（<x-toggle-form>）・直すへの口。並びは並び順の小さい順。
+     写真は字と並べて出す（写真と字の両方で分かるように・見本 g-menu.html の menu-pic）。押すと写真の画面（K-7）。
+     写真が無い・止めた・配らない店のときは「写真を入れる」の枠を出す（$photoUrls[品目の id] が null）。
+     「酒類は出せません」は一覧と弁当の画面からは外した（ユーザーの決定 2026-12-05・取り決めの画面には残す）。 --}}
 @extends('layouts.kitchen')
 
 @section('title', 'メニュー')
@@ -23,7 +25,16 @@
 
         <ul class="list">
             @foreach ($items as $item)
-                <li>
+                <li class="menu-item">
+                    <a class="menu-pic" href="{{ route('kitchen.menu.photo', ['menuItem' => $item->id]) }}">
+                        @if ($photoUrls[$item->id] !== null)
+                            <img class="photo photo--md" src="{{ $photoUrls[$item->id] }}" alt="{{ $item->name }}の写真" loading="lazy">
+                        @else
+                            <span class="photo photo--md menu-pic__empty"><svg class="ico ico--sm" aria-hidden="true">
+                                    <use href="#i-camera" />
+                                </svg>写真を<br>入れる<span class="sr">（{{ $item->name }}）</span></span>
+                        @endif
+                    </a>
                     <div class="grow">
                         <span class="name">{{ $item->name }}</span>
                         <span class="meta"><span class="num">{{ number_format($item->unit_price) }}</span>円</span>
@@ -34,6 +45,4 @@
             @endforeach
         </ul>
     @endif
-
-    <p class="lead">酒類は出せません</p>
 @endsection

@@ -3,13 +3,18 @@
 declare(strict_types=1);
 
 use App\Domain\Audit\ActorType;
+use App\Domain\Kitchen\ApprovedVia;
+use App\Domain\Kitchen\KitchenStatus;
 use App\Domain\Menu\TaxCategory;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\MenuItem;
+use App\Models\MenuItemImage;
 use App\Models\Scopes\KitchenScope;
+use App\Support\StateWrites;
 use Dom\HTMLDocument;
+use Dom\Node;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -95,9 +100,10 @@ describe('一覧', function (): void {
         $names = array_map(fn ($node): string => trim((string) $node->textContent), iterator_to_array($dom->querySelectorAll('.list .name')));
         expect($names)->toBe(['朴葉みそ弁当', '焼き鮭弁当']);
 
+        // 酒類の断りは一覧から外した（ユーザーの決定 2026-12-05）
         $response->assertSee('おんたけ弁当')
             ->assertSee('1,200')
-            ->assertSee('酒類は出せません');
+            ->assertDontSee('酒類は出せません');
 
         // 休みの品目は切り替えが外れ、出す品目は入っている
         $restAction = fn (MenuItem $item): string => route('kitchen.menu.rest', ['menuItem' => $item->id]);
@@ -111,9 +117,51 @@ describe('一覧', function (): void {
         $response = $this->get('/kitchen/menu')->assertStatus(200);
         $dom = menuTestDom((string) $response->getContent());
 
-        $response->assertSee('まず、売る弁当を', false)->assertSee('酒類は出せません');
+        $response->assertSee('まず、売る弁当を', false)->assertDontSee('酒類は出せません');
         expect($dom->querySelector('.list'))->toBeNull()
             ->and($dom->querySelector('a.btn--fill[href="'.route('kitchen.menu.create').'"]'))->not->toBeNull();
+    });
+
+    it('写真のある品目は写真を、無い品目は「写真を入れる」の枠を、どちらも写真の画面への口で出す', function (): void {
+        $withPhoto = menuTestItem($this->kitchen, ['name' => '唐揚げ弁当', 'sort_order' => 1]);
+        $withoutPhoto = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'sort_order' => 2]);
+        $image = MenuItemImage::factory()->forItem($withPhoto)->create();
+
+        $dom = menuTestDom((string) $this->get('/kitchen/menu')->assertStatus(200)->getContent());
+        $link = fn (MenuItem $item) => $dom->querySelector('a.menu-pic[href="'.route('kitchen.menu.photo', ['menuItem' => $item->id]).'"]');
+
+        expect($link($withPhoto)?->querySelector('img.photo')?->getAttribute('src'))->toBe(route('public.photo', ['token' => $image->public_key]))
+            ->and($link($withPhoto)?->querySelector('img.photo')?->getAttribute('alt'))->toBe('唐揚げ弁当の写真')
+            ->and($link($withoutPhoto)?->querySelector('img'))->toBeNull()
+            ->and(trim((string) $link($withoutPhoto)?->textContent))->toContain('写真を')
+            ->and((string) $link($withoutPhoto)?->textContent)->toContain('入れる（焼き鮭弁当）');
+    });
+
+    it('止めた写真と、写真を配らない店（止めた店）の写真は出さず、「写真を入れる」の枠を出す', function (Closure $setup): void {
+        $item = menuTestItem($this->kitchen, ['name' => '唐揚げ弁当']);
+        $image = MenuItemImage::factory()->forItem($item)->create();
+        $setup($this->kitchen, $image);
+
+        $response = $this->get('/kitchen/menu')->assertStatus(200);
+        $dom = menuTestDom((string) $response->getContent());
+
+        expect($dom->querySelector('a.menu-pic img'))->toBeNull()
+            ->and($dom->querySelector('a.menu-pic .menu-pic__empty'))->not->toBeNull();
+        $response->assertDontSee($image->public_key);
+    })->with([
+        '止めた写真' => [function (Kitchen $kitchen, MenuItemImage $image): void {
+            $image->forceFill(['disabled_at' => now()])->save();
+        }],
+        '止めた店' => [function (Kitchen $kitchen): void {
+            StateWrites::run(fn () => $kitchen->forceFill(['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => now()])->save());
+        }],
+    ]);
+
+    it('弁当を足す・直す画面にも酒類の断りを出さない', function (): void {
+        $item = menuTestItem($this->kitchen);
+
+        $this->get(route('kitchen.menu.create'))->assertStatus(200)->assertDontSee('酒類は出せません');
+        $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->assertDontSee('酒類は出せません');
     });
 
     it('ほかの店の品目と消した品目は出ない', function (): void {
@@ -283,6 +331,50 @@ describe('直す', function (): void {
             ->and($dom->querySelector('option[value="STANDARD"]')?->hasAttribute('selected'))->toBeTrue()
             // 消すの form は直すと同じ URL に DELETE で送る
             ->and($dom->querySelector('input[name="_method"][value="DELETE"]')?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.menu.destroy', ['menuItem' => $item->id]));
+    });
+
+    it('写真をいちばん上（保存の form より前）に出し、消す口は「ほかの操作」の中にしまう', function (): void {
+        $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当']);
+        $image = MenuItemImage::factory()->forItem($item)->create();
+
+        $dom = menuTestDom((string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
+        $photoLink = $dom->querySelector('a.menu-pic--lg[href="'.route('kitchen.menu.photo', ['menuItem' => $item->id]).'"]');
+        $saveForm = $dom->querySelector('form[action="'.route('kitchen.menu.update', ['menuItem' => $item->id]).'"]');
+        $deleteForm = $dom->querySelector('input[name="_method"][value="DELETE"]')?->closest('form');
+
+        expect($photoLink?->querySelector('img.photo')?->getAttribute('src'))->toBe(route('public.photo', ['token' => $image->public_key]))
+            // 写真の口は、保存の form より前にある
+            ->and($saveForm)->not->toBeNull()
+            ->and($photoLink !== null && $saveForm !== null && ($photoLink->compareDocumentPosition($saveForm) & Node::DOCUMENT_POSITION_FOLLOWING) !== 0)->toBeTrue()
+            ->and($deleteForm?->closest('details.menu-more'))->not->toBeNull()
+            ->and($dom->querySelector('details.menu-more')?->hasAttribute('open'))->toBeFalse()
+            ->and(trim((string) $dom->querySelector('details.menu-more > summary')?->textContent))->toBe('ほかの操作');
+    });
+
+    it('写真が無いとき・止めた写真のときは、いちばん上に「写真を入れる」の枠を出す', function (bool $disabledPhoto): void {
+        $item = menuTestItem($this->kitchen);
+        $image = $disabledPhoto ? MenuItemImage::factory()->forItem($item)->create(['disabled_at' => now()]) : null;
+
+        $response = $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200);
+        $dom = menuTestDom((string) $response->getContent());
+
+        expect($dom->querySelector('a.menu-pic--lg img'))->toBeNull()
+            ->and(trim((string) $dom->querySelector('a.menu-pic--lg .menu-pic__empty')?->textContent))->toBe('写真を入れる');
+        if ($image !== null) {
+            $response->assertDontSee($image->public_key);
+        }
+    })->with(['写真が無い' => [false], '止めた写真' => [true]]);
+
+    it('値段の ⓘ に配送料を含めた税込の値段を、税の区分の ⓘ にお弁当は飲食料品であることを出す', function (): void {
+        $dom = menuTestDom((string) $this->get(route('kitchen.menu.create'))->assertStatus(200)->getContent());
+        $tip = $dom->querySelector('#f-unit_price')?->closest('.field')?->querySelector('details.tip');
+
+        expect(trim((string) $tip?->querySelector('.tip-box')?->textContent))->toBe('配送料を含めた値段（税込）を入れてください')
+            ->and(trim((string) $tip?->querySelector('summary .sr')?->textContent))->toBe('値段のこと')
+            ->and(trim((string) $dom->querySelector('#f-tax_category')?->closest('.field')?->querySelector('details.tip .tip-box')?->textContent))->toContain('お弁当・おかず・お茶は「飲食料品」（税 8%）')
+            // 足す画面には、まだ写真も消す口も無い
+            ->and($dom->querySelector('a.menu-pic--lg'))->toBeNull()
+            ->and($dom->querySelector('details.menu-more'))->toBeNull();
     });
 
     it('品目を書き換え、変えた列を監査に書いて一覧へ戻す', function (): void {

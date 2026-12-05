@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Kitchen\MenuItemRequest;
 use App\Http\Requests\Kitchen\MenuItemRestRequest;
 use App\Models\MenuItem;
+use App\Services\Kitchen\MenuPhotoServer;
 use App\Services\Kitchen\MenuService;
 use App\Support\Kitchen\KitchenContext;
 use Illuminate\Contracts\View\View;
@@ -20,19 +21,25 @@ use Illuminate\Http\RedirectResponse;
  */
 final class MenuController extends Controller
 {
+    /**
+     * 一覧は品目ごとに写真も出す（写真と字の両方で分かるように・ユーザーの決定 2026-12-05）。
+     * 写真を出すのは、止めていない写真があり、店が写真を配る状態のときだけ（写真の画面・MenuPhotoServer と同じ見方）。
+     */
     public function index(KitchenContext $context): View
     {
-        $items = MenuItem::query()->orderBy('sort_order')->orderBy('id')->get();
+        $items = MenuItem::query()->with('image')->orderBy('sort_order')->orderBy('id')->get();
+        $served = MenuPhotoServer::serves($context->kitchen()->status);
 
         return view('kitchen.menu.index', [
             'items' => $items,
+            'photoUrls' => $items->mapWithKeys(fn (MenuItem $item): array => [$item->id => self::photoUrl($item, $served)])->all(),
             'shopName' => $context->kitchen()->name,
         ]);
     }
 
     public function create(): View
     {
-        return view('kitchen.menu.edit', ['item' => null]);
+        return view('kitchen.menu.edit', ['item' => null, 'photoUrl' => null]);
     }
 
     public function store(MenuItemRequest $request, KitchenContext $context, MenuService $menu): RedirectResponse
@@ -42,9 +49,15 @@ final class MenuController extends Controller
         return redirect()->route('kitchen.menu');
     }
 
-    public function edit(MenuItem $menuItem): View
+    /**
+     * 直す画面は、いちばん上に写真を出す（保存の前に写真が見えるように・ユーザーの決定 2026-12-05）。
+     */
+    public function edit(MenuItem $menuItem, KitchenContext $context): View
     {
-        return view('kitchen.menu.edit', ['item' => $menuItem]);
+        return view('kitchen.menu.edit', [
+            'item' => $menuItem,
+            'photoUrl' => self::photoUrl($menuItem, MenuPhotoServer::serves($context->kitchen()->status)),
+        ]);
     }
 
     public function update(MenuItemRequest $request, MenuItem $menuItem, KitchenContext $context, MenuService $menu): RedirectResponse
@@ -77,5 +90,17 @@ final class MenuController extends Controller
             'undo' => $changed ? route('kitchen.menu.rest', ['menuItem' => $menuItem->id, 'serve' => $resting ? 1 : 0]) : null,
             'tone' => $resting ? 'quiet' : 'ok',
         ]);
+    }
+
+    /**
+     * 画面に出す写真の URL。止めていない写真があり、店が写真を配る状態のときだけ（写真の画面と同じ見方）。
+     */
+    private static function photoUrl(MenuItem $item, bool $served): ?string
+    {
+        $image = $item->image;
+
+        return $served && $image !== null && $image->disabled_at === null
+            ? route('public.photo', ['token' => $image->public_key])
+            : null;
     }
 }
