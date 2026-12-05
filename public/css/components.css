@@ -401,6 +401,13 @@ img.photo {
     font-weight: 700;
     color: var(--text-1);
 }
+/* ラベルの右に ⓘ を置く行（<x-field tip>） */
+.label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+}
 .req {
     font-size: var(--fs-14);
     font-weight: 400;
