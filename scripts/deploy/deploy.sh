@@ -41,7 +41,10 @@
 # 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
 # 初回の守りを通す（写しかけを知らない物と見ないため）。
 # どこで落ちても、一時フォルダは消す。
-# artisan を呼ぶときにアプリのフォルダに入れなければ（cd が落ちたら）、5 秒あけて 3 回まで入り直す（それでも入れなければ落とす）。
+# artisan を呼ぶときにアプリのフォルダに入れなければ（cd が落ちたら）、10 秒あけて 18 回（3 分）まで入り直す（それでも入れなければ落とす）。
+# 上書き先が昼タスかの確かめも、composer.json を読めなければ同じだけ読み直す（name が違えばすぐ止める）。
+# メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
+# メンテナンスのまま抜けるときは、DEPLOY_MAINTENANCE_FILE（任意）に版を書く（Actions がジョブの最後に ::error:: で出す）。
 
 set -euo pipefail
 
@@ -52,10 +55,14 @@ readonly WAIT_INTERVAL=5
 # 片付けの 50 秒の打ち切りで 1 分ほどで終わるため
 readonly FALLBACK_WAIT_SECONDS=120
 readonly HEALTH_TRIES=6
-# アプリのフォルダに入れないとき（ロリポップの共有のファイルの一時的な不具合と見る）に、
-# サーバーの中で入り直す回数と、その間の秒
-readonly APP_DIR_RETRIES=3
-readonly APP_DIR_RETRY_WAIT=5
+# 入り直しの回数と間隔（この 3 つだけで決める）。
+# アプリのフォルダに入れないとき・composer.json を読めないとき（ロリポップの共有のファイルの一時的な不具合と見る）に、
+# サーバーの中で入り直す回数（10 秒 × 18 回 = 3 分）と、その間の秒。
+# 2026-12-03 は 5 秒 × 3 回（15 秒）では足りず、up まで落ちて 503 のまま残った
+readonly APP_DIR_RETRIES=18
+readonly APP_DIR_RETRY_WAIT=10
+# メンテナンスを解く artisan up をやり直す回数（10 秒 × 60 回 = 10 分）。落とすと 503 のまま残るので、とくに長くする
+readonly APP_UP_RETRIES=60
 
 usage() {
     echo "使い方: $0 [--dry-run] <成果物の tar.gz>" >&2
@@ -195,6 +202,27 @@ artisan() {
     remote "$cd_app && '$php' artisan $*"
 }
 
+# メンテナンスを解く。落ちたら（SSH・cd・artisan のどれでも）APP_DIR_RETRY_WAIT 秒あけて APP_UP_RETRIES 回までやり直す。
+# 1 回ごとの cd は入り直さない（入り直しはこの手元の繰り返しが受け持つ・掛け算で長くしないため）。
+# up はもう開いていれば何もせず 0 を返すので、何度打ってもよい。落ちて抜けたら 503 のまま残る
+artisan_up() {
+    local rc tries=0
+    while :; do
+        rc=0
+        remote "cd '$app' && '$php' artisan up" || rc=$?
+        if [ "$rc" -eq 0 ]; then
+            [ "$tries" -eq 0 ] || echo "?? メンテナンスを解けました（やり直しの ${tries} 回目）。" >&2
+            return 0
+        fi
+        if [ "$tries" -ge "$APP_UP_RETRIES" ]; then
+            return "$rc"
+        fi
+        tries=$((tries + 1))
+        echo "?? メンテナンスを解けませんでした（artisan up・終了コード $rc）。${APP_DIR_RETRY_WAIT} 秒あけてやり直します（${tries} / ${APP_UP_RETRIES} 回目）。" >&2
+        sleep "$APP_DIR_RETRY_WAIT"
+    done
+}
+
 is_down=0
 was_down=0
 # 始めに印があったら 1。どこで落ちても up しない
@@ -202,6 +230,8 @@ interrupted=0
 migrating=0
 # 上書き（rsync）を始めたら 1。ここから先で落ちたら up しない
 overwriting=0
+# 上書き・migrate・キャッシュを済ませ、up を打ち始めたら 1（up だけが落ちたと分かるように）
+upping=0
 # 印がある回で、上書きの前の down が落ちたら 1。上書きの後に down し直す
 down_failed=0
 # 一時フォルダを作ったら 1。落ちたときも on_exit で消す
@@ -216,7 +246,11 @@ on_exit() {
     fi
     if [ "$rc" -ne 0 ]; then
         local head="" why=""
-        if [ "$migrating" -eq 1 ]; then
+        if [ "$upping" -eq 1 ]; then
+            echo "!! メンテナンスを解く artisan up が、${APP_UP_RETRIES} 回やり直しても落ちました。上書き・migrate・キャッシュは済んでいます。" >&2
+            echo "   サーバーに入れるようになったら、手で cd '$app' && '$php' artisan up を打ってください。" >&2
+            echo "   印 $marker は残ります（次のデプロイが up まで通ると消える・手で消さない）。" >&2
+        elif [ "$migrating" -eq 1 ]; then
             head="migrate が落ちました。"
             why="新しいコードと途中の DB の組で開けないためです。"
         elif [ "$overwriting" -eq 1 ]; then
@@ -245,10 +279,18 @@ on_exit() {
       印 $marker は、上書きから up まで通ると消える（手で消さない）。
    開けてよいと決めたときだけ、手で cd '$app' && '$php' artisan up を打つ。
 EOF
-        elif [ "$is_down" -eq 1 ]; then
+        elif [ "$is_down" -eq 1 ] && [ "$upping" -eq 0 ]; then
             echo "!! 上書きの前に落ちたので、メンテナンスを解きます（artisan up）。" >&2
-            if ! artisan up; then
-                echo "!! artisan up も落ちました。手で cd '$app' && '$php' artisan up を打ってください。" >&2
+            if artisan_up; then
+                is_down=0
+            else
+                echo "!! artisan up も ${APP_UP_RETRIES} 回やり直して落ちました。手で cd '$app' && '$php' artisan up を打ってください。" >&2
+            fi
+        fi
+        if [ "$is_down" -eq 1 ]; then
+            echo "!! 本番がメンテナンスのまま（503）残っています。" >&2
+            if [ -n "${DEPLOY_MAINTENANCE_FILE:-}" ] && ! printf '%s\n' "$revision" >"$DEPLOY_MAINTENANCE_FILE"; then
+                echo "!! メンテナンスのままの印を $DEPLOY_MAINTENANCE_FILE に書けませんでした。" >&2
             fi
         fi
         if [ "$release_made" -eq 1 ] && ! remote "rm -rf $release"; then
@@ -457,8 +499,11 @@ fi
 # artisan があるのに昼タスでなければ（別の Laravel のサイトなら）、down も上書きもせずに止める
 if [ "$first" -eq 0 ]; then
     say "上書き先が昼タスか（composer.json の name が hirutasu/hirutasu か）を確かめます。"
+    # 読めない（grep が 2 以上）ときは、フォルダに入れないときと同じく一時的な不具合と見て読み直す
+    # （2026-12-03 の出し直しは終了コード 2 で止まった）。name が違う（1）ときはすぐ止める。
+    # \$ はサーバーで展開する
     rc=0
-    remote "$is_hirutasu" || rc=$?
+    remote "tries=0; while :; do rc=0; { $is_hirutasu; } || rc=\$?; [ \"\$rc\" -ge 2 ] || exit \"\$rc\"; [ \"\$tries\" -lt $APP_DIR_RETRIES ] || exit \"\$rc\"; tries=\$((tries + 1)); echo \"?? 上書き先 $app の composer.json を読めません。${APP_DIR_RETRY_WAIT} 秒あけて読み直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; sleep $APP_DIR_RETRY_WAIT; done" || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "!! 上書き先 $app の composer.json の name が hirutasu/hirutasu ではありません（または確かめられませんでした・終了コード $rc）。" >&2
         echo "   DEPLOY_APP_DIR が合っているかを見てください。down も上書きもせずに止めます。" >&2
@@ -535,7 +580,9 @@ artisan route:cache
 artisan view:cache
 
 say "9. メンテナンスを解きます。"
-artisan up
+upping=1
+artisan_up
+upping=0
 is_down=0
 overwriting=0
 interrupted=0
