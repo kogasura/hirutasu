@@ -44,7 +44,8 @@
 # artisan を呼ぶときにアプリのフォルダに入れなければ（cd が落ちたら）、10 秒あけて 18 回（3 分）まで入り直す（それでも入れなければ落とす）。
 # 上書き先が昼タスかの確かめも、composer.json を読めなければ同じだけ読み直す（name が違えばすぐ止める）。
 # メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
-# メンテナンスのまま抜けるときは、DEPLOY_MAINTENANCE_FILE（任意）に版を書く（Actions がジョブの最後に ::error:: で出す）。
+# DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば Actions がジョブの最後に ::error:: で出す）。
+# 抜けるときに書かないのは、up のやり直しの途中で TERM（キャンセル・時間切れ）が来ても印が残るようにするため。
 
 set -euo pipefail
 
@@ -225,6 +226,7 @@ artisan_up() {
 
 is_down=0
 was_down=0
+
 # 始めに印があったら 1。どこで落ちても up しない
 interrupted=0
 migrating=0
@@ -237,6 +239,22 @@ down_failed=0
 # 一時フォルダを作ったら 1。落ちたときも on_exit で消す
 release_made=0
 body_file=""
+
+# メンテナンスに入った（入りかけた）。DEPLOY_MAINTENANCE_FILE に版を書く（途中で殺されても残る）
+mark_down() {
+    is_down=1
+    if [ -n "${DEPLOY_MAINTENANCE_FILE:-}" ] && ! printf '%s\n' "$revision" >"$DEPLOY_MAINTENANCE_FILE"; then
+        echo "!! メンテナンスに入った印を $DEPLOY_MAINTENANCE_FILE に書けませんでした。" >&2
+    fi
+}
+
+# メンテナンスでなくなった（up が通った・down が落ちた）。DEPLOY_MAINTENANCE_FILE を消す
+mark_not_down() {
+    is_down=0
+    if [ -n "${DEPLOY_MAINTENANCE_FILE:-}" ] && ! rm -f "$DEPLOY_MAINTENANCE_FILE"; then
+        echo "!! メンテナンスに入った印 $DEPLOY_MAINTENANCE_FILE を消せませんでした。" >&2
+    fi
+}
 
 on_exit() {
     local rc=$?
@@ -282,16 +300,13 @@ EOF
         elif [ "$is_down" -eq 1 ] && [ "$upping" -eq 0 ]; then
             echo "!! 上書きの前に落ちたので、メンテナンスを解きます（artisan up）。" >&2
             if artisan_up; then
-                is_down=0
+                mark_not_down
             else
                 echo "!! artisan up も ${APP_UP_RETRIES} 回やり直して落ちました。手で cd '$app' && '$php' artisan up を打ってください。" >&2
             fi
         fi
         if [ "$is_down" -eq 1 ]; then
             echo "!! 本番がメンテナンスのまま（503）残っています。" >&2
-            if [ -n "${DEPLOY_MAINTENANCE_FILE:-}" ] && ! printf '%s\n' "$revision" >"$DEPLOY_MAINTENANCE_FILE"; then
-                echo "!! メンテナンスのままの印を $DEPLOY_MAINTENANCE_FILE に書けませんでした。" >&2
-            fi
         fi
         if [ "$release_made" -eq 1 ] && ! remote "rm -rf $release"; then
             echo "!! 一時フォルダ $release_show を消せませんでした。手で消してください。" >&2
@@ -358,9 +373,9 @@ enter_maintenance() {
             exit 1
             ;;
     esac
-    is_down=1
+    mark_down
     soft_artisan down || {
-        is_down=0
+        mark_not_down
         down_failed=1
     }
 }
@@ -583,7 +598,7 @@ say "9. メンテナンスを解きます。"
 upping=1
 artisan_up
 upping=0
-is_down=0
+mark_not_down
 overwriting=0
 interrupted=0
 

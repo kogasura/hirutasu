@@ -6,6 +6,7 @@
 # FAKE_SLEEP_MKDIR を渡すと、寝たときにそのフォルダを作る（一時的に見えなかったアプリのフォルダが見えるようになる形）。
 # FAKE_SLEEP_CHMOD を渡すと、寝たときにそのフォルダを 755 にする（[ -d ] は通るのに cd が落ちていた形が直る）。
 # FAKE_SLEEP_RUN を渡すと、FAKE_SLEEP_NTH 回目（既定は 1）に寝たときだけ、その文字列を bash で流す（何回か落ちてから直る形）。
+# その中では、寝た側（sleep を呼んだプロセス）の pid を $SLEEP_PARENT で読める（途中で TERM を送る形）。
 # 偽物の ssh は、受けたコマンドを記録して 0 を返す（FAKE_SSH_FAIL に当たるコマンドだけ FAKE_SSH_RC で落ちる。
 # FAKE_SSH_FAIL_NTH を渡すと、当たる N 回目から落ちる。FAKE_SSH_FAIL_ONCE=1 なら N 回目だけ落ちる）。
 # storage/framework/down があるかの問いには、FAKE_SSH_DOWN=1 のときだけ 0（もう down）を返す。
@@ -82,7 +83,7 @@ printf '%s\n' "$*" >>"$SLEEP_LOG"
 [ -z "${FAKE_SLEEP_MKDIR:-}" ] || mkdir -p "$FAKE_SLEEP_MKDIR"
 [ -z "${FAKE_SLEEP_CHMOD:-}" ] || chmod 755 "$FAKE_SLEEP_CHMOD"
 if [ -n "${FAKE_SLEEP_RUN:-}" ] && [ "$(wc -l <"$SLEEP_LOG")" -eq "${FAKE_SLEEP_NTH:-1}" ]; then
-    bash -c "$FAKE_SLEEP_RUN"
+    SLEEP_PARENT="$PPID" bash -c "$FAKE_SLEEP_RUN"
 fi
 EOF
 
@@ -633,12 +634,16 @@ rm -rf "$TMP/vanish"
 # ── メンテナンスを解く artisan up のやり直し（2026-12-03 に up まで落ちて 503 のまま残った）────
 # up_with <cmd の型> [N 回目の寝でフォルダが見えるようになる（空なら見えないまま）]:
 # 型に当たる ssh だけ手元の bash で流す。上書き先は始めは無い。メンテナンスのままの印は $TMP/maint に書かせる
-up_with() {
+# up_env <cmd の型>: up_with の流す前の支度だけ
+up_env() {
     set_env
     rm -rf "$TMP/vanish" "$TMP/maint"
     mkdir -p "$TMP/vanish"
     export DEPLOY_APP_DIR="$TMP/vanish/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_EXEC="$1" DEPLOY_MAINTENANCE_FILE="$TMP/maint"
     export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+}
+up_with() {
+    up_env "$1"
     if [ -n "${2:-}" ]; then
         export FAKE_SLEEP_RUN="mkdir -p '$TMP/vanish/app'" FAKE_SLEEP_NTH="$2"
     fi
@@ -670,6 +675,25 @@ if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 7
     && grep -qF "artisan up も 60 回やり直して落ちました" <<<"$OUT" \
     && grep -qF "本番がメンテナンスのまま（503）残っています" <<<"$OUT" && [ "$(cat "$TMP/maint" 2>/dev/null)" = "$REV" ] \
     && release_removed; then ok; else ng "上書きの前に落ちた後、up がずっと落ちるのにメンテナンスのままを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# up のやり直しの途中で TERM（Actions のキャンセル・時間切れ）が来ても、メンテナンスのままの印は残る
+# （印はメンテナンスに入るときに書く）。上書きの前に落ちた後の up（on_exit の中）と、上書きの後の up の 2 か所で見る
+# term_in_up <cmd の型> <TERM を送る寝の回目>
+term_in_up() {
+    up_env "$1"
+    # $SLEEP_PARENT は偽物の sleep の中で展開する
+    # shellcheck disable=SC2016
+    export FAKE_SLEEP_RUN='kill -TERM "$SLEEP_PARENT"' FAKE_SLEEP_NTH="$2"
+    run_deploy "$ART"
+}
+# 上書きの前（down）で落ち、on_exit の up のやり直しの 3 回目（18 + 3 回目の寝）で TERM
+term_in_up "' artisan " 21
+if [ "$RC" -eq 143 ] && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 21 ] && [ "$(up_lines)" -eq 3 ] \
+    && [ "$(cat "$TMP/maint" 2>/dev/null)" = "$REV" ] && ! grep -qF "メンテナンスを解けました" <<<"$OUT"; then ok; else ng "on_exit の up のやり直しの途中で TERM が来て、メンテナンスのままの印が残らない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 上書きの後の up のやり直しの 3 回目で TERM: on_exit が手で up する手順を出し、印は残る
+term_in_up "artisan up" 3
+if [ "$RC" -eq 143 ] && [ "$(retry_sleeps)" -eq 3 ] && [ "$(up_lines)" -eq 3 ] && [ "$(cat "$TMP/maint" 2>/dev/null)" = "$REV" ] \
+    && grep -qF "本番がメンテナンスのまま（503）残っています" <<<"$OUT" \
+    && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG"; then ok; else ng "上書きの後の up のやり直しの途中で TERM が来て、メンテナンスのままの印が残らない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 上書きの後に落ちてわざと開けないとき（migrate）も、メンテナンスのままの印を書く
 fail_at "artisan migrate --force"
 export DEPLOY_MAINTENANCE_FILE="$TMP/maint"

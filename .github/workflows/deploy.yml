@@ -119,7 +119,7 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
 
       # 宛先は vars から渡す（秘密ではない）。既定は持たない（無ければ deploy.sh が止める）。
-      # メンテナンスのまま抜けたら、deploy.sh が DEPLOY_MAINTENANCE_FILE に書く（最後の段で見る）
+      # deploy.sh はメンテナンスに入るときに DEPLOY_MAINTENANCE_FILE を書き、up が通ったら消す（最後の段で見る・キャンセルで止まっても残る）
       - name: 送って当てる
         env:
           DEPLOY_SSH_HOST: ${{ vars.DEPLOY_SSH_HOST }}
