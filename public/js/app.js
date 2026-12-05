@@ -2,7 +2,7 @@
  * 昼タスの画面の動き。Alpine.data() の登録だけを置く（設計書 §13-3）。
  * x-data には名前だけを書く。属性には式を書かず、ここの名前だけを書く（CSP 版の Alpine で動かす）。
  * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「写真を縮める」
- * 「注文の数と合計を数える」「直近の注文を読む」だけ。
+ * 「メニューを並べ替える」「注文の数と合計を数える」「直近の注文を読む」だけ。
  * このファイルは Alpine の本体より先に読む（alpine:init の登録が先に要る）。
  */
 document.addEventListener('alpine:init', () => {
@@ -192,6 +192,214 @@ document.addEventListener('alpine:init', () => {
                 return;
             }
             form.querySelector('[data-submit-fallback]')?.click();
+        },
+    }));
+
+    /*
+     * メニューの一覧（K-5）の並べ替え（ユーザーの決定 2026-12-06）。x-data="menuSort" は一覧（x-ref="list"）と隠した form（x-ref="orderForm"）を囲む。
+     * 指: 取っ手（.menu-grip）を押して上下に動かすと、指が隣の品目の真ん中を越えたところで入れ替わる。
+     *   取っ手だけ touch-action: none（ほかの所ではページがふつうに縦に動く）。画面の上下の端に指を置くと、ページを少しずつ動かす。
+     *   入れ替えは、持ち上げた品目でなく隣の品目を動かして行う（持ち上げた品目を DOM から外すと、指の捕まえ（pointer capture）が外れる）。
+     *   離したときに順が変わっていたら送る。ブラウザが指を取り上げた（pointercancel）ときは元の順に戻し、送らない。
+     * キーボード: 取っ手で ↑↓ を押すと 1 つ動かし、Enter で送る。↑↓ のたびには送らない
+     *   （送ると画面を読み直してフォーカスが上の知らせへ移り、続けて動かせないため）。
+     *   送らずに取っ手を離れた（blur）ときも、見えている順を黙って捨てないように送る。動かすたびに今の位置を読み上げる。
+     * 送るときは、form の ids[] を一覧の順に並べ直してから送る（POST → 一覧へ戻す・fetch は使わない）。
+     * JS が無いときは取っ手は何もしない（form も送らない）。
+     */
+    const SORT_EDGE_PX = 64;
+    const SORT_SCROLL_PX = 12;
+    const middleOf = (element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+    };
+
+    Alpine.data('menuSort', () => ({
+        // 持ち上げている品目（li）と、その指
+        lifted: null,
+        pointerId: null,
+        lastY: 0,
+        // 持ち上げる前の順（指を取り上げられたときに戻す）と、保存してある順（id を , でつないだ字）
+        grabbed: '',
+        saved: '',
+        frame: null,
+        sending: false,
+        announce: '',
+
+        init() {
+            this.saved = this.orderKey();
+            // 戻るで戻ったとき（bfcache）は、見えている順を保存した物とみなし、また動かせる形に戻す
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted) {
+                    this.sending = false;
+                    this.saved = this.orderKey();
+                }
+            });
+        },
+
+        destroy() {
+            window.cancelAnimationFrame(this.frame);
+        },
+
+        rows() {
+            return Array.from(this.$refs.list.children);
+        },
+
+        orderKey() {
+            return this.rows()
+                .map((row) => row.dataset.id)
+                .join(',');
+        },
+
+        grab(event) {
+            if (this.lifted || this.sending || !event.isPrimary || event.button !== 0) {
+                return;
+            }
+            const row = event.currentTarget.closest('li');
+            if (!row) {
+                return;
+            }
+            event.currentTarget.setPointerCapture(event.pointerId);
+            this.lifted = row;
+            this.pointerId = event.pointerId;
+            this.lastY = event.clientY;
+            this.grabbed = this.orderKey();
+            row.classList.add('menu-item--lifted');
+            this.$refs.list.classList.add('menu-sorting');
+            this.scrollAtEdge();
+        },
+
+        drag(event) {
+            if (!this.lifted || event.pointerId !== this.pointerId) {
+                return;
+            }
+            this.lastY = event.clientY;
+            this.follow();
+        },
+
+        drop(event) {
+            if (!this.lifted || event.pointerId !== this.pointerId) {
+                return;
+            }
+            this.release();
+            if (this.orderKey() !== this.saved) {
+                this.send();
+            }
+        },
+
+        cancel(event) {
+            if (!this.lifted || event.pointerId !== this.pointerId) {
+                return;
+            }
+            this.release();
+            this.arrange(this.grabbed);
+        },
+
+        // 指の高さに合わせて、越えた隣の品目を持ち上げた品目の反対側へ移す
+        follow() {
+            const row = this.lifted;
+            let previous = row.previousElementSibling;
+            while (previous && this.lastY < middleOf(previous)) {
+                row.after(previous);
+                previous = row.previousElementSibling;
+            }
+            let next = row.nextElementSibling;
+            while (next && this.lastY > middleOf(next)) {
+                row.before(next);
+                next = row.nextElementSibling;
+            }
+        },
+
+        // 指が画面の上下の端にある間、ページを少しずつ動かす（取っ手の上ではページを指で動かせないため）
+        scrollAtEdge() {
+            if (!this.lifted) {
+                return;
+            }
+            let step = 0;
+            if (this.lastY < SORT_EDGE_PX) {
+                step = -SORT_SCROLL_PX;
+            } else if (this.lastY > window.innerHeight - SORT_EDGE_PX) {
+                step = SORT_SCROLL_PX;
+            }
+            if (step !== 0) {
+                window.scrollBy(0, step);
+                this.follow();
+            }
+            this.frame = window.requestAnimationFrame(() => this.scrollAtEdge());
+        },
+
+        release() {
+            window.cancelAnimationFrame(this.frame);
+            this.frame = null;
+            this.lifted.classList.remove('menu-item--lifted');
+            this.$refs.list.classList.remove('menu-sorting');
+            this.lifted = null;
+            this.pointerId = null;
+        },
+
+        // 一覧を key（id を , でつないだ字）の順に並べ直す
+        arrange(key) {
+            const rows = new Map(this.rows().map((row) => [row.dataset.id, row]));
+            for (const id of key.split(',')) {
+                const row = rows.get(id);
+                if (row) {
+                    this.$refs.list.append(row);
+                }
+            }
+        },
+
+        nudge(event) {
+            if (this.lifted || this.sending) {
+                return;
+            }
+            const row = event.currentTarget.closest('li');
+            if (!row) {
+                return;
+            }
+            if (event.key === 'Enter') {
+                if (this.orderKey() !== this.saved) {
+                    event.preventDefault();
+                    this.send();
+                }
+                return;
+            }
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+                return;
+            }
+            // 矢印でページを動かさない
+            event.preventDefault();
+            const neighbor = event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+            if (!neighbor) {
+                return;
+            }
+            if (event.key === 'ArrowUp') {
+                row.after(neighbor);
+            } else {
+                row.before(neighbor);
+            }
+            const name = row.querySelector('.name')?.textContent.trim() ?? '';
+            this.announce = `${name}、${this.rows().indexOf(row) + 1} 番目`;
+        },
+
+        leave() {
+            if (!this.lifted && !this.sending && this.orderKey() !== this.saved) {
+                this.send();
+            }
+        },
+
+        send() {
+            if (this.sending) {
+                return;
+            }
+            this.sending = true;
+            const form = this.$refs.orderForm;
+            for (const row of this.rows()) {
+                const input = form.querySelector(`input[name="ids[]"][value="${row.dataset.id}"]`);
+                if (input) {
+                    form.append(input);
+                }
+            }
+            form.submit();
         },
     }));
 

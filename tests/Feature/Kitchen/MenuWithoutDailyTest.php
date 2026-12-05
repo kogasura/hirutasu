@@ -59,7 +59,7 @@ it('足す画面と直す画面に、日替わりの枠の印の欄を出さな�
 it('直すときは日替わりの枠の印を送らなくても通り、送られても列を書き換えない', function (?string $isDaily): void {
     $slot = MenuItem::factory()->daily()->create(['kitchen_id' => $this->kitchen->id, 'unit_price' => 700]);
     // 前の版の画面から送ったとき（印の欄が残っている）も、今の画面から送ったとき（欄が無い）も同じ
-    $input = ['name' => '日替わり A', 'unit_price' => '720', 'tax_category' => 'REDUCED', 'sort_order' => '0'];
+    $input = ['name' => '日替わり A', 'unit_price' => '720', 'tax_category' => 'REDUCED'];
 
     if ($isDaily !== null) {
         $input['is_daily'] = $isDaily;

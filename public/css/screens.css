@@ -479,6 +479,40 @@
     filter: grayscale(1);
 }
 
+/* メニューの一覧（K-5）: 並べ替えの取っ手（menuSort・ユーザーの決定 2026-12-06）。48px 四方の押せる所。
+   指で押して動かすのは取っ手の上だけなので、取っ手だけ touch-action: none にする（ほかの所ではページがふつうに縦に動く）。
+   持ち上げた品目は内側に太い枠を付けて、隣より上に重ねる（灰にしない） */
+.menu-grip {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--tap);
+    height: var(--tap);
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
+    color: var(--text-1);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+.menu-sorting {
+    user-select: none;
+    -webkit-user-select: none;
+}
+.menu-sorting .menu-grip {
+    cursor: grabbing;
+}
+.menu-item--lifted {
+    position: relative;
+    z-index: var(--z-raise);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 3px var(--key-900);
+}
+
 /* 弁当を直す（K-5）: いちばん上の写真（押すと写真の画面）と、いちばん下の「ほかの操作」（消す口をしまう） */
 .menu-pic--lg {
     border-radius: var(--r-card);

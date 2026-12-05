@@ -12,7 +12,7 @@ use App\Services\Audit\AuditLogger;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 品目を作る・直す・消す・休みにする（設計書 §6-2 K-5・Q-43）。
+ * 品目を作る・直す・消す・休みにする・並べ替える（設計書 §6-2 K-5・Q-43）。
  * 店の文脈の中で呼ぶ。品目は文脈の店の物だけを引き直す（BelongsToKitchen の scope）。
  * どの操作も 1 つのトランザクションで、監査を 1 行書く。品名は監査の metadata に書かない。
  * 変わらない直しと、もうその形の切り替えは、書かずに監査も残さない（押し直しで行を増やさない）。
@@ -24,14 +24,19 @@ final class MenuService
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * @param  array{name: string, unit_price: int, tax_category: TaxCategory, sort_order: int}  $input
+     * いちばん下に足す（並び順は、いま並んでいる品目のいちばん大きい値＋1・無ければ 1）。
+     * いちばん大きい値は行の鍵を取って読む（並べ替えと重ねて同じ値を振らない）。
+     *
+     * @param  array{name: string, unit_price: int, tax_category: TaxCategory}  $input
      */
     public function create(KitchenAccount $actor, array $input): MenuItem
     {
         return DB::transaction(function () use ($actor, $input): MenuItem {
+            $last = MenuItem::query()->lockForUpdate()->max('sort_order');
+
             $item = new MenuItem;
             // kitchen_id は BelongsToKitchen が文脈の店で入れる
-            $item->forceFill($input);
+            $item->forceFill($input + ['sort_order' => (is_numeric($last) ? (int) $last : 0) + 1]);
             $item->save();
 
             $this->write($actor, 'menu_item.created', $item, [
@@ -45,7 +50,9 @@ final class MenuService
     }
 
     /**
-     * @param  array{name: string, unit_price: int, tax_category: TaxCategory, sort_order: int}  $input
+     * 並び順は変えない（並び順は reorder で変える）。
+     *
+     * @param  array{name: string, unit_price: int, tax_category: TaxCategory}  $input
      */
     public function update(KitchenAccount $actor, MenuItem $item, array $input): MenuItem
     {
@@ -102,6 +109,50 @@ final class MenuService
             $locked->save();
 
             $this->write($actor, $resting ? 'menu_item.rested' : 'menu_item.resumed', $locked);
+
+            return true;
+        });
+    }
+
+    /**
+     * 並び順を、送られた id の順に 1, 2, 3… と振り直す。変えたら true、どの行も変わらなければ何も書かずに false。
+     * 店の品目（文脈の店の物で、消していない物）を全部、行の鍵を取って引く。引けない id（ほかの店の物・消した物・無い物）は無視する。
+     * 送られなかった品目（別のタブで足した物など）は、送られた物の後ろに、いまの順のまま並べる。
+     * 変わった行だけ書き、監査は店に 1 行（新しい順の id を書く。品名は書かない）。
+     *
+     * @param  list<int>  $ids
+     */
+    public function reorder(KitchenAccount $actor, array $ids): bool
+    {
+        return DB::transaction(function () use ($actor, $ids): bool {
+            $items = MenuItem::query()->lockForUpdate()->orderBy('sort_order')->orderBy('id')->get()->keyBy('id');
+
+            $sent = array_values(array_filter($ids, fn (int $id): bool => $items->has($id)));
+            $order = [...$sent, ...$items->keys()->diff($sent)->values()->all()];
+
+            $changed = false;
+            foreach ($order as $index => $id) {
+                $item = $items->get($id);
+                if ($item === null || $item->sort_order === $index + 1) {
+                    continue;
+                }
+                $item->forceFill(['sort_order' => $index + 1]);
+                $item->save();
+                $changed = true;
+            }
+
+            if (! $changed) {
+                return false;
+            }
+
+            $this->audit->write(
+                ActorType::KitchenOwner,
+                $actor->id,
+                'menu_item.reordered',
+                'kitchen',
+                $actor->kitchen_id,
+                ['detail' => ['order' => $order]],
+            );
 
             return true;
         });

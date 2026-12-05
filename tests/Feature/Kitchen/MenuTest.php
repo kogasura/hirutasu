@@ -63,7 +63,6 @@ function menuTestInput(array $overrides = []): array
         'name' => '唐揚げ弁当',
         'unit_price' => '650',
         'tax_category' => 'REDUCED',
-        'sort_order' => '1',
     ];
 }
 
@@ -202,6 +201,7 @@ describe('足す', function (): void {
             ->and($item->name)->toBe('唐揚げ弁当')
             ->and($item->unit_price)->toBe(650)
             ->and($item->tax_category)->toBe(TaxCategory::Standard)
+            // 品目が無い店では 1 番目（いちばん下に足す形は MenuOrderTest で見る）
             ->and($item->sort_order)->toBe(1)
             ->and($item->is_daily)->toBeFalse()
             ->and($item->is_resting)->toBeFalse();
@@ -211,27 +211,23 @@ describe('足す', function (): void {
         expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'STANDARD', 'sortOrder' => 1]]);
     });
 
-    it('税の区分を送らなければ飲食料品・並び順が空なら 0 にする', function (): void {
-        $input = menuTestInput(['sort_order' => '']);
+    it('税の区分を送らなければ飲食料品にする', function (): void {
+        $input = menuTestInput();
         unset($input['tax_category']);
 
         $this->post('/kitchen/menu', $input)->assertRedirect(route('kitchen.menu'));
 
-        $item = menuTestItems()->sole();
-        expect($item->tax_category)->toBe(TaxCategory::Reduced)
-            ->and($item->sort_order)->toBe(0);
+        expect(menuTestItems()->sole()->tax_category)->toBe(TaxCategory::Reduced);
     });
 
     it('全角の数字と桁の区切りの値段を受ける', function (): void {
-        $this->post('/kitchen/menu', menuTestInput(['unit_price' => '１，２００', 'sort_order' => '３']))
+        $this->post('/kitchen/menu', menuTestInput(['unit_price' => '１，２００']))
             ->assertRedirect(route('kitchen.menu'));
 
-        $item = menuTestItems()->sole();
-        expect($item->unit_price)->toBe(1200)
-            ->and($item->sort_order)->toBe(3);
+        expect(menuTestItems()->sole()->unit_price)->toBe(1200);
     });
 
-    it('境目の値（品名 50 字・値段 0 と 100,000・並び順 9999）は通す', function (array $input): void {
+    it('境目の値（品名 50 字・値段 0 と 100,000）は通す', function (array $input): void {
         $this->post('/kitchen/menu', menuTestInput($input))
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('kitchen.menu'));
@@ -242,8 +238,6 @@ describe('足す', function (): void {
         '値段 0' => [['unit_price' => '0']],
         '値段 100,000' => [['unit_price' => '100000']],
         '値段 100,000（区切りつき）' => [['unit_price' => '100,000']],
-        '並び順 9999' => [['sort_order' => '9999']],
-        '並び順 9,999' => [['sort_order' => '9,999']],
         '品名に絵文字の ZWJ' => [['name' => "家族\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}弁当"]],
     ]);
 
@@ -290,9 +284,6 @@ describe('入力の断り', function (): void {
         '値段の頭が 0 の区切り（0,650）' => [['unit_price' => '0,650'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
         '税の区分が無い値' => [['tax_category' => 'ALCOHOL'], 'tax_category', '税の区分を選んでください'],
         '税の区分が小文字' => [['tax_category' => 'reduced'], 'tax_category', '税の区分を選んでください'],
-        '並び順が 10000' => [['sort_order' => '10000'], 'sort_order', '並び順は 0〜9999 の整数で入れてください'],
-        '並び順が負' => [['sort_order' => '-1'], 'sort_order', '並び順は 0〜9999 の整数で入れてください'],
-        '並び順の区切りが 3 桁ごとでない（1,0）' => [['sort_order' => '1,0'], 'sort_order', '並び順は 0〜9999 の整数で入れてください'],
     ]);
 
     it('直すときも同じく断り、品目を変えない', function (): void {
@@ -327,7 +318,8 @@ describe('直す', function (): void {
         expect($dom->querySelector('form[action="'.$form.'"] input[name="_method"]')?->getAttribute('value'))->toBe('PUT')
             ->and($dom->querySelector('#f-name')?->getAttribute('value'))->toBe('焼き鮭弁当')
             ->and($dom->querySelector('#f-unit_price')?->getAttribute('value'))->toBe('700')
-            ->and($dom->querySelector('#f-sort_order')?->getAttribute('value'))->toBe('3')
+            // 並び順の欄は置かない（一覧で動かして決める・ユーザーの決定 2026-12-06）
+            ->and($dom->querySelector('#f-sort_order'))->toBeNull()
             ->and($dom->querySelector('option[value="STANDARD"]')?->hasAttribute('selected'))->toBeTrue()
             // 消すの form は直すと同じ URL に DELETE で送る
             ->and($dom->querySelector('input[name="_method"][value="DELETE"]')?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.menu.destroy', ['menuItem' => $item->id]));

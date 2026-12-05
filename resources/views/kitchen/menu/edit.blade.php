@@ -2,7 +2,8 @@
      $item が null なら足す（POST）、あれば直す（PUT）と消す（DELETE・2 回押す・soft delete）。
      直すときは、いちばん上に写真（無ければ「写真を入れる」の枠）を出し、押すと写真の画面（K-7）。
      消す口は押しまちがえないように、いちばん下の「ほかの操作」を開いたときだけ出す（ユーザーの決定 2026-12-05）。
-     値段は配送料を含めた税込の値段を入れる（ⓘ で伝える・ユーザーの決定 2026-12-05）。税の区分にも ⓘ（お弁当は飲食料品）を付ける。 --}}
+     値段は配送料を含めた税込の値段を入れる（ⓘ で伝える・ユーザーの決定 2026-12-05）。税の区分にも ⓘ（お弁当は飲食料品）を付ける。
+     並び順の欄は置かない（一覧で動かして決める。足した品目はいちばん下・ユーザーの決定 2026-12-06）。 --}}
 @extends('layouts.kitchen')
 
 @php
@@ -47,7 +48,6 @@
                 <p class="error" id="f-tax_category-err">＊{{ $taxError }}</p>
             @endif
         </div>
-        <x-field name="sort_order" label="並び順" :value="$item?->sort_order ?? 0" inputmode="numeric" autocomplete="off" />
     </x-action-form>
 
     @if ($item !== null)

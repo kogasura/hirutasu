@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Kitchen;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Kitchen\MenuItemRequest;
 use App\Http\Requests\Kitchen\MenuItemRestRequest;
+use App\Http\Requests\Kitchen\MenuOrderRequest;
 use App\Models\MenuItem;
 use App\Services\Kitchen\MenuPhotoServer;
 use App\Services\Kitchen\MenuService;
@@ -15,12 +16,15 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 
 /**
- * メニューの品目の一覧・追加・直す・消す・出す／休み（設計書 §6-2 K-5・Q-43・§13-2）。
+ * メニューの品目の一覧・追加・直す・消す・出す／休み・並べ替え（設計書 §6-2 K-5・Q-43・§13-2）。
  * {menuItem} は route のモデルの解決で、店の文脈で絞って引く（ほかの店の品目は 404・§11-1）。
  * 店の文脈は要求ごとに作り直すので、constructor では受けず、メソッドで受ける。
  */
 final class MenuController extends Controller
 {
+    /** 並べ替えの知らせの名前（一覧の上の flash-notice の for） */
+    public const string ORDER_NOTICE = 'menu-order';
+
     /**
      * 一覧は品目ごとに写真も出す（写真と字の両方で分かるように・ユーザーの決定 2026-12-05）。
      * 写真を出すのは、止めていない写真があり、店が写真を配る状態のときだけ（写真の画面・MenuPhotoServer と同じ見方）。
@@ -89,6 +93,21 @@ final class MenuController extends Controller
             'text' => $menuItem->name.($resting ? 'を休みにしました' : 'を出しました'),
             'undo' => $changed ? route('kitchen.menu.rest', ['menuItem' => $menuItem->id, 'serve' => $resting ? 1 : 0]) : null,
             'tone' => $resting ? 'quiet' : 'ok',
+        ]);
+    }
+
+    /**
+     * 一覧で動かした並び順を保存し、一覧の上に知らせを出す。
+     * 何も変わらなかった（押し直し・古いタブ）ときも、見えている順はもう保存されているので同じ知らせを出す。
+     */
+    public function order(MenuOrderRequest $request, KitchenContext $context, MenuService $menu): RedirectResponse
+    {
+        $menu->reorder($context->account(), $request->ids());
+
+        return redirect()->route('kitchen.menu')->with('notice', [
+            'for' => self::ORDER_NOTICE,
+            'text' => '並び順を保存しました',
+            'tone' => 'ok',
         ]);
     }
 
