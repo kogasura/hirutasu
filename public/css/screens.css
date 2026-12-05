@@ -455,7 +455,7 @@
     color: var(--text-1);
     text-decoration: none;
 }
-.menu-pic > .photo {
+.menu-pic > img.photo {
     display: block;
 } /* img を行の中に置くと、下に字の行の隙間ができる */
 .menu-pic:focus-visible {
@@ -499,10 +499,25 @@
     min-height: 48px;
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    list-style: none;
     font-size: var(--fs-16);
     font-weight: 700;
     color: var(--text-1);
     cursor: pointer;
+}
+.menu-more > summary::-webkit-details-marker {
+    display: none;
+}
+.menu-more > summary .ico {
+    transform: rotate(90deg);
+} /* 開ける印（下向き）。開いたら上向き */
+.menu-more[open] > summary .ico {
+    transform: rotate(-90deg);
+}
+.menu-more > summary:focus-visible {
+    outline: transparent;
+    box-shadow: var(--focus-ring);
 }
 .menu-more[open] > summary {
     margin-bottom: var(--s3);

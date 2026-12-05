@@ -14,6 +14,7 @@ use App\Models\MenuItemImage;
 use App\Models\Scopes\KitchenScope;
 use App\Support\StateWrites;
 use Dom\HTMLDocument;
+use Dom\Node;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -336,27 +337,33 @@ describe('直す', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当']);
         $image = MenuItemImage::factory()->forItem($item)->create();
 
-        $html = (string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->getContent();
-        $dom = menuTestDom($html);
+        $dom = menuTestDom((string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
         $photoLink = $dom->querySelector('a.menu-pic--lg[href="'.route('kitchen.menu.photo', ['menuItem' => $item->id]).'"]');
+        $saveForm = $dom->querySelector('form[action="'.route('kitchen.menu.update', ['menuItem' => $item->id]).'"]');
         $deleteForm = $dom->querySelector('input[name="_method"][value="DELETE"]')?->closest('form');
 
         expect($photoLink?->querySelector('img.photo')?->getAttribute('src'))->toBe(route('public.photo', ['token' => $image->public_key]))
             // 写真の口は、保存の form より前にある
-            ->and(strpos($html, 'menu-pic--lg'))->toBeLessThan(strpos($html, 'action="'.route('kitchen.menu.update', ['menuItem' => $item->id]).'"'))
+            ->and($saveForm)->not->toBeNull()
+            ->and($photoLink !== null && $saveForm !== null && ($photoLink->compareDocumentPosition($saveForm) & Node::DOCUMENT_POSITION_FOLLOWING) !== 0)->toBeTrue()
             ->and($deleteForm?->closest('details.menu-more'))->not->toBeNull()
             ->and($dom->querySelector('details.menu-more')?->hasAttribute('open'))->toBeFalse()
             ->and(trim((string) $dom->querySelector('details.menu-more > summary')?->textContent))->toBe('ほかの操作');
     });
 
-    it('写真が無いときは、いちばん上に「写真を入れる」の枠を出す', function (): void {
+    it('写真が無いとき・止めた写真のときは、いちばん上に「写真を入れる」の枠を出す', function (bool $disabledPhoto): void {
         $item = menuTestItem($this->kitchen);
+        $image = $disabledPhoto ? MenuItemImage::factory()->forItem($item)->create(['disabled_at' => now()]) : null;
 
-        $dom = menuTestDom((string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
+        $response = $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200);
+        $dom = menuTestDom((string) $response->getContent());
 
         expect($dom->querySelector('a.menu-pic--lg img'))->toBeNull()
             ->and(trim((string) $dom->querySelector('a.menu-pic--lg .menu-pic__empty')?->textContent))->toBe('写真を入れる');
-    });
+        if ($image !== null) {
+            $response->assertDontSee($image->public_key);
+        }
+    })->with(['写真が無い' => [false], '止めた写真' => [true]]);
 
     it('値段の ⓘ に配送料を含めた税込の値段を、税の区分の ⓘ にお弁当は飲食料品であることを出す', function (): void {
         $dom = menuTestDom((string) $this->get(route('kitchen.menu.create'))->assertStatus(200)->getContent());

@@ -35,12 +35,10 @@
         @endif
         <x-field name="name" label="品名" :value="$item?->name" required autocomplete="off" />
         <x-field name="unit_price" label="値段（円・税込）" :value="$item?->unit_price" required inputmode="numeric" autocomplete="off" tip="配送料を含めた値段（税込）を入れてください" tip-label="値段のこと" />
-        <div class="field">
-            <div class="label-row">
-                {{-- blade-formatter-disable-next-line --}}
-                <label class="label" for="f-tax_category">税の区分<span class="req">必須</span></label>
-                <x-tip label="税の区分のこと">お弁当・おかず・お茶は「飲食料品」（税 8%）です。ふつうはこのままで大丈夫です</x-tip>
-            </div>
+        <div class="field field--tip">
+            {{-- blade-formatter-disable-next-line --}}
+            <label class="label" for="f-tax_category">税の区分<span class="req">必須</span></label>
+            <x-tip class="tip--inline" label="税の区分のこと">お弁当・おかず・お茶は「飲食料品」（税 8%）です。ふつうはこのままで大丈夫です</x-tip>
             <select class="input" id="f-tax_category" name="tax_category" required @if ($taxError !== '') aria-invalid="true" aria-describedby="f-tax_category-err" @endif>
                 <option value="{{ \App\Domain\Menu\TaxCategory::Reduced->value }}" @selected($tax === \App\Domain\Menu\TaxCategory::Reduced->value)>飲食料品</option>
                 <option value="{{ \App\Domain\Menu\TaxCategory::Standard->value }}" @selected($tax === \App\Domain\Menu\TaxCategory::Standard->value)>飲食料品でないもの</option>
@@ -54,7 +52,9 @@
 
     @if ($item !== null)
         <details class="menu-more">
-            <summary>ほかの操作</summary>
+            <summary>ほかの操作<svg class="ico ico--sm" aria-hidden="true">
+                    <use href="#i-chevron" />
+                </svg></summary>
             <x-confirm-twice :action="route('kitchen.menu.destroy', ['menuItem' => $item->id])" label="この弁当を消す" confirm="もう一度押すと消します" variant="outline">
                 @method('DELETE')
             </x-confirm-twice>
