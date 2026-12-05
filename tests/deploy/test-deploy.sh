@@ -254,7 +254,9 @@ for s in "${steps[@]}"; do
 done
 
 # artisan は PHP 8.5 の絶対パスで、アプリのフォルダで呼ぶ
-bad_artisan="$(printf '%s\n' "$OUT" | grep -F 'artisan ' | grep '^ssh>' | grep -vF "cd '/home/u/web/hirutasu' && '/usr/local/php/8.5/bin/php' artisan ")"
+# 入れなかったときの枝（|| exit 86）が間に入るので、フォルダへの cd と、8.5 の php で呼ぶことを別々に見る
+bad_artisan="$(printf '%s\n' "$OUT" | grep -F 'artisan ' | grep '^ssh>' | grep -vF "'/usr/local/php/8.5/bin/php' artisan " || true)"
+bad_artisan+="$(printf '%s\n' "$OUT" | grep -F 'artisan ' | grep '^ssh>' | grep -vF "cd '/home/u/web/hirutasu' " || true)"
 if [ -z "$bad_artisan" ]; then ok; else ng "artisan を 8.5 の絶対パスで呼んでいない行がある" "$bad_artisan"; fi
 
 # down に --render を付けない。オプションはコマンド名の後ろ（artisan の直後は - で始めない）
@@ -346,6 +348,8 @@ release_removed() { [ "$(tail -n 1 "$SSH_LOG")" = "$release_rm" ]; }
 # migrate が落ちたら up しない
 fail_at "artisan migrate --force"
 if [ "$RC" -ne 0 ] && ! did_up && grep -qF "migrate:status" <<<"$OUT" && grep -qF "migrate:rollback" <<<"$OUT"; then ok; else ng "migrate が落ちたのに up した・手順を出していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+# フォルダに入れなかった（86）のではない失敗では、つなぎ直さない（migrate は 1 回だけ打つ）
+if ! grep -qF "SSH をつなぎ直して" <<<"$OUT" && [ "$(grep -cF "artisan migrate --force" "$SSH_LOG")" -eq 1 ]; then ok; else ng "migrate そのものが落ちたのに、つなぎ直して打ち直した" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
 if release_removed; then ok; else ng "migrate が落ちたとき、一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
 
 # 待ちきれなければ、上書きせずに up して非 0
@@ -609,12 +613,27 @@ vanish_with 1
 if [ "$RC" -eq 0 ] && did_up && [ "$(retry_sleeps)" -eq 1 ] && [ "$(retry_lines)" -eq 1 ] \
     && grep -qF "（1 / 18 回目）" <<<"$OUT" && grep -qF "に入れました（入り直しの 1 回目）" <<<"$OUT" \
     && grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG"; then ok; else ng "フォルダが 2 回目に見えたのに最後まで通らない・確かめ直しを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
-# 18 回とも無い: 10 秒ずつ 18 回（3 分）確かめ直してから、今まで通り migrate で落とし、up せずメンテナンスのまま
+# 2 回り（36 回）とも無い: 10 秒ずつ 18 回（3 分）確かめ直し、SSH をつなぎ直してもう 18 回確かめてから、
+# 今まで通り migrate で落とし、up せずメンテナンスのまま。入れなかったたびに様子（道すじの各段・一覧に名前がある数）を出す
+reconnect_lines() { grep -cF "SSH をつなぎ直して入り直します（1 / 1 回目）" <<<"$OUT"; }
+diag_lines() { grep -cF -- "-- 入れなかったときの様子（原因を探るため）" <<<"$OUT"; }
 vanish_with
-if [ "$RC" -ne 0 ] && ! did_up && [ "$(retry_sleeps)" -eq 18 ] && [ "$(retry_lines)" -eq 18 ] \
+if [ "$RC" -ne 0 ] && ! did_up && [ "$(retry_sleeps)" -eq 36 ] && [ "$(retry_lines)" -eq 36 ] \
+    && [ "$(reconnect_lines)" -eq 1 ] && [ "$(diag_lines)" -eq 2 ] \
+    && grep -qF "$TMP/vanish の一覧に app がある数: 0" <<<"$OUT" && grep -qF "host=" <<<"$OUT" \
     && grep -qF "（18 / 18 回目）" <<<"$OUT" && ! grep -qF "に入れました" <<<"$OUT" \
     && grep -qF "cd: $TMP/vanish/app: No such file or directory" <<<"$OUT" && grep -qF "migrate が落ちました" <<<"$OUT" && grep -qF "メンテナンスのまま" <<<"$OUT" \
-    && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG" && release_removed; then ok; else ng "フォルダが 3 回とも無いのに落ちない・up した・印を消した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+    && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG" && release_removed; then ok; else ng "フォルダが 2 回り（36 回）とも無いのに落ちない・up した・印を消した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 1 回り目の 18 回は無く、つなぎ直した 2 回り目の 1 回目の寝（19 回目）の後に見える: 最後まで通し、様子は 1 回だけ出す
+set_env
+rm -rf "$TMP/vanish"
+mkdir -p "$TMP/vanish"
+export DEPLOY_APP_DIR="$TMP/vanish/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_EXEC="artisan migrate --force"
+export FAKE_SLEEP_RUN="mkdir -p '$TMP/vanish/app'" FAKE_SLEEP_NTH=19
+export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+run_deploy "$ART"
+if [ "$RC" -eq 0 ] && did_up && [ "$(retry_sleeps)" -eq 19 ] && [ "$(reconnect_lines)" -eq 1 ] && [ "$(diag_lines)" -eq 1 ] \
+    && grep -qF "に入れました（入り直しの 1 回目）" <<<"$OUT"; then ok; else ng "つなぎ直した後に見えたのに最後まで通らない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # [ -d ]（stat）は通るのに cd（chdir）が落ちる: cd そのもので確かめるので入り直す（root は権限で cd が落ちないので飛ばす）
 if [ "$(id -u)" -ne 0 ]; then
     set_env
@@ -663,15 +682,15 @@ if [ "$RC" -ne 0 ] && [ "$(retry_sleeps)" -eq 60 ] && [ "$(up_lines)" -eq 60 ] &
     && grep -qF "本番がメンテナンスのまま（503）残っています" <<<"$OUT" && [ "$(cat "$TMP/maint" 2>/dev/null)" = "$REV" ] \
     && [ "$(grep -cF "artisan up" "$SSH_LOG")" -eq 61 ] \
     && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG" && release_removed; then ok; else ng "up がずっと落ちるのに、60 回やり直していない・メンテナンスのままを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
-# 上書きの前（down）でフォルダに入れず落ちた: down は 18 回入り直し、その後の up は 60 回やり直す。
-# 入り直しの途中（18 + 5 回目の寝）で見えるようになれば開け、メンテナンスのままの印は書かない
-up_with "' artisan " 23
-if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 23 ] && [ "$(retry_lines)" -eq 18 ] && [ "$(up_lines)" -eq 5 ] \
+# 上書きの前（down）でフォルダに入れず落ちた: down は 18 回 × 2 回り（つなぎ直し）入り直し、その後の up は 60 回やり直す。
+# 入り直しの途中（36 + 5 回目の寝）で見えるようになれば開け、メンテナンスのままの印は書かない
+up_with "' artisan " 41
+if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 41 ] && [ "$(retry_lines)" -eq 36 ] && [ "$(up_lines)" -eq 5 ] \
     && grep -qF "メンテナンスを解けました（やり直しの 5 回目）" <<<"$OUT" && [ ! -e "$TMP/maint" ] \
     && ! grep -qF "メンテナンスのまま" <<<"$OUT"; then ok; else ng "上書きの前に落ちた後、up をやり直して開けない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 見えないまま: up も 60 回やり直して落ち、手で up する手順とメンテナンスのままを出す
 up_with "' artisan "
-if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 78 ] && [ "$(up_lines)" -eq 60 ] \
+if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 96 ] && [ "$(up_lines)" -eq 60 ] \
     && grep -qF "artisan up も 60 回やり直して落ちました" <<<"$OUT" \
     && grep -qF "本番がメンテナンスのまま（503）残っています" <<<"$OUT" && [ "$(cat "$TMP/maint" 2>/dev/null)" = "$REV" ] \
     && release_removed; then ok; else ng "上書きの前に落ちた後、up がずっと落ちるのにメンテナンスのままを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
@@ -685,9 +704,9 @@ term_in_up() {
     export FAKE_SLEEP_RUN='kill -TERM "$SLEEP_PARENT"' FAKE_SLEEP_NTH="$2"
     run_deploy "$ART"
 }
-# 上書きの前（down）で落ち、on_exit の up のやり直しの 3 回目（18 + 3 回目の寝）で TERM
-term_in_up "' artisan " 21
-if [ "$RC" -eq 143 ] && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 21 ] && [ "$(up_lines)" -eq 3 ] \
+# 上書きの前（down）で落ち、on_exit の up のやり直しの 3 回目（36 + 3 回目の寝）で TERM
+term_in_up "' artisan " 39
+if [ "$RC" -eq 143 ] && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 39 ] && [ "$(up_lines)" -eq 3 ] \
     && [ "$(cat "$TMP/maint" 2>/dev/null)" = "$REV" ] && ! grep -qF "メンテナンスを解けました" <<<"$OUT"; then ok; else ng "on_exit の up のやり直しの途中で TERM が来て、メンテナンスのままの印が残らない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 上書きの後の up のやり直しの 3 回目で TERM: on_exit が手で up する手順を出し、印は残る
 term_in_up "artisan up" 3
@@ -741,7 +760,8 @@ same_app "name が似た別の物" '{
 same_app "composer.json が無い" "" 1
 # 読めないときは、10 秒ずつ 18 回（3 分）読み直してから止める
 if [ "$(retry_sleeps)" -eq 18 ] && [ "$(grep -cF "の composer.json を読めません。10 秒あけて読み直します" <<<"$OUT")" -eq 18 ] \
-    && grep -qF "（18 / 18 回目）" <<<"$OUT" && grep -qF "終了コード 2" <<<"$OUT"; then ok; else ng "composer.json を読めないのに 18 回読み直していない" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+    && grep -qF "（18 / 18 回目）" <<<"$OUT" && grep -qF "終了コード 2" <<<"$OUT" \
+    && [ "$(grep -cF -- "-- 入れなかったときの様子（原因を探るため）" <<<"$OUT")" -eq 1 ]; then ok; else ng "composer.json を読めないのに 18 回読み直していない・様子を出していない" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 2 回読めずに 3 回目で読めた（一時的に見えなかった）: 止めずに進む
 set_env
 rm -rf "$TMP/same" && mkdir -p "$TMP/same/app"

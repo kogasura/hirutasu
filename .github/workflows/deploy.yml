@@ -85,7 +85,7 @@ jobs:
     # ubuntu-latest は版が勝手に替わるので使わない
     runs-on: ubuntu-24.04
     # 成果物を作る数分＋出さない窓の待ち（最大 90 分）＋処理の待ち（最大 3 分）＋上書きと migrate
-    # ＋フォルダに入れないときの入り直し（artisan ごとに最大 3 分・up は最大 10 分・deploy.sh）
+    # ＋フォルダに入れないときの入り直し（artisan ごとに最大およそ 6 分＝3 分 × つなぎ直しの 2 回り・up は最大 10 分・deploy.sh）
     timeout-minutes: 150
     steps:
       # 検査（ci.yml）と同じく、main の先頭（github.sha）を取る

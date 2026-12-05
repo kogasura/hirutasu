@@ -41,7 +41,8 @@
 # 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
 # 初回の守りを通す（写しかけを知らない物と見ないため）。
 # どこで落ちても、一時フォルダは消す。
-# artisan を呼ぶときにアプリのフォルダに入れなければ（cd が落ちたら）、10 秒あけて 18 回（3 分）まで入り直す（それでも入れなければ落とす）。
+# artisan を呼ぶときにアプリのフォルダに入れなければ（cd が落ちたら）、10 秒あけて 18 回（3 分）まで入り直し、
+# それでも入れなければ SSH をつなぎ直してもう 18 回入り直す（それでも入れなければ、入れなかったときの様子を出して落とす）。
 # 上書き先が昼タスかの確かめも、composer.json を読めなければ同じだけ読み直す（name が違えばすぐ止める）。
 # メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
 # DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば Actions がジョブの最後に ::error:: で出す）。
@@ -64,6 +65,11 @@ readonly APP_DIR_RETRIES=18
 readonly APP_DIR_RETRY_WAIT=10
 # メンテナンスを解く artisan up をやり直す回数（10 秒 × 60 回 = 10 分）。落とすと 503 のまま残るので、とくに長くする
 readonly APP_UP_RETRIES=60
+# artisan の前でアプリのフォルダに入れなかったとき（サーバーの中の入り直しを使い切ったとき）に、
+# SSH をつなぎ直して、もう一回り入り直す回数。2026-12-05 は 1 つの SSH の中で 3 分入れず、5 分後の出し直しでは入れた
+readonly APP_DIR_RECONNECTS=1
+# アプリのフォルダに入れなかったときの終了コード（つなぎ直すかを、artisan そのものの失敗と見分けるため）
+readonly CD_FAILED_RC=86
 
 usage() {
     echo "使い方: $0 [--dry-run] <成果物の tar.gz>" >&2
@@ -183,11 +189,26 @@ remote_in() {
     ssh "${ssh_opts[@]}" "$target" "$1"
 }
 
+# 入れなかったときの様子を出す（原因を探るため・2026-12-03 と 12-05 は SSH からだけ見えず、Web からは見えていた）。
+# サーバーの名前・時刻・アプリのフォルダまでの道すじの各段・親の一覧に名前があるか（数だけ・ほかのサイトの名前は出さない）
+diag_paths="'$app/composer.json'"
+diag_p="$app"
+while [ -n "$diag_p" ] && [ "$diag_p" != "/" ] && [ "$diag_p" != "." ]; do
+    diag_paths="'$diag_p' $diag_paths"
+    diag_p=$(dirname "$diag_p")
+done
+app_diag="{ echo '-- 入れなかったときの様子（原因を探るため）'; "
+app_diag+="echo \"host=\$(hostname 2>&1) user=\$(id -un 2>&1) time=\$(date '+%F %T %z')\"; "
+app_diag+="for p in $diag_paths; do ls -ld \"\$p\" 2>&1; done; "
+app_diag+="echo \"$(dirname "$app") の一覧に $(basename "$app") がある数: \$(ls -a '$(dirname "$app")' 2>&1 | grep -cxF '$(basename "$app")')\"; "
+app_diag+="} >&2; "
+
 # サーバーでアプリのフォルダに入るコマンド。cd が落ちたら APP_DIR_RETRY_WAIT 秒あけて
 # APP_DIR_RETRIES 回まで入り直し、そのたびに出す。それでも入れなければ、最後の cd のエラーを出して落ちる（今までと同じく止める）。
 # 上書きの rsync はフォルダを消さないのに、migrate の cd で「No such file or directory」が出て止まったことがある
 # （2026-12-01・次の回は通った）。落ちたのは cd（chdir）なので、[ -d ]（stat）ではなく cd そのもので確かめる
 # \$ はサーバーで展開する（$app・$APP_DIR_RETRIES・$APP_DIR_RETRY_WAIT は手元で展開する）
+
 cd_app="tries=0; entered=0; "
 cd_app+="while :; do if cd '$app' 2>/dev/null; then entered=1; break; fi; "
 cd_app+="[ \"\$tries\" -lt $APP_DIR_RETRIES ] || break; tries=\$((tries + 1)); "
@@ -195,12 +216,25 @@ cd_app+="echo \"?? アプリのフォルダ $app に入れません。${APP_DIR_
 cd_app+="sleep $APP_DIR_RETRY_WAIT; done; "
 cd_app+="if [ \"\$entered\" -eq 1 ] && [ \"\$tries\" -gt 0 ]; then "
 cd_app+="echo \"?? アプリのフォルダ $app に入れました（入り直しの \$tries 回目）。\" >&2; fi; "
-cd_app+="[ \"\$entered\" -eq 1 ] || cd '$app'"
+cd_app+="[ \"\$entered\" -eq 1 ] || { $app_diag cd '$app' || exit $CD_FAILED_RC; }"
 
 # artisan は必ずアプリのフォルダで、PHP 8.5 の絶対パスで呼ぶ。
 # オプションはコマンド名の後ろに書く（起動の確かめを飛ばすかを argv[1] で決めるため）。
+# フォルダに入れなかった（終了コード CD_FAILED_RC）ときだけ、SSH をつなぎ直して APP_DIR_RECONNECTS 回まで入り直す。
+# 入れなかった回は artisan を流していないので、やり直しても二重には流れない
 artisan() {
-    remote "$cd_app && '$php' artisan $*"
+    local rc round=0
+    while :; do
+        rc=0
+        # artisan そのものが CD_FAILED_RC で終わったら 1 に替えて返す（入れなかったときと見分け、二重に流さないため）。
+        # 付け替えは前に置く関数で行い、行の終わりは「artisan <コマンド>」のままにする
+        remote "no_cd_rc() { \"\$@\"; rc=\$?; [ \"\$rc\" -ne $CD_FAILED_RC ] || rc=1; return \"\$rc\"; }; $cd_app && no_cd_rc '$php' artisan $*" || rc=$?
+        if [ "$rc" -ne "$CD_FAILED_RC" ] || [ "$round" -ge "$APP_DIR_RECONNECTS" ]; then
+            return "$rc"
+        fi
+        round=$((round + 1))
+        echo "?? アプリのフォルダに入れないので、SSH をつなぎ直して入り直します（$round / $APP_DIR_RECONNECTS 回目）。" >&2
+    done
 }
 
 # メンテナンスを解く。落ちたら（SSH・cd・artisan のどれでも）APP_DIR_RETRY_WAIT 秒あけて APP_UP_RETRIES 回までやり直す。
@@ -518,7 +552,7 @@ if [ "$first" -eq 0 ]; then
     # （2026-12-03 の出し直しは終了コード 2 で止まった）。name が違う（1）ときはすぐ止める。
     # \$ はサーバーで展開する
     rc=0
-    remote "tries=0; while :; do rc=0; { $is_hirutasu; } || rc=\$?; [ \"\$rc\" -ge 2 ] || exit \"\$rc\"; [ \"\$tries\" -lt $APP_DIR_RETRIES ] || exit \"\$rc\"; tries=\$((tries + 1)); echo \"?? 上書き先 $app の composer.json を読めません。${APP_DIR_RETRY_WAIT} 秒あけて読み直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; sleep $APP_DIR_RETRY_WAIT; done" || rc=$?
+    remote "tries=0; while :; do rc=0; { $is_hirutasu; } || rc=\$?; [ \"\$rc\" -ge 2 ] || exit \"\$rc\"; [ \"\$tries\" -lt $APP_DIR_RETRIES ] || { $app_diag exit \"\$rc\"; }; tries=\$((tries + 1)); echo \"?? 上書き先 $app の composer.json を読めません。${APP_DIR_RETRY_WAIT} 秒あけて読み直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; sleep $APP_DIR_RETRY_WAIT; done" || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "!! 上書き先 $app の composer.json の name が hirutasu/hirutasu ではありません（または確かめられませんでした・終了コード $rc）。" >&2
         echo "   DEPLOY_APP_DIR が合っているかを見てください。down も上書きもせずに止めます。" >&2
