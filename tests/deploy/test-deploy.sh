@@ -226,7 +226,7 @@ if [ ! -s "$SSH_LOG" ]; then ok; else ng "--dry-run なのに ssh を呼んだ";
 if grep -qF "初めて置くときは、上書きの後に down します" <<<"$OUT"; then ok; else ng "--dry-run に初めて置くときの注記が無い" "$OUT"; fi
 
 steps=(
-    "\"hirutasu/hirutasu\"' '/home/u/web/hirutasu/composer.json'"
+    "\"hirutasu/hirutasu\"' 'composer.json'"
     "tar -xzf - -C $REL"
     "artisan down"
     "rm -f '/home/u/web/hirutasu'/bootstrap/cache/config.php"
@@ -907,24 +907,38 @@ same_app "name が別の Laravel" '{
     "name": "laravel/laravel",
     "type": "project"
 }' 1
-# name が違うときは読み直さずにすぐ止める
-if [ ! -s "$SLEEP_LOG" ] && ! grep -qF "読み直します" <<<"$OUT"; then ok; else ng "name が違うのに読み直した" "$OUT"; fi
+# name が違うときは、つなぎ直さずにすぐ止める
+if [ ! -s "$SLEEP_LOG" ] && [ "$(grep -cF "hirutasu/hirutasu" "$SSH_LOG")" -eq 1 ] && [ "$(reconnect_lines)" -eq 0 ] && [ "$(diag_lines)" -eq 0 ] \
+    && grep -qF "終了コード 1）" <<<"$OUT"; then ok; else ng "name が違うのに、つなぎ直した・すぐ止まらない" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 same_app "name が似た別の物" '{
     "name": "hirutasu/hirutasu-old"
 }' 1
 same_app "composer.json が無い" "" 1
-# 読めないときは、10 秒ずつ 18 回（3 分）読み直してから止める
-if [ "$(retry_sleeps)" -eq 18 ] && [ "$(grep -cF "の composer.json を読めません。10 秒あけて読み直します" <<<"$OUT")" -eq 18 ] \
-    && grep -qF "（18 / 18 回目）" <<<"$OUT" && grep -qF "終了コード 2" <<<"$OUT" \
-    && [ "$(grep -cF -- "-- 入れなかったときの様子（原因を探るため）" <<<"$OUT")" -eq 1 ]; then ok; else ng "composer.json を読めないのに 18 回読み直していない・様子を出していない" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
-# 2 回読めずに 3 回目で読めた（一時的に見えなかった）: 止めずに進む
-set_env
-rm -rf "$TMP/same" && mkdir -p "$TMP/same/app"
-printf '{\n    "name": "hirutasu/hirutasu"\n}\n' >"$TMP/same/ok.json"
-export DEPLOY_APP_DIR="$TMP/same/app" FAKE_SSH_EXEC="hirutasu/hirutasu" FAKE_SLEEP_RUN="cp '$TMP/same/ok.json' '$TMP/same/app/composer.json'" FAKE_SLEEP_NTH=2
-export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
-run_deploy "$ART"
-if [ "$RC" -eq 0 ] && grep -qF "artisan down" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 2 ] && grep -qF "（2 / 18 回目）" <<<"$OUT"; then ok; else ng "composer.json が 3 回目に読めたのに止まった（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# フォルダに入れたのに読めないときは、そのたびに様子を出して SSH をつなぎ直す（6 回りとも読めなければ止める・1 本の SSH の中では読み直さない）
+if [ ! -s "$SLEEP_LOG" ] && [ "$(grep -cF "の composer.json を読めません（終了コード 2）" <<<"$OUT")" -eq 6 ] \
+    && [ "$(reconnect_lines)" -eq 5 ] && [ "$(diag_lines)" -eq 6 ] && [ "$(grep -cF "hirutasu/hirutasu" "$SSH_LOG")" -eq 6 ] \
+    && grep -qF "終了コード 86）" <<<"$OUT"; then ok; else ng "composer.json を読めないのに、つなぎ直していない・様子を出していない" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# same_vanish [見える寝の回目（空なら見えないまま）] : 上書き先のフォルダが SSH から見えない（2026-12-06 08:39 は 1 本の SSH の中で 3 分読めず止まった）。
+# 見える寝で、name が hirutasu/hirutasu の composer.json の入ったフォルダが見えるようになる
+same_vanish() {
+    set_env
+    rm -rf "$TMP/same" && mkdir -p "$TMP/same"
+    printf '{\n    "name": "hirutasu/hirutasu"\n}\n' >"$TMP/same/ok.json"
+    export DEPLOY_APP_DIR="$TMP/same/app" FAKE_SSH_EXEC="hirutasu/hirutasu"
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    [ -z "${1:-}" ] || export FAKE_SLEEP_RUN="mkdir -p '$TMP/same/app' && cp '$TMP/same/ok.json' '$TMP/same/app/composer.json'" FAKE_SLEEP_NTH="$1"
+    run_deploy "$ART"
+}
+# 2 回目のつなぎ直しの 1 回目の寝（7 回目）の後に見える: 先へ進み、最後まで通す
+same_vanish 7
+if [ "$RC" -eq 0 ] && grep -qF "artisan down" "$SSH_LOG" && grep -qF "rsync -a" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 7 ] \
+    && [ "$(reconnect_lines)" -eq 2 ] && [ "$(diag_lines)" -eq 2 ] && [ "$(grep -cF "hirutasu/hirutasu" "$SSH_LOG")" -eq 3 ] \
+    && grep -qF "に入れました（入り直しの 1 回目）" <<<"$OUT"; then ok; else ng "composer.json がつなぎ直しの 2 回目の後に読めたのに止まった（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 6 回りとも見えない: 入り直し 18 回・つなぎ直し 5 回・様子 6 回の後に、down も送りも上書きもせずに止まる
+same_vanish
+if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG" && ! grep -qF "tar -xzf -" "$SSH_LOG" && ! grep -qF "rsync" "$SSH_LOG" \
+    && [ "$(retry_sleeps)" -eq 18 ] && [ "$(reconnect_lines)" -eq 5 ] && [ "$(diag_lines)" -eq 6 ] && [ "$(grep -cF "hirutasu/hirutasu" "$SSH_LOG")" -eq 6 ] \
+    && grep -qF "終了コード 86）" <<<"$OUT" && [ ! -e "$TMP/same/app" ]; then ok; else ng "composer.json が 6 回りとも見えないのに、止まらない・down した・上書きした（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 印がある回は、写しかけで composer.json がまだ無くても REVISION があれば進む
 same_app "印あり・composer.json が無い・REVISION が無い" "" 1 1
 set_env
@@ -1007,6 +1021,25 @@ first_guard "写しかけ・印なし・composer.json の name が hirutasu/hiru
 printf '{\n    "name": "laravel/laravel"\n}\n' >"$TMP/first/app/composer.json"
 first_guard "写しかけ・印あり・composer.json の name が別" 1 1
 rm -rf "$TMP/first/app"
+# 印はあるのに、成果物の印を見る SSH からだけ上書き先が見えない: 「上書き先が無い」と取り違えて守りを通さず、
+# 入り直し・つなぎ直してから見る。6 回りとも入れなければ上書きせずに止める
+first_vanish() {
+    set_env
+    rm -rf "$TMP/first" && mkdir -p "$TMP/first"
+    export DEPLOY_APP_DIR="$TMP/first/app" FAKE_SSH_FAIL="/app/artisan'" FAKE_SSH_EXEC="mindepth|hirutasu/hirutasu" FAKE_SSH_DEPLOYING=1
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    [ -z "${1:-}" ] || export FAKE_SLEEP_RUN="mkdir -p '$TMP/first/app' && touch '$TMP/first/app/REVISION'" FAKE_SLEEP_NTH="$1"
+    run_deploy "$ART"
+}
+first_vanish
+if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! grep -qF "mindepth" "$SSH_LOG" && ! grep -qF "' artisan " "$SSH_LOG" \
+    && [ "$(retry_sleeps)" -eq 18 ] && [ "$(reconnect_lines)" -eq 5 ] && [ "$(diag_lines)" -eq 6 ] \
+    && grep -qF "成果物の印があるかを確かめられませんでした（終了コード 86）" <<<"$OUT" && release_removed; then ok; else ng "印あり・上書き先が見えないのに、守りへ回った・上書きした（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 1 回目のつなぎ直しの 1 回目の寝（4 回目）の後に見える: 写しかけと見て守りを通し、上書きする
+first_vanish 4
+if [ "$RC" -eq 0 ] && grep -qF "rsync -a" "$SSH_LOG" && ! grep -qF "mindepth" "$SSH_LOG" && grep -qF "写しかけです" <<<"$OUT" \
+    && [ "$(reconnect_lines)" -eq 1 ]; then ok; else ng "印あり・上書き先がつなぎ直した後に見えたのに、上書きしない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+rm -rf "$TMP/first"
 
 # ── build.sh ────────────────────────────────────────────────────────
 # 使い捨てのリポジトリに build.sh を置いて流す（このリポジトリの履歴は使わない）
