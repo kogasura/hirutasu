@@ -596,7 +596,7 @@ fail_at "rsync -a"
 if [ "$RC" -ne 0 ] && grep -qF "$mark_write" "$SSH_LOG" && ! grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "上書きで落ちたのに印を消した・書いていない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 # 印を消せなければ非 0（開けてはいる）
 fail_at "$mark_rm"
-if [ "$RC" -ne 0 ] && did_up && grep -qF "手で消してください" <<<"$OUT"; then ok; else ng "印を消せないのに 0 で抜けた（rc=$RC）" "$OUT"; fi
+if [ "$RC" -ne 0 ] && did_up && grep -qF "出し直して上書きから up まで通れば消えます" <<<"$OUT"; then ok; else ng "印を消せないのに 0 で抜けた（rc=$RC）" "$OUT"; fi
 # 印かを確かめる SSH が通らなければ、送る前に止める
 fail_at "storage/framework/deploying'" 255
 if [ "$RC" -ne 0 ] && ! grep -qF "tar -xzf -" "$SSH_LOG" && ! grep -qF "' artisan " "$SSH_LOG"; then ok; else ng "印かを確かめられないのに先へ進んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi
@@ -784,7 +784,7 @@ first_mark() {
 first_mark "$TMP/vanish/app"
 if [ "$RC" -eq 0 ] && [ "$(cat "$mark_file" 2>/dev/null)" = "$REV" ] && grep -qF "rsync -a" "$SSH_LOG"; then ok; else ng "初めて置く回で、上書き先を作って印を書いていない（rc=$RC）" "$OUT"; fi
 first_mark "$TMP/vanish/web/app"
-if [ "$RC" -eq 1 ] && vanish_empty && ! grep -qF "rsync" "$SSH_LOG" && ! did_up && grep -qF "を書けませんでした" <<<"$OUT"; then ok; else ng "初めて置く回で親が無いのに、親ごと作った・上書きした（rc=$RC）" "$OUT"; fi
+if [ "$RC" -eq 1 ] && vanish_empty && ! grep -qF "rsync" "$SSH_LOG" && ! did_up && grep -qF "を書けませんでした" <<<"$OUT" && [ "$(retry_sleeps)" -eq 0 ]; then ok; else ng "初めて置く回で親が無いのに、入り直した・親ごと作った・上書きした（rc=$RC）" "$OUT"; fi
 # 印があるかを見るとき、4 回目の寝の後に見える（印がある）: 入ってから見て、印があると分かる
 mark_vanish "$mark_check" 4 storage/framework/deploying
 if [ "$RC" -eq 0 ] && [ "$(retry_sleeps)" -eq 4 ] && [ "$(reconnect_lines)" -eq 1 ] && [ "$(mark_runs "$mark_check")" -eq 2 ] \
