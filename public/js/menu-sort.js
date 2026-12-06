@@ -87,6 +87,10 @@ document.addEventListener('alpine:init', () => {
                 },
             });
             this.onPageHide = () => {
+                // 持っている途中は、浮いた写しが一覧に入っていて順が読めない
+                if (this.dragging) {
+                    return;
+                }
                 const order = this.orderKey();
                 if (order !== this.saved) {
                     this.request(order).catch(() => {});
@@ -225,7 +229,8 @@ document.addEventListener('alpine:init', () => {
                 if (
                     focused instanceof HTMLElement &&
                     focused !== document.activeElement &&
-                    this.$el.contains(focused)
+                    // blur から来たときの $el は取っ手なので、一覧で見る
+                    this.$refs.list.contains(focused)
                 ) {
                     focused.focus({ preventScroll: true });
                 }
