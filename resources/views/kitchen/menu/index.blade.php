@@ -29,23 +29,28 @@
 
         {{-- 並び順の送り先と CSRF の token は menuSort が読む（fetch の X-CSRF-TOKEN） --}}
         <div class="menu-sort" x-data="menuSort" data-url="{{ route('kitchen.menu.order') }}" data-token="{{ csrf_token() }}">
-            {{-- 保存できなかったときだけ出す（入れたときに読み上げる）。419・401 は動かし直しても通らないので、開き直しを促す方（expired） --}}
+            {{-- 保存できなかったときだけ出す（入れたときに読み上げる）。419・401 は動かし直しても通らないので、開き直しを促す方（expired）。
+                 入れた直後に keepPlace で、見ていた品目の位置を保つ --}}
             <template x-if="failed">
-                <div class="notice notice--alert menu-sort-error" role="alert">
+                <div class="notice notice--alert menu-sort-error" role="alert" x-init="keepPlace">
                     <span class="grow">並び順を保存できませんでした。もう一度動かしてください</span>
                 </div>
             </template>
             <template x-if="expired">
-                <div class="notice notice--alert menu-sort-error" role="alert">
+                <div class="notice notice--alert menu-sort-error" role="alert" x-init="keepPlace">
                     <span class="grow">時間がたったので保存できませんでした。画面を開き直してください</span>
                 </div>
             </template>
+            {{-- 品目が 1 つのときは動かす先が無いので、取っ手を出さない --}}
+            @php($single = $items->count() === 1)
             <ul class="list" x-ref="list">
                 @foreach ($items as $item)
-                    <li class="menu-item" id="menu-item-{{ $item->id }}" data-id="{{ $item->id }}">
-                        <button type="button" class="menu-grip" aria-describedby="menu-sort-help" @keydown="nudge" @blur="save"><svg class="ico" aria-hidden="true">
-                                <use href="#i-move" />
-                            </svg><span class="sr">{{ $item->name }}を動かす</span></button>
+                    <li @class(['menu-item', 'menu-item--single' => $single]) id="menu-item-{{ $item->id }}" data-id="{{ $item->id }}">
+                        @unless ($single)
+                            <button type="button" class="menu-grip" aria-describedby="menu-sort-help" @keydown="nudge" @blur="save"><svg class="ico" aria-hidden="true">
+                                    <use href="#i-move" />
+                                </svg><span class="sr">{{ $item->name }}を動かす</span></button>
+                        @endunless
                         <a class="menu-pic" href="{{ route('kitchen.menu.photo', ['menuItem' => $item->id]) }}">
                             @if ($photoUrls[$item->id] !== null)
                                 <img class="photo photo--md" src="{{ $photoUrls[$item->id] }}" alt="{{ $item->name }}の写真" loading="lazy">

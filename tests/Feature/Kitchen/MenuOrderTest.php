@@ -324,6 +324,28 @@ describe('一覧の取っ手', function (): void {
         $this->get(route('kitchen.menu.create'))->assertStatus(200)->assertDontSee('/js/vendor/sortablejs-', false);
     });
 
+    it('品目が 1 つのときは、動かす先が無いので取っ手を出さず、取っ手の列も置かない', function (): void {
+        $this->b->delete();
+        $this->c->delete();
+
+        $dom = menuOrderDom((string) $this->get('/kitchen/menu')->assertStatus(200)->getContent());
+        $row = $dom->querySelector('.list > li.menu-item');
+
+        expect($dom->querySelectorAll('.list > li.menu-item')->length)->toBe(1)
+            ->and($dom->querySelector('.menu-grip'))->toBeNull()
+            ->and($row?->getAttribute('class'))->toBe('menu-item menu-item--single')
+            ->and(trim((string) $row?->querySelector('.name')?->textContent))->toBe('唐揚げ弁当');
+    });
+
+    it('品目が 2 つ以上なら、全部の行に取っ手を出す（1 つのときの形にしない）', function (): void {
+        $this->c->delete();
+
+        $dom = menuOrderDom((string) $this->get('/kitchen/menu')->assertStatus(200)->getContent());
+
+        expect($dom->querySelectorAll('.list > li.menu-item > .menu-grip')->length)->toBe(2)
+            ->and($dom->querySelector('.menu-item--single'))->toBeNull();
+    });
+
     it('品目が無いときは、取っ手も並べ替えの部品も出さない', function (): void {
         foreach ([$this->a, $this->b, $this->c] as $item) {
             $item->delete();

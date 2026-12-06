@@ -496,6 +496,13 @@
     align-items: center;
     gap: var(--s2) var(--s3);
 }
+/* 品目が 1 つのときは取っ手を出さないので、取っ手の列を置かない */
+.list > li.menu-item--single {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+        "pic info info"
+        "serve serve edit";
+}
 .menu-item > .menu-grip {
     grid-area: grip;
 }
@@ -554,8 +561,14 @@
 .menu-item--ghost > * {
     visibility: hidden;
 }
+/* 保存できなかった知らせ。一覧の下の方を見ていても見えるように、一覧の上で sticky にして画面の上の端に留める
+   （地は面の色で、下の行と重ねても読める。ページを送る scrollIntoView は一覧が大きく飛ぶので使わない） */
 .menu-sort-error {
+    position: sticky;
+    top: var(--s2);
+    z-index: var(--z-raise);
     color: var(--error);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
 }
 
 /* 弁当を直す（K-5）: いちばん上の写真（押すと写真の画面）と、いちばん下の「ほかの操作」（消す口をしまう） */
