@@ -211,7 +211,8 @@ document.addEventListener('alpine:init', () => {
      * 保存していない順があるまま取っ手を離れた（blur）とき・取っ手の外を押したときは、その操作を止めて並び順だけを送る
      *   （見えている順を黙って捨てない。フォーカスを移さないブラウザでも、押した所で気づけるように click も見る）。
      * 送っている間は、ページの submit と、form の中の click（↑↓・出す／休みなど）を止める（ほかの操作の送りに、並び順の送りを上書きさせない）。
-     *   ただのリンク（下のナビ・直す・弁当を足す）は通す（並び順の POST はもう出ているので、離れても順は保存される）。
+     *   ただのリンク（下のナビ・直す・弁当を足す）は、送り始めて SORT_LINK_HOLD_MS 経った後だけ通す（並び順の POST はもう出ているので、離れても順は保存される）。
+     *   すぐ後のリンクは止める（取っ手の blur で送り始めた同じ押しの click が、まだ出ていない並び順の送りを取り消すため）。
      *   送りが画面の移動に至らない（読み込みを止めた・返事が来ない）ときのために、SORT_SEND_RESET_MS で送っている形を戻す
      *   （順は保存していないままなので、次の操作でまた送られる）。
      * ↑↓ のボタン（品目ごとの小さな form・JS が無くても動く）の送りはここでは扱わない。保存していない順があるときに押されたら、上の決まりで並び順を送る。
@@ -227,6 +228,8 @@ document.addEventListener('alpine:init', () => {
     const SORT_CLICK_GUARD_MS = 500;
     // 送っても画面が移らないとき、送っている形を戻すまでの間（ms）
     const SORT_SEND_RESET_MS = 10000;
+    // 送り始めてから、ただのリンクを通すまでの間（ms）。同じ押しで blur と click が続けて来ても、並び順の送りを取り消させない
+    const SORT_LINK_HOLD_MS = 1000;
     const middleOf = (element) => {
         const rect = element.getBoundingClientRect();
         return rect.top + rect.height / 2;
@@ -244,6 +247,7 @@ document.addEventListener('alpine:init', () => {
         saved: '',
         frame: null,
         sending: false,
+        sentAt: 0,
         sendTimer: null,
         // この時刻（performance.now()）までの click を 1 つ止める（動かした後の click）
         swallowUntil: 0,
@@ -303,8 +307,8 @@ document.addEventListener('alpine:init', () => {
                 event.stopPropagation();
             };
             if (this.sending) {
-                // 送っている間: submit と form の中の click だけ止める（ただのリンクは通す）
-                if (event.type === 'submit' || event.target.closest?.('form')) {
+                // 送っている間: submit と form の中の click は止める。ただのリンクは、送り始めてすぐなら止める
+                if (event.type === 'submit' || event.target.closest?.('form') || performance.now() < this.sentAt + SORT_LINK_HOLD_MS) {
                     stop();
                 }
                 return;
@@ -480,6 +484,7 @@ document.addEventListener('alpine:init', () => {
                 return;
             }
             this.sending = true;
+            this.sentAt = performance.now();
             this.sendTimer = window.setTimeout(() => {
                 this.sending = false;
             }, SORT_SEND_RESET_MS);
