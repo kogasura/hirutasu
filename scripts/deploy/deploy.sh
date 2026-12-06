@@ -44,6 +44,10 @@
 # artisan を呼ぶとき（待ちの artisan list も）にアプリのフォルダに入れなければ（cd が落ちたら）、1 本の SSH の中で
 # 10 秒あけて 3 回（30 秒）まで入り直し、それでも入れなければ、入れなかったときの様子を出して SSH をつなぎ直す。
 # つなぎ直しは 5 回まで（1 回の artisan で最大 6 回り × 30 秒 = 3 分強）。それでも入れなければ落とす。
+# 印（storage/framework/deploying）を見る・書く・消すときと、down のファイルを見るときも、同じくアプリのフォルダに入ってから
+# 相対パスで行う（フォルダが見えない SSH では test -f は「無い」、rm -f は 0 を返し、mkdir -p は別の空のフォルダを作るため。
+# 2026-12-06 は印を消す rm -f が 0 で通ったのに印が残った）。書いた後は中身を、消した後は無いことを確かめる。
+# ただし artisan が見えない回（初めて置く）は、まだフォルダが無いことがあるので、印は絶対パスで見る。
 # 上書き先が昼タスかの確かめは、composer.json を読めなければ 10 秒あけて 18 回（3 分）まで読み直す（name が違えばすぐ止める）。
 # メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
 # DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば Actions がジョブの最後に ::error:: で出す）。
@@ -149,8 +153,10 @@ app="${DEPLOY_APP_DIR%/}"
 release_name=".hirutasu-release-${revision}"
 release="\"\${HOME:?}\"/${release_name}"
 release_show="\$HOME/${release_name}"
-# 上書きの途中かの印。storage/ は上書きで消えない
-marker="$app/storage/framework/deploying"
+# 上書きの途中かの印。storage/ は上書きで消えない。
+# 見る・書く・消すのは $cd_app でアプリのフォルダに入ってから、相対パスの marker_rel で行う（marker は出力と初めて置く回の確かめに使う）
+marker_rel="storage/framework/deploying"
+marker="$app/$marker_rel"
 php="$DEPLOY_PHP"
 url="${APP_URL%/}"
 target="${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}"
@@ -404,9 +410,10 @@ fi
 
 # メンテナンスに入る。前の回からメンテナンスのまま（down のファイルがある）なら was_down を立てる。
 # そのときは途中で落ちても up しない（前の回の上書きか migrate が落ちて、コードか DB が半端な見込みがあるため）。
+# down のファイルはアプリのフォルダに入ってから見る（フォルダが見えない SSH で「down でない」と取り違えないため）
 enter_maintenance() {
     local rc=0
-    remote "test -f '$app/storage/framework/down'" || rc=$?
+    remote_in_app "$cd_app && test -f 'storage/framework/down'" || rc=$?
     # --dry-run では「down でない」として進める
     [ "$dry_run" -eq 0 ] || rc=1
     case "$rc" in
@@ -416,7 +423,7 @@ enter_maintenance() {
             ;;
         1) ;;
         *)
-            echo "!! SSH で入れませんでした（終了コード $rc）。" >&2
+            echo "!! メンテナンスかを確かめられませんでした（SSH で入れない・アプリのフォルダに入れない・終了コード $rc）。" >&2
             exit 1
             ;;
     esac
@@ -538,9 +545,16 @@ case "$rc" in
         ;;
 esac
 
-# 前の回が上書きの途中で止まっていないか（印があるか）。--dry-run では「無い」として進める
+# 前の回が上書きの途中で止まっていないか（印があるか）。--dry-run では「無い」として進める。
+# artisan が見えた回は、アプリのフォルダに入ってから見る（フォルダが見えない SSH で「印は無い」と取り違えないため）。
+# 入れたのを確かめてから次の composer.json を読むので、そちらの読み直しはふつう要らない。
+# artisan が見えない回（初めて置く）は、まだフォルダが無いことがあるので、今まで通り絶対パスで見る
 rc=0
-remote "test -f '$marker'" || rc=$?
+if [ "$first" -eq 0 ]; then
+    remote_in_app "$cd_app && test -f '$marker_rel'" || rc=$?
+else
+    remote "test -f '$marker'" || rc=$?
+fi
 [ "$dry_run" -eq 0 ] || rc=1
 case "$rc" in
     0)
@@ -549,7 +563,7 @@ case "$rc" in
         ;;
     1) ;;
     *)
-        echo "!! SSH で入れませんでした（終了コード $rc）。" >&2
+        echo "!! 印 $marker があるかを確かめられませんでした（SSH で入れない・アプリのフォルダに入れない・終了コード $rc）。" >&2
         exit 1
         ;;
 esac
@@ -620,8 +634,17 @@ else
 fi
 
 say "6. 上書きします（.env と storage/ は除く・消さない）。"
-# 上書きの途中で落ちても、次の回が分かるように先に印を書く
-remote "mkdir -p '$app/storage/framework' && printf '%s\\n' '$revision' >'$marker'"
+# 上書きの途中で落ちても、次の回が分かるように先に印を書く。
+# アプリのフォルダに入ってから相対パスで書き、中身が版になったかを確かめる（フォルダが見えない SSH で別の空のフォルダを作らないため）。
+# 初めて置く回は、上書き先がまだ無いことがあるので先に作る（-p を付けず、親の ~/web が見えないときは作らずに落ちる）
+make_app=""
+if [ "$first" -eq 1 ]; then
+    make_app="[ -d '$app' ] || mkdir '$app' || exit 1; "
+fi
+if ! remote_in_app "$make_app$cd_app && mkdir -p storage/framework && printf '%s\\n' '$revision' >'$marker_rel' && [ \"\$(cat '$marker_rel')\" = '$revision' ]"; then
+    echo "!! 印 $marker を書けませんでした（または書いた中身が版 $revision になっていません）。上書きせずに止めます。" >&2
+    exit 1
+fi
 overwriting=1
 remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
 
@@ -653,8 +676,9 @@ overwriting=0
 interrupted=0
 
 say "上書きの印を消します。"
-if ! remote "rm -f '$marker'"; then
-    echo "!! 印 $marker を消せませんでした。開けてはいますが、手で消してください（残すと次の回は落ちても up しません）。" >&2
+# アプリのフォルダに入ってから消し、消えたことまで確かめる（フォルダが見えない SSH では rm -f が何もせずに 0 を返すため）
+if ! remote_in_app "$cd_app && rm -f '$marker_rel' && [ ! -e '$marker_rel' ]"; then
+    echo "!! 印 $marker を消せませんでした。開けてはいます。出し直して上書きから up まで通れば消えます（残すと次の回は落ちても up しません）。手で消すなら、フォルダが見えるのを確かめてから（docs/ops/deploy.md の「止まったとき」）。" >&2
     exit 1
 fi
 
