@@ -347,9 +347,14 @@ release_removed() { [ "$(tail -n 1 "$SSH_LOG")" = "$release_rm" ]; }
 
 # 開けた後の一時フォルダの片付けだけが落ちた（SSH を切られて 255）: 警告を出し、/health を確かめて 0 で終える
 # （成果物を送るときの rm -rf が 1 回目に当たるので、2 回目から落とす）
+# Actions の中の形（::warning::）も見る。CI では元から true なので、終わったら元の値に戻す
+saved_gha="${GITHUB_ACTIONS-unset}"
+export GITHUB_ACTIONS=true
 fail_at "$release_rm" 255 0 2
+if [ "$saved_gha" = unset ]; then unset GITHUB_ACTIONS; else export GITHUB_ACTIONS="$saved_gha"; fi
 if [ "$RC" -eq 0 ] && did_up && grep -qF "一時フォルダ" <<<"$OUT" && grep -qF "を消せませんでした（終了コード 255）。本番は開いて新しい版です" <<<"$OUT" \
     && grep -qF "デプロイが終わりました" <<<"$OUT" && ! grep -qF "デプロイは失敗しました" <<<"$OUT" \
+    && grep -qF "::warning title=一時フォルダが残っているかもしれません::" <<<"$OUT" && grep -qF "/health" <<<"$OUT" \
     && [ "$(grep -cxF "$release_rm" "$SSH_LOG")" -eq 1 ]; then ok; else ng "開けた後の片付けだけが落ちたのに、デプロイを失敗にした・二度消そうとした（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
 
 # migrate が落ちたら up しない
