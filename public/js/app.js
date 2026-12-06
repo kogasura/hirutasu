@@ -308,7 +308,11 @@ document.addEventListener('alpine:init', () => {
             };
             if (this.sending) {
                 // 送っている間: submit と form の中の click は止める。ただのリンクは、送り始めてすぐなら止める
-                if (event.type === 'submit' || event.target.closest?.('form') || performance.now() < this.sentAt + SORT_LINK_HOLD_MS) {
+                if (
+                    event.type === 'submit' ||
+                    event.target.closest?.('form') ||
+                    performance.now() < this.sentAt + SORT_LINK_HOLD_MS
+                ) {
                     stop();
                 }
                 return;
