@@ -281,7 +281,9 @@ describe('一覧の取っ手', function (): void {
             ->and(array_map(fn ($node): ?string => $node->getAttribute('data-id'), $rows))->toBe([(string) $this->a->id, (string) $this->b->id, (string) $this->c->id])
             ->and($dom->querySelector('form[action="'.route('kitchen.menu.order').'"]'))->toBeNull()
             // 保存できなかった知らせは、出すときに入れる（読み込んだときは無い）
-            ->and($sort?->querySelector('template[x-if="failed"]'))->not->toBeNull()
+            ->and((string) $sort?->querySelector('template[x-if="failed"]')?->innerHTML)->toContain('role="alert"', '並び順を保存できませんでした。もう一度動かしてください')
+            // 419・401 は動かし直しても通らないので、開き直しを促す
+            ->and((string) $sort?->querySelector('template[x-if="expired"]')?->innerHTML)->toContain('role="alert"', '時間がたったので保存できませんでした。画面を開き直してください')
             ->and($dom->querySelector('[role="alert"]'))->toBeNull();
     });
 

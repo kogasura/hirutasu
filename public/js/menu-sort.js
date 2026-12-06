@@ -15,6 +15,8 @@ document.addEventListener('alpine:init', () => {
      *   送っている間にまた動かしたら、返事の後に、その時の順を送る（最後の順が勝つ）。
      *   keepalive で送るので、送った直後にリンクで画面を移っても送りは止まらない（保存していない順のときに click を止める見張りは要らない）。
      * 保存できなかった（ネットの断・419・422・5xx など 204 でない）ときは、最後に保存できた順に戻し、一覧の上に知らせを出す。
+     *   知らせは 2 つ: 419（セッション切れ）と 401（ログイン切れ）は、動かし直しても通らないので「画面を開き直して」の方（expired）。
+     *   ほかは「もう一度動かして」の方（failed）。
      *   動かしている途中に返事が来たときは、離した後に戻す。
      * JS が無いときは取っ手は何もしない。
      */
@@ -30,7 +32,9 @@ document.addEventListener('alpine:init', () => {
         stale: false,
         // 戻している途中（並べ直しで来る blur に送らせない）
         restoring: false,
+        // 出している知らせ（failed: もう一度動かして／expired: 画面を開き直して）。出すのはどちらか 1 つ
         failed: false,
+        expired: false,
         announce: '',
 
         init() {
@@ -115,7 +119,7 @@ document.addEventListener('alpine:init', () => {
 
         async send(order) {
             this.sending = true;
-            let saved = false;
+            let status = 0;
             try {
                 const response = await fetch(this.url, {
                     method: 'POST',
@@ -127,25 +131,28 @@ document.addEventListener('alpine:init', () => {
                     body: JSON.stringify({ ids: order.split(',') }),
                     keepalive: true,
                 });
-                saved = response.status === 204;
+                status = response.status;
             } catch {
-                saved = false;
+                // ネットの断は status 0 のまま（もう一度動かして）
             }
             this.sending = false;
-            if (saved) {
+            if (status === 204) {
                 this.saved = order;
                 this.failed = false;
+                this.expired = false;
                 this.save();
                 return;
             }
-            this.fail();
+            this.fail(status === 419 || status === 401);
         },
 
-        fail() {
+        fail(expired) {
             // 続けて保存できなかったときも、知らせを入れ直して読み上げさせる
             this.failed = false;
+            this.expired = false;
             this.$nextTick(() => {
-                this.failed = true;
+                this.failed = !expired;
+                this.expired = expired;
             });
             if (this.dragging) {
                 this.stale = true;

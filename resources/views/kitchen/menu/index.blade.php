@@ -29,10 +29,15 @@
 
         {{-- 並び順の送り先と CSRF の token は menuSort が読む（fetch の X-CSRF-TOKEN） --}}
         <div class="menu-sort" x-data="menuSort" data-url="{{ route('kitchen.menu.order') }}" data-token="{{ csrf_token() }}">
-            {{-- 保存できなかったときだけ出す（入れたときに読み上げる） --}}
+            {{-- 保存できなかったときだけ出す（入れたときに読み上げる）。419・401 は動かし直しても通らないので、開き直しを促す方（expired） --}}
             <template x-if="failed">
                 <div class="notice notice--alert menu-sort-error" role="alert">
                     <span class="grow">並び順を保存できませんでした。もう一度動かしてください</span>
+                </div>
+            </template>
+            <template x-if="expired">
+                <div class="notice notice--alert menu-sort-error" role="alert">
+                    <span class="grow">時間がたったので保存できませんでした。画面を開き直してください</span>
                 </div>
             </template>
             <ul class="list" x-ref="list">
