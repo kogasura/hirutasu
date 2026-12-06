@@ -64,8 +64,8 @@ readonly WAIT_INTERVAL=5
 # 片付けの 50 秒の打ち切りで 1 分ほどで終わるため
 readonly FALLBACK_WAIT_SECONDS=120
 readonly HEALTH_TRIES=6
-# 入り直しの回数と間隔。アプリのフォルダに入れないとき・composer.json を読めないときは、
-# ロリポップの共有のファイルの一時的な不具合と見て入り直す。
+# 入り直しの回数と間隔。アプリのフォルダに入れないときは、ロリポップの共有のファイルの一時的な不具合と見て入り直す
+# （composer.json を読めないときは、待たずに SSH をつなぎ直す）。
 # 入り直しの間の秒
 readonly APP_DIR_RETRY_WAIT=10
 # artisan の前でアプリのフォルダに入れないときに、1 本の SSH の中で入り直す回数（10 秒 × 3 回 = 30 秒）。
