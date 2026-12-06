@@ -52,10 +52,19 @@ it('見出しの名前が無い画面の title は「昼タス」だけ', functi
         ->assertSee('<title>昼タス</title>', false);
 });
 
-it('app.js を Alpine の本体より先に読む', function (): void {
+it('部品の JS を app.js → menu-sort.js → order.js の順に、Alpine の本体より先に読む', function (): void {
     $html = (string) $this->get('/')->assertStatus(200)->getContent();
 
-    expect(strpos($html, '/js/app.js'))->toBeLessThan(strpos($html, '/js/vendor/alpinejs-csp-'));
+    $positions = array_map(
+        fn (string $path): int|false => strpos($html, $path),
+        ['/js/app.js', '/js/menu-sort.js', '/js/order.js', '/js/vendor/alpinejs-csp-'],
+    );
+
+    $sorted = $positions;
+    sort($sorted);
+
+    expect($positions)->each->toBeInt()
+        ->and($positions)->toBe($sorted);
 });
 
 it('線のアイコンの束に、足りなかった物（減らす・閉じる・印刷・QR・外へのリンク・ログアウト）も入り、全部 24 の枠で線の太さを持たない', function (): void {

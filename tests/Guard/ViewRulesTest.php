@@ -9,7 +9,7 @@ declare(strict_types=1);
 */
 
 /** fetch( を使ってよいファイル（根からの相対パス）。完了画面の読み直し（orderStatus）の 1 か所だけ（M3 の PR-10a）。 */
-const VIEW_RULES_FETCH_ALLOWED = ['public/js/app.js'];
+const VIEW_RULES_FETCH_ALLOWED = ['public/js/order.js'];
 
 /** --gray-900 と同じ字の色（灰ではない）。白と黒も灰としない。 */
 const VIEW_RULES_NOT_GRAY_HEX = ['1a1a1a', '000000', 'ffffff'];
@@ -177,7 +177,7 @@ function viewRulesStyleElement(string $blade): array
 
 /**
  * (9) x-bind:style・:style（Blade の部品の :style と ::style も）の値が名前でない物。
- * 字の値（'color: red' や $式）は style 属性になり CSP で止まる。名前は app.js の Alpine.data の物だけにする。
+ * 字の値（'color: red' や $式）は style 属性になり CSP で止まる。名前は public/js の Alpine.data の物だけにする。
  */
 function viewRulesBoundStyle(string $blade): array
 {
@@ -350,7 +350,7 @@ describe('画面のファイル', function (): void {
     it('見るファイルがある', function (): void {
         expect(viewRulesBlade())->toContain('resources/views/layouts/app.blade.php')
             ->and(viewRulesCss())->toContain('public/css/base.css', 'public/css/components.css', 'public/css/screens.css')
-            ->and(viewRulesJs())->toContain('public/js/app.js')
+            ->and(viewRulesJs())->toContain('public/js/app.js', 'public/js/menu-sort.js', 'public/js/order.js')
             ->and(viewRulesJs())->each->not->toStartWith('public/js/vendor/');
     });
 
@@ -367,7 +367,7 @@ describe('画面のファイル', function (): void {
             expect(viewRulesFetch((string) file_get_contents(viewRulesRoot().'/'.$file)))->toHaveCount(1, $file);
         }
 
-        expect(VIEW_RULES_FETCH_ALLOWED)->toBe(['public/js/app.js']);
+        expect(VIEW_RULES_FETCH_ALLOWED)->toBe(['public/js/order.js']);
     });
 
     it('(3) x-data には名前だけを書く', function (): void {

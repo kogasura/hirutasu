@@ -28,7 +28,7 @@ use SplFileInfo;
  * - Mailable の public のプロパティ（Laravel が同じ名前の変数で view に渡す）は、どこかの Blade に $名前 があれば読んだとする。
  *   限界: そのメールの view でなく、ほかの Blade の同じ名前（$order など）でも読んだとするので、使っていないプロパティを見逃すことがある。
  *
- * x-data は Alpine の名前（public/js/app.js）で、PHP のメンバーを呼ばない。
+ * x-data は Alpine の名前（public/js/ の Alpine.data()）で、PHP のメンバーを呼ばない。
  */
 final class BladeReferenceUsageProvider extends ReflectionBasedMemberUsageProvider
 {

@@ -446,7 +446,7 @@ describe('申込みの内容と承諾の文', function (): void {
             ->toContain('取消12/6（日）12:00 まで・全額を返金');
     });
 
-    it('数量・合計・直近の注文は app.js の名前だけで動かす（x-data に式を書かない）', function (): void {
+    it('数量・合計・直近の注文は order.js の名前だけで動かす（x-data に式を書かない）', function (): void {
         $seed = guestMenuSeed();
         guestMenuItem($seed['kitchen']);
 
@@ -463,7 +463,7 @@ describe('申込みの内容と承諾の文', function (): void {
             ->and(guestMenuAttributes($dom, 'section[x-data="recentOrders"]', 'hidden'))->toBe([''])
             ->and(guestMenuAttributes($dom, 'section[x-data="recentOrders"]', 'data-order-url'))->toBe([url('/g/order')]);
 
-        $js = (string) file_get_contents(public_path('js/app.js'));
+        $js = (string) file_get_contents(public_path('js/order.js'));
 
         foreach (['orderForm', 'orderItem', 'orderLine', 'recentOrders', 'recentOrder'] as $name) {
             expect($js)->toContain("Alpine.data('{$name}'");
