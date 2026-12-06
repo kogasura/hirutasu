@@ -19,6 +19,10 @@
     <script src="{{ \App\Support\Assets::url('js/app.js') }}" defer></script>
     <script src="{{ \App\Support\Assets::url('js/menu-sort.js') }}" defer></script>
     <script src="{{ \App\Support\Assets::url('js/order.js') }}" defer></script>
+    {{-- SortableJS はメニューの一覧でだけ読む（menuSort の init が使うので Alpine より前・ほかの画面に 45KB を足さない・D-59） --}}
+    @if (request()->routeIs('kitchen.menu'))
+        <script src="{{ \App\Support\Assets::url('js/vendor/sortablejs-1.15.7.min.js') }}" defer></script>
+    @endif
     <script src="{{ \App\Support\Assets::url('js/vendor/alpinejs-csp-3.17.5.min.js') }}" defer></script>
 </head>
 <body>
@@ -121,13 +125,6 @@
             {{-- 上下に動かす（メニューの並べ替えの取っ手・Lucide の move-vertical） --}}
             <symbol id="i-move" viewBox="0 0 24 24">
                 <path d="M12 2v20M8 18l4 4 4-4M8 6l4-4 4 4" />
-            </symbol>
-            {{-- 上へ・下へ（メニューの並べ替えの ↑↓・Lucide の arrow-up / arrow-down） --}}
-            <symbol id="i-up" viewBox="0 0 24 24">
-                <path d="M12 19V5M5 12l7-7 7 7" />
-            </symbol>
-            <symbol id="i-down" viewBox="0 0 24 24">
-                <path d="M12 5v14M19 12l-7 7-7-7" />
             </symbol>
         </defs>
     </svg>

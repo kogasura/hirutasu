@@ -52,7 +52,7 @@ it('見出しの名前が無い画面の title は「昼タス」だけ', functi
         ->assertSee('<title>昼タス</title>', false);
 });
 
-it('部品の JS を app.js → menu-sort.js → order.js の順に、Alpine の本体より先に読む', function (): void {
+it('部品の JS を app.js → menu-sort.js → order.js の順に、Alpine の本体より先に読み、SortableJS は読まない（メニューの一覧でだけ読む）', function (): void {
     $html = (string) $this->get('/')->assertStatus(200)->getContent();
 
     $positions = array_map(
@@ -64,7 +64,8 @@ it('部品の JS を app.js → menu-sort.js → order.js の順に、Alpine の
     sort($sorted);
 
     expect($positions)->each->toBeInt()
-        ->and($positions)->toBe($sorted);
+        ->and($positions)->toBe($sorted)
+        ->and($html)->not->toContain('/js/vendor/sortablejs-');
 });
 
 it('線のアイコンの束に、足りなかった物（減らす・閉じる・印刷・QR・外へのリンク・ログアウト）も入り、全部 24 の枠で線の太さを持たない', function (): void {
