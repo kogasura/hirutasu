@@ -13,6 +13,8 @@
 # storage/framework/deploying（上書きの途中の印）があるかの問いには、FAKE_SSH_DEPLOYING=1 のときだけ 0 を返す
 # （どちらも、アプリのフォルダに入ってから相対パスで見る形と、初めて置く回の絶対パスで見る形の両方）。
 # FAKE_SSH_EXEC に当たるコマンドは、手元の bash で本当に流す（待ちと初回の守りの中身を確かめるため・| で区切って複数）。
+# 成果物を送るコマンド（tar -xzf -）は、落とすときも本当に流さないときも stdin を読み切る（途中で切られた形。
+# 流し直すときに成果物を開き直していなければ、次の回の stdin は空になる）。
 # 偽物の php（サーバーの artisan の代わり・DEPLOY_PHP に渡す）は、artisan list --raw に FAKE_ARTISAN_LIST を出し
 # （FAKE_LIST_RC を渡すと、その終了コードで落ちる）、artisan hirutasu:deploy-idle に FAKE_IDLE_RCS の終了コードを
 # 呼ばれた順に返す（空白で区切る・使い切ったら最後の値を返し続ける）。
@@ -39,13 +41,14 @@ cat >"$FAKE/ssh" <<'EOF'
 cmd="${*: -1}"
 printf '%s\n' "$cmd" >>"$SSH_LOG"
 printf '%s\n' "$*" >>"$SSH_ARGS_LOG"
-case "$cmd" in *"tar -xzf -"*) cat >/dev/null ;; esac
+drain() { case "$cmd" in *"tar -xzf -"*) cat >/dev/null ;; esac; }
 if [ -n "${FAKE_SSH_FAIL:-}" ] && [[ "$cmd" == *"$FAKE_SSH_FAIL"* ]]; then
     n=$(($(cat "$FAIL_COUNT" 2>/dev/null || echo 0) + 1))
     echo "$n" >"$FAIL_COUNT"
     if [ "${FAKE_SSH_FAIL_ONCE:-0}" = 1 ]; then
-        [ "$n" -ne "${FAKE_SSH_FAIL_NTH:-1}" ] || exit "${FAKE_SSH_RC:-1}"
+        [ "$n" -ne "${FAKE_SSH_FAIL_NTH:-1}" ] || { drain; exit "${FAKE_SSH_RC:-1}"; }
     elif [ "$n" -ge "${FAKE_SSH_FAIL_NTH:-1}" ]; then
+        drain
         exit "${FAKE_SSH_RC:-1}"
     fi
 fi
@@ -58,6 +61,7 @@ if [ -n "${FAKE_SSH_EXEC:-}" ]; then
         fi
     done
 fi
+drain
 if [[ "$cmd" == *"test -f "*"storage/framework/down'" ]] && [ "${FAKE_SSH_DOWN:-0}" != 1 ]; then
     exit 1
 fi
@@ -346,7 +350,8 @@ release_rm="rm -rf $REL"
 # 落ちたときも、一時フォルダを最後に消す
 release_removed() { [ "$(tail -n 1 "$SSH_LOG")" = "$release_rm" ]; }
 
-# 開けた後の一時フォルダの片付けだけが落ちた（SSH を切られて 255）: 警告を出し、/health を確かめて 0 で終える
+# 開けた後の一時フォルダの片付けだけが落ちた（SSH を切られて 255）: 10 秒あけて 3 回つなぎ直して流し直し、
+# それでも落ちたら警告を出し、/health を確かめて 0 で終える
 # （成果物を送るときの rm -rf が 1 回目に当たるので、2 回目から落とす）
 # Actions の中の形（::warning::）も見る。CI では元から true なので、終わったら元の値に戻す
 saved_gha="${GITHUB_ACTIONS-unset}"
@@ -356,7 +361,8 @@ if [ "$saved_gha" = unset ]; then unset GITHUB_ACTIONS; else export GITHUB_ACTIO
 if [ "$RC" -eq 0 ] && did_up && grep -qF "一時フォルダ" <<<"$OUT" && grep -qF "を消せませんでした（終了コード 255）。本番は開いて新しい版です" <<<"$OUT" \
     && grep -qF "デプロイが終わりました" <<<"$OUT" && ! grep -qF "デプロイは失敗しました" <<<"$OUT" \
     && grep -qF "::warning title=一時フォルダが残っているかもしれません::" <<<"$OUT" && grep -qF "/health" <<<"$OUT" \
-    && [ "$(grep -cxF "$release_rm" "$SSH_LOG")" -eq 1 ]; then ok; else ng "開けた後の片付けだけが落ちたのに、デプロイを失敗にした・二度消そうとした（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+    && [ "$(grep -cxF "$release_rm" "$SSH_LOG")" -eq 4 ] && [ "$(grep -cF "SSH を切られました（終了コード 255）。10 秒あけてつなぎ直します" <<<"$OUT")" -eq 3 ] \
+    && grep -qF "（3 / 3 回目）" <<<"$OUT" && [ "$(grep -cxF 10 "$SLEEP_LOG")" -eq 3 ]; then ok; else ng "開けた後の片付けだけが落ちたのに、デプロイを失敗にした・3 回流し直していない・それより多く消そうとした（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
 
 # migrate が落ちたら up しない
 fail_at "artisan migrate --force"
@@ -440,6 +446,8 @@ FAKE_IDLE_RCS="2" wait_with "確かめられない（2）" unknown
 FAKE_IDLE_RCS="1 1 2" wait_with "待ちの途中で確かめられなくなる（2）" unknown
 if [ "$(idle_runs)" -eq 3 ]; then ok; else ng "待ちの途中の 2 で止まっていない（呼んだ回数 $(idle_runs)）"; fi
 FAKE_IDLE_RCS="255" wait_with "artisan が落ちる（255）" broken
+# artisan そのものの 255（PHP の Fatal error）は、SSH を切られたのと取り違えて流し直さない（254 に替えて返す）
+if [ "$(idle_runs)" -eq 1 ] && ! grep -qF "SSH を切られました" <<<"$OUT" && grep -qF "待ちの確かめが落ちました（終了コード 254）" <<<"$OUT"; then ok; else ng "artisan そのものの 255 を、SSH を切られたとして流し直した" "$OUT"; fi
 # 今の版にコマンドがまだ無い（この直しの後の最初の 1 回）: 120 秒待って進む
 FAKE_ARTISAN_LIST='hirutasu:cache-prune             x\nhirutasu:create-operator         y\nqueue:work                       z' wait_with "コマンドがまだ無い" fallback
 FAKE_ARTISAN_LIST='hirutasu:deploy-idler            x\n hirutasu:deploy-idle            y' wait_with "似た名前だけがある" fallback
@@ -604,9 +612,91 @@ if [ "$RC" -ne 0 ] && ! grep -qF "tar -xzf -" "$SSH_LOG" && ! grep -qF "' artisa
 fail_at "tar -xzf -"
 if [ "$RC" -ne 0 ] && ! grep -qF "' artisan " "$SSH_LOG"; then ok; else ng "送る段で落ちたのに artisan を呼んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 
-# SSH が通らない（255）なら、初めて置くと取り違えずに止める
+# SSH が通らない（255）なら、10 秒あけて 3 回つなぎ直して流し直し、それでも通らなければ初めて置くと取り違えずに止める
+# （鍵や known_hosts が合わないときも 255 なので、長くは回さない）
 fail_at "test -f '/home/u/web/hirutasu/artisan'" 255
-if [ "$RC" -ne 0 ] && [ "$(wc -l <"$SSH_LOG")" -eq 1 ]; then ok; else ng "SSH が通らないのに先へ進んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+if [ "$RC" -ne 0 ] && [ "$(wc -l <"$SSH_LOG")" -eq 4 ] && [ "$(grep -cxF 10 "$SLEEP_LOG")" -eq 3 ] && [ "$(wc -l <"$SLEEP_LOG")" -eq 3 ] \
+    && grep -qF "SSH を切られました（終了コード 255）。10 秒あけてつなぎ直します（3 / 3 回目）" <<<"$OUT" \
+    && grep -qF "!! SSH で入れませんでした（終了コード 255）" <<<"$OUT"; then ok; else ng "SSH が通らないのに先へ進んだ・3 回で止めていない（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+# 1 回だけ切られたなら、つなぎ直して最後まで通す
+fail_at "test -f '/home/u/web/hirutasu/artisan'" 255
+export FAKE_SSH_FAIL_ONCE=1
+run_deploy "$ART"
+if [ "$RC" -eq 0 ] && [ "$(grep -cF "test -f '/home/u/web/hirutasu/artisan'" "$SSH_LOG")" -eq 2 ] && grep -qF "（1 / 3 回目）" <<<"$OUT" \
+    && ! grep -qF "初めて置く" <<<"$OUT" && did_up; then ok; else ng "最初の SSH の確かめで 1 回切られたのに、最後まで通らない・初めて置くと取り違えた（rc=$RC）" "$OUT"; fi
+
+# ── SSH を切られた（255）ときのつなぎ直し（2026-12-06 は数秒のコマンドの最中にロリポップの側から 6 回切られた）────
+# drop_at <落とすコマンド> <once / always> [当たる N 回目] : そのコマンドの SSH を 255 で落とす（once は N 回目だけ）
+drop_at() {
+    set_env
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    export FAKE_SSH_FAIL="$1" FAKE_SSH_RC=255 FAKE_SSH_FAIL_NTH="${3:-1}"
+    [ "$2" = always ] || export FAKE_SSH_FAIL_ONCE=1
+    run_deploy "$ART"
+}
+dropped_lines() { grep -cF "SSH を切られました（終了コード 255）。10 秒あけてつなぎ直します" <<<"$OUT"; }
+runs_of() { grep -cF -- "$1" "$SSH_LOG"; }
+# 1 回だけ切られた: 10 秒あけてつなぎ直して流し直し、最後まで通す。印は上書きの直前に書き、up の後に消す
+for step in "$mark_write" "artisan down" "artisan route:cache" "rsync -a" "$mark_rm"; do
+    drop_at "$step" once
+    log="$(cat "$SSH_LOG")"
+    n_write="$(grep -nF "$mark_write" <<<"$log" | tail -n 1 | cut -d: -f1)"
+    n_rsync="$(grep -nF "rsync -a" <<<"$log" | head -n 1 | cut -d: -f1)"
+    n_up="$(grep -nE "artisan up$" <<<"$log" | tail -n 1 | cut -d: -f1)"
+    n_unmark="$(grep -nF "$mark_rm" <<<"$log" | tail -n 1 | cut -d: -f1)"
+    if [ "$RC" -eq 0 ] && [ "$(runs_of "$step")" -eq 2 ] && [ "$(dropped_lines)" -eq 1 ] && grep -qF "（1 / 3 回目）" <<<"$OUT" \
+        && [ "$(grep -cxF 10 "$SLEEP_LOG")" -eq 1 ] && [ -n "$n_write" ] && [ -n "$n_rsync" ] && [ -n "$n_up" ] && [ -n "$n_unmark" ] \
+        && [ "$n_write" -lt "$n_rsync" ] && [ "$n_rsync" -lt "$n_up" ] && [ "$n_up" -lt "$n_unmark" ] && [ "$(grep -cE "artisan up$" <<<"$log")" -eq 1 ] \
+        && ! grep -qF "上書きを始めた後で落ちました" <<<"$OUT" && grep -qF "デプロイが終わりました" <<<"$OUT"; then ok; else ng "「$step」で 1 回切られたのに、つなぎ直して最後まで通らない・印や up の順が違う（rc=$RC）" "$OUT"$'\n'"$log"; fi
+done
+# 上書きの途中で 1 回切られた: 印は書き直さず（1 回だけ）、rsync を流し直して最後まで通す
+drop_at "rsync -a" once
+if [ "$(runs_of "$mark_write")" -eq 1 ] && [ "$(runs_of "rsync -a")" -eq 2 ]; then ok; else ng "rsync を流し直すときに印を書き直した" "$(cat "$SSH_LOG")"; fi
+# 送りで 1 回切られた: 一時フォルダを作り直し、成果物を頭から送り直す（偽物の ssh が 1 回目に stdin を読み切るので、開き直さないと空になる）
+set_env
+rm -rf "$TMP/remote-home" && mkdir -p "$TMP/remote-home"
+export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+export FAKE_SSH_FAIL="tar -xzf -" FAKE_SSH_RC=255 FAKE_SSH_FAIL_ONCE=1 FAKE_SSH_EXEC="tar -xzf -"
+HOME="$TMP/remote-home" run_deploy "$ART"
+if [ "$RC" -eq 0 ] && [ "$(runs_of "tar -xzf -")" -eq 2 ] && [ "$(dropped_lines)" -eq 1 ] && did_up \
+    && [ "$(cat "$TMP/remote-home/.hirutasu-release-$REV/REVISION" 2>/dev/null)" = "$REV" ]; then ok; else ng "送りで 1 回切られたのに、成果物を送り直して最後まで通らない（rc=$RC）" "$OUT"; fi
+rm -rf "$TMP/remote-home"
+# ずっと切られる: 3 回（30 秒）流し直してから、今まで通り落ちる。上書きの前なら up し、後なら up しない
+# 印を書く（上書きの前）: up して、上書きしない
+drop_at "$mark_write" always
+if [ "$RC" -ne 0 ] && [ "$(runs_of "$mark_write")" -eq 4 ] && [ "$(dropped_lines)" -eq 3 ] && grep -qF "（3 / 3 回目）" <<<"$OUT" \
+    && did_up && ! grep -qF "rsync" "$SSH_LOG" && grep -qF "を書けませんでした" <<<"$OUT" && release_removed; then ok; else ng "印を書く SSH がずっと切られるのに、3 回で止めていない・上書きした・up していない（rc=$RC）" "$OUT"; fi
+# down（上書きの前・印が無い）: up して、上書きしない
+drop_at "artisan down" always
+if [ "$RC" -ne 0 ] && [ "$(runs_of "artisan down")" -eq 4 ] && [ "$(dropped_lines)" -eq 3 ] && did_up && ! grep -qF "rsync" "$SSH_LOG" \
+    && grep -qF "上書きの前に落ちたので、メンテナンスを解きます" <<<"$OUT"; then ok; else ng "down の SSH がずっと切られるのに、3 回で止めていない・up していない（rc=$RC）" "$OUT"; fi
+# 送り: artisan を呼ばず、一時フォルダを消して止まる
+drop_at "tar -xzf -" always
+if [ "$RC" -ne 0 ] && [ "$(runs_of "tar -xzf -")" -eq 4 ] && [ "$(dropped_lines)" -eq 3 ] && ! grep -qF "' artisan " "$SSH_LOG" && release_removed; then ok; else ng "送りの SSH がずっと切られるのに、3 回で止めていない・先へ進んだ（rc=$RC）" "$OUT"; fi
+# rsync・route:cache（上書きの後）: up せず、印を残す
+for step in "rsync -a" "artisan route:cache"; do
+    drop_at "$step" always
+    if [ "$RC" -ne 0 ] && [ "$(runs_of "$step")" -eq 4 ] && [ "$(dropped_lines)" -eq 3 ] && ! did_up && [ "$(runs_of "$mark_write")" -eq 1 ] \
+        && ! grep -qF "$mark_rm" "$SSH_LOG" && grep -qF "上書きを始めた後で落ちました" <<<"$OUT" && release_removed; then ok; else ng "上書きの後の「$step」の SSH がずっと切られるのに、3 回で止めていない・up した・印を消した（rc=$RC）" "$OUT"; fi
+done
+# 印を消す（up の後）: 開けてはいるが、印を消せなかったとして 1 で抜ける
+drop_at "$mark_rm" always
+if [ "$RC" -eq 1 ] && [ "$(runs_of "$mark_rm")" -eq 4 ] && [ "$(dropped_lines)" -eq 3 ] && did_up && grep -qF "を消せませんでした" <<<"$OUT"; then ok; else ng "印を消す SSH がずっと切られるのに、3 回で止めていない・0 で抜けた（rc=$RC）" "$OUT"; fi
+# migrate は切られても流し直さない（途中まで当たった DDL を流し直さない）。1 回だけ打ち、up せずに落ちる
+drop_at "artisan migrate --force" once
+if [ "$RC" -ne 0 ] && [ "$(runs_of "artisan migrate --force")" -eq 1 ] && [ "$(dropped_lines)" -eq 0 ] && [ ! -s "$SLEEP_LOG" ] && ! did_up \
+    && grep -qF "migrate が落ちました" <<<"$OUT" && ! grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "migrate の SSH が切られたのに、流し直した・up した（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+# フォルダに入れない（86）ときのつなぎ直しと、切られた（255）ときの流し直しは別に数える（足し算で、掛け算にしない）:
+# 印を消すとき、フォルダがずっと見えず、2 回目の SSH が 1 回切られる → 86 の 6 回り ＋ 255 の 1 回 = 7 本・寝るのは 18 ＋ 1 回
+set_env
+rm -rf "$TMP/vanish" && mkdir -p "$TMP/vanish"
+export DEPLOY_APP_DIR="$TMP/vanish/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_EXEC="$mark_rm"
+export FAKE_SSH_FAIL="$mark_rm" FAKE_SSH_RC=255 FAKE_SSH_FAIL_ONCE=1 FAKE_SSH_FAIL_NTH=2
+export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+run_deploy "$ART"
+if [ "$RC" -eq 1 ] && [ "$(runs_of "$mark_rm")" -eq 7 ] && [ "$(dropped_lines)" -eq 1 ] && [ "$(grep -cF "SSH をつなぎ直して入り直します（" <<<"$OUT")" -eq 5 ] \
+    && [ "$(grep -cxF 10 "$SLEEP_LOG")" -eq 19 ] && grep -qF "を消せませんでした" <<<"$OUT"; then ok; else ng "86 のつなぎ直しと 255 の流し直しを別に数えていない（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+rm -rf "$TMP/vanish"
 
 # ── アプリのフォルダが一時的に見えない（2026-12-01 の migrate の cd）────────────
 # vanish_with [1 なら寝たときにフォルダが見えるようになる] : migrate の ssh だけ手元の bash で流す。
