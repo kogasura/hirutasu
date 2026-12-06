@@ -328,6 +328,7 @@ describe('直す', function (): void {
             ->and($dom->querySelector('#f-sort_order'))->toBeNull()
             // 税の区分の欄も置かない（飲食料品でないものの品目でも出さない・D-56）
             ->and($dom->querySelector('[name="tax_category"]'))->toBeNull()
+            ->and((string) $dom->documentElement?->textContent)->not->toContain('税の区分')
             // 消すの form は直すと同じ URL に DELETE で送る
             ->and($dom->querySelector('input[name="_method"][value="DELETE"]')?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.menu.destroy', ['menuItem' => $item->id]));
     });

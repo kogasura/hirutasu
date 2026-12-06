@@ -39,7 +39,10 @@ final class MenuService
 
             $item = new MenuItem;
             // kitchen_id は BelongsToKitchen が文脈の店で入れる
-            $item->forceFill($input + [
+            // 入れる列は名指しにする（区分の固定を呼び手の入力に頼らない）
+            $item->forceFill([
+                'name' => $input['name'],
+                'unit_price' => $input['unit_price'],
                 'tax_category' => TaxCategory::Reduced,
                 'sort_order' => (is_numeric($last) ? (int) $last : 0) + 1,
             ]);
@@ -66,7 +69,8 @@ final class MenuService
     {
         return DB::transaction(function () use ($actor, $item, $input): MenuItem {
             $locked = self::lock($item);
-            $locked->forceFill($input);
+            // 名指しで入れる（区分や並び順を入力から変えない）
+            $locked->forceFill(['name' => $input['name'], 'unit_price' => $input['unit_price']]);
             $changed = array_keys($locked->getDirty());
 
             if ($changed === []) {
