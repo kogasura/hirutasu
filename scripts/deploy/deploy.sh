@@ -39,7 +39,8 @@
 # 止めると CD を出し直しても上書きに届かず、直る道が無くなる）。SSH が通らないときは止める。
 # down が落ちたときは、上書きの後に down し直す。
 # 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
-# 初回の守りを通す（写しかけを知らない物と見ないため）。
+# 初回の守りを通す（写しかけを知らない物と見ないため）。成果物の印もアプリのフォルダに入ってから見て、
+# 入れなければ（つなぎ直しても）上書きせずに止める（見えないまま「印が無い」「上書き先が無い」と取り違えないため）。
 # どこで落ちても、一時フォルダは消す（開けた後の片付けだけは、落ちても警告にして進む）。
 # artisan を呼ぶとき（待ちの artisan list も）にアプリのフォルダに入れなければ（cd が落ちたら）、1 本の SSH の中で
 # 10 秒あけて 3 回（30 秒）まで入り直し、それでも入れなければ、入れなかったときの様子を出して SSH をつなぎ直す。
@@ -48,7 +49,8 @@
 # 相対パスで行う（フォルダが見えない SSH では test -f は「無い」、rm -f は 0 を返し、mkdir -p は別の空のフォルダを作るため。
 # 2026-12-06 は印を消す rm -f が 0 で通ったのに印が残った）。書いた後は中身を、消した後は無いことを確かめる。
 # ただし artisan が見えない回（初めて置く）は、まだフォルダが無いことがあるので、印は絶対パスで見る。
-# 上書き先が昼タスかの確かめは、composer.json を読めなければ 10 秒あけて 18 回（3 分）まで読み直す（name が違えばすぐ止める）。
+# 上書き先が昼タスかの確かめ（composer.json の name）も、アプリのフォルダに入ってから読む。入れないときは artisan と同じく
+# 入り直し・つなぎ直す。入れたのに読めないときも、様子を出して SSH をつなぎ直す（name が違えばすぐ止める）。
 # メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
 # DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば Actions がジョブの最後に ::error:: で出す）。
 # 抜けるときに書かないのは、up のやり直しの途中で TERM（キャンセル・時間切れ）が来ても印が残るようにするため。
@@ -66,9 +68,6 @@ readonly HEALTH_TRIES=6
 # ロリポップの共有のファイルの一時的な不具合と見て入り直す。
 # 入り直しの間の秒
 readonly APP_DIR_RETRY_WAIT=10
-# composer.json を読めないとき（メンテナンスの前）に、サーバーの中で読み直す回数（10 秒 × 18 回 = 3 分）。
-# 2026-12-03 は 5 秒 × 3 回（15 秒）では足りず、up まで落ちて 503 のまま残った
-readonly APP_DIR_RETRIES=18
 # artisan の前でアプリのフォルダに入れないときに、1 本の SSH の中で入り直す回数（10 秒 × 3 回 = 30 秒）。
 # 2026-12-06 は 1 本の SSH の中で 3 分入れず、つなぎ直したらすぐ入れたので、短くしてつなぎ直しを早める
 readonly APP_DIR_SESSION_RETRIES=3
@@ -234,7 +233,8 @@ cd_app+="[ \"\$entered\" -eq 1 ] || { $app_diag cd '$app' || exit $CD_FAILED_RC;
 # サーバーで、$cd_app でアプリのフォルダに入ってから流すコマンドを流す。
 # フォルダに入れなかった（終了コード CD_FAILED_RC）ときだけ、SSH をつなぎ直して APP_DIR_RECONNECTS 回まで流し直す。
 # 入れなかった回は cd の後を流していないので、やり直しても二重には流れない。
-# cd の後のコマンドは、CD_FAILED_RC で終わらない形にする（入れなかったときと見分けるため）
+# cd の後のコマンドは、CD_FAILED_RC で終わらない形にする（入れなかったときと見分けるため。
+# ただし composer.json を読めないときは、つなぎ直させるためにわざと CD_FAILED_RC で返す）
 remote_in_app() {
     local rc round=0
     while :; do
@@ -547,7 +547,6 @@ esac
 
 # 前の回が上書きの途中で止まっていないか（印があるか）。--dry-run では「無い」として進める。
 # artisan が見えた回は、アプリのフォルダに入ってから見る（フォルダが見えない SSH で「印は無い」と取り違えないため）。
-# 入れたのを確かめてから次の composer.json を読むので、そちらの読み直しはふつう要らない。
 # artisan が見えない回（初めて置く）は、まだフォルダが無いことがあるので、今まで通り絶対パスで見る
 rc=0
 if [ "$first" -eq 0 ]; then
@@ -568,21 +567,22 @@ case "$rc" in
         ;;
 esac
 
-# 上書き先が昼タスの成果物かを見るコマンド（composer.json の name）。
+# 上書き先が昼タスの成果物かを見るコマンド（composer.json の name）。$cd_app でアプリのフォルダに入ってから流す（相対パス）。
 # 印がある回は、写しかけで composer.json がまだ無いことがあるので、REVISION があってもよい
-is_hirutasu="grep -Eq '^[[:space:]]*\"name\"[[:space:]]*:[[:space:]]*\"hirutasu/hirutasu\"' '$app/composer.json'"
+is_hirutasu="grep -Eq '^[[:space:]]*\"name\"[[:space:]]*:[[:space:]]*\"hirutasu/hirutasu\"' 'composer.json'"
 if [ "$interrupted" -eq 1 ]; then
-    is_hirutasu="test -f '$app/REVISION' || $is_hirutasu"
+    is_hirutasu="test -f 'REVISION' || $is_hirutasu"
 fi
 
 # artisan があるのに昼タスでなければ（別の Laravel のサイトなら）、down も上書きもせずに止める
 if [ "$first" -eq 0 ]; then
     say "上書き先が昼タスか（composer.json の name が hirutasu/hirutasu か）を確かめます。"
-    # 読めない（grep が 2 以上）ときは、フォルダに入れないときと同じく一時的な不具合と見て読み直す
-    # （2026-12-03 の出し直しは終了コード 2 で止まった）。name が違う（1）ときはすぐ止める。
-    # \$ はサーバーで展開する
+    # アプリのフォルダに入ってから読む（入れないときの入り直しは $cd_app、つなぎ直しは remote_in_app が受け持つ）。
+    # 入れたのに読めない（grep が 2 以上）ときも、一時的な不具合と見て様子を出し、CD_FAILED_RC で返してつなぎ直す
+    # （2026-12-03 の出し直しは終了コード 2 で止まった。2026-12-06 は 1 本の SSH の中で 3 分読めず止まった）。
+    # name が違う（1）ときは、つなぎ直さずにすぐ止める。\$ はサーバーで展開する
     rc=0
-    remote "tries=0; while :; do rc=0; { $is_hirutasu; } || rc=\$?; [ \"\$rc\" -ge 2 ] || exit \"\$rc\"; [ \"\$tries\" -lt $APP_DIR_RETRIES ] || { $app_diag exit \"\$rc\"; }; tries=\$((tries + 1)); echo \"?? 上書き先 $app の composer.json を読めません。${APP_DIR_RETRY_WAIT} 秒あけて読み直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; sleep $APP_DIR_RETRY_WAIT; done" || rc=$?
+    remote_in_app "$cd_app && { { $is_hirutasu; } || { rc=\$?; [ \"\$rc\" -le 1 ] || { echo \"?? 上書き先 $app の composer.json を読めません（終了コード \$rc）。\" >&2; $app_diag exit $CD_FAILED_RC; }; exit \"\$rc\"; }; }" || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "!! 上書き先 $app の composer.json の name が hirutasu/hirutasu ではありません（または確かめられませんでした・終了コード $rc）。" >&2
         echo "   DEPLOY_APP_DIR が合っているかを見てください。down も上書きもせずに止めます。" >&2
@@ -616,8 +616,14 @@ else
     rc=1
     if [ "$interrupted" -eq 1 ]; then
         say "印があるので、上書き先に成果物の印（REVISION か composer.json の name）があるかを確かめます。"
+        # アプリのフォルダに入ってから見る（見えないまま「印が無い」と取り違えて、初回の守りの「上書き先が無い」へ回らないため）。
+        # 入れなければ、つなぎ直しても入れないときは上書きせずに止める
         rc=0
-        remote "$is_hirutasu" || rc=$?
+        remote_in_app "$cd_app && { $is_hirutasu; }" || rc=$?
+        if [ "$rc" -eq "$CD_FAILED_RC" ]; then
+            echo "!! 上書き先 $app に入れず、成果物の印があるかを確かめられませんでした（終了コード $rc）。上書きせずに止めます。" >&2
+            exit 1
+        fi
     fi
     if [ "$rc" -eq 0 ]; then
         echo "?? 上書き先は前の回の写しかけです。初回の守りを通して上書きします。"
