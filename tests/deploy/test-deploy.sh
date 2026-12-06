@@ -10,8 +10,6 @@
 # 偽物の ssh は、受けたコマンドを記録して 0 を返す（FAKE_SSH_FAIL に当たるコマンドだけ FAKE_SSH_RC で落ちる。
 # FAKE_SSH_FAIL_NTH を渡すと、当たる N 回目から落ちる。FAKE_SSH_FAIL_ONCE=1 なら N 回目だけ落ちる。
 # FAKE_SSH_FAIL_NTHS（空白で区切る）を渡すと、当たるうちのその回目だけ落ちる）。
-# 上書きの写しの確かめ（rsync --dry-run --itemize-changes）には、FAKE_RSYNC_DIFFS（空白で区切る 0 / 1・呼ばれた順・
-# 使い切ったら最後の値を返し続ける）が 1 の回だけ、変わる物の行を出す。
 # storage/framework/down があるかの問いには、FAKE_SSH_DOWN=1 のときだけ 0（もう down）を返す。
 # storage/framework/deploying（上書きの途中の印）があるかの問いには、FAKE_SSH_DEPLOYING=1 のときだけ 0 を返す
 # （どちらも、アプリのフォルダに入ってから相対パスで見る形と、初めて置く回の絶対パスで見る形の両方）。
@@ -37,7 +35,7 @@ trap 'rm -rf "$TMP"' EXIT
 FAKE="$TMP/bin"
 mkdir -p "$FAKE"
 export SSH_LOG="$TMP/ssh.log" SSH_ARGS_LOG="$TMP/ssh-args.log" DOCKER_LOG="$TMP/docker.log"
-export FAIL_COUNT="$TMP/fail-count" IDLE_COUNT="$TMP/idle-count" SLEEP_LOG="$TMP/sleep.log" RSYNC_COUNT="$TMP/rsync-count"
+export FAIL_COUNT="$TMP/fail-count" IDLE_COUNT="$TMP/idle-count" SLEEP_LOG="$TMP/sleep.log"
 
 cat >"$FAKE/ssh" <<'EOF'
 #!/usr/bin/env bash
@@ -67,13 +65,6 @@ if [ -n "${FAKE_SSH_EXEC:-}" ]; then
     done
 fi
 drain
-if [[ "$cmd" == *"--itemize-changes"* ]]; then
-    n=$(($(cat "$RSYNC_COUNT" 2>/dev/null || echo 0) + 1))
-    echo "$n" >"$RSYNC_COUNT"
-    read -ra diffs <<<"${FAKE_RSYNC_DIFFS:-0}"
-    i=$((n <= ${#diffs[@]} ? n - 1 : ${#diffs[@]} - 1))
-    [ "${diffs[$i]}" = 0 ] || echo ">f.st...... app/Late.php"
-fi
 if [[ "$cmd" == *"test -f "*"storage/framework/down'" ]] && [ "${FAKE_SSH_DOWN:-0}" != 1 ]; then
     exit 1
 fi
@@ -165,7 +156,7 @@ set_env() {
     export DEPLOY_APP_DIR=/home/u/web/hirutasu
     export DEPLOY_PHP=/usr/local/php/8.5/bin/php
     export APP_URL=https://hirutasu.example.test
-    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_FAIL_ONCE FAKE_SSH_FAIL_NTHS FAKE_RSYNC_DIFFS FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_ARTISAN_LIST FAKE_LIST_RC FAKE_IDLE_RCS FAKE_PHP_BROKEN FAKE_CURL_BODY FAKE_CURL_CODE FAKE_SLEEP_MKDIR FAKE_SLEEP_CHMOD FAKE_SLEEP_RUN FAKE_SLEEP_NTH DEPLOY_MAINTENANCE_FILE
+    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_FAIL_ONCE FAKE_SSH_FAIL_NTHS FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_ARTISAN_LIST FAKE_LIST_RC FAKE_IDLE_RCS FAKE_PHP_BROKEN FAKE_CURL_BODY FAKE_CURL_CODE FAKE_SLEEP_MKDIR FAKE_SLEEP_CHMOD FAKE_SLEEP_RUN FAKE_SLEEP_NTH DEPLOY_MAINTENANCE_FILE
 }
 
 # run_deploy <引数…>: 出力を $OUT、終了コードを $RC に入れる。ssh の記録は毎回空にする
@@ -173,7 +164,7 @@ run_deploy() {
     : >"$SSH_LOG"
     : >"$SSH_ARGS_LOG"
     : >"$SLEEP_LOG"
-    rm -f "$FAIL_COUNT" "$IDLE_COUNT" "$RSYNC_COUNT"
+    rm -f "$FAIL_COUNT" "$IDLE_COUNT"
     OUT="$(bash "$DEPLOY" "$@" 2>&1)"
     RC=$?
 }
@@ -650,8 +641,8 @@ dropped_lines() { grep -cF "SSH を切られました（終了コード 255）�
 runs_of() { grep -cF -- "$1" "$SSH_LOG"; }
 # 1 回だけ切られた: 10 秒あけてつなぎ直して流し直し、最後まで通す。印は上書きの直前に書き、up の後に消す
 # <落とすコマンド>|<当たる N 回目>|<そのコマンドを打つ本数>|<10 秒で寝る回数>
-# （config:cache は上書きの前と後の 2 回あるので 3 本。rsync は流し直した後に写しの確かめで 2 回 10 秒寝る）
-for spec in "$mark_write|1|2|1" "artisan down|1|2|1" "artisan route:cache|1|2|1" "rsync -a|1|2|3" "$mark_rm|1|2|1" \
+# （config:cache は上書きの前と後の 2 回あるので 3 本）
+for spec in "$mark_write|1|2|1" "artisan down|1|2|1" "artisan route:cache|1|2|1" "rsync -a|1|2|1" "$mark_rm|1|2|1" \
     "test -f 'storage/framework/down'|1|2|1" "test -f 'storage/framework/deploying'|1|2|1" "hirutasu/hirutasu|1|2|1" \
     "artisan config:cache|1|3|1" "artisan config:cache|2|3|1" "artisan queue:restart|1|2|1" "artisan list --raw|1|2|1" \
     "artisan hirutasu:deploy-idle|1|2|1" "artisan view:cache|1|2|1" "bootstrap/cache/config.php|1|2|1" "bootstrap/cache/*.php|1|2|1"; do
@@ -735,57 +726,16 @@ run_deploy "$ART"
 if [ "$RC" -ne 0 ] && did_up && ! grep -qF "rsync" "$SSH_LOG" && [ "$(grep -cxF "$release_rm" "$SSH_LOG")" -eq 2 ] && [ "$(dropped_lines)" -eq 1 ] \
     && release_removed && ! grep -qF "を消せませんでした" <<<"$OUT"; then ok; else ng "落ちた後の片付けで 1 回切られたのに、流し直して消していない（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
 
-# ── 上書き（rsync）を流し直した回だけ、写しがそろったかを確かめる（切られた前の回のサーバーの rsync が残って動くかもしれない）────
-itemize="--itemize-changes"
-# 流し直していない回は確かめない
-set_env
-export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
-run_deploy "$ART"
-if [ "$RC" -eq 0 ] && [ "$(runs_of "$itemize")" -eq 0 ] && ! grep -qF "写しがそろったか" <<<"$OUT"; then ok; else ng "rsync を流し直していないのに、写しの確かめを流した（rc=$RC）" "$OUT"; fi
-# 流し直した回: 2 本目の rsync の後、キャッシュの rm の前に、同じ引数の dry-run を 10 秒ずつあけて 2 回流し、0 行が続いたら進む
-drop_at "rsync -a" once
-log="$(cat "$SSH_LOG")"
-n_rsync2="$(grep -nF "rsync -a" <<<"$log" | sed -n 2p | cut -d: -f1)"
-n_item1="$(grep -nF -- "$itemize" <<<"$log" | head -n 1 | cut -d: -f1)"
-n_item2="$(grep -nF -- "$itemize" <<<"$log" | tail -n 1 | cut -d: -f1)"
-n_cache="$(grep -nF "bootstrap/cache/*.php" <<<"$log" | head -n 1 | cut -d: -f1)"
-want_args="$(grep -F "rsync -a" <<<"$log" | head -n 1 | sed 's/^rsync //')"
-if [ "$RC" -eq 0 ] && [ "$(runs_of "$itemize")" -eq 2 ] && [ -n "$n_rsync2" ] && [ -n "$n_item1" ] && [ -n "$n_cache" ] \
-    && [ "$n_rsync2" -lt "$n_item1" ] && [ "$n_item2" -lt "$n_cache" ] \
-    && [ "$(grep -F -- "$itemize" <<<"$log" | sort -u)" = "rsync --dry-run --itemize-changes $want_args" ] \
-    && grep -qF "写しがそろったか（変わる物が無いか）を 10 秒ずつあけて確かめます" <<<"$OUT"; then ok; else ng "rsync を流し直したのに、写しの確かめを同じ引数で 2 回流してから進んでいない（rc=$RC）" "$OUT"$'\n'"$log"; fi
-# drop_settle <FAKE_RSYNC_DIFFS> : rsync を 1 回切ってから、写しの確かめに変わる物の行を出させる
-drop_settle() {
-    set_env
-    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
-    export FAKE_SSH_FAIL="rsync -a" FAKE_SSH_RC=255 FAKE_SSH_FAIL_ONCE=1 FAKE_RSYNC_DIFFS="$1"
-    run_deploy "$ART"
-}
-# 差が出たら数え直す: 差・無し・差・無し・無し → 5 回見て進む
-drop_settle "1 0 1 0 0"
-if [ "$RC" -eq 0 ] && [ "$(runs_of "$itemize")" -eq 5 ] && [ "$(grep -cF "まだ変わる物があります" <<<"$OUT")" -eq 2 ] \
-    && grep -qF "app/Late.php" <<<"$OUT" && did_up; then ok; else ng "写しの確かめで差が出た後に、0 行が 2 回続いてから進んでいない（rc=$RC）" "$OUT"; fi
-# 差が続く・0 行が続けて 2 回にならない: 12 回（2 分）見てから、up せず印を残して止まる（rsync が落ちたのと同じ）
-for diffs in "1" "0 1"; do
-    drop_settle "$diffs"
-    if [ "$RC" -ne 0 ] && [ "$(runs_of "$itemize")" -eq 12 ] && ! did_up && ! grep -qF "$mark_rm" "$SSH_LOG" && ! grep -qF "bootstrap/cache/*.php" "$SSH_LOG" \
-        && grep -qF "!! 上書きの写しがそろいません" <<<"$OUT" && grep -qF "上書きを始めた後で落ちました" <<<"$OUT" && release_removed; then ok; else ng "写しの確かめが「$diffs」の繰り返しなのに、12 回で止めていない・up した（rc=$RC）" "$OUT"; fi
-done
-# 写しの確かめの SSH も、切られたら流し直す（1 本目の rsync と 1 本目の確かめを切る）
-set_env
-export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
-export FAKE_SSH_FAIL="-a --delete" FAKE_SSH_RC=255 FAKE_SSH_FAIL_NTHS="1 3"
-run_deploy "$ART"
-if [ "$RC" -eq 0 ] && [ "$(runs_of "$itemize")" -eq 3 ] && [ "$(dropped_lines)" -eq 2 ] && did_up; then ok; else ng "写しの確かめで切られたのに、流し直して進んでいない（rc=$RC）" "$OUT"; fi
-# 本物の rsync で: 送り・上書き・確かめを手元で流し、流し直した後の確かめが 0 行で通る（.env と storage/ は除いたまま）
+# ── 上書き（rsync）を流し直す ────
+# 本物の rsync で: 送りと上書きを手元で流し、1 本目が切られても、流し直した 2 本目で写しが版になる（.env と storage/ は除いたまま）
 set_env
 rm -rf "$TMP/rs" && mkdir -p "$TMP/rs/remote-home" "$TMP/rs/app/storage/logs"
 echo 'APP_KEY=keep' >"$TMP/rs/app/.env"
-export DEPLOY_APP_DIR="$TMP/rs/app" FAKE_SSH_EXEC="tar -xzf -|-a --delete" FAKE_SSH_FAIL="rsync -a" FAKE_SSH_RC=255 FAKE_SSH_FAIL_ONCE=1
+export DEPLOY_APP_DIR="$TMP/rs/app" FAKE_SSH_EXEC="tar -xzf -|rsync -a" FAKE_SSH_FAIL="rsync -a" FAKE_SSH_RC=255 FAKE_SSH_FAIL_ONCE=1
 export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
 HOME="$TMP/rs/remote-home" run_deploy "$ART"
-if [ "$RC" -eq 0 ] && [ "$(runs_of "$itemize")" -eq 2 ] && ! grep -qF "まだ変わる物があります" <<<"$OUT" \
-    && [ "$(cat "$TMP/rs/app/REVISION" 2>/dev/null)" = "$REV" ] && [ "$(cat "$TMP/rs/app/.env")" = "APP_KEY=keep" ] && [ -d "$TMP/rs/app/storage/logs" ]; then ok; else ng "本物の rsync で、流し直した後の写しの確かめが 0 行で通らない（rc=$RC）" "$OUT"; fi
+if [ "$RC" -eq 0 ] && [ "$(runs_of "rsync -a")" -eq 2 ] && [ "$(dropped_lines)" -eq 1 ] \
+    && [ "$(cat "$TMP/rs/app/REVISION" 2>/dev/null)" = "$REV" ] && [ "$(cat "$TMP/rs/app/.env")" = "APP_KEY=keep" ] && [ -d "$TMP/rs/app/storage/logs" ]; then ok; else ng "本物の rsync で、流し直した後に写しが版になっていない・.env か storage/ を消した（rc=$RC）" "$OUT"; fi
 rm -rf "$TMP/rs"
 
 rm -rf "$TMP/vanish"

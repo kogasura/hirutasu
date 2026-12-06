@@ -60,14 +60,13 @@
 # up は自分のやり直し（60 回）が 255 も受け持つ（掛け算で長くしないため、ここでは流し直さない）。
 # 255 は ssh 自身の失敗（鍵・known_hosts）でも出るので、回数は少なめにする。
 # 255 の流し直しと、フォルダに入れない（86）ときのつなぎ直しは別に数える（足し算で、掛け算にしない）。
-# rsync を流し直した回だけ、写しがそろったか（変わる物が無いか）を 10 秒ずつあけて確かめてから進む（2 分までにそろわなければ up せずに止める）。
 # 待ちの上限（コマンドそのものの時間と送る時間は数えない。SSH の待ちは 1 本ごとに ConnectTimeout 20 秒＋切れたのに気づくまで
 # ServerAlive 15 秒 × 4 = 60 秒、つまり 80 秒と見る。「寝るだけ」・「SSH の待ちも入れて」の順）:
 #   remote・remote_in（retry_dropped）1 回: 10 秒 × 3 = 30 秒・30 秒 ＋ 4 本 × 80 秒 = 約 6 分
 #   remote_in_app 1 回: 9 本（86 の 6 回り＋255 の 3 回）× 中の入り直し 30 秒 ＋ 10 秒 × 3 = 5 分・9 本 × 80 秒を足して 17 分
-#   migrate: 3 分・11 分。up: 10 分・61 本 × 80 秒を足して約 91 分。写しの確かめ: 12 回 ×（10 秒 ＋ 1 回）で 8 分・72 分
+#   migrate: 3 分・11 分。up: 10 分・61 本 × 80 秒を足して約 91 分
 #   全部が重なった理屈の上の上限（artisan がある回・hirutasu:deploy-idle が 37 回まわる・/health の 6 回も入れる）は、
-#   約 4 時間 33 分・約 17 時間半。どちらも Actions の timeout-minutes（150 分）が先に切る
+#   約 4 時間 25 分・約 16 時間 15 分。どちらも Actions の timeout-minutes（150 分）が先に切る
 # DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば Actions がジョブの最後に ::error:: で出す）。
 # 抜けるときに書かないのは、up のやり直しの途中で TERM（キャンセル・時間切れ）が来ても印が残るようにするため。
 
@@ -104,11 +103,6 @@ readonly SSH_DROP_RETRIES=3
 readonly SSH_DROP_WAIT=10
 # artisan そのものが 255（PHP の Fatal error）で終わったときに替える終了コード（SSH を切られたのと見分け、流し直さないため）
 readonly ARTISAN_255_RC=254
-# 上書きの rsync を流し直したときに、写しがそろったかを確かめる間の秒・見る回数の上限・続けて通る回数
-# （変わる物が 0 行の確かめが 2 回続けて通れば進む。10 秒 × 12 回 = 2 分まで見て、そろわなければ止める）
-readonly RSYNC_SETTLE_WAIT=10
-readonly RSYNC_SETTLE_TRIES=12
-readonly RSYNC_SETTLE_CLEAN=2
 
 usage() {
     echo "使い方: $0 [--dry-run] <成果物の tar.gz>" >&2
@@ -727,52 +721,10 @@ if ! remote_in_app "$make_app$cd_app && mkdir -p storage/framework && printf '%s
 fi
 overwriting=1
 # 上書きの途中で切られても、流し直せば同じ形にそろう（印は書いたまま・overwriting も立てたままなので、
-# 流し直しても通らなければ up しない）。流し直した回だけ、写しがそろったかを確かめてから進む
-rsync_args="-a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
-rsync_runs=0
-# 上書きの rsync を 1 回流す（retry_dropped から呼び、流した回数を数える）
-overwrite_once() {
-    rsync_runs=$((rsync_runs + 1))
-    remote "rsync $rsync_args"
-}
-
-# 上書きを流し直した後に、写しがそろったかを確かめる。
-# pty の無い SSH では、切られた前の回のサーバーの rsync が残って動き続けるかもしれない（ロリポップでは未確認）。
-# 後の回が先に終わって先へ進んだ後に、前の回が bootstrap/cache/ などを消したり書いたりしないよう、
-# 同じ引数の --dry-run --itemize-changes で変わる物が 0 行になるのが RSYNC_SETTLE_CLEAN 回続くまで、RSYNC_SETTLE_WAIT 秒ずつあけて見る
-# （サーバーに flock・setsid・timeout が無く、前の回を止めることも待つこともできないため）。
-# RSYNC_SETTLE_TRIES 回見てもそろわなければ、上書きの後なので up せずに止める（rsync が落ちたのと同じ扱い）。
-# 確かめの SSH を切られた（255）ときは retry_dropped が流し直す
-settle_overwrite() {
-    local tries=0 clean=0 changes rc
-    say "上書きを流し直したので、写しがそろったか（変わる物が無いか）を ${RSYNC_SETTLE_WAIT} 秒ずつあけて確かめます。"
-    while [ "$clean" -lt "$RSYNC_SETTLE_CLEAN" ]; do
-        if [ "$tries" -ge "$RSYNC_SETTLE_TRIES" ]; then
-            echo "!! 上書きの写しがそろいません（${RSYNC_SETTLE_TRIES} 回見ても、続けて ${RSYNC_SETTLE_CLEAN} 回、変わる物が無いとはなりませんでした）。上書きの後なので up せずに止めます。" >&2
-            exit 1
-        fi
-        tries=$((tries + 1))
-        sleep "$RSYNC_SETTLE_WAIT"
-        rc=0
-        changes="$(retry_dropped remote "rsync --dry-run --itemize-changes $rsync_args")" || rc=$?
-        if [ "$rc" -ne 0 ]; then
-            echo "!! 上書きの写しがそろったかを確かめられませんでした（終了コード $rc）。" >&2
-            exit "$rc"
-        fi
-        if [ -z "$changes" ]; then
-            clean=$((clean + 1))
-        else
-            clean=0
-            echo "?? 上書きの写しに、まだ変わる物があります（${tries} / ${RSYNC_SETTLE_TRIES} 回目・頭の 5 行）。" >&2
-            head -n 5 <<<"$changes" >&2
-        fi
-    done
-}
-
-retry_dropped overwrite_once
-if [ "$rsync_runs" -gt 1 ]; then
-    settle_overwrite
-fi
+# 流し直しても通らなければ up しない）。
+# 切られた 1 本目がサーバーで残っても、2 本目の --delete が 1 本目の一時ファイルを消すので、1 本目は名前を付け替えられずに終わり、
+# 写しは 2 本目の物になる（手元の rsync 3.2.8 で確かめた・ロリポップの版と、切られた後にプロセスが残るかは未確認）
+retry_dropped remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
 
 # 初めて置くときと、上書きの前の down が落ちたとき（印がある回）は、ここで down する
 if [ "$first" -eq 1 ] || [ "$down_failed" -eq 1 ]; then
