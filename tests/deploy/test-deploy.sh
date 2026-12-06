@@ -10,7 +10,8 @@
 # 偽物の ssh は、受けたコマンドを記録して 0 を返す（FAKE_SSH_FAIL に当たるコマンドだけ FAKE_SSH_RC で落ちる。
 # FAKE_SSH_FAIL_NTH を渡すと、当たる N 回目から落ちる。FAKE_SSH_FAIL_ONCE=1 なら N 回目だけ落ちる）。
 # storage/framework/down があるかの問いには、FAKE_SSH_DOWN=1 のときだけ 0（もう down）を返す。
-# storage/framework/deploying（上書きの途中の印）があるかの問いには、FAKE_SSH_DEPLOYING=1 のときだけ 0 を返す。
+# storage/framework/deploying（上書きの途中の印）があるかの問いには、FAKE_SSH_DEPLOYING=1 のときだけ 0 を返す
+# （どちらも、アプリのフォルダに入ってから相対パスで見る形と、初めて置く回の絶対パスで見る形の両方）。
 # FAKE_SSH_EXEC に当たるコマンドは、手元の bash で本当に流す（待ちと初回の守りの中身を確かめるため・| で区切って複数）。
 # 偽物の php（サーバーの artisan の代わり・DEPLOY_PHP に渡す）は、artisan list --raw に FAKE_ARTISAN_LIST を出し
 # （FAKE_LIST_RC を渡すと、その終了コードで落ちる）、artisan hirutasu:deploy-idle に FAKE_IDLE_RCS の終了コードを
@@ -57,10 +58,10 @@ if [ -n "${FAKE_SSH_EXEC:-}" ]; then
         fi
     done
 fi
-if [[ "$cmd" == "test -f "*"/storage/framework/down'" ]] && [ "${FAKE_SSH_DOWN:-0}" != 1 ]; then
+if [[ "$cmd" == *"test -f "*"storage/framework/down'" ]] && [ "${FAKE_SSH_DOWN:-0}" != 1 ]; then
     exit 1
 fi
-if [[ "$cmd" == "test -f "*"/storage/framework/deploying'" ]] && [ "${FAKE_SSH_DEPLOYING:-0}" != 1 ]; then
+if [[ "$cmd" == *"test -f "*"storage/framework/deploying'" ]] && [ "${FAKE_SSH_DEPLOYING:-0}" != 1 ]; then
     exit 1
 fi
 exit 0
@@ -233,7 +234,7 @@ steps=(
     "artisan queue:restart"
     "artisan list --raw"
     "artisan hirutasu:deploy-idle"
-    ">'/home/u/web/hirutasu/storage/framework/deploying'"
+    ">'storage/framework/deploying'"
     "rsync -a --delete"
     "rm -f '/home/u/web/hirutasu'/bootstrap/cache/*.php"
     "artisan config:cache"
@@ -241,7 +242,7 @@ steps=(
     "artisan route:cache"
     "artisan view:cache"
     "artisan up"
-    "rm -f '/home/u/web/hirutasu/storage/framework/deploying'"
+    "rm -f 'storage/framework/deploying'"
     "curl> https://hirutasu.example.test/health"
 )
 prev=0
@@ -298,10 +299,10 @@ if [ "$(HOME=/home/u bash -c "printf '%s' $REL")" = "/home/u/.hirutasu-release-$
 # 印を上書きの直前に書き、up の後に消す
 log="$(cat "$SSH_LOG")"
 OUT="$log"
-n_mark="$(line_of ">'/home/u/web/hirutasu/storage/framework/deploying'")"
+n_mark="$(line_of ">'storage/framework/deploying'")"
 n_rsync="$(line_of "rsync -a")"
 n_up="$(line_of "artisan up")"
-n_unmark="$(line_of "rm -f '/home/u/web/hirutasu/storage/framework/deploying'")"
+n_unmark="$(line_of "rm -f 'storage/framework/deploying'")"
 if [ "$n_mark" -gt 0 ] && [ "$n_rsync" -eq $((n_mark + 1)) ] && [ "$n_unmark" -gt "$n_up" ] && [ "$n_up" -gt "$n_rsync" ]; then ok; else ng "印を上書きの直前に書いていない・up の後に消していない" "$log"; fi
 
 # 鍵と known_hosts のファイルを渡したとき（鍵の中身は出力に出さない・パスだけを渡す）
@@ -372,7 +373,7 @@ fail_at "artisan list --raw" 255
 if [ "$RC" -ne 0 ] && did_up && ! grep -qF "rsync" "$SSH_LOG" && ! grep -qF "artisan hirutasu:deploy-idle" "$SSH_LOG" && ! grep -qxF 120 "$SLEEP_LOG"; then ok; else ng "コマンドがあるかを確かめられないのに先へ進んだ（rc=$RC）" "$OUT"; fi
 
 # 上書きの前の段で落ちたら up して非 0。一時フォルダも消す
-for step in "bootstrap/cache/config.php" "artisan config:cache" "artisan queue:restart" "storage/framework' && printf"; do
+for step in "bootstrap/cache/config.php" "artisan config:cache" "artisan queue:restart" ">'storage/framework/deploying'"; do
     fail_at "$step"
     if [ "$RC" -ne 0 ] && did_up && ! grep -qF "rsync" "$SSH_LOG"; then ok; else ng "上書きの前の「$step」で落ちたのに up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
     if release_removed; then ok; else ng "「$step」で落ちたとき、一時フォルダを消していない" "$(cat "$SSH_LOG")"; fi
@@ -468,8 +469,9 @@ fail_at "storage/framework/down" 255
 if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "down かを確かめられないのに先へ進んだ（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 
 # ── 上書きの途中の印 ───────────────────────────────────────────────
-mark_rm="rm -f '/home/u/web/hirutasu/storage/framework/deploying'"
-mark_write=">'/home/u/web/hirutasu/storage/framework/deploying'"
+# 印はアプリのフォルダに入ってから相対パスで書き・消す
+mark_rm="rm -f 'storage/framework/deploying'"
+mark_write=">'storage/framework/deploying'"
 # 印が無い回で上書きの前に落ちたら、印を書かずに up する
 fail_at "artisan queue:restart"
 if [ "$RC" -ne 0 ] && did_up && ! grep -qF "$mark_write" "$SSH_LOG"; then ok; else ng "印が無い回で上書きの前に落ちたのに、印を書いた・up していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi
@@ -530,7 +532,7 @@ marker_wait() {
             n_list="$(grep -nF "artisan list --raw" <<<"$log" | head -n 1 | cut -d: -f1)"
             n_rsync="$(grep -nF "rsync -a" <<<"$log" | head -n 1 | cut -d: -f1)"
             if [ "$RC" -eq 0 ] && [ -n "$n_list" ] && [ -n "$n_rsync" ] && [ "$n_list" -lt "$n_rsync" ] && grep -qxF 120 "$SLEEP_LOG" \
-                && did_up && grep -qF "rm -f '$TMP/srv/app/storage/framework/deploying'" <<<"$log" && grep -qF "$why" <<<"$OUT" && grep -qF "前の回は上書きの前に待ちを済ませています" <<<"$OUT"; then ok; else ng "$what: 120 秒待って上書きまで届いていない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+                && did_up && grep -qF "$mark_rm" <<<"$log" && grep -qF "$why" <<<"$OUT" && grep -qF "前の回は上書きの前に待ちを済ませています" <<<"$OUT"; then ok; else ng "$what: 120 秒待って上書きまで届いていない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
             ;;
         busy)
             if [ "$RC" -ne 0 ] && ! grep -qF "rsync" <<<"$log" && ! did_up && grep -qF "180 秒待っても" <<<"$OUT" && ! grep -qxF 120 "$SLEEP_LOG"; then ok; else ng "$what: 動いているのに上書きした（rc=$RC）" "$OUT"; fi
@@ -627,7 +629,7 @@ retry_lines() { grep -cF "に入れません。10 秒あけて入り直します
 vanish_with 1
 if [ "$RC" -eq 0 ] && did_up && [ "$(retry_sleeps)" -eq 1 ] && [ "$(retry_lines)" -eq 1 ] \
     && grep -qF "（1 / 3 回目）" <<<"$OUT" && grep -qF "に入れました（入り直しの 1 回目）" <<<"$OUT" \
-    && grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG"; then ok; else ng "フォルダが 2 回目に見えたのに最後まで通らない・確かめ直しを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+    && grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "フォルダが 2 回目に見えたのに最後まで通らない・確かめ直しを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 6 回り（18 回）とも無い: 1 本の SSH の中で 10 秒ずつ 3 回（30 秒）確かめ直し、SSH を 5 回つなぎ直して同じだけ確かめてから、
 # 今まで通り migrate で落とし、up せずメンテナンスのまま。入れなかったたびに様子（道すじの各段・一覧に名前がある数）を出す
 reconnect_lines() { grep -cF "SSH をつなぎ直して入り直します（" <<<"$OUT"; }
@@ -639,7 +641,7 @@ if [ "$RC" -ne 0 ] && ! did_up && [ "$(retry_sleeps)" -eq 18 ] && [ "$(retry_lin
     && grep -qF "$TMP/vanish の一覧に app がある数: 0" <<<"$OUT" && grep -qF "host=" <<<"$OUT" \
     && grep -qF "（3 / 3 回目）" <<<"$OUT" && ! grep -qF "（4 / 3 回目）" <<<"$OUT" && ! grep -qF "に入れました" <<<"$OUT" \
     && grep -qF "cd: $TMP/vanish/app: No such file or directory" <<<"$OUT" && grep -qF "migrate が落ちました" <<<"$OUT" && grep -qF "メンテナンスのまま" <<<"$OUT" \
-    && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG" && release_removed; then ok; else ng "フォルダが 6 回り（18 回）とも無いのに落ちない・up した・印を消した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+    && ! grep -qF "$mark_rm" "$SSH_LOG" && release_removed; then ok; else ng "フォルダが 6 回り（18 回）とも無いのに落ちない・up した・印を消した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # つなぎ直した後の回りの途中で見える: 最後まで通し、様子は入れなかった回りの数だけ出す。migrate は入れた回だけ流す
 # reconnect_spec: <見える寝の回目>:<つなぎ直した回数>:<その回りの入り直しの回目>
 # （4 回目は 1 回目のつなぎ直しの 1 回目の寝・10 回目は 3 回目のつなぎ直しの 1 回目・17 回目は 5 回目のつなぎ直しの 2 回目）
@@ -697,6 +699,110 @@ list_vanish "" 1
 if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! did_up && [ "$(retry_sleeps)" -eq 18 ] && [ "$(reconnect_lines)" -eq 5 ] \
     && [ "$(list_runs)" -eq 6 ] && ! grep -qxF 120 "$SLEEP_LOG" && grep -qF "あるかを確かめられませんでした（終了コード 86）" <<<"$OUT" \
     && grep -qF "上書きの途中で止まっていました" <<<"$OUT"; then ok; else ng "印あり・待ちの artisan list でずっと入れないのに上書きへ進んだ・up した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+
+# ── 印を見る・書く・消すとき・down を見るときに、アプリのフォルダが一時的に見えない ────
+# （2026-12-06 は印を消す rm -f が、フォルダが見えないまま 0 で通り、印が残った）
+# mark_vanish <手元の bash で流す ssh の型> [見える寝の回目（空なら見えないまま）] [見えるときに作るファイル（app の下の相対パス）]
+# 上書き先は始めは無い（ほかの ssh は偽物で通る）。見えないまま相対パスで書いていないかを見るため、$TMP/vanish の中で流す
+mark_vanish() {
+    set_env
+    rm -rf "$TMP/vanish"
+    mkdir -p "$TMP/vanish"
+    export DEPLOY_APP_DIR="$TMP/vanish/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_EXEC="$1"
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    if [ -n "${2:-}" ]; then
+        local run="mkdir -p '$TMP/vanish/app/storage/framework'"
+        [ -z "${3:-}" ] || run+=" && touch '$TMP/vanish/app/$3'"
+        export FAKE_SLEEP_RUN="$run" FAKE_SLEEP_NTH="$2"
+    fi
+    pushd "$TMP/vanish" >/dev/null || return
+    run_deploy "$ART"
+    popd >/dev/null || return
+}
+# vanish_empty: $TMP/vanish の中に何も作っていない（見えないまま、別のフォルダや相対パスの印を作っていない）
+vanish_empty() { [ -z "$(ls -A "$TMP/vanish")" ]; }
+mark_runs() { grep -cF "$1" "$SSH_LOG"; }
+mark_check="test -f 'storage/framework/deploying'"
+mark_file="$TMP/vanish/app/storage/framework/deploying"
+# 印を消すとき、1 回目のつなぎ直しの 1 回目の寝（4 回目）の後に見える: 入ってから消し、消えたのを確かめて 0 で終える
+mark_vanish "$mark_rm" 4 storage/framework/deploying
+if [ "$RC" -eq 0 ] && did_up && [ ! -e "$mark_file" ] && [ "$(retry_sleeps)" -eq 4 ] && [ "$(reconnect_lines)" -eq 1 ] && [ "$(diag_lines)" -eq 1 ] \
+    && [ "$(mark_runs "$mark_rm")" -eq 2 ] && grep -qF "に入れました（入り直しの 1 回目）" <<<"$OUT" && grep -qF "デプロイが終わりました" <<<"$OUT"; then ok; else ng "印を消すときにフォルダが見えず、つなぎ直して見えたのに消していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 6 回りとも見えない: 印を消せなかったとして 1 で抜ける（開けてはいる）
+mark_vanish "$mark_rm"
+if [ "$RC" -eq 1 ] && did_up && vanish_empty && [ "$(retry_sleeps)" -eq 18 ] && [ "$(reconnect_lines)" -eq 5 ] && [ "$(mark_runs "$mark_rm")" -eq 6 ] \
+    && grep -qF "!! 印 $mark_file を消せませんでした" <<<"$OUT" && grep -qF "デプロイは失敗しました（終了コード 1）" <<<"$OUT"; then ok; else ng "印を消すときにずっとフォルダが見えないのに 0 で抜けた・つなぎ直していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# rm は 0 で通るのに印が残る（偽物の rm が印だけ消さない）: 消えたのを確かめて 1 で抜ける。入れてはいるので、つなぎ直さない
+# mark_fake <コマンド名> <印に当たったときに流す文>: 印（storage/framework/deploying）を引数に取ったときだけ文を流し、
+# ほかは本物に渡す偽物を $TMP/mark-fake に置く（PATH の頭に足すのは、その回の run_deploy だけ）
+mark_fake() {
+    rm -rf "$TMP/mark-fake"
+    mkdir -p "$TMP/mark-fake"
+    printf '#!/usr/bin/env bash\ncase "$*" in *storage/framework/deploying*) %s ;; esac\nexec %q "$@"\n' "$2" "$(command -v "$1")" >"$TMP/mark-fake/$1"
+    chmod +x "$TMP/mark-fake/$1"
+}
+mark_fake rm "exit 0"
+set_env
+rm -rf "$TMP/vanish"
+mkdir -p "$TMP/vanish/app/storage/framework"
+touch "$mark_file"
+export DEPLOY_APP_DIR="$TMP/vanish/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_EXEC="$mark_rm"
+export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+PATH="$TMP/mark-fake:$PATH" run_deploy "$ART"
+if [ "$RC" -eq 1 ] && did_up && [ -e "$mark_file" ] && [ "$(mark_runs "$mark_rm")" -eq 1 ] && [ ! -s "$SLEEP_LOG" ] \
+    && grep -qF "!! 印 $mark_file を消せませんでした" <<<"$OUT"; then ok; else ng "rm が通っても印が残っているのに 0 で抜けた（rc=$RC）" "$OUT"; fi
+# 印を書くとき、4 回目の寝の後に見える: 入ってから書き、版が書けたのを確かめて上書きへ進む
+mark_vanish "$mark_write" 4
+n_write="$(grep -nF "$mark_write" "$SSH_LOG" | tail -n 1 | cut -d: -f1)"
+n_rsync="$(grep -nF "rsync -a" "$SSH_LOG" | head -n 1 | cut -d: -f1)"
+if [ "$RC" -eq 0 ] && did_up && [ "$(cat "$mark_file" 2>/dev/null)" = "$REV" ] && [ "$(retry_sleeps)" -eq 4 ] && [ "$(reconnect_lines)" -eq 1 ] \
+    && [ "$(mark_runs "$mark_write")" -eq 2 ] && [ -n "$n_write" ] && [ -n "$n_rsync" ] && [ "$n_rsync" -eq $((n_write + 1)) ]; then ok; else ng "印を書くときにフォルダが見えず、つなぎ直して見えたのに書いて上書きへ進まない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 6 回りとも見えない: 何も作らず（別の空のフォルダも、相対パスの印も）、上書きせずに up して 1 で抜ける
+mark_vanish "$mark_write"
+if [ "$RC" -eq 1 ] && did_up && ! grep -qF "rsync" "$SSH_LOG" && vanish_empty && [ "$(retry_sleeps)" -eq 18 ] && [ "$(reconnect_lines)" -eq 5 ] \
+    && [ "$(mark_runs "$mark_write")" -eq 6 ] && grep -qF "!! 印 $mark_file を書けませんでした" <<<"$OUT" && release_removed; then ok; else ng "印を書くときにずっとフォルダが見えないのに、何かを作った・上書きした・up していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 書いたのに読み直した中身が版でない（偽物の cat が別の版を返す）: 上書きせずに up して 1 で抜ける
+mark_fake cat "echo ffffffffffff; exit 0"
+set_env
+rm -rf "$TMP/vanish"
+mkdir -p "$TMP/vanish/app/storage/framework"
+export DEPLOY_APP_DIR="$TMP/vanish/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_EXEC="$mark_write"
+export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+PATH="$TMP/mark-fake:$PATH" run_deploy "$ART"
+if [ "$RC" -eq 1 ] && did_up && ! grep -qF "rsync" "$SSH_LOG" && [ "$(cat "$mark_file" 2>/dev/null)" = "$REV" ] && [ "$(mark_runs "$mark_write")" -eq 1 ] \
+    && grep -qF "!! 印 $mark_file を書けませんでした（または書いた中身が版 $REV になっていません）" <<<"$OUT"; then ok; else ng "書いた印の中身が版でないのに上書きへ進んだ（rc=$RC）" "$OUT"; fi
+rm -rf "$TMP/mark-fake"
+# 初めて置く回は、上書き先がまだ無ければ作ってから書く。親が見えなければ作らずに止める（-p で親ごと作らない）
+first_mark() {
+    set_env
+    rm -rf "$TMP/vanish"
+    mkdir -p "$TMP/vanish"
+    export DEPLOY_APP_DIR="$1" FAKE_SSH_FAIL="/app/artisan'" FAKE_SSH_EXEC="$mark_write"
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    run_deploy "$ART"
+}
+first_mark "$TMP/vanish/app"
+if [ "$RC" -eq 0 ] && [ "$(cat "$mark_file" 2>/dev/null)" = "$REV" ] && grep -qF "rsync -a" "$SSH_LOG"; then ok; else ng "初めて置く回で、上書き先を作って印を書いていない（rc=$RC）" "$OUT"; fi
+first_mark "$TMP/vanish/web/app"
+if [ "$RC" -eq 1 ] && vanish_empty && ! grep -qF "rsync" "$SSH_LOG" && ! did_up && grep -qF "を書けませんでした" <<<"$OUT"; then ok; else ng "初めて置く回で親が無いのに、親ごと作った・上書きした（rc=$RC）" "$OUT"; fi
+# 印があるかを見るとき、4 回目の寝の後に見える（印がある）: 入ってから見て、印があると分かる
+mark_vanish "$mark_check" 4 storage/framework/deploying
+if [ "$RC" -eq 0 ] && [ "$(retry_sleeps)" -eq 4 ] && [ "$(reconnect_lines)" -eq 1 ] && [ "$(mark_runs "$mark_check")" -eq 2 ] \
+    && grep -qF "前の回が上書きの途中で止まっています（印 $mark_file）" <<<"$OUT" && grep -qF "rsync -a" "$SSH_LOG"; then ok; else ng "印を見るときにフォルダが見えず、つなぎ直して見えたのに印に気づかない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 見えたが印は無い: 印が無いとして進む
+mark_vanish "$mark_check" 4
+if [ "$RC" -eq 0 ] && [ "$(retry_sleeps)" -eq 4 ] && ! grep -qF "上書きの途中で止まっています" <<<"$OUT"; then ok; else ng "印を見るときに、見えた後に印が無いのに印があるとした（rc=$RC）" "$OUT"; fi
+# 6 回りとも見えない: 「印は無い」と取り違えず、送る前に止める（down も artisan もしない）
+mark_vanish "$mark_check"
+if [ "$RC" -eq 1 ] && vanish_empty && ! grep -qF "tar -xzf -" "$SSH_LOG" && ! grep -qF "' artisan " "$SSH_LOG" && [ "$(retry_sleeps)" -eq 18 ] && [ "$(reconnect_lines)" -eq 5 ] \
+    && grep -qF "!! 印 $mark_file があるかを確かめられませんでした（SSH で入れない・アプリのフォルダに入れない・終了コード 86）" <<<"$OUT"; then ok; else ng "印を見るときにずっとフォルダが見えないのに、印は無いとして進んだ（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# down を見るとき、4 回目の寝の後に見える（down のファイルがある）: 入ってから見て、流す前からメンテナンスと分かる
+mark_vanish "test -f 'storage/framework/down'" 4 storage/framework/down
+if [ "$RC" -eq 0 ] && [ "$(retry_sleeps)" -eq 4 ] && [ "$(reconnect_lines)" -eq 1 ] && grep -qF "流す前からメンテナンスです" <<<"$OUT"; then ok; else ng "down を見るときにフォルダが見えず、つなぎ直して見えたのに down に気づかない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 6 回りとも見えない: 「down でない」と取り違えず、down せずに止める
+mark_vanish "test -f 'storage/framework/down'"
+if [ "$RC" -eq 1 ] && ! grep -qF "artisan down" "$SSH_LOG" && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq 18 ] \
+    && grep -qF "!! メンテナンスかを確かめられませんでした" <<<"$OUT"; then ok; else ng "down を見るときにずっとフォルダが見えないのに、down でないとして進んだ（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 rm -rf "$TMP/vanish"
 
 # ── メンテナンスを解く artisan up のやり直し（2026-12-03 に up まで落ちて 503 のまま残った）────
@@ -722,7 +828,7 @@ up_lines() { grep -cF "メンテナンスを解けませんでした（artisan u
 up_with "artisan up" 3
 if [ "$RC" -eq 0 ] && [ "$(retry_sleeps)" -eq 3 ] && [ "$(up_lines)" -eq 3 ] && grep -qF "（3 / 60 回目）" <<<"$OUT" \
     && grep -qF "メンテナンスを解けました（やり直しの 3 回目）" <<<"$OUT" && [ ! -e "$TMP/maint" ] \
-    && grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG"; then ok; else ng "up が 3 回落ちてから通るのに開けない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+    && grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "up が 3 回落ちてから通るのに開けない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # ずっと落ちる: 10 秒ずつ 60 回（10 分）やり直してから落とし、手で up する手順とメンテナンスのままを出す。印は消さない
 up_with "artisan up"
 if [ "$RC" -ne 0 ] && [ "$(retry_sleeps)" -eq 60 ] && [ "$(up_lines)" -eq 60 ] && grep -qF "（60 / 60 回目）" <<<"$OUT" \
@@ -730,7 +836,7 @@ if [ "$RC" -ne 0 ] && [ "$(retry_sleeps)" -eq 60 ] && [ "$(up_lines)" -eq 60 ] &
     && grep -qF "手で cd '$TMP/vanish/app' && '$FAKE/php' artisan up" <<<"$OUT" \
     && grep -qF "本番がメンテナンスのまま（503）残っています" <<<"$OUT" && [ "$(cat "$TMP/maint" 2>/dev/null)" = "$REV" ] \
     && [ "$(grep -cF "artisan up" "$SSH_LOG")" -eq 61 ] \
-    && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG" && release_removed; then ok; else ng "up がずっと落ちるのに、60 回やり直していない・メンテナンスのままを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+    && ! grep -qF "$mark_rm" "$SSH_LOG" && release_removed; then ok; else ng "up がずっと落ちるのに、60 回やり直していない・メンテナンスのままを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 上書きの前（down）でフォルダに入れず落ちた: down は 3 回 × 6 回り（つなぎ直し）入り直し、その後の up は 60 回やり直す。
 # 入り直しの途中（18 + 5 回目の寝）で見えるようになれば開け、メンテナンスのままの印は書かない
 up_with "' artisan " 23
@@ -761,7 +867,7 @@ if [ "$RC" -eq 143 ] && ! grep -qF "rsync" "$SSH_LOG" && [ "$(retry_sleeps)" -eq
 term_in_up "artisan up" 3
 if [ "$RC" -eq 143 ] && [ "$(retry_sleeps)" -eq 3 ] && [ "$(up_lines)" -eq 3 ] && [ "$(cat "$TMP/maint" 2>/dev/null)" = "$REV" ] \
     && grep -qF "本番がメンテナンスのまま（503）残っています" <<<"$OUT" \
-    && ! grep -qF "rm -f '$TMP/vanish/app/storage/framework/deploying'" "$SSH_LOG"; then ok; else ng "上書きの後の up のやり直しの途中で TERM が来て、メンテナンスのままの印が残らない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+    && ! grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "上書きの後の up のやり直しの途中で TERM が来て、メンテナンスのままの印が残らない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 上書きの後に落ちてわざと開けないとき（migrate）も、メンテナンスのままの印を書く
 fail_at "artisan migrate --force"
 export DEPLOY_MAINTENANCE_FILE="$TMP/maint"
