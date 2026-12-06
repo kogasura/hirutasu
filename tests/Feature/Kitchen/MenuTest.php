@@ -62,7 +62,6 @@ function menuTestInput(array $overrides = []): array
     return $overrides + [
         'name' => '唐揚げ弁当',
         'unit_price' => '650',
-        'tax_category' => 'REDUCED',
     ];
 }
 
@@ -182,25 +181,27 @@ describe('一覧', function (): void {
 });
 
 describe('足す', function (): void {
-    it('足す画面は空の form を出し、税の区分は飲食料品を選んでおく', function (): void {
-        $dom = menuTestDom((string) $this->get('/kitchen/menu/create')->assertStatus(200)->getContent());
+    it('足す画面は空の form を出し、税の区分の欄は出さない', function (): void {
+        $response = $this->get('/kitchen/menu/create')->assertStatus(200);
+        $dom = menuTestDom((string) $response->getContent());
 
+        // 税の区分は飲食料品に固定する（D-56）
         expect($dom->querySelector('form[action="'.route('kitchen.menu.store').'"][method="POST"]'))->not->toBeNull()
             ->and($dom->querySelector('input[name="_method"]'))->toBeNull()
-            ->and($dom->querySelector('option[value="REDUCED"]')?->hasAttribute('selected'))->toBeTrue()
-            ->and($dom->querySelector('option[value="STANDARD"]')?->hasAttribute('selected'))->toBeFalse();
+            ->and($dom->querySelector('[name="tax_category"]'))->toBeNull();
+        $response->assertDontSee('税の区分');
     });
 
     it('品目を文脈の店に作り、監査を 1 行書いて一覧へ戻す', function (): void {
         // 日替わりの枠の印（is_daily）を送られても受けず、枠にしない（監査にも書かない・D-53）
-        $this->post('/kitchen/menu', menuTestInput(['name' => '  唐揚げ弁当　', 'tax_category' => 'STANDARD', 'is_daily' => '1']))
+        $this->post('/kitchen/menu', menuTestInput(['name' => '  唐揚げ弁当　', 'is_daily' => '1']))
             ->assertRedirect(route('kitchen.menu'));
 
         $item = menuTestItems()->sole();
         expect($item->kitchen_id)->toBe($this->kitchen->id)
             ->and($item->name)->toBe('唐揚げ弁当')
             ->and($item->unit_price)->toBe(650)
-            ->and($item->tax_category)->toBe(TaxCategory::Standard)
+            ->and($item->tax_category)->toBe(TaxCategory::Reduced)
             // 品目が無い店では 1 番目（いちばん下に足す形は MenuOrderTest で見る）
             ->and($item->sort_order)->toBe(1)
             ->and($item->is_daily)->toBeFalse()
@@ -208,17 +209,24 @@ describe('足す', function (): void {
 
         $log = menuTestAudit('menu_item.created', $this->owner, $item);
         // JSON の列はキーの並びを変えるので、並びは見ない
-        expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'STANDARD', 'sortOrder' => 1]]);
+        expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'REDUCED', 'sortOrder' => 1]]);
     });
 
-    it('税の区分を送らなければ飲食料品にする', function (): void {
-        $input = menuTestInput();
-        unset($input['tax_category']);
+    it('税の区分を送られても受けず、飲食料品にする（:dataset）', function (mixed $category): void {
+        // 前の版の画面（欄が残っている）から送られたときも、断らずに飲食料品にする（D-56）
+        $this->post('/kitchen/menu', menuTestInput(['tax_category' => $category]))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('kitchen.menu'));
 
-        $this->post('/kitchen/menu', $input)->assertRedirect(route('kitchen.menu'));
-
-        expect(menuTestItems()->sole()->tax_category)->toBe(TaxCategory::Reduced);
-    });
+        $item = menuTestItems()->sole();
+        expect($item->tax_category)->toBe(TaxCategory::Reduced)
+            ->and(menuTestAudit('menu_item.created', $this->owner, $item)->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'REDUCED', 'sortOrder' => 1]]);
+    })->with([
+        'STANDARD' => ['STANDARD'],
+        'standard' => ['standard'],
+        '無い値' => ['ALCOHOL'],
+        '配列' => [['STANDARD']],
+    ]);
 
     it('全角の数字と桁の区切りの値段を受ける', function (): void {
         $this->post('/kitchen/menu', menuTestInput(['unit_price' => '１，２００']))
@@ -282,8 +290,6 @@ describe('入力の断り', function (): void {
         '値段の区切りが 3 桁ごとでない（12,00）' => [['unit_price' => '12,00'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
         '値段の頭が区切り' => [['unit_price' => ',650'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
         '値段の頭が 0 の区切り（0,650）' => [['unit_price' => '0,650'], 'unit_price', '値段は 0〜100,000 円の整数で入れてください'],
-        '税の区分が無い値' => [['tax_category' => 'ALCOHOL'], 'tax_category', '税の区分を選んでください'],
-        '税の区分が小文字' => [['tax_category' => 'reduced'], 'tax_category', '税の区分を選んでください'],
     ]);
 
     it('直すときも同じく断り、品目を変えない', function (): void {
@@ -320,7 +326,8 @@ describe('直す', function (): void {
             ->and($dom->querySelector('#f-unit_price')?->getAttribute('value'))->toBe('700')
             // 並び順の欄は置かない（一覧で動かして決める・ユーザーの決定 2026-12-06）
             ->and($dom->querySelector('#f-sort_order'))->toBeNull()
-            ->and($dom->querySelector('option[value="STANDARD"]')?->hasAttribute('selected'))->toBeTrue()
+            // 税の区分の欄も置かない（飲食料品でないものの品目でも出さない・D-56）
+            ->and($dom->querySelector('[name="tax_category"]'))->toBeNull()
             // 消すの form は直すと同じ URL に DELETE で送る
             ->and($dom->querySelector('input[name="_method"][value="DELETE"]')?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.menu.destroy', ['menuItem' => $item->id]));
     });
@@ -357,13 +364,12 @@ describe('直す', function (): void {
         }
     })->with(['写真が無い' => [false], '止めた写真' => [true]]);
 
-    it('値段の ⓘ に配送料を含めた税込の値段を、税の区分の ⓘ にお弁当は飲食料品であることを出す', function (): void {
+    it('値段の ⓘ に配送料を含めた税込の値段を出す', function (): void {
         $dom = menuTestDom((string) $this->get(route('kitchen.menu.create'))->assertStatus(200)->getContent());
         $tip = $dom->querySelector('#f-unit_price')?->closest('.field')?->querySelector('details.tip');
 
         expect(trim((string) $tip?->querySelector('.tip-box')?->textContent))->toBe('配送料を含めた値段（税込）を入れてください')
             ->and(trim((string) $tip?->querySelector('summary .sr')?->textContent))->toBe('値段のこと')
-            ->and(trim((string) $dom->querySelector('#f-tax_category')?->closest('.field')?->querySelector('details.tip .tip-box')?->textContent))->toContain('お弁当・おかず・お茶は「飲食料品」（税 8%）')
             // 足す画面には、まだ写真も消す口も無い
             ->and($dom->querySelector('a.menu-pic--lg'))->toBeNull()
             ->and($dom->querySelector('details.menu-more'))->toBeNull();
@@ -381,20 +387,27 @@ describe('直す', function (): void {
         expect(menuTestAudit('menu_item.updated', $this->owner, $item)->metadata)->toBe(['detail' => ['changed' => ['unit_price']]]);
     });
 
-    it('税の区分を送らなければ断り、標準税率の品目を軽減税率に変えない', function (): void {
-        $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'unit_price' => 700, 'tax_category' => TaxCategory::Standard]);
-        $edit = route('kitchen.menu.edit', ['menuItem' => $item->id]);
-        $input = menuTestInput(['name' => '焼き鮭弁当', 'unit_price' => '700']);
-        unset($input['tax_category']);
+    it('税の区分は送られても受けず、今の区分を保つ（:dataset）', function (TaxCategory $current, ?string $sent): void {
+        // 前に飲食料品でないものにした品目を、黙って飲食料品にしない（D-56）
+        $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'unit_price' => 700, 'tax_category' => $current]);
+        $input = menuTestInput(['name' => '焼き鮭弁当', 'unit_price' => '720']);
+        if ($sent !== null) {
+            $input['tax_category'] = $sent;
+        }
 
-        $this->from($edit)
-            ->put(route('kitchen.menu.update', ['menuItem' => $item->id]), $input)
-            ->assertRedirect($edit)
-            ->assertSessionHasErrors(['tax_category' => '税の区分を選んでください']);
+        $this->put(route('kitchen.menu.update', ['menuItem' => $item->id]), $input)
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('kitchen.menu'));
 
-        expect($item->refresh()->tax_category)->toBe(TaxCategory::Standard)
-            ->and(AuditLog::query()->count())->toBe(0);
-    });
+        expect($item->refresh()->tax_category)->toBe($current)
+            ->and($item->unit_price)->toBe(720)
+            ->and(menuTestAudit('menu_item.updated', $this->owner, $item)->metadata)->toBe(['detail' => ['changed' => ['unit_price']]]);
+    })->with([
+        'STANDARD の品目・送らない' => [TaxCategory::Standard, null],
+        'STANDARD の品目・REDUCED を送る' => [TaxCategory::Standard, 'REDUCED'],
+        'REDUCED の品目・STANDARD を送る' => [TaxCategory::Reduced, 'STANDARD'],
+        'REDUCED の品目・無い値を送る' => [TaxCategory::Reduced, 'ALCOHOL'],
+    ]);
 
     it('何も変えずに送り直しても、監査を書かない', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '唐揚げ弁当', 'unit_price' => 650, 'sort_order' => 1]);

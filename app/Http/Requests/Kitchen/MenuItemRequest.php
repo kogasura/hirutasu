@@ -4,15 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Kitchen;
 
-use App\Domain\Menu\TaxCategory;
 use App\Domain\Text\JpText;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 /**
  * 品目の追加と直しの入力（設計書 §6-2 K-5）。
  * 品名は前後の空白を落として 1〜50 字・1 行。値段は円の整数（税込）で 0〜100,000。
- * 税の区分は、足すときだけ送られなければ飲食料品（REDUCED）。直すときは必須（黙って税率を変えない）。
+ * 税の区分は受けない（送られても validated() に入れない）。足すときは飲食料品に固定し、直すときは今の区分を保つ（MenuService・D-56）。
  * 並び順はここで受けない（一覧で動かして決める・MenuOrderRequest・ユーザーの決定 2026-12-06）。
  * 店の id は受けない（店は文脈で決まる・§11-1）。
  */
@@ -39,7 +37,6 @@ final class MenuItemRequest extends FormRequest
             'name' => ['required', 'string', 'max:'.self::NAME_MAX, 'not_regex:'.self::NAME_FORBIDDEN],
             // 符号・小数・空白を通さないように、数字だけかを先に見る
             'unit_price' => ['required', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,100000'],
-            'tax_category' => ['required', Rule::enum(TaxCategory::class)],
         ];
     }
 
@@ -57,27 +54,24 @@ final class MenuItemRequest extends FormRequest
             'unit_price.regex' => '値段は 0〜100,000 円の整数で入れてください',
             'unit_price.numeric' => '値段は 0〜100,000 円の整数で入れてください',
             'unit_price.between' => '値段は 0〜100,000 円の整数で入れてください',
-            'tax_category' => '税の区分を選んでください',
         ];
     }
 
     /**
      * 検証を通った値。
      *
-     * @return array{name: string, unit_price: int, tax_category: TaxCategory}
+     * @return array{name: string, unit_price: int}
      */
     public function item(): array
     {
         return [
             'name' => $this->string('name')->toString(),
             'unit_price' => $this->integer('unit_price'),
-            'tax_category' => $this->enum('tax_category', TaxCategory::class) ?? TaxCategory::Reduced,
         ];
     }
 
     /**
      * 品名の前後の空白を落とす。値段は全角の数字と桁の区切り（, ，）を直してから見る。
-     * 税の区分の既定は足すときだけ入れる（直すときに入れると、標準税率の品目が黙って軽減税率になる）。
      */
     protected function prepareForValidation(): void
     {
@@ -91,10 +85,6 @@ final class MenuItemRequest extends FormRequest
         $price = $this->input('unit_price');
         if (is_string($price)) {
             $merge['unit_price'] = self::digits($price);
-        }
-
-        if ($this->route('menuItem') === null && ! $this->has('tax_category')) {
-            $merge['tax_category'] = TaxCategory::Reduced->value;
         }
 
         $this->merge($merge);
