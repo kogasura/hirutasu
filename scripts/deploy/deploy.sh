@@ -41,9 +41,10 @@
 # 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
 # 初回の守りを通す（写しかけを知らない物と見ないため）。
 # どこで落ちても、一時フォルダは消す（開けた後の片付けだけは、落ちても警告にして進む）。
-# artisan を呼ぶときにアプリのフォルダに入れなければ（cd が落ちたら）、10 秒あけて 18 回（3 分）まで入り直し、
-# それでも入れなければ SSH をつなぎ直してもう 18 回入り直す（それでも入れなければ、入れなかったときの様子を出して落とす）。
-# 上書き先が昼タスかの確かめも、composer.json を読めなければ同じだけ読み直す（name が違えばすぐ止める）。
+# artisan を呼ぶとき（待ちの artisan list も）にアプリのフォルダに入れなければ（cd が落ちたら）、1 本の SSH の中で
+# 10 秒あけて 3 回（30 秒）まで入り直し、それでも入れなければ、入れなかったときの様子を出して SSH をつなぎ直す。
+# つなぎ直しは 5 回まで（1 回の artisan で最大 6 回り × 30 秒 = 3 分強）。それでも入れなければ落とす。
+# 上書き先が昼タスかの確かめは、composer.json を読めなければ 10 秒あけて 18 回（3 分）まで読み直す（name が違えばすぐ止める）。
 # メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
 # DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば Actions がジョブの最後に ::error:: で出す）。
 # 抜けるときに書かないのは、up のやり直しの途中で TERM（キャンセル・時間切れ）が来ても印が残るようにするため。
@@ -57,17 +58,22 @@ readonly WAIT_INTERVAL=5
 # 片付けの 50 秒の打ち切りで 1 分ほどで終わるため
 readonly FALLBACK_WAIT_SECONDS=120
 readonly HEALTH_TRIES=6
-# 入り直しの回数と間隔（この 3 つだけで決める）。
-# アプリのフォルダに入れないとき・composer.json を読めないとき（ロリポップの共有のファイルの一時的な不具合と見る）に、
-# サーバーの中で入り直す回数（10 秒 × 18 回 = 3 分）と、その間の秒。
+# 入り直しの回数と間隔。アプリのフォルダに入れないとき・composer.json を読めないときは、
+# ロリポップの共有のファイルの一時的な不具合と見て入り直す。
+# 入り直しの間の秒
+readonly APP_DIR_RETRY_WAIT=10
+# composer.json を読めないとき（メンテナンスの前）に、サーバーの中で読み直す回数（10 秒 × 18 回 = 3 分）。
 # 2026-12-03 は 5 秒 × 3 回（15 秒）では足りず、up まで落ちて 503 のまま残った
 readonly APP_DIR_RETRIES=18
-readonly APP_DIR_RETRY_WAIT=10
+# artisan の前でアプリのフォルダに入れないときに、1 本の SSH の中で入り直す回数（10 秒 × 3 回 = 30 秒）。
+# 2026-12-06 は 1 本の SSH の中で 3 分入れず、つなぎ直したらすぐ入れたので、短くしてつなぎ直しを早める
+readonly APP_DIR_SESSION_RETRIES=3
 # メンテナンスを解く artisan up をやり直す回数（10 秒 × 60 回 = 10 分）。落とすと 503 のまま残るので、とくに長くする
 readonly APP_UP_RETRIES=60
-# artisan の前でアプリのフォルダに入れなかったとき（サーバーの中の入り直しを使い切ったとき）に、
-# SSH をつなぎ直して、もう一回り入り直す回数。2026-12-05 は 1 つの SSH の中で 3 分入れず、5 分後の出し直しでは入れた
-readonly APP_DIR_RECONNECTS=1
+# artisan の前でアプリのフォルダに入れなかったとき（1 本の SSH の中の入り直しを使い切ったとき）に、
+# SSH をつなぎ直して、もう一回り入り直す回数（1 回の artisan で最大 6 回り × 30 秒 = 3 分強）。
+# 2026-12-05 は 1 つの SSH の中で 3 分入れず、5 分後の出し直しでは入れた。2026-12-06 はつなぎ直したらすぐ入れた
+readonly APP_DIR_RECONNECTS=5
 # アプリのフォルダに入れなかったときの終了コード（つなぎ直すかを、artisan そのものの失敗と見分けるため）
 readonly CD_FAILED_RC=86
 
@@ -204,37 +210,44 @@ app_diag+="echo \"$(dirname "$app") の一覧に $(basename "$app") がある数
 app_diag+="} >&2; "
 
 # サーバーでアプリのフォルダに入るコマンド。cd が落ちたら APP_DIR_RETRY_WAIT 秒あけて
-# APP_DIR_RETRIES 回まで入り直し、そのたびに出す。それでも入れなければ、最後の cd のエラーを出して落ちる（今までと同じく止める）。
+# APP_DIR_SESSION_RETRIES 回まで入り直し、そのたびに出す。それでも入れなければ、様子と最後の cd のエラーを出し、
+# CD_FAILED_RC で落ちる（つなぎ直すかは remote_in_app が決める）。
 # 上書きの rsync はフォルダを消さないのに、migrate の cd で「No such file or directory」が出て止まったことがある
 # （2026-12-01・次の回は通った）。落ちたのは cd（chdir）なので、[ -d ]（stat）ではなく cd そのもので確かめる
-# \$ はサーバーで展開する（$app・$APP_DIR_RETRIES・$APP_DIR_RETRY_WAIT は手元で展開する）
+# \$ はサーバーで展開する（$app・$APP_DIR_SESSION_RETRIES・$APP_DIR_RETRY_WAIT は手元で展開する）
 
 cd_app="tries=0; entered=0; "
 cd_app+="while :; do if cd '$app' 2>/dev/null; then entered=1; break; fi; "
-cd_app+="[ \"\$tries\" -lt $APP_DIR_RETRIES ] || break; tries=\$((tries + 1)); "
-cd_app+="echo \"?? アプリのフォルダ $app に入れません。${APP_DIR_RETRY_WAIT} 秒あけて入り直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; "
+cd_app+="[ \"\$tries\" -lt $APP_DIR_SESSION_RETRIES ] || break; tries=\$((tries + 1)); "
+cd_app+="echo \"?? アプリのフォルダ $app に入れません。${APP_DIR_RETRY_WAIT} 秒あけて入り直します（\$tries / $APP_DIR_SESSION_RETRIES 回目）。\" >&2; "
 cd_app+="sleep $APP_DIR_RETRY_WAIT; done; "
 cd_app+="if [ \"\$entered\" -eq 1 ] && [ \"\$tries\" -gt 0 ]; then "
 cd_app+="echo \"?? アプリのフォルダ $app に入れました（入り直しの \$tries 回目）。\" >&2; fi; "
 cd_app+="[ \"\$entered\" -eq 1 ] || { $app_diag cd '$app' || exit $CD_FAILED_RC; }"
 
-# artisan は必ずアプリのフォルダで、PHP 8.5 の絶対パスで呼ぶ。
-# オプションはコマンド名の後ろに書く（起動の確かめを飛ばすかを argv[1] で決めるため）。
-# フォルダに入れなかった（終了コード CD_FAILED_RC）ときだけ、SSH をつなぎ直して APP_DIR_RECONNECTS 回まで入り直す。
-# 入れなかった回は artisan を流していないので、やり直しても二重には流れない
-artisan() {
+# サーバーで、$cd_app でアプリのフォルダに入ってから流すコマンドを流す。
+# フォルダに入れなかった（終了コード CD_FAILED_RC）ときだけ、SSH をつなぎ直して APP_DIR_RECONNECTS 回まで流し直す。
+# 入れなかった回は cd の後を流していないので、やり直しても二重には流れない。
+# cd の後のコマンドは、CD_FAILED_RC で終わらない形にする（入れなかったときと見分けるため）
+remote_in_app() {
     local rc round=0
     while :; do
         rc=0
-        # artisan そのものが CD_FAILED_RC で終わったら 1 に替えて返す（入れなかったときと見分け、二重に流さないため）。
-        # 付け替えは前に置く関数で行い、行の終わりは「artisan <コマンド>」のままにする
-        remote "no_cd_rc() { \"\$@\"; rc=\$?; [ \"\$rc\" -ne $CD_FAILED_RC ] || rc=1; return \"\$rc\"; }; $cd_app && no_cd_rc '$php' artisan $*" || rc=$?
+        remote "$1" || rc=$?
         if [ "$rc" -ne "$CD_FAILED_RC" ] || [ "$round" -ge "$APP_DIR_RECONNECTS" ]; then
             return "$rc"
         fi
         round=$((round + 1))
         echo "?? アプリのフォルダに入れないので、SSH をつなぎ直して入り直します（$round / $APP_DIR_RECONNECTS 回目）。" >&2
     done
+}
+
+# artisan は必ずアプリのフォルダで、PHP 8.5 の絶対パスで呼ぶ。
+# オプションはコマンド名の後ろに書く（起動の確かめを飛ばすかを argv[1] で決めるため）
+artisan() {
+    # artisan そのものが CD_FAILED_RC で終わったら 1 に替えて返す（入れなかったときと見分け、二重に流さないため）。
+    # 付け替えは前に置く関数で行い、行の終わりは「artisan <コマンド>」のままにする
+    remote_in_app "no_cd_rc() { \"\$@\"; rc=\$?; [ \"\$rc\" -ne $CD_FAILED_RC ] || rc=1; return \"\$rc\"; }; $cd_app && no_cd_rc '$php' artisan $*"
 }
 
 # メンテナンスを解く。落ちたら（SSH・cd・artisan のどれでも）APP_DIR_RETRY_WAIT 秒あけて APP_UP_RETRIES 回までやり直す。
@@ -449,12 +462,15 @@ readonly MARKER_WAIT_WHY2="   新しいタスク（withoutOverlapping のロッ�
 # 0 で進む・1 は待つ（WAIT_SECONDS を越えたら中止）・2 とそのほかは確かめられないので中止（上書きしない）。
 # 今の版にコマンドがまだ無いとき（入れた後の最初の 1 回だけ）は、FALLBACK_WAIT_SECONDS だけ待って進む。
 # コマンドがあるかを確かめられないとき（artisan list が落ちた）は中止する。
+# artisan list の前にアプリのフォルダに入れなければ、artisan と同じく SSH をつなぎ直して入り直す。
 # 印がある回は、artisan list が落ちた（サーバーの中で 3 に変える）ときと、hirutasu:deploy-idle が 2 のときだけ、
 # 中止せずに FALLBACK_WAIT_SECONDS だけ待って進む（前の回の写しかけや当たりかけの DB では、上書きしないと直らないため）。
-# SSH が通らない（255 など）・hirutasu:deploy-idle が落ちたときは、印があっても中止する。
+# SSH が通らない（255 など）・つなぎ直してもフォルダに入れない（CD_FAILED_RC）・hirutasu:deploy-idle が落ちたときは、
+# 印があっても中止する。
 wait_idle() {
     local rc=0 waited=0
-    remote "names=\$($cd_app && '$php' artisan list --raw) || exit 3; printf '%s\\n' \"\$names\" | grep -Eq '^hirutasu:deploy-idle([[:space:]]|\$)'" || rc=$?
+    # cd は $( ) の外で行う（中で行うと、入れなかったときの CD_FAILED_RC が 3 に化けてつなぎ直さない）
+    remote_in_app "$cd_app && { names=\$('$php' artisan list --raw) || exit 3; printf '%s\\n' \"\$names\" | grep -Eq '^hirutasu:deploy-idle([[:space:]]|\$)'; }" || rc=$?
     case "$rc" in
         0) ;;
         1)
