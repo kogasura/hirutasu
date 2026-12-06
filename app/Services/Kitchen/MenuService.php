@@ -9,10 +9,12 @@ use App\Domain\Menu\TaxCategory;
 use App\Models\KitchenAccount;
 use App\Models\MenuItem;
 use App\Services\Audit\AuditLogger;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 品目を作る・直す・消す・休みにする・並べ替える（設計書 §6-2 K-5・Q-43）。
+ * 品目を作る・直す・消す・休みにする・並べ替える・1 つ動かす（設計書 §6-2 K-5・Q-43）。
  * 店の文脈の中で呼ぶ。品目は文脈の店の物だけを引き直す（BelongsToKitchen の scope）。
  * どの操作も 1 つのトランザクションで、監査を 1 行書く。品名は監査の metadata に書かない。
  * 変わらない直しと、もうその形の切り替えは、書かずに監査も残さない（押し直しで行を増やさない）。
@@ -116,46 +118,93 @@ final class MenuService
 
     /**
      * 並び順を、送られた id の順に 1, 2, 3… と振り直す。変えたら true、どの行も変わらなければ何も書かずに false。
-     * 店の品目（文脈の店の物で、消していない物）を全部、行の鍵を取って引く。引けない id（ほかの店の物・消した物・無い物）は無視する。
+     * 引けない id（ほかの店の物・消した物・無い物）は無視する。
      * 送られなかった品目（別のタブで足した物など）は、送られた物の後ろに、いまの順のまま並べる。
-     * 変わった行だけ書き、監査は店に 1 行（新しい順の id を書く。品名は書かない）。
      *
      * @param  list<int>  $ids
      */
     public function reorder(KitchenAccount $actor, array $ids): bool
     {
         return DB::transaction(function () use ($actor, $ids): bool {
-            $items = MenuItem::query()->lockForUpdate()->orderBy('sort_order')->orderBy('id')->get()->keyBy('id');
+            $items = self::lockAll();
 
             $sent = array_values(array_filter($ids, fn (int $id): bool => $items->has($id)));
             $order = [...$sent, ...$items->keys()->diff($sent)->values()->all()];
 
-            $changed = false;
-            foreach ($order as $index => $id) {
-                $item = $items->get($id);
-                if ($item === null || $item->sort_order === $index + 1) {
-                    continue;
-                }
-                $item->forceFill(['sort_order' => $index + 1]);
-                $item->save();
-                $changed = true;
+            return $this->renumber($actor, $items, $order);
+        });
+    }
+
+    /**
+     * 品目を、いまの順（並び順 → id）で 1 つ上（$up）か下の品目と入れ替え、1, 2, 3… と振り直す（↑↓ のボタン）。
+     * 変えたら true。もう端なら何も書かずに false。消されていれば ModelNotFoundException（404）。
+     */
+    public function move(KitchenAccount $actor, MenuItem $item, bool $up): bool
+    {
+        return DB::transaction(function () use ($actor, $item, $up): bool {
+            $items = self::lockAll();
+            $order = array_values($items->keys()->all());
+
+            $index = array_search($item->id, $order, true);
+            if ($index === false) {
+                throw (new ModelNotFoundException)->setModel(MenuItem::class, [$item->id]);
             }
 
-            if (! $changed) {
+            $neighbor = $up ? $index - 1 : $index + 1;
+            if (! isset($order[$neighbor])) {
                 return false;
             }
+            [$order[$index], $order[$neighbor]] = [$order[$neighbor], $order[$index]];
 
-            $this->audit->write(
-                ActorType::KitchenOwner,
-                $actor->id,
-                'menu_item.reordered',
-                'kitchen',
-                $actor->kitchen_id,
-                ['detail' => ['order' => $order]],
-            );
-
-            return true;
+            // 入れ替えで鍵の並びは変わらないが、型の上で list に戻す
+            return $this->renumber($actor, $items, array_values($order));
         });
+    }
+
+    /**
+     * 店の品目（文脈の店の物で、消していない物）を全部、行の鍵を取って、いまの順（並び順 → id）で引く。id が鍵。
+     *
+     * @return Collection<int, MenuItem>
+     */
+    private static function lockAll(): Collection
+    {
+        return MenuItem::query()->lockForUpdate()->orderBy('sort_order')->orderBy('id')->get()->keyBy('id');
+    }
+
+    /**
+     * $order（店の品目の id 全部・新しい順）に 1, 2, 3… を振る。変わった行だけ書き、1 つでも変われば監査を店に 1 行書く
+     * （新しい順の id を書く。品名は書かない）。どの行も変わらなければ false。
+     *
+     * @param  Collection<int, MenuItem>  $items
+     * @param  list<int>  $order
+     */
+    private function renumber(KitchenAccount $actor, Collection $items, array $order): bool
+    {
+        $changed = false;
+        foreach ($order as $index => $id) {
+            $item = $items->get($id);
+            if ($item === null || $item->sort_order === $index + 1) {
+                continue;
+            }
+            $item->forceFill(['sort_order' => $index + 1]);
+            $item->save();
+            $changed = true;
+        }
+
+        if (! $changed) {
+            return false;
+        }
+
+        $this->audit->write(
+            ActorType::KitchenOwner,
+            $actor->id,
+            'menu_item.reordered',
+            'kitchen',
+            $actor->kitchen_id,
+            ['detail' => ['order' => $order]],
+        );
+
+        return true;
     }
 
     /**

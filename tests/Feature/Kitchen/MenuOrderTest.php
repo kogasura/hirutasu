@@ -214,11 +214,16 @@ describe('一覧の取っ手', function (): void {
     it('品目ごとに取っ手を出し、いまの順の id を持つ隠した form を置く', function (): void {
         $dom = menuOrderDom((string) $this->get('/kitchen/menu')->assertStatus(200)->getContent());
 
-        $grips = iterator_to_array($dom->querySelectorAll('.list > li.menu-item > button.menu-grip[type="button"]'));
+        $grips = iterator_to_array($dom->querySelectorAll('.list > li.menu-item button.menu-grip[type="button"]'));
         expect(array_map(fn ($node): string => trim((string) $node->querySelector('.sr')?->textContent), $grips))
             ->toBe(['唐揚げ弁当を動かす', '焼き鮭弁当を動かす', '朴葉みそ弁当を動かす'])
             ->and($grips[0]->querySelector('svg use')?->getAttribute('href'))->toBe('#i-move')
-            ->and($dom->querySelector('symbol#i-move'))->not->toBeNull();
+            ->and($dom->querySelector('symbol#i-move'))->not->toBeNull()
+            // 使い方は 1 か所に置き（読み上げだけ）、全部の取っ手から指す
+            ->and(array_map(fn ($node): ?string => $node->getAttribute('aria-describedby'), $grips))->toBe(['menu-sort-help', 'menu-sort-help', 'menu-sort-help'])
+            ->and($dom->querySelectorAll('#menu-sort-help')->length)->toBe(1)
+            ->and($dom->querySelector('#menu-sort-help')?->getAttribute('class'))->toBe('sr')
+            ->and(trim((string) $dom->querySelector('#menu-sort-help')?->textContent))->toBe('指で上下に動かします。キーボードは上下の矢印で動かし、Enter で保存します。上へ・下へのボタンでも動かせます');
 
         $sort = $dom->querySelector('[x-data="menuSort"]');
         $form = $sort?->querySelector('form[action="'.route('kitchen.menu.order').'"]');

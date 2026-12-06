@@ -198,47 +198,72 @@ document.addEventListener('alpine:init', () => {
     /*
      * メニューの一覧（K-5）の並べ替え（ユーザーの決定 2026-12-06）。x-data="menuSort" は一覧（x-ref="list"）と隠した form（x-ref="orderForm"）を囲む。
      * 指: 取っ手（.menu-grip）を押して上下に動かすと、指が隣の品目の真ん中を越えたところで入れ替わる。
-     *   取っ手だけ touch-action: none（ほかの所ではページがふつうに縦に動く）。画面の上下の端に指を置くと、ページを少しずつ動かす。
+     *   取っ手だけ touch-action: none（ほかの所ではページがふつうに縦に動く）。
+     *   入れ替えと、画面の上下の端でのページ送りは、押した所から SORT_START_PX 以上動いた後だけ始める
+     *   （端の近くの取っ手に指を置いただけで、ページが送られて順が変わらないように）。
      *   入れ替えは、持ち上げた品目でなく隣の品目を動かして行う（持ち上げた品目を DOM から外すと、指の捕まえ（pointer capture）が外れる）。
-     *   離したときに順が変わっていたら送る。ブラウザが指を取り上げた（pointercancel）ときは元の順に戻し、送らない。
+     *   離したときに順が変わっていたら送る。動かした後に来る click は止める（ページ送りの後に、指の下のリンクを押させない）。
+     *   ブラウザが指を取り上げた（pointercancel）ときは持ち上げる前の順に戻す。それがまだ保存していない順（キーボードで動かした順）なら、
+     *   取っ手を離れたときと同じく黙って捨てずに送る。
      * キーボード: 取っ手で ↑↓ を押すと 1 つ動かし、Enter で送る。↑↓ のたびには送らない
-     *   （送ると画面を読み直してフォーカスが上の知らせへ移り、続けて動かせないため）。
-     *   送らずに取っ手を離れた（blur）ときも、見えている順を黙って捨てないように送る。動かすたびに今の位置を読み上げる。
+     *   （送ると画面を読み直してフォーカスが上の知らせへ移り、続けて動かせないため）。動かすたびに今の位置を読み上げる。
+     * 保存していない順があるまま取っ手を離れた（blur）とき・取っ手の外を押したときは、その操作を止めて並び順だけを送る
+     *   （見えている順を黙って捨てない。フォーカスを移さないブラウザでも、押した所で気づけるように click も見る）。
+     * 送っている間は、ページの click と submit を全部止める（ほかの操作の送りに、並び順の送りを上書きさせない）。
+     * ↑↓ のボタン（品目ごとの小さな form・JS が無くても動く）の送りはここでは扱わない。保存していない順があるときに押されたら、上の決まりで並び順を送る。
      * 送るときは、form の ids[] を一覧の順に並べ直してから送る（POST → 一覧へ戻す・fetch は使わない）。
      * JS が無いときは取っ手は何もしない（form も送らない）。
      */
+    // 入れ替えを始める、押した所からの動き（px）
+    const SORT_START_PX = 8;
+    // 指がこの幅（px）の画面の上下の端にある間、1 フレームあたり SORT_SCROLL_PX（px）ページを送る
     const SORT_EDGE_PX = 64;
     const SORT_SCROLL_PX = 12;
+    // 動かした後の click を止める間（ms）。指を離した後の click は、この間に来る
+    const SORT_CLICK_GUARD_MS = 500;
     const middleOf = (element) => {
         const rect = element.getBoundingClientRect();
         return rect.top + rect.height / 2;
     };
 
     Alpine.data('menuSort', () => ({
-        // 持ち上げている品目（li）と、その指
+        // 持ち上げている品目（li）と、その指。moving は押した所から動き始めた後
         lifted: null,
         pointerId: null,
+        startY: 0,
         lastY: 0,
+        moving: false,
         // 持ち上げる前の順（指を取り上げられたときに戻す）と、保存してある順（id を , でつないだ字）
         grabbed: '',
         saved: '',
         frame: null,
         sending: false,
+        // この時刻（performance.now()）までの click を 1 つ止める（動かした後の click）
+        swallowUntil: 0,
         announce: '',
+        onPageShow: null,
+        onGuard: null,
 
         init() {
             this.saved = this.orderKey();
             // 戻るで戻ったとき（bfcache）は、見えている順を保存した物とみなし、また動かせる形に戻す
-            window.addEventListener('pageshow', (event) => {
+            this.onPageShow = (event) => {
                 if (event.persisted) {
                     this.sending = false;
                     this.saved = this.orderKey();
                 }
-            });
+            };
+            this.onGuard = (event) => this.guard(event);
+            window.addEventListener('pageshow', this.onPageShow);
+            document.addEventListener('click', this.onGuard, true);
+            document.addEventListener('submit', this.onGuard, true);
         },
 
         destroy() {
             window.cancelAnimationFrame(this.frame);
+            window.removeEventListener('pageshow', this.onPageShow);
+            document.removeEventListener('click', this.onGuard, true);
+            document.removeEventListener('submit', this.onGuard, true);
         },
 
         rows() {
@@ -249,6 +274,34 @@ document.addEventListener('alpine:init', () => {
             return this.rows()
                 .map((row) => row.dataset.id)
                 .join(',');
+        },
+
+        get unsaved() {
+            return this.orderKey() !== this.saved;
+        },
+
+        // ページの click と submit を捕まえる（document の capture）。止めるのは 3 つの場合だけ
+        guard(event) {
+            const stop = () => {
+                event.preventDefault();
+                event.stopPropagation();
+            };
+            if (this.sending) {
+                stop();
+                return;
+            }
+            if (event.type !== 'click') {
+                return;
+            }
+            if (performance.now() < this.swallowUntil) {
+                this.swallowUntil = 0;
+                stop();
+                return;
+            }
+            if (!this.lifted && this.unsaved && !event.target.closest?.('.menu-grip')) {
+                stop();
+                this.send();
+            }
         },
 
         grab(event) {
@@ -262,11 +315,12 @@ document.addEventListener('alpine:init', () => {
             event.currentTarget.setPointerCapture(event.pointerId);
             this.lifted = row;
             this.pointerId = event.pointerId;
+            this.startY = event.clientY;
             this.lastY = event.clientY;
+            this.moving = false;
             this.grabbed = this.orderKey();
             row.classList.add('menu-item--lifted');
             this.$refs.list.classList.add('menu-sorting');
-            this.scrollAtEdge();
         },
 
         drag(event) {
@@ -274,6 +328,13 @@ document.addEventListener('alpine:init', () => {
                 return;
             }
             this.lastY = event.clientY;
+            if (!this.moving) {
+                if (Math.abs(this.lastY - this.startY) < SORT_START_PX) {
+                    return;
+                }
+                this.moving = true;
+                this.scrollAtEdge();
+            }
             this.follow();
         },
 
@@ -281,8 +342,11 @@ document.addEventListener('alpine:init', () => {
             if (!this.lifted || event.pointerId !== this.pointerId) {
                 return;
             }
+            if (this.moving) {
+                this.swallowUntil = performance.now() + SORT_CLICK_GUARD_MS;
+            }
             this.release();
-            if (this.orderKey() !== this.saved) {
+            if (this.unsaved) {
                 this.send();
             }
         },
@@ -291,8 +355,12 @@ document.addEventListener('alpine:init', () => {
             if (!this.lifted || event.pointerId !== this.pointerId) {
                 return;
             }
-            this.release();
+            // 並べ直してから離す（並べ直しでフォーカスのある品目を動かすと blur が来る。持ち上げている間は leave が送らないので、途中の順を送らせない）
             this.arrange(this.grabbed);
+            this.release();
+            if (this.unsaved) {
+                this.send();
+            }
         },
 
         // 指の高さに合わせて、越えた隣の品目を持ち上げた品目の反対側へ移す
@@ -312,7 +380,7 @@ document.addEventListener('alpine:init', () => {
 
         // 指が画面の上下の端にある間、ページを少しずつ動かす（取っ手の上ではページを指で動かせないため）
         scrollAtEdge() {
-            if (!this.lifted) {
+            if (!this.lifted || !this.moving) {
                 return;
             }
             let step = 0;
@@ -335,6 +403,7 @@ document.addEventListener('alpine:init', () => {
             this.$refs.list.classList.remove('menu-sorting');
             this.lifted = null;
             this.pointerId = null;
+            this.moving = false;
         },
 
         // 一覧を key（id を , でつないだ字）の順に並べ直す
@@ -357,7 +426,7 @@ document.addEventListener('alpine:init', () => {
                 return;
             }
             if (event.key === 'Enter') {
-                if (this.orderKey() !== this.saved) {
+                if (this.unsaved) {
                     event.preventDefault();
                     this.send();
                 }
@@ -382,7 +451,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         leave() {
-            if (!this.lifted && !this.sending && this.orderKey() !== this.saved) {
+            if (!this.lifted && !this.sending && this.unsaved) {
                 this.send();
             }
         },

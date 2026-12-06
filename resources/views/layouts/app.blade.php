@@ -120,6 +120,13 @@
             <symbol id="i-move" viewBox="0 0 24 24">
                 <path d="M12 2v20M8 18l4 4 4-4M8 6l4-4 4 4" />
             </symbol>
+            {{-- 上へ・下へ（メニューの並べ替えの ↑↓・Lucide の arrow-up / arrow-down） --}}
+            <symbol id="i-up" viewBox="0 0 24 24">
+                <path d="M12 19V5M5 12l7-7 7 7" />
+            </symbol>
+            <symbol id="i-down" viewBox="0 0 24 24">
+                <path d="M12 5v14M19 12l-7 7-7-7" />
+            </symbol>
         </defs>
     </svg>
     <div class="screen">
