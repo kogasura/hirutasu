@@ -479,29 +479,51 @@
     filter: grayscale(1);
 }
 
-/* メニューの一覧（K-5）: 行は全部の幅で 2 段（ユーザーの決定 2026-12-06・取っ手と ↑↓ をいつも出す）。
-   上の段: 写真・品名と値段・出す／休み／下の段: 並べ替えの取っ手・↑・↓（どれも 48px 四方の押せる所）と、右の端に「直す」。
-   「直す」を下の段へ置くのは、上の段の品名の欄を広く取るため（320px でも 6 字より多く入る） */
-.list > li.menu-item {
+/* メニューの一覧（K-5）: 行は 2 段（D-59）。左の端に並べ替えの取っ手（48px 四方）を 2 段にまたがって置く。
+   上の段: 写真・品名と値段／下の段: 出す／休み・右の端に「直す」。出す／休みの知らせは、その下に行の幅いっぱいで出す。
+   1 段では 320px で品名の欄が 3 字ほどしか取れないので 2 段にする（2 段なら 320px でも 6 字より多く入る） */
+.menu-sort {
+    display: flex;
     flex-direction: column;
-    align-items: stretch;
-    gap: var(--s2);
-}
-.menu-item__main {
-    display: flex;
-    align-items: center;
     gap: var(--s3);
 }
-.menu-item__order,
-.menu-steps {
-    display: flex;
+.list > li.menu-item {
+    display: grid;
+    grid-template-columns: var(--tap) auto minmax(0, 1fr) auto;
+    grid-template-areas:
+        "grip pic info info"
+        "grip serve serve edit";
     align-items: center;
-    gap: var(--s3);
+    gap: var(--s2) var(--s3);
 }
-/* 取っ手と ↑↓ の形。↑↓ の無い端は、同じ大きさの空き（menu-step--none）を置いて位置をそろえる */
-.menu-grip,
-.menu-step {
-    flex: none;
+/* 品目が 1 つのときは取っ手を出さないので、取っ手の列を置かない */
+.list > li.menu-item--single {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+        "pic info info"
+        "serve serve edit";
+}
+.menu-item > .menu-grip {
+    grid-area: grip;
+}
+.menu-item > .menu-pic {
+    grid-area: pic;
+}
+.menu-item__info {
+    grid-area: info;
+    overflow-wrap: anywhere;
+}
+.menu-item__serve {
+    grid-area: serve;
+}
+.menu-item > .menu-edit {
+    grid-area: edit;
+}
+.menu-item > .notice {
+    grid-column: 1 / -1;
+}
+/* 指で押して動かすのは取っ手の上だけなので、取っ手だけ touch-action: none にする（ほかの所ではページがふつうに縦に動く） */
+.menu-grip {
     display: grid;
     place-items: center;
     width: var(--tap);
@@ -511,41 +533,42 @@
     border-radius: var(--r-ctl);
     background: var(--surface);
     color: var(--text-1);
-    cursor: pointer;
-}
-.menu-edit {
-    margin-left: auto;
-}
-/* ↑↓ で動かして戻ったとき、# の行き先のボタンを画面の上の端に着けず、上の段（写真と品名）も見えるようにする */
-.menu-step {
-    scroll-margin-top: 35vh;
-}
-.menu-step--none {
-    border-color: transparent;
-    background: transparent;
-    cursor: default;
-}
-/* 指で押して動かすのは取っ手の上だけなので、取っ手だけ touch-action: none にする（ほかの所ではページがふつうに縦に動く） */
-.menu-grip {
     cursor: grab;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
 }
-.menu-sorting {
-    user-select: none;
-    -webkit-user-select: none;
-}
-.menu-sorting .menu-grip {
-    cursor: grabbing;
-}
-/* 持ち上げた品目は内側に太い枠を付けて、隣より上に重ねる（灰にしない） */
-.menu-item--lifted {
-    position: relative;
-    z-index: var(--z-raise);
+/* 動かしている間（SortableJS が付ける）。押した品目は内側に太い枠／浮いた品目は影を付けて指に付いて動く／
+   落とす所は薄い緑の地と枠だけにして中身を隠す。どれも字を薄くしない（SortableJS が浮いた品目に書く opacity: 0.8 も 1 に戻す） */
+.menu-item--chosen {
     background: var(--surface);
     box-shadow: inset 0 0 0 3px var(--key-900);
+}
+.list > li.menu-item--drag {
+    border: 0;
+    border-radius: var(--r-card);
+    box-shadow:
+        inset 0 0 0 3px var(--key-900),
+        0 8px 24px rgba(0, 0, 0, 0.2);
+    opacity: 1 !important;
+    cursor: grabbing;
+}
+.menu-item--ghost {
+    background: var(--key-50);
+    box-shadow: inset 0 0 0 2px var(--key-900);
+}
+.menu-item--ghost > * {
+    visibility: hidden;
+}
+/* 保存できなかった知らせ。一覧の下の方を見ていても見えるように、一覧の上で sticky にして画面の上の端に留める
+   （地は面の色で、下の行と重ねても読める。ページを送る scrollIntoView は一覧が大きく飛ぶので使わない） */
+.menu-sort-error {
+    position: sticky;
+    top: var(--s2);
+    z-index: var(--z-raise);
+    color: var(--error);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
 }
 
 /* 弁当を直す（K-5）: いちばん上の写真（押すと写真の画面）と、いちばん下の「ほかの操作」（消す口をしまう） */
