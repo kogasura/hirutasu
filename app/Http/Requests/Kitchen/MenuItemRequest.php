@@ -12,7 +12,8 @@ use Illuminate\Validation\Rule;
 /**
  * 品目の追加と直しの入力（設計書 §6-2 K-5）。
  * 品名は前後の空白を落として 1〜50 字・1 行。値段は円の整数（税込）で 0〜100,000。
- * 税の区分は、足すときだけ送られなければ飲食料品（REDUCED）。直すときは必須（黙って税率を変えない）。並び順は空なら 0。
+ * 税の区分は、足すときだけ送られなければ飲食料品（REDUCED）。直すときは必須（黙って税率を変えない）。
+ * 並び順はここで受けない（一覧で動かして決める・MenuOrderRequest・ユーザーの決定 2026-12-06）。
  * 店の id は受けない（店は文脈で決まる・§11-1）。
  */
 final class MenuItemRequest extends FormRequest
@@ -39,7 +40,6 @@ final class MenuItemRequest extends FormRequest
             // 符号・小数・空白を通さないように、数字だけかを先に見る
             'unit_price' => ['required', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,100000'],
             'tax_category' => ['required', Rule::enum(TaxCategory::class)],
-            'sort_order' => ['nullable', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,9999'],
         ];
     }
 
@@ -58,14 +58,13 @@ final class MenuItemRequest extends FormRequest
             'unit_price.numeric' => '値段は 0〜100,000 円の整数で入れてください',
             'unit_price.between' => '値段は 0〜100,000 円の整数で入れてください',
             'tax_category' => '税の区分を選んでください',
-            'sort_order' => '並び順は 0〜9999 の整数で入れてください',
         ];
     }
 
     /**
      * 検証を通った値。
      *
-     * @return array{name: string, unit_price: int, tax_category: TaxCategory, sort_order: int}
+     * @return array{name: string, unit_price: int, tax_category: TaxCategory}
      */
     public function item(): array
     {
@@ -73,12 +72,11 @@ final class MenuItemRequest extends FormRequest
             'name' => $this->string('name')->toString(),
             'unit_price' => $this->integer('unit_price'),
             'tax_category' => $this->enum('tax_category', TaxCategory::class) ?? TaxCategory::Reduced,
-            'sort_order' => $this->integer('sort_order'),
         ];
     }
 
     /**
-     * 品名の前後の空白を落とす。値段と並び順は全角の数字と桁の区切り（, ，）を直してから見る。
+     * 品名の前後の空白を落とす。値段は全角の数字と桁の区切り（, ，）を直してから見る。
      * 税の区分の既定は足すときだけ入れる（直すときに入れると、標準税率の品目が黙って軽減税率になる）。
      */
     protected function prepareForValidation(): void
@@ -90,11 +88,9 @@ final class MenuItemRequest extends FormRequest
             $merge['name'] = JpText::trim($name);
         }
 
-        foreach (['unit_price', 'sort_order'] as $key) {
-            $value = $this->input($key);
-            if (is_string($value)) {
-                $merge[$key] = self::digits($value);
-            }
+        $price = $this->input('unit_price');
+        if (is_string($price)) {
+            $merge['unit_price'] = self::digits($price);
         }
 
         if ($this->route('menuItem') === null && ! $this->has('tax_category')) {
