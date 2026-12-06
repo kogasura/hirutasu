@@ -203,13 +203,17 @@ document.addEventListener('alpine:init', () => {
      *   （端の近くの取っ手に指を置いただけで、ページが送られて順が変わらないように）。
      *   入れ替えは、持ち上げた品目でなく隣の品目を動かして行う（持ち上げた品目を DOM から外すと、指の捕まえ（pointer capture）が外れる）。
      *   離したときに順が変わっていたら送る。動かした後に来る click は止める（ページ送りの後に、指の下のリンクを押させない）。
+     *   止めるのは同じ押しの click だけ（指では後から click が来ないので、次の押し始め（pointerdown）で止めるのをやめる）。
      *   ブラウザが指を取り上げた（pointercancel）ときは持ち上げる前の順に戻す。それがまだ保存していない順（キーボードで動かした順）なら、
      *   取っ手を離れたときと同じく黙って捨てずに送る。
      * キーボード: 取っ手で ↑↓ を押すと 1 つ動かし、Enter で送る。↑↓ のたびには送らない
      *   （送ると画面を読み直してフォーカスが上の知らせへ移り、続けて動かせないため）。動かすたびに今の位置を読み上げる。
      * 保存していない順があるまま取っ手を離れた（blur）とき・取っ手の外を押したときは、その操作を止めて並び順だけを送る
      *   （見えている順を黙って捨てない。フォーカスを移さないブラウザでも、押した所で気づけるように click も見る）。
-     * 送っている間は、ページの click と submit を全部止める（ほかの操作の送りに、並び順の送りを上書きさせない）。
+     * 送っている間は、ページの submit と、form の中の click（↑↓・出す／休みなど）を止める（ほかの操作の送りに、並び順の送りを上書きさせない）。
+     *   ただのリンク（下のナビ・直す・弁当を足す）は通す（並び順の POST はもう出ているので、離れても順は保存される）。
+     *   送りが画面の移動に至らない（読み込みを止めた・返事が来ない）ときのために、SORT_SEND_RESET_MS で送っている形を戻す
+     *   （順は保存していないままなので、次の操作でまた送られる）。
      * ↑↓ のボタン（品目ごとの小さな form・JS が無くても動く）の送りはここでは扱わない。保存していない順があるときに押されたら、上の決まりで並び順を送る。
      * 送るときは、form の ids[] を一覧の順に並べ直してから送る（POST → 一覧へ戻す・fetch は使わない）。
      * JS が無いときは取っ手は何もしない（form も送らない）。
@@ -221,6 +225,8 @@ document.addEventListener('alpine:init', () => {
     const SORT_SCROLL_PX = 12;
     // 動かした後の click を止める間（ms）。指を離した後の click は、この間に来る
     const SORT_CLICK_GUARD_MS = 500;
+    // 送っても画面が移らないとき、送っている形を戻すまでの間（ms）
+    const SORT_SEND_RESET_MS = 10000;
     const middleOf = (element) => {
         const rect = element.getBoundingClientRect();
         return rect.top + rect.height / 2;
@@ -238,32 +244,42 @@ document.addEventListener('alpine:init', () => {
         saved: '',
         frame: null,
         sending: false,
+        sendTimer: null,
         // この時刻（performance.now()）までの click を 1 つ止める（動かした後の click）
         swallowUntil: 0,
         announce: '',
         onPageShow: null,
         onGuard: null,
+        onPress: null,
 
         init() {
             this.saved = this.orderKey();
             // 戻るで戻ったとき（bfcache）は、見えている順を保存した物とみなし、また動かせる形に戻す
             this.onPageShow = (event) => {
                 if (event.persisted) {
+                    window.clearTimeout(this.sendTimer);
                     this.sending = false;
                     this.saved = this.orderKey();
                 }
             };
             this.onGuard = (event) => this.guard(event);
+            // 新しい押し始めでは、前のドラッグの後の click を止めるのをやめる
+            this.onPress = () => {
+                this.swallowUntil = 0;
+            };
             window.addEventListener('pageshow', this.onPageShow);
             document.addEventListener('click', this.onGuard, true);
             document.addEventListener('submit', this.onGuard, true);
+            document.addEventListener('pointerdown', this.onPress, true);
         },
 
         destroy() {
             window.cancelAnimationFrame(this.frame);
+            window.clearTimeout(this.sendTimer);
             window.removeEventListener('pageshow', this.onPageShow);
             document.removeEventListener('click', this.onGuard, true);
             document.removeEventListener('submit', this.onGuard, true);
+            document.removeEventListener('pointerdown', this.onPress, true);
         },
 
         rows() {
@@ -287,7 +303,10 @@ document.addEventListener('alpine:init', () => {
                 event.stopPropagation();
             };
             if (this.sending) {
-                stop();
+                // 送っている間: submit と form の中の click だけ止める（ただのリンクは通す）
+                if (event.type === 'submit' || event.target.closest?.('form')) {
+                    stop();
+                }
                 return;
             }
             if (event.type !== 'click') {
@@ -461,6 +480,9 @@ document.addEventListener('alpine:init', () => {
                 return;
             }
             this.sending = true;
+            this.sendTimer = window.setTimeout(() => {
+                this.sending = false;
+            }, SORT_SEND_RESET_MS);
             const form = this.$refs.orderForm;
             for (const row of this.rows()) {
                 const input = form.querySelector(`input[name="ids[]"][value="${row.dataset.id}"]`);

@@ -129,6 +129,7 @@ final class MenuController extends Controller
         // # の行き先は、一覧で押した向きのボタン（ブラウザがそこまで動かし、フォーカスも置く）
         return redirect()->to(route('kitchen.menu').'#menu-move-'.$menuItem->id)->with('notice', [
             'for' => self::MOVE_NOTICE.$menuItem->id,
+            'item' => $menuItem->id,
             'text' => $menuItem->name.match (true) {
                 ! $changed => $up ? 'はもういちばん上です' : 'はもういちばん下です',
                 $up => 'を上へ動かしました',
@@ -141,22 +142,25 @@ final class MenuController extends Controller
 
     /**
      * ↑↓ で動かした直後なら、動かした品目の id・押した向き（上へなら true）・知らせの字と tone（'ok'|'quiet'）。
-     * 知らせは session の flash 'notice'（for が MOVE_NOTICE＋品目の id）。
+     * 知らせは session の flash 'notice'（item が品目の id・for が MOVE_NOTICE＋その id）。
      *
      * @return array{id: int, up: bool, text: string, tone: string}|null
      */
     private static function moved(): ?array
     {
         $notice = session('notice');
-        $for = is_array($notice) ? ($notice['for'] ?? null) : null;
-        $text = is_array($notice) ? ($notice['text'] ?? null) : null;
+        if (! is_array($notice)) {
+            return null;
+        }
 
-        if (! is_string($for) || ! is_string($text) || preg_match('/\A'.preg_quote(self::MOVE_NOTICE, '/').'([1-9][0-9]{0,17})\z/', $for, $match) !== 1) {
+        $id = $notice['item'] ?? null;
+        $text = $notice['text'] ?? null;
+        if (! is_int($id) || ! is_string($text) || ($notice['for'] ?? null) !== self::MOVE_NOTICE.$id) {
             return null;
         }
 
         return [
-            'id' => (int) $match[1],
+            'id' => $id,
             'up' => ($notice['focus'] ?? null) === 'up',
             'text' => $text,
             'tone' => ($notice['tone'] ?? null) === 'quiet' ? 'quiet' : 'ok',

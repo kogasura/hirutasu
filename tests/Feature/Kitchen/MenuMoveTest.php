@@ -76,6 +76,7 @@ describe('1 つ動かす', function (): void {
             ->assertRedirect(route('kitchen.menu').'#menu-move-'.$this->c->id)
             ->assertSessionHas('notice', [
                 'for' => 'menu-move-'.$this->c->id,
+                'item' => $this->c->id,
                 'text' => '朴葉みそ弁当を上へ動かしました',
                 'tone' => 'ok',
                 'focus' => 'up',
@@ -116,6 +117,17 @@ describe('1 つ動かす', function (): void {
         'いちばん上の上へ' => ['a', 'up', '唐揚げ弁当はもういちばん上です'],
         'いちばん下の下へ' => ['c', 'down', '朴葉みそ弁当はもういちばん下です'],
     ]);
+
+    it('休みの品目も動かせる', function (): void {
+        $this->b->forceFill(['is_resting' => true])->save();
+
+        $this->post(menuMoveUrl($this->b), ['direction' => 'up'])
+            ->assertRedirect(route('kitchen.menu').'#menu-move-'.$this->b->id)
+            ->assertSessionHas('notice.text', '焼き鮭弁当を上へ動かしました');
+
+        expect(menuMoveIds($this->kitchen))->toBe([$this->b->id, $this->a->id, $this->c->id])
+            ->and(AuditLog::query()->count())->toBe(1);
+    });
 
     it('いまの順（並び順 → id）で隣を決め、消した品目は数えない', function (): void {
         // 並び順が同じなら id の順。消した品目は間に入らない
@@ -230,5 +242,38 @@ describe('一覧の ↑↓', function (): void {
         // b はいちばん下（a, c, b）
         expect(menuMoveIds($this->kitchen))->toBe([$this->a->id, $this->c->id, $this->b->id])
             ->and($focused?->getAttribute('value'))->toBe('up');
+    });
+
+    it('古いタブでいちばん上の品目に上へを送った後は、↓ を戻り先にする', function (): void {
+        $this->post(menuMoveUrl($this->a), ['direction' => 'up'])->assertSessionHas('notice.tone', 'quiet');
+
+        $dom = menuMoveDom((string) $this->withCookie((string) config('session.cookie'), session()->getId())
+            ->get('/kitchen/menu')->assertStatus(200)->getContent());
+        $focused = $dom->querySelectorAll('#menu-move-'.$this->a->id);
+
+        expect($focused->length)->toBe(1)
+            ->and($focused->item(0)?->getAttribute('value'))->toBe('down')
+            ->and($focused->item(0)?->getAttribute('aria-describedby'))->toBe('menu-move-note-'.$this->a->id)
+            ->and(trim((string) $dom->querySelector('#menu-move-note-'.$this->a->id.' .grow')?->textContent))->toBe('唐揚げ弁当はもういちばん上です');
+    });
+
+    it('品目が 1 つのときは ↑↓ が両方とも空きで、戻り先を知らせに付けてフォーカスを置けるようにする', function (): void {
+        // 古いタブで b の ↑ を押す間に、ほかの品目が消えた
+        $this->a->delete();
+        $this->c->delete();
+        $this->post(menuMoveUrl($this->b), ['direction' => 'up'])->assertSessionHas('notice.text', '焼き鮭弁当はもういちばん上です');
+
+        $dom = menuMoveDom((string) $this->withCookie((string) config('session.cookie'), session()->getId())
+            ->get('/kitchen/menu')->assertStatus(200)->getContent());
+        $li = $dom->querySelector('#menu-item-'.$this->b->id);
+        $target = $dom->querySelectorAll('#menu-move-'.$this->b->id);
+
+        expect($li?->querySelectorAll('button[name="direction"]')->length)->toBe(0)
+            ->and($li?->querySelectorAll('.menu-step--none')->length)->toBe(2)
+            ->and($target->length)->toBe(1)
+            ->and($target->item(0)?->getAttribute('class'))->toContain('notice')
+            ->and($target->item(0)?->getAttribute('tabindex'))->toBe('-1')
+            ->and($target->item(0)?->getAttribute('role'))->toBe('status')
+            ->and(trim((string) $target->item(0)?->querySelector('.grow')?->textContent))->toBe('焼き鮭弁当はもういちばん上です');
     });
 });

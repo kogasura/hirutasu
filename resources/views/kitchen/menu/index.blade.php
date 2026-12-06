@@ -36,11 +36,15 @@
             <ul class="list" x-ref="list">
                 @foreach ($items as $item)
                     @php
-                        // ↑↓ で動かした直後の品目は、押した向きのボタンにフォーカスを戻す（端へ着いてそのボタンが無ければ、もう一方へ）
-                        $focus = null;
-                        if ($moved !== null && $moved['id'] === $item->id) {
-                            $focus = ($moved['up'] && !$loop->first) || $loop->last ? 'up' : 'down';
-                        }
+                        // ↑↓ で動かした直後の品目だけ、ブラウザが # で動かしてフォーカスを置く所を決める。
+                        // 戻り先（#menu-move-{id}）を付ける所: 押した向きのボタン。端へ着いてそのボタンが無ければもう一方。
+                        // 品目が 1 つでボタンが両方とも無いときは知らせ（tabindex="-1" でフォーカスを置けるようにする）
+                        $focus = match (true) {
+                            $moved === null || $moved['id'] !== $item->id => null,
+                            $loop->first && $loop->last => 'note',
+                            ($moved['up'] && !$loop->first) || $loop->last => 'up',
+                            default => 'down',
+                        };
                         $moveNote = 'menu-move-note-' . $item->id;
                     @endphp
                     <li class="menu-item" id="menu-item-{{ $item->id }}" data-id="{{ $item->id }}">
@@ -86,7 +90,7 @@
                         {{-- ↑↓ で動かした知らせ（flash 'notice' の for が MOVE_NOTICE＋id）。見た目は flash-notice と同じ。
                              読み込みでフォーカスを取らない（フォーカスは押したボタンに置き、ボタンから aria-describedby で指す） --}}
                         @if ($moved !== null && $moved['id'] === $item->id)
-                            <div @class(['notice', 'notice--quiet' => $moved['tone'] === 'quiet']) role="status" id="{{ $moveNote }}">
+                            <div @class(['notice', 'notice--quiet' => $moved['tone'] === 'quiet']) role="status" @if ($focus === 'note') id="menu-move-{{ $item->id }}" tabindex="-1" @else id="{{ $moveNote }}" @endif>
                                 @if ($moved['tone'] === 'ok')
                                     <svg class="ico ok" aria-hidden="true">
                                         <use href="#i-check" />
