@@ -446,6 +446,9 @@ FAKE_ARTISAN_LIST='hirutasu:deploy-idle' FAKE_IDLE_RCS="0" wait_with "説明の�
 # artisan list が落ちたら、あるかを確かめられないので中止（120 秒の待ちに倒さない）
 FAKE_LIST_RC=1 wait_with "artisan list が落ちる" nolist
 FAKE_LIST_RC=255 wait_with "artisan list が 255 で落ちる" nolist
+# artisan list そのものが 86 で落ちても、入れなかったのと取り違えてつなぎ直さない（3 にして 1 本で中止）
+FAKE_LIST_RC=86 wait_with "artisan list が 86 で落ちる" nolist
+if [ "$(grep -cF "artisan list --raw" "$SSH_LOG")" -eq 1 ] && ! grep -qF "SSH をつなぎ直して" <<<"$OUT"; then ok; else ng "artisan list そのものの 86 で、つなぎ直した" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
 # --dry-run では待たない（sleep を呼ばない）
 run_deploy --dry-run "$ART"
 if [ "$RC" -eq 0 ] && [ ! -s "$SLEEP_LOG" ]; then ok; else ng "--dry-run で寝た" "$(cat "$SLEEP_LOG")"; fi
@@ -692,7 +695,7 @@ if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && did_up && [ "$(retry_slee
 # 印がある回でも、入れなければ上書きへ進まない（artisan list の失敗の 3 とは違い、120 秒待って上書きへ倒さない）
 list_vanish "" 1
 if [ "$RC" -ne 0 ] && ! grep -qF "rsync" "$SSH_LOG" && ! did_up && [ "$(retry_sleeps)" -eq 18 ] && [ "$(reconnect_lines)" -eq 5 ] \
-    && ! grep -qxF 120 "$SLEEP_LOG" && grep -qF "あるかを確かめられませんでした（終了コード 86）" <<<"$OUT" \
+    && [ "$(list_runs)" -eq 6 ] && ! grep -qxF 120 "$SLEEP_LOG" && grep -qF "あるかを確かめられませんでした（終了コード 86）" <<<"$OUT" \
     && grep -qF "上書きの途中で止まっていました" <<<"$OUT"; then ok; else ng "印あり・待ちの artisan list でずっと入れないのに上書きへ進んだ・up した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 rm -rf "$TMP/vanish"
 
