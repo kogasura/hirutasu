@@ -515,7 +515,7 @@ describe('画面の決まり', function (): void {
     });
 
     it('読み直しの 1 回は時間で打ち切り、打ち切った回も数えて次へ進む（弱い電波で止まらない・§13-3）', function (): void {
-        $js = (string) file_get_contents(public_path('js/app.js'));
+        $js = (string) file_get_contents(public_path('js/order.js'));
         $start = strpos($js, "Alpine.data('orderStatus'");
         expect($start)->not->toBeFalse();
         $block = substr($js, (int) $start);

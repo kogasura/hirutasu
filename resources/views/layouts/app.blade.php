@@ -15,8 +15,10 @@
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/base.css') }}">
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/components.css') }}">
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/screens.css') }}">
-    {{-- app.js を先に読む（Alpine は読まれた直後に動き出すので、alpine:init の登録が先に要る） --}}
+    {{-- 部品の JS（共通の app.js と画面ごとの物）を全部の画面で先に読む（Alpine は読まれた直後に動き出すので、alpine:init の登録が先に要る） --}}
     <script src="{{ \App\Support\Assets::url('js/app.js') }}" defer></script>
+    <script src="{{ \App\Support\Assets::url('js/menu-sort.js') }}" defer></script>
+    <script src="{{ \App\Support\Assets::url('js/order.js') }}" defer></script>
     <script src="{{ \App\Support\Assets::url('js/vendor/alpinejs-csp-3.17.5.min.js') }}" defer></script>
 </head>
 <body>

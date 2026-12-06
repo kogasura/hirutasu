@@ -9,7 +9,7 @@
 - 2026-11-29 に curl で取った。unpkg（https://unpkg.com/@alpinejs/csp@3.17.5/dist/cdn.min.js）と、npm の tarball（https://registry.npmjs.org/@alpinejs/csp/-/csp-3.17.5.tgz・integrity `sha512-7e5lYgzJJL2eZ7esnx+E7wtxws+VDs9em9ztttZ+AQAYEng2bABHFp2SUga0wt84RyfL7hc6B+S/RGglXsPf6w==` が合う）の中の同じファイルとも sha256 が同じ。
 - 中に `@vue/reactivity` 3.5.41（MIT）が入っている。そのライセンスの注記はファイルの末尾にある。
 - CDN から読まない。npm を使わない。
-- 読み込みの順: `public/js/app.js` を先に、このファイルを後に、どちらも `defer` で読む（Alpine は読まれた直後に動き出すので、`alpine:init` の登録が先に要る）。
+- 読み込みの順: `public/js/` の部品のファイル（`app.js`・`menu-sort.js`・`order.js`）を先に、このファイルを後に、どれも `defer` で読む（Alpine は読まれた直後に動き出すので、`alpine:init` の登録が先に要る）。
 
 ## Alpine.js のライセンス
 

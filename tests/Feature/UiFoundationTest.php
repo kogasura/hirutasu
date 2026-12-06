@@ -34,7 +34,7 @@ it('エラー画面は共通のレイアウトで出て、公開の前は noinde
     $alpine = glob(public_path('js/vendor/alpinejs-csp-*.min.js')) ?: [];
     expect($alpine)->toHaveCount(1);
 
-    foreach (['js/app.js', 'js/vendor/'.basename($alpine[0])] as $path) {
+    foreach (['js/app.js', 'js/menu-sort.js', 'js/order.js', 'js/vendor/'.basename($alpine[0])] as $path) {
         expect($html)->toContain('<script src="/'.$path.'?v='.filemtime(public_path($path)).'" defer></script>');
     }
 })->with([
