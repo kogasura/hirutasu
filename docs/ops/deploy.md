@@ -3,7 +3,7 @@
 - 設計書 §9-4。スクリプトは `scripts/deploy/should-deploy.sh`（出すかを決める）・`scripts/deploy/build.sh`（成果物を作る）・`scripts/deploy/deploy-window.sh`（出さない窓を待つ）・`scripts/deploy/deploy.sh`（送って当てる）。Actions は `.github/workflows/deploy.yml`。
 - 本番は 1 台だけ。ステージングは無い（D-24）。
 - **main へのマージで出る（CD）。** 出すのに承認は使わない（ユーザーの決定 2026-11-30・D-43）。手でも起こせる（最初の 1 回と出し直し）。
-- 成果物の一時フォルダは、サーバーのホームの `.hirutasu-release-<版>`（公開の根 `~/web` の外）。通っても落ちても、最後に消す。
+- 成果物の一時フォルダは、サーバーのホームの `.hirutasu-release-<版>`（公開の根 `~/web` の外）。通っても落ちても、最後に消す（開けた後に消せなかったときは、下の「止まったとき」）。
 - env の中身は `docs/ops/env.md`。
 
 ## いつ出すか
@@ -166,6 +166,7 @@ gh variable set DEPLOY_SSH_PORT --body 2222
 | 前の回が上書きの途中で止まり、今回の上書きより前の `artisan`（`down`・`config:cache`・`queue:restart`）が落ちた（警告だけ） | 前の回の写しかけや当たりかけの DB で `artisan` が動かないため。`deploy.sh` は待ちを確かめてから上書きへ進む。`artisan list` も落ちた・`hirutasu:deploy-idle` が 2 を返したときは、確かめずに 120 秒待ってから上書きへ進む（出力に理由が出る）。`down` が落ちたときは上書きの後に `down` し直す |
 | 初めて置くとき、上書き先に知らない物がある | `DEPLOY_APP_DIR` が合っているかを見る。上書きはしていない。印があり、上書き先に `REVISION` か `composer.json`（name が `hirutasu/hirutasu`）があれば、前の回の写しかけと見て止まらない |
 | 上書き先の `composer.json` の name が `hirutasu/hirutasu` でない | `DEPLOY_APP_DIR` が合っているかを見る（別のサイトを消さないため）。`down` も上書きもしていない |
+| 「?? 一時フォルダ … を消せませんでした（終了コード N）」が出た（警告だけ） | 開けて印を消した後の片付けの `rm -rf` が落ちた（2026-12-06 は途中で SSH を切られて 255）。本番は開いて新しい版で、`/health` の確かめへ進んでいる。サーバーで `ls -d ~/.hirutasu-release-*` を流し、残っていれば `rm -rf ~/.hirutasu-release-<版>` で消す（本番のサーバーの削除なので、Claude が流すときは先にユーザーの承認を得る・CLAUDE.md の「先に承認を得る操作」） |
 | `/health` が 404（警告だけ） | `/health` の無い前のコミット（#8 より前）を出した。版は確かめていないので、変えた画面を見て確かめる |
 | `/health` が 503 で版は合う（警告だけ） | 心拍が古い（`stale`）か DB に繋げない（`down`）。cron の登録と `storage/logs/` のログを見る |
 | `/health` の `revision` が違う | OPcache が古いコードを持っている見込み（C-14）。数秒おいて `curl -sS <APP_URL>/health` を見直す。直らなければ止めて考え直す |

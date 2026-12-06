@@ -345,6 +345,13 @@ release_rm="rm -rf $REL"
 # 落ちたときも、一時フォルダを最後に消す
 release_removed() { [ "$(tail -n 1 "$SSH_LOG")" = "$release_rm" ]; }
 
+# 開けた後の一時フォルダの片付けだけが落ちた（SSH を切られて 255）: 警告を出し、/health を確かめて 0 で終える
+# （成果物を送るときの rm -rf が 1 回目に当たるので、2 回目から落とす）
+fail_at "$release_rm" 255 0 2
+if [ "$RC" -eq 0 ] && did_up && grep -qF "一時フォルダ" <<<"$OUT" && grep -qF "を消せませんでした（終了コード 255）。本番は開いて新しい版です" <<<"$OUT" \
+    && grep -qF "デプロイが終わりました" <<<"$OUT" && ! grep -qF "デプロイは失敗しました" <<<"$OUT" \
+    && [ "$(grep -cxF "$release_rm" "$SSH_LOG")" -eq 1 ]; then ok; else ng "開けた後の片付けだけが落ちたのに、デプロイを失敗にした・二度消そうとした（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+
 # migrate が落ちたら up しない
 fail_at "artisan migrate --force"
 if [ "$RC" -ne 0 ] && ! did_up && grep -qF "migrate:status" <<<"$OUT" && grep -qF "migrate:rollback" <<<"$OUT"; then ok; else ng "migrate が落ちたのに up した・手順を出していない（rc=$RC）" "$(cat "$SSH_LOG")"; fi

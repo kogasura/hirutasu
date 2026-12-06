@@ -642,8 +642,14 @@ if ! remote "rm -f '$marker'"; then
     exit 1
 fi
 
-remote "rm -rf $release"
+# 一時フォルダの片付けが落ちても（2026-12-06 は rm の途中でロリポップに SSH を切られて 255）、
+# 本番はもう開いて新しい版になっているので、デプロイを失敗にしない。警告を出して /health の確かめへ進む
+cleanup_rc=0
+remote "rm -rf $release" || cleanup_rc=$?
 release_made=0
+if [ "$cleanup_rc" -ne 0 ]; then
+    echo "?? 一時フォルダ $release_show を消せませんでした（終了コード $cleanup_rc）。本番は開いて新しい版です。残っていれば手で消してください。" >&2
+fi
 
 say "10. /health の版を確かめます。"
 check_health
