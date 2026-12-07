@@ -160,6 +160,7 @@ describe('今日', function (): void {
 
         expect(dayCountsText($dom, '[data-today-paid]'))->toBe('4食');
     });
+
     it('休業日の今日は「お休み」', function (): void {
         KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-03']);
 
