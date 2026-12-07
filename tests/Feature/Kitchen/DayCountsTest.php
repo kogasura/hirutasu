@@ -378,7 +378,8 @@ describe('明日', function (): void {
 
         $dom = dayCountsDom('/kitchen/tomorrow');
 
-        expect($dom->querySelectorAll('form')->length)->toBe(0)
+        // 右上の店の名前のメニューのログアウトの form（AccountMenuTest）は数えない
+        expect($dom->querySelectorAll('main form')->length)->toBe(0)
             ->and((string) $dom->body?->textContent)->not->toContain('この数で作ります');
     });
 });

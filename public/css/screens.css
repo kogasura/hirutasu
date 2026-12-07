@@ -704,14 +704,45 @@
     overflow-y: auto;
 }
 
-/* ==== 弁当屋の画面: 営業日のカレンダー（K-9・D-63）。お店の画面のいちばん上。接頭辞は k-cal ==== */
-.k-cal {
+/* ==== 弁当屋の画面: お店の画面の「営業日」と「お店の情報」のカード。見出しはカードの中の頭 ==== */
+.k-card {
     display: flex;
     flex-direction: column;
-    gap: var(--s3);
+    gap: var(--s4);
+    padding: var(--s4);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
 }
-.k-cal .section-label {
+.k-card__title {
     margin: 0;
+    font-size: var(--t-h2);
+    line-height: var(--lh-h2);
+    font-weight: 700;
+    color: var(--text-1);
+}
+.k-card__form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+}
+/* カードの下の端の行（「毎週の休み ›」）: 区切りの線から下を全部リンクにする。左右と下はカードの余白の分だけ外へ出す */
+.k-card__row {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-height: var(--tap-lg);
+    margin: 0 calc(var(--s4) * -1) calc(var(--s4) * -1);
+    padding: var(--s2) var(--s4);
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 var(--r-card) var(--r-card);
+    color: inherit;
+    text-decoration: none;
+}
+
+/* ==== 弁当屋の画面: 営業日のカレンダー（K-9・D-63）。お店の画面のいちばん上の「営業日」のカード。接頭辞は k-cal ==== */
+.k-cal {
+    gap: var(--s3);
 }
 /* 月の見出しを真ん中に置く。左右の列は同じ幅（前の月・次の月が無い側は空きの span） */
 .k-cal__nav {
@@ -734,18 +765,28 @@
     font-weight: 700;
     text-align: center;
 }
-/* 7 列を守る。幅 390 で 1 マス 48px 以上。320 では左右の余白を詰めて大きくする（48px を割ってよい・D-63） */
+/* 359px 以下はカードの中に 3 つが 1 行に入らない（「次の月 ›」が折れる）ので、月を 1 段目、前の月・次の月を 2 段目に置く。
+   「この月の祝日を休業日にする」も折れないように、ボタンの左右の余白を詰める */
+@media (max-width: 359px) {
+    .k-cal__nav {
+        grid-template-columns: 1fr 1fr;
+    }
+    .k-cal__month {
+        grid-column: 1 / -1;
+        grid-row: 1;
+    }
+    .k-cal form .btn--outline {
+        padding-inline: var(--s2);
+    }
+}
+/* 7 列を守る。カードの左右の余白に 14px ずつはみ出して、幅 390 で 1 マス 48px にする（マスの端はカードの枠から 4px）。
+   320 では 1 マス 38px ほど（48px を割ってよい・D-63・ユーザーの決定 2026-12-07） */
 .k-cal__table {
-    width: 100%;
+    width: calc(100% + var(--s5) + var(--s1));
+    margin-inline: calc((var(--s5) + var(--s1)) / -2);
     table-layout: fixed;
     border-collapse: separate;
     border-spacing: 2px;
-}
-@media (max-width: 359px) {
-    .k-cal__table {
-        width: calc(100% + var(--s4));
-        margin-inline: calc(var(--s2) * -1);
-    }
 }
 .k-cal__table th {
     padding: 0 0 var(--s1);

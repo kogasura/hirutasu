@@ -45,7 +45,7 @@ describe('月の表', function (): void {
     it('既定は今月（JST）で、月〜日の 7 列に日を並べ、月の前の空きのマスを残す', function (): void {
         $dom = shopCalendarGet();
 
-        expect(trim((string) $dom->querySelector('.k-cal .section-label')?->textContent))->toBe('営業日')
+        expect(trim((string) $dom->querySelector('.k-cal .k-card__title')?->textContent))->toBe('営業日')
             ->and(trim((string) $dom->querySelector('.k-cal__month')?->textContent))->toBe('2026年11月')
             ->and(array_map(fn ($th): string => trim((string) $th->textContent), iterator_to_array($dom->querySelectorAll('.k-cal__table th'))))
             ->toBe(['月', '火', '水', '木', '金', '土', '日'])
