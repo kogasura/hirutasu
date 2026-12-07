@@ -1,6 +1,7 @@
 {{--
     弁当屋の「明日」（設計書 §13-2・K-10・D-52・見本 g-today.html の「明日の数」）。下のナビの 2 番目。
-    次のお弁当の日（今日より後の最初のお弁当の日。締切の後も出す）と、その日の受付終了・締切・支払い済みの数（合計と品目ごと）を読むだけで出す。
+    次のお弁当の日（今日より後の最初のお弁当の日。締切の後も出す）と、その日の締切・支払い済みの数（合計と品目ごと）を読むだけで出す。
+    言葉は「締切」の 1 つだけ（D-67・案1）。新しい注文の受付終了（締切の 15 分前）は ⓘ に書く。作業員の画面は受付終了と取消の期限を分けて出す（特商法）。
     締切の前は「受付中」と「いまの数」、締切の後は「確定」と「合計」（見本の 2 つの形）。
     掲載中でない店は、払い済みの注文がある最初の日を $day['notice'] の字を添えて出し、無ければ $unlisted の字だけを出す。
     お弁当の日が無ければ「次のお弁当の日はまだありません」。「この数で作ります」などの操作は M4 で足す。
@@ -42,8 +43,9 @@
                 ]) data-next-state>{{ $day['confirmed'] ? '確定' : '受付中' }}</span>
             </div>
             <ul class="list">
-                <li><span class="grow">受付終了</span><span class="num" data-next-ordering-ends>{{ $day['orderingEnds'] }}</span></li>
-                <li><span class="grow">締切</span><span class="num" data-next-cutoff>{{ $day['cutoff'] }}</span></li>
+                <li><span class="grow">締切
+                        <x-tip class="tip--start" label="締切のこと">新しい注文は締切の {{ \App\Domain\ServiceDay\CutoffPolicy::ORDERING_ENDS_MINUTES_BEFORE_CUTOFF }} 分前まで。締切の後は数が変わりません</x-tip>
+                    </span><span class="num" data-next-cutoff>{{ $day['cutoff'] }}</span></li>
             </ul>
         </section>
 
