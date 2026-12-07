@@ -39,7 +39,7 @@ jobs:
           echo "::error::出せるのは main だけです（今は ${GITHUB_REF}）。「Use workflow from」で main を選んでください。戻すときは main で revert するか、手元から前のコミットで deploy.sh を流します（docs/ops/deploy.md）。"
           exit 1
 
-  # push のとき、変わったファイルが docs だけなら出さない（下の 2 つは if で飛ぶ）。
+  # push のとき、変わったファイルが docs だけなら出さない（下の 3 つは if で飛ぶ）。
   # 前のコミットが取れないとき（新しいブランチ・履歴の書き換え）や、手で起こしたときは出す
   changes:
     if: github.ref == 'refs/heads/main'
@@ -108,6 +108,7 @@ jobs:
   # 飛ばすのは tested が通って skip=true を出したときだけ
   check:
     needs: [changes, tested]
+    # この if と deploy の if は組。「飛ばすのは tested が通って skip=true のときだけ」をそろえて書く。片方だけを変えない
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.deploy == 'true' && !(needs.tested.result == 'success' && needs.tested.outputs.skip == 'true') }}
     uses: ./.github/workflows/ci.yml
 
@@ -116,6 +117,7 @@ jobs:
     # check が通ったとき、または tested が skip=true を出して check を飛ばしたときだけ出す。
     # check が落ちた・取り消されたときは出さない（!cancelled() が無いと、check が飛んだときにつられて飛ぶ）
     needs: [changes, tested, check]
+    # この if と check の if は組。片方だけを変えない
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.deploy == 'true' && (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.tested.result == 'success' && needs.tested.outputs.skip == 'true')) }}
     # ubuntu-latest は版が勝手に替わるので使わない
     runs-on: ubuntu-24.04
