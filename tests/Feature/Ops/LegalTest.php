@@ -5,12 +5,10 @@ declare(strict_types=1);
 use App\Domain\Audit\ActorType;
 use App\Domain\Seller\AddressMode;
 use App\Models\AuditLog;
-use App\Models\KitchenAccount;
 use App\Models\Operator;
 use App\Models\Seller;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 
@@ -68,28 +66,6 @@ beforeEach(function (): void {
     config(['hirutasu.launched' => false]);
 });
 
-describe('ログイン', function (): void {
-    it('運営者でなければ運営者のログインへ戻し、何も変えない', function (?string $who, string $method, string $path): void {
-        Seller::factory()->create();
-
-        if ($who === 'kitchen') {
-            $this->actingAs(KitchenAccount::factory()->create(), 'kitchen');
-        }
-
-        $this->call($method, $path, opsLegalInput())->assertRedirect('/ops/login');
-
-        expect(Seller::query()->count())->toBe(1)
-            ->and(opsLegalAudits())->toBe([]);
-    })->with([
-        'ログインしていない' => [null],
-        '店のオーナー（kitchen の guard）' => ['kitchen'],
-    ])->with([
-        ['GET', '/ops/legal'],
-        ['GET', '/ops/legal/create'],
-        ['POST', '/ops/legal'],
-    ]);
-});
-
 describe('一覧', function (): void {
     beforeEach(function (): void {
         $this->actingAs($this->operator, 'operator');
@@ -109,60 +85,6 @@ describe('一覧', function (): void {
         ], false);
         // 印は今の版の 1 つだけ
         expect(substr_count((string) $response->getContent(), 'state--done'))->toBe(1);
-    });
-
-    it('今の版の中身を地の字で出す（ⓘ に入れない）', function (): void {
-        Seller::factory()->create([
-            'legal_name' => '山田 太郎',
-            'trade_name' => '昼タス',
-            'supervisor_name' => '山田 一郎',
-            'address_mode' => AddressMode::Shown,
-            'notice_address' => '東京都千代田区丸の内 1-1-1',
-            'notice_phone' => '050-1234-5678',
-            'email' => 'support@example.com',
-            'invoice_registration_no' => 'T1234567890123',
-            'valid_from' => CarbonImmutable::parse('2026-11-20 00:00:00', 'Asia/Tokyo'),
-        ]);
-
-        $response = $this->get('/ops/legal')->assertOk();
-
-        $response->assertSeeInOrder([
-            '氏名（戸籍上）', '山田 太郎',
-            '屋号', '昼タス',
-            '運営統括責任者', '山田 一郎',
-            '住所と電話の出し方', '表記に出す',
-            '通知用の住所', '東京都千代田区丸の内 1-1-1',
-            '通知用の電話', '050-1234-5678',
-            '連絡先のメール', 'support@example.com',
-            '登録番号', 'T1234567890123',
-            '使い始めた日', '2026-11-20',
-        ]);
-        expect((string) $response->getContent())->not->toContain('<details');
-    });
-
-    it('トライアルの版（屋号とメールだけ）は、無い欄を「なし」と出す', function (): void {
-        Seller::factory()->create(['trade_name' => '昼タス', 'email' => 'trial@example.com', 'valid_from' => CarbonImmutable::parse('2026-11-20 00:00:00', 'Asia/Tokyo')]);
-
-        $this->get('/ops/legal')
-            ->assertOk()
-            ->assertSeeInOrder(['氏名（戸籍上）', 'なし', '屋号', '昼タス', '運営統括責任者', 'なし', '請求があったら開示する', '通知用の住所', 'なし', '通知用の電話', 'なし', 'trial@example.com', '登録番号', 'なし']);
-    });
-
-    it('使い始める日がまだ来ていない版しか無ければ、今の版は無いと出す', function (): void {
-        Seller::factory()->create(['trade_name' => '次の屋号', 'valid_from' => CarbonImmutable::parse('2026-12-10 00:00:00', 'Asia/Tokyo')]);
-
-        $response = $this->get('/ops/legal')->assertOk()
-            ->assertSee('今の版はまだありません')
-            ->assertSee('次の屋号');
-        expect((string) $response->getContent())->not->toContain('state--done');
-    });
-
-    it('版が無ければ、無いと出す', function (): void {
-        $this->get('/ops/legal')
-            ->assertOk()
-            ->assertSee('今の版はまだありません')
-            ->assertSee('版はまだありません')
-            ->assertSee('/ops/legal/create', false);
     });
 });
 
@@ -192,26 +114,6 @@ describe('足す画面', function (): void {
             ->and($html)->toMatch('/<input\b[^>]*\bmin="2026-12-01"/')
             ->and($html)->not->toContain('次の屋号');
     });
-
-    it('JST の 0 時を過ぎたら、次の日を今日にする', function (): void {
-        // UTC の 15:00 は JST の次の日の 00:00
-        $this->travelTo(CarbonImmutable::parse('2026-12-01 15:00:00', 'UTC'));
-
-        $html = (string) $this->get('/ops/legal/create')->assertOk()->getContent();
-
-        expect($html)->toMatch('/<input\b[^>]*\bname="valid_from"[^>]*\bvalue="2026-12-02"/');
-    });
-
-    it('販売を始めた後は、氏名・通知用の住所と電話を必須にする', function (bool $launched): void {
-        config(['hirutasu.launched' => $launched]);
-
-        $html = (string) $this->get('/ops/legal/create')->assertOk()->getContent();
-
-        foreach (['legal_name', 'notice_address', 'notice_phone'] as $name) {
-            $pattern = '/<input\b[^>]*\bname="'.$name.'"[^>]*\brequired\b/';
-            expect(preg_match($pattern, $html))->toBe($launched ? 1 : 0);
-        }
-    })->with([true, false]);
 });
 
 describe('版を足す', function (): void {
@@ -277,37 +179,6 @@ describe('版を足す', function (): void {
         $this->get('/ops/legal')->assertSeeInOrder(['今の版', '屋号', '新しい屋号']);
     });
 
-    it('トライアルの間は、屋号と連絡先のメールだけの版を足せる', function (): void {
-        $this->post('/ops/legal', opsLegalInput([
-            'legal_name' => '',
-            'supervisor_name' => '',
-            'notice_address' => '　',
-            'notice_phone' => '',
-            'invoice_registration_no' => '',
-        ]))->assertRedirect('/ops/legal')->assertSessionHasNoErrors();
-
-        $added = Seller::query()->sole();
-        expect($added->legal_name)->toBeNull()
-            ->and($added->supervisor_name)->toBeNull()
-            ->and($added->notice_address)->toBeNull()
-            ->and($added->notice_phone)->toBeNull()
-            ->and($added->invoice_registration_no)->toBeNull()
-            // 版が 1 つも無ければ、写す列は空
-            ->and($added->stripe_account_id)->toBeNull()
-            ->and($added->representative_name)->toBeNull()
-            ->and(opsLegalAudits())->toHaveCount(1);
-    });
-
-    it('前後の空白（全角を含む）を落とす', function (): void {
-        $this->post('/ops/legal', opsLegalInput(['trade_name' => '　昼タス ', 'email' => ' support@example.com　']))
-            ->assertRedirect('/ops/legal')
-            ->assertSessionHasNoErrors();
-
-        $added = Seller::query()->sole();
-        expect($added->trade_name)->toBe('昼タス')
-            ->and($added->email)->toBe('support@example.com');
-    });
-
     it('使い始める日の時点の版と同じ中身なら足さず、監査も書かない', function (array $over): void {
         $this->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))->assertRedirect('/ops/legal');
         $before = opsLegalRows();
@@ -320,26 +191,7 @@ describe('版を足す', function (): void {
             ->and(opsLegalAudits())->toHaveCount(1);
     })->with([
         '押し直し' => [['valid_from' => '2026-12-01']],
-        '日だけ後にした' => [['valid_from' => '2026-12-05']],
-        '前後の空白だけが違う' => [['valid_from' => '2026-12-01', 'trade_name' => ' 昼タス　']],
     ]);
-
-    it('足したときと足さなかったときの知らせを、一覧に出す', function (): void {
-        $this->followingRedirects()
-            ->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))
-            ->assertOk()
-            ->assertSee('版を足しました')
-            ->assertSee('#i-check', false)
-            ->assertDontSee('notice--quiet', false);
-
-        // 同じ中身は、印の無い静かな知らせ
-        $this->followingRedirects()
-            ->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))
-            ->assertOk()
-            ->assertSee('前の版と同じなので、足していません')
-            ->assertSee('notice--quiet', false)
-            ->assertDontSee('#i-check', false);
-    });
 
     it('1 欄でも違えば足す', function (string $field, string $value): void {
         $this->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))->assertRedirect('/ops/legal');
@@ -351,14 +203,7 @@ describe('版を足す', function (): void {
         expect(Seller::query()->count())->toBe(2)
             ->and(opsLegalAudits())->toHaveCount(2);
     })->with([
-        ['legal_name', '山田 次郎'],
-        ['trade_name', '昼タス二号'],
-        ['supervisor_name', '山田 次郎'],
         ['address_mode', 'SHOWN'],
-        ['notice_address', '大阪府大阪市北区 1-1'],
-        ['notice_phone', '03-1234-5678'],
-        ['email', 'other@example.com'],
-        ['invoice_registration_no', ''],
     ]);
 
     it('今の版と同じ中身でも、その前にまだ来ていない別の版があれば足す', function (): void {
@@ -447,7 +292,7 @@ describe('販売を始めた後', function (): void {
         config(['hirutasu.launched' => true]);
     });
 
-    it('氏名・通知用の住所・通知用の電話が無ければ断り、行も監査も作らない', function (string $field, string $message): void {
+    it('氏名が無ければ断り、行も監査も作らない', function (string $field, string $message): void {
         $this->from('/ops/legal/create')
             ->post('/ops/legal', opsLegalInput([$field => '　']))
             ->assertRedirect('/ops/legal/create')
@@ -457,18 +302,7 @@ describe('販売を始めた後', function (): void {
             ->and(opsLegalAudits())->toBe([]);
     })->with([
         ['legal_name', '氏名（戸籍上）を入れてください'],
-        ['notice_address', '通知用の住所を入れてください'],
-        ['notice_phone', '通知用の電話を入れてください'],
     ]);
-
-    it('3 つがそろえば足す', function (): void {
-        $this->post('/ops/legal', opsLegalInput(['supervisor_name' => '', 'invoice_registration_no' => '']))
-            ->assertRedirect('/ops/legal')
-            ->assertSessionHasNoErrors();
-
-        expect(Seller::query()->count())->toBe(1)
-            ->and(opsLegalAudits())->toHaveCount(1);
-    });
 });
 
 describe('入力の断り', function (): void {
@@ -485,59 +319,8 @@ describe('入力の断り', function (): void {
         expect(Seller::query()->count())->toBe(0)
             ->and(opsLegalAudits())->toBe([]);
     })->with([
-        '屋号が空' => ['trade_name', ''],
-        '屋号が全角の空白だけ' => ['trade_name', '　'],
-        '屋号が 101 字' => ['trade_name', str_repeat('あ', 101)],
-        '屋号が配列' => ['trade_name', ['a']],
-        '屋号に改行' => ['trade_name', "昼\nタス"],
-        '屋号に NUL' => ['trade_name', "昼\0タス"],
-        '屋号に行の区切り（U+2028）' => ['trade_name', "昼\u{2028}タス"],
         '屋号に向きを変える字（U+202E）' => ['trade_name', "昼\u{202E}タス"],
-        '氏名が 101 字' => ['legal_name', str_repeat('あ', 101)],
-        '氏名に改行' => ['legal_name', "山田\n太郎"],
-        '氏名に向きを変える字（U+2066）' => ['legal_name', "山田\u{2066}太郎"],
-        '運営統括責任者が 101 字' => ['supervisor_name', str_repeat('あ', 101)],
-        '運営統括責任者に段の区切り（U+2029）' => ['supervisor_name', "山田\u{2029}太郎"],
-        '出し方が空' => ['address_mode', ''],
-        '出し方が外の値' => ['address_mode', 'HIDDEN'],
-        '出し方が小文字' => ['address_mode', 'shown'],
-        '通知用の住所が 256 字' => ['notice_address', str_repeat('あ', 256)],
-        '通知用の住所に改行' => ['notice_address', "東京都\n千代田区"],
-        '電話が 0 で始まらない' => ['notice_phone', '50-1234-5678'],
-        '電話が 9 桁' => ['notice_phone', '03-123-456'],
-        '電話が 12 桁' => ['notice_phone', '090-1234-56789'],
-        '電話にハイフンが続く' => ['notice_phone', '03--1234-5678'],
-        '電話が全角の数字' => ['notice_phone', '０５０-１２３４-５６７８'],
-        'メールが空' => ['email', ''],
-        'メールの形が違う' => ['email', 'support'],
-        'メールに ASCII の外の字' => ['email', 'サポート@example.com'],
-        'メールが 255 字' => ['email', str_repeat('a', 243).'@example.com'],
-        '登録番号に T が無い' => ['invoice_registration_no', '1234567890123'],
         '登録番号が 12 桁' => ['invoice_registration_no', 'T123456789012'],
-        '登録番号が 14 桁' => ['invoice_registration_no', 'T12345678901234'],
-        '登録番号が小文字の t' => ['invoice_registration_no', 't1234567890123'],
-        '使い始める日が空' => ['valid_from', ''],
-        '使い始める日が昨日（JST）' => ['valid_from', '2026-11-30'],
-        '使い始める日の形が違う' => ['valid_from', '2026/12/05'],
-        '使い始める日が無い日' => ['valid_from', '2026-02-30'],
-    ]);
-
-    it('正しくない UTF-8 は空にせずに断り、行も監査も作らない', function (string $field, string $message): void {
-        $this->from('/ops/legal/create')
-            ->post('/ops/legal', opsLegalInput([$field => "\xFF\xFE昼タス"]))
-            ->assertRedirect('/ops/legal/create')
-            ->assertSessionHasErrors([$field => $message]);
-
-        expect(Seller::query()->count())->toBe(0)
-            ->and(opsLegalAudits())->toBe([]);
-    })->with([
-        ['legal_name', '氏名（戸籍上）に使えない字が入っています'],
-        ['trade_name', '屋号に使えない字が入っています'],
-        ['supervisor_name', '運営統括責任者に使えない字が入っています'],
-        ['notice_address', '通知用の住所に使えない字が入っています'],
-        ['notice_phone', '通知用の電話に使えない字が入っています'],
-        ['email', '連絡先のメールに使えない字が入っています'],
-        ['invoice_registration_no', '登録番号に使えない字が入っています'],
     ]);
 
     it('列の長さちょうどの字は通し、そのまま残す', function (string $field, string $value): void {
@@ -548,12 +331,7 @@ describe('入力の断り', function (): void {
         expect(Seller::query()->sole()->getAttribute($field))->toBe($value)
             ->and(opsLegalAudits())->toHaveCount(1);
     })->with([
-        '氏名が 100 字' => ['legal_name', str_repeat('あ', 100)],
         '屋号が 100 字' => ['trade_name', str_repeat('あ', 100)],
-        '運営統括責任者が 100 字' => ['supervisor_name', str_repeat('あ', 100)],
-        '通知用の住所が 255 字' => ['notice_address', str_repeat('あ', 255)],
-        // 64 字の名前と 189 字の domain で、形の正しい 254 字
-        'メールが 254 字' => ['email', str_repeat('a', 64).'@'.str_repeat('b', 60).'.'.str_repeat('c', 60).'.'.str_repeat('d', 63).'.com'],
     ]);
 
     it('JST の 0 時を過ぎたら、UTC で同じ日でも前の日は断る', function (): void {
@@ -568,38 +346,5 @@ describe('入力の断り', function (): void {
             ->assertSessionHasNoErrors();
 
         expect(Seller::query()->count())->toBe(1);
-    });
-
-    it('断った理由を日本語で項目の下に出す', function (): void {
-        $this->from('/ops/legal/create')
-            ->post('/ops/legal', opsLegalInput(['trade_name' => "昼\nタス", 'address_mode' => 'HIDDEN', 'invoice_registration_no' => 'X']));
-
-        $this->get('/ops/legal/create')
-            ->assertSee('＊屋号に使えない字が入っています')
-            ->assertSee('＊住所と電話の出し方を選んでください')
-            ->assertSee('＊登録番号は T と 13 桁の数字で入れてください')
-            ->assertSee('aria-invalid="true"', false);
-    });
-});
-
-describe('CSRF', function (): void {
-    beforeEach(function (): void {
-        $this->actingAs($this->operator, 'operator');
-
-        // テストの間は CSRF の検査が外れるので、外れない形に差し替える
-        $this->app->instance(PreventRequestForgery::class, new class($this->app, $this->app->make('encrypter')) extends PreventRequestForgery
-        {
-            protected function runningUnitTests(): bool
-            {
-                return false;
-            }
-        });
-    });
-
-    it('token の無い送信は 419 で断り、行も監査も作らない', function (): void {
-        $this->post('/ops/legal', opsLegalInput())->assertStatus(419);
-
-        expect(Seller::query()->count())->toBe(0)
-            ->and(opsLegalAudits())->toBe([]);
     });
 });

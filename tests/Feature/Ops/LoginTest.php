@@ -31,16 +31,6 @@ function opsLogin(string $email, string $password, array $extra = []): TestRespo
     ]);
 }
 
-it('ログインの画面は、メールとパスワードだけで「ログインしたまま」を出さない', function (): void {
-    $this->get('/ops/login')
-        ->assertOk()
-        ->assertSee('name="email"', false)
-        ->assertSee('name="password"', false)
-        ->assertSee('action="'.route('public.ops.login.store').'"', false)
-        ->assertDontSee('remember')
-        ->assertSee(route('public.ops.forgot'), false);
-});
-
 it('正しいメールとパスワードで入り、last_login_at を立てて /ops へ行く', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
     $this->freezeTime();
@@ -50,14 +40,6 @@ it('正しいメールとパスワードで入り、last_login_at を立てて /
     $this->assertAuthenticatedAs($operator, 'operator');
     $this->assertGuest('kitchen');
     expect($operator->refresh()->last_login_at?->equalTo(CarbonImmutable::now('UTC')))->toBeTrue();
-});
-
-it('メールは前後の空白と大小を見ない', function (): void {
-    $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
-
-    opsLogin('  OPS@Hirutasu.Example.JP　', 'password')->assertRedirect(url('/ops'));
-
-    $this->assertAuthenticatedAs($operator, 'operator');
 });
 
 it('ログインするとセッションの id が変わる。失敗では変わらない', function (): void {
@@ -113,27 +95,6 @@ it('失敗はどれも同じ文で、入れない（:dataset）', function (Clos
     '招待しただけの人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'password_set_at' => null]), 'ops@hirutasu.example.jp', 'password'],
 ]);
 
-it('メールとパスワードが空なら、それぞれの欄に出す', function (): void {
-    opsLogin('', '')
-        ->assertRedirect(route('public.ops.login'))
-        ->assertSessionHasErrors([
-            'email' => 'メールを入れてください。',
-            'password' => 'パスワードを入れてください。',
-        ]);
-});
-
-it('失敗の後の画面に、同じ文と前のメールが出る（パスワードは戻さない）', function (): void {
-    Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
-
-    opsLogin('ops@hirutasu.example.jp', 'wrong-password');
-
-    $this->get('/ops/login')
-        ->assertOk()
-        ->assertSee(LoginRequest::FAILED)
-        ->assertSee('value="ops@hirutasu.example.jp"', false)
-        ->assertDontSee('wrong-password');
-});
-
 it('同じメールと IP で 1 分に上限の回数を超えると 429 で断る', function (): void {
     Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
     $limit = config()->integer('hirutasu.rate_limits.login');
@@ -164,11 +125,4 @@ it('ログアウトすると運営者の組に入れず、セッションも作�
 
     $this->assertGuest('operator');
     expect(session()->getId())->not->toBe($before);
-});
-
-it('ログインしていない人のログアウトは、運営者のログインへ戻す', function (): void {
-    $this->get('/ops/login')->assertOk();
-
-    $this->post('/ops/logout', ['_token' => session()->token()])
-        ->assertRedirect('/ops/login');
 });

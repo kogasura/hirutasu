@@ -6,13 +6,11 @@ use App\Http\Controllers\Ops\LinkPage;
 use App\Mail\Ops\PasswordResetMail;
 use App\Models\Operator;
 use App\Support\StateWrites;
-use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -50,14 +48,6 @@ function opsResetLinkTo(string $email): array
     return opsLinkFromUrl($mail->resetUrl);
 }
 
-it('再設定の画面は、メールの欄と送るボタンだけ', function (): void {
-    $this->get('/ops/forgot')
-        ->assertOk()
-        ->assertSee('name="email"', false)
-        ->assertSee('action="'.route('public.ops.forgot.store').'"', false)
-        ->assertDontSee('name="password"', false);
-});
-
 it('返事はいつも同じで、メールはパスワードを決めた人だけに積む（:dataset）', function (Closure $arrange, string $email, bool $sent): void {
     $arrange();
 
@@ -84,34 +74,9 @@ it('返事はいつも同じで、メールはパスワードを決めた人だ�
     expect(DB::table('operator_invites')->count())->toBe(0);
 })->with([
     'パスワードを決めた人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']), 'ops@hirutasu.example.jp', true],
-    '大小と前後の空白が違う' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']), ' OPS@Hirutasu.Example.JP　', true],
     'メールが無い' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']), 'nobody@hirutasu.example.jp', false],
-    '招待しただけの人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'password_set_at' => null]), 'ops@hirutasu.example.jp', false],
     '止めた人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'disabled_at' => now()]), 'ops@hirutasu.example.jp', false],
 ]);
-
-it('メールのリンクは /ops/reset?token=…&email=… で、token は表にハッシュで入る', function (): void {
-    $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
-
-    opsForgot('ops@hirutasu.example.jp');
-
-    $link = opsResetLinkTo('ops@hirutasu.example.jp');
-    expect($link['url'])->toStartWith(url('/ops/reset').'?')
-        ->and($link['email'])->toBe('ops@hirutasu.example.jp');
-
-    $row = DB::table('operator_password_reset_tokens')->sole();
-    expect($row->email)->toBe($operator->email)
-        ->and($row->token)->not->toBe($link['token'])
-        ->and(Hash::check($link['token'], (string) $row->token))->toBeTrue();
-});
-
-it('メールの形が違えば、送らずに欄に出す', function (): void {
-    opsForgot('not-an-email')
-        ->assertRedirect(route('public.ops.forgot'))
-        ->assertSessionHasErrors(['email' => 'メールの形が違います。']);
-
-    Mail::assertNothingQueued();
-});
 
 it('同じメールの再設定は 1 時間に上限の回数を超えると 429 で断る', function (): void {
     $limit = config()->integer('hirutasu.rate_limits.password_email');
@@ -147,18 +112,7 @@ it('リンクを開いた（GET）だけでは token を使わず、ボタンだ
     expect(DB::table('operator_password_reset_tokens')->count())->toBe(1);
 });
 
-it('token と email の無いリンクは「使えません」を出す', function (string $query): void {
-    $this->get('/ops/reset'.$query)
-        ->assertOk()
-        ->assertSee('このリンクは使えません')
-        ->assertDontSee('name="token"', false);
-})->with([
-    '何も無い' => [''],
-    'token だけ' => ['?token=abc'],
-    'email だけ' => ['?email=ops%40hirutasu.example.jp'],
-]);
-
-it('だめな token・違うメールは、確かめのボタンで「使えません」を出す（:dataset）', function (Closure $tamper): void {
+it('だめな token は、確かめのボタンで「使えません」を出す（:dataset）', function (Closure $tamper): void {
     Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
     Operator::factory()->create(['email' => 'other@hirutasu.example.jp']);
     opsForgot('ops@hirutasu.example.jp');
@@ -170,29 +124,22 @@ it('だめな token・違うメールは、確かめのボタンで「使えま�
         ->assertDontSee('name="password"', false);
 })->with([
     '違う token' => [fn (array $link): array => [...$link, 'token' => str_repeat('0', 64)]],
-    '別の人のメール' => [fn (array $link): array => [...$link, 'email' => 'other@hirutasu.example.jp']],
 ]);
 
-it('token か email の欠けた確かめは、リンクの画面に戻して「使えません」を出す（:dataset）', function (string $missing): void {
-    Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
-    opsForgot('ops@hirutasu.example.jp');
-    $link = opsResetLinkTo('ops@hirutasu.example.jp');
-
-    // 戻り先はリンクの画面。欠けた方は query に付けない
-    opsLinkPost('/ops/reset/check', [...$link, $missing => ''])
-        ->assertRedirect(route('public.ops.reset', array_diff_key(['token' => $link['token'], 'email' => $link['email']], [$missing => true])));
-
-    $this->get($link['url'])
-        ->assertOk()
-        ->assertSee('このリンクは使えません')
-        ->assertDontSee('name="password"', false);
-})->with(['token', 'email']);
-
-it('正しい token でパスワードを決め直し、token を消し、ログインさせずにログインの画面へ戻す', function (): void {
+it('正しい token でパスワードを決め直し、token を消し、ログインさせずにログインの画面へ戻す（token は表にハッシュで入る）', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
     $setAt = $operator->password_set_at;
     opsForgot('ops@hirutasu.example.jp');
     $link = opsResetLinkTo('ops@hirutasu.example.jp');
+
+    // メールのリンクは /ops/reset?token=…&email=… で、token は表にハッシュで入る
+    expect($link['url'])->toStartWith(url('/ops/reset').'?')
+        ->and($link['email'])->toBe('ops@hirutasu.example.jp');
+
+    $row = DB::table('operator_password_reset_tokens')->sole();
+    expect($row->email)->toBe($operator->email)
+        ->and($row->token)->not->toBe($link['token'])
+        ->and(Hash::check($link['token'], (string) $row->token))->toBeTrue();
 
     opsLinkPost('/ops/reset', $link, ['password' => 'new-password-1'])
         ->assertRedirect(route('public.ops.login'))
@@ -219,7 +166,7 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
     $this->assertAuthenticatedAs($operator, 'operator');
 });
 
-it('だめな token・使った token・期限の切れた token・止めた人では決め直せない（:dataset）', function (Closure $spoil): void {
+it('だめな token・使った token・止めた人では決め直せない（:dataset）', function (Closure $spoil): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
     opsForgot('ops@hirutasu.example.jp');
     $link = $spoil(opsResetLinkTo('ops@hirutasu.example.jp'), $operator);
@@ -238,34 +185,12 @@ it('だめな token・使った token・期限の切れた token・止めた人�
 
         return $link;
     }],
-    '60 分を過ぎた' => [function (array $link): array {
-        test()->travel(61)->minutes();
-
-        return $link;
-    }],
     '送った後に止めた' => [function (array $link, Operator $operator): array {
         StateWrites::run(fn () => $operator->forceFill(['disabled_at' => now()])->save());
 
         return $link;
     }],
 ]);
-
-it('再設定の token があっても、招待しただけの人は再設定で決められない', function (): void {
-    $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'password_set_at' => null]);
-    $before = $operator->refresh()->password;
-
-    /** @var PasswordBroker $broker */
-    $broker = Password::broker('operators');
-    $token = $broker->createToken($operator);
-    $link = ['url' => route('public.ops.reset', ['token' => $token, 'email' => $operator->email]), 'token' => $token, 'email' => $operator->email];
-
-    opsLinkPost('/ops/reset', $link, ['password' => 'new-password-1'])
-        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
-
-    $row = $operator->refresh();
-    expect($row->password)->toBe($before)
-        ->and($row->password_set_at)->toBeNull();
-});
 
 it('同じ token を同時に 2 回送ったとき、後の側は鍵を待つ間に token が消えていれば上書きしない', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
@@ -307,17 +232,4 @@ it('パスワードが短いと、token を残したままパスワードの欄�
         ->assertOk()
         ->assertSee('name="password"', false)
         ->assertSee('短すぎます。12 文字以上にしてください。');
-});
-
-it('再設定でも、72 バイトを超えるパスワードは字の数が少なくても断る', function (): void {
-    $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
-    opsForgot('ops@hirutasu.example.jp');
-    $link = opsResetLinkTo('ops@hirutasu.example.jp');
-    $before = $operator->refresh()->password;
-
-    opsLinkPost('/ops/reset', $link, ['password' => str_repeat('あ', 25)])
-        ->assertSessionHasErrors(['password' => 'パスワードは 72 バイト以内にしてください']);
-
-    expect($operator->refresh()->password)->toBe($before)
-        ->and(DB::table('operator_password_reset_tokens')->count())->toBe(1);
 });

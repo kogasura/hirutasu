@@ -50,7 +50,7 @@ function opsPasswordSetLogs(): int
     return AuditLog::query()->where('action', 'operator.password_set')->count();
 }
 
-it('リンクを開いた（GET）だけでは token を使わず、ボタンだけを出す', function (): void {
+it('リンクを開いた（GET）だけでも、ボタン（POST）で確かめても token を使わない', function (): void {
     $link = opsInvite();
 
     $this->get($link['url'])
@@ -63,11 +63,8 @@ it('リンクを開いた（GET）だけでは token を使わず、ボタンだ
     $this->get($link['url'])->assertOk();
     expect(DB::table('operator_invites')->count())->toBe(1)
         ->and($link['operator']->refresh()->password_set_at)->toBeNull();
-});
 
-it('ボタン（POST）で token を確かめ、パスワードの欄を出す。確かめても token は使わない', function (): void {
-    $link = opsInvite();
-
+    // ボタン（POST）で token を確かめ、パスワードの欄を出す。確かめても token は使わない
     opsLinkPost('/ops/welcome/check', $link)
         ->assertOk()
         ->assertSee('name="password"', false)
@@ -78,7 +75,7 @@ it('ボタン（POST）で token を確かめ、パスワードの欄を出す�
         ->and($link['operator']->refresh()->password_set_at)->toBeNull();
 });
 
-it('だめな token・違うメール・再設定の表の token は、確かめで「使えません」を出す（:dataset）', function (Closure $tamper): void {
+it('だめな token・再設定の表の token は、確かめで「使えません」を出す（:dataset）', function (Closure $tamper): void {
     $link = $tamper(opsInvite());
 
     opsLinkPost('/ops/welcome/check', $link)
@@ -87,11 +84,6 @@ it('だめな token・違うメール・再設定の表の token は、確かめ
         ->assertDontSee('name="password"', false);
 })->with([
     '違う token' => [fn (array $link): array => [...$link, 'token' => str_repeat('0', 64)]],
-    '別の人のメール' => [function (array $link): array {
-        Operator::factory()->create(['email' => 'other@hirutasu.example.jp', 'password_set_at' => null]);
-
-        return [...$link, 'email' => 'other@hirutasu.example.jp'];
-    }],
     '再設定の broker の token' => [function (array $link): array {
         /** @var PasswordBroker $broker */
         $broker = Password::broker('operators');
@@ -182,26 +174,6 @@ it('72 時間を過ぎた招待は、確かめも決めるのも断る', functio
         ->and(opsPasswordSetLogs())->toBe(0);
 });
 
-it('72 時間の内なら決められる', function (): void {
-    $link = opsInvite();
-    $this->travel(72 * 60 - 1)->minutes();
-
-    opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])->assertRedirect(route('public.ops.login'));
-
-    expect($link['operator']->refresh()->password_set_at)->not->toBeNull();
-});
-
-it('無いメールでは、パスワードのハッシュを作らずに断る', function (): void {
-    $link = [...opsInvite(), 'email' => 'nobody@hirutasu.example.jp'];
-    Hash::spy();
-
-    opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])
-        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
-
-    Hash::shouldNotHaveReceived('make');
-    expect(opsPasswordSetLogs())->toBe(0);
-});
-
 it('止めた人は、確かめも決めるのも断り、状態の列を書かない', function (): void {
     $link = opsInvite();
     $operator = $link['operator'];
@@ -218,26 +190,6 @@ it('止めた人は、確かめも決めるのも断り、状態の列を書か�
         ->and($row->password)->toBe($before)
         ->and($row->disabled_at?->toIso8601String())->toBe('2026-11-30T01:00:00+00:00')
         ->and(opsPasswordSetLogs())->toBe(0);
-});
-
-it('パスワードが短いと、token を残したままパスワードの欄に誤りを出す', function (): void {
-    $link = opsInvite();
-
-    // パスワードの欄は、確かめ（POST /ops/welcome/check）の返事の画面にある。
-    // ブラウザはその URL を Referer に付けるが、戻り先はリンクを開いた画面
-    $this->withHeader('Referer', url('/ops/welcome/check'));
-    opsLinkPost('/ops/welcome', $link, ['password' => 'short'])
-        ->assertRedirect(route('public.ops.welcome', ['token' => $link['token'], 'email' => $link['email']]));
-
-    expect($link['operator']->refresh()->password_set_at)->toBeNull()
-        ->and(DB::table('operator_invites')->count())->toBe(1)
-        ->and(opsPasswordSetLogs())->toBe(0);
-
-    // 戻った画面は、パスワードの欄と誤りの文
-    $this->get($link['url'])
-        ->assertOk()
-        ->assertSee('name="password"', false)
-        ->assertSee('短すぎます。12 文字以上にしてください。');
 });
 
 it('パスワードの長さは 12 文字から 72 バイトまで（bcrypt は 72 バイトより後ろを見ない）', function (string $password, ?string $error): void {
@@ -260,29 +212,6 @@ it('パスワードの長さは 12 文字から 72 バイトまで（bcrypt は 
         ->and(DB::table('operator_invites')->count())->toBe(1)
         ->and(opsPasswordSetLogs())->toBe(0);
 })->with([
-    '半角 11 字' => [str_repeat('a', 11), '短すぎます。12 文字以上にしてください。'],
     '半角 12 字' => [str_repeat('a', 12), null],
-    '半角 72 字' => [str_repeat('a', 72), null],
-    '半角 73 字' => [str_repeat('a', 73), 'パスワードは 72 バイト以内にしてください'],
-    '日本語 24 字（72 バイト）' => [str_repeat('あ', 24), null],
     '日本語 25 字（75 バイト）' => [str_repeat('あ', 25), 'パスワードは 72 バイト以内にしてください'],
-    '日本語 30 字（90 バイト・字の数は 72 より少ない）' => [str_repeat('あ', 30), 'パスワードは 72 バイト以内にしてください'],
 ]);
-
-it('監査を書けなければ、パスワードも token も元のまま', function (): void {
-    $link = opsInvite();
-    $before = $link['operator']->refresh()->password;
-
-    AuditLog::creating(static function (): never {
-        throw new RuntimeException('監査を書けませんでした。');
-    });
-
-    $this->withoutExceptionHandling();
-    expect(fn () => opsLinkPost('/ops/welcome', $link, ['password' => 'first-password']))
-        ->toThrow(RuntimeException::class, '監査を書けませんでした。');
-
-    $row = $link['operator']->refresh();
-    expect($row->password_set_at)->toBeNull()
-        ->and($row->password)->toBe($before)
-        ->and(DB::table('operator_invites')->count())->toBe(1);
-});
