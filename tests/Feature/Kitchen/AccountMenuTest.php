@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
+use App\Models\MenuItem;
 use App\Models\Operator;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -20,8 +21,8 @@ function accountMenuDom(string $html): HTMLDocument
 
 describe('弁当屋がログインしている画面', function (): void {
     beforeEach(function (): void {
-        $kitchen = Kitchen::factory()->create(['name' => 'おんたけ弁当']);
-        $this->actingAs(KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]), 'kitchen');
+        $this->kitchen = Kitchen::factory()->create(['name' => 'おんたけ弁当']);
+        $this->actingAs(KitchenAccount::factory()->create(['kitchen_id' => $this->kitchen->id]), 'kitchen');
     });
 
     it('appbar の店の名前は details で、開くとログアウトの form（POST・CSRF）がある', function (string $url): void {
@@ -51,6 +52,14 @@ describe('弁当屋がログインしている画面', function (): void {
         $dom = accountMenuDom((string) $this->get('/kitchen/shop/weekdays')->assertOk()->getContent());
 
         expect($dom->querySelector('header.appbar--sub > a.back + details.account'))->not->toBeNull();
+    });
+
+    it('品目の写真の画面は、添え字が品目の名前なので字だけにする', function (): void {
+        $item = MenuItem::factory()->create(['kitchen_id' => $this->kitchen->id, 'name' => '唐揚げ弁当']);
+        $dom = accountMenuDom((string) $this->get(route('kitchen.menu.photo', ['menuItem' => $item->id]))->assertOk()->getContent());
+
+        expect($dom->querySelector('details.account'))->toBeNull()
+            ->and(trim((string) $dom->querySelector('header .shopname')?->textContent))->toBe('唐揚げ弁当');
     });
 
     it('メニューからのログアウトは、ログインを外してログインの画面へ戻す', function (): void {

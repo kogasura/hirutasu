@@ -13,6 +13,8 @@
 @section('title', '写真')
 @section('heading', '写真')
 @section('shopname', $item->name)
+{{-- 添え字は品目の名前なので、店の名前のメニュー（ログアウト）にしない --}}
+@section('shopname_plain', '1')
 @section('back_url', route('kitchen.menu.edit', ['menuItem' => $item->id]))
 @section('back_label', '弁当を直す')
 
