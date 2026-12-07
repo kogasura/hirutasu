@@ -541,8 +541,11 @@
     padding-right: var(--menu-pad);
     border-radius: inherit;
 }
-/* 押した時の手応え。:has() の無いブラウザでは、リンクの所だけ地を変える */
-.menu-row:active,
+/* 押した時の手応え。:has() の無いブラウザでは、リンクの所だけ地を変える。
+   :has() を知らないブラウザは並べた決まりごと捨てるので、2 つに分ける */
+.menu-row:active {
+    background: var(--gray-50);
+}
 .menu-item:has(> .menu-row:active) {
     background: var(--gray-50);
 }
