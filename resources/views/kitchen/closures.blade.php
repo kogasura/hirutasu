@@ -53,15 +53,15 @@
                     @if ($day['holiday'] !== null)
                         <span class="meta">{{ $day['holiday'] }}</span>
                     @endif
-                    @unless ($day['businessDay'])
+                    @unless ($day['weeklyOpen'])
                         <span class="meta">営業しない曜日</span>
                     @endunless
                     @if ($day['past'])
-                        @if ($day['closed'])
+                        @if ($day['exception'] && !$day['open'])
                             <span class="meta">休業日</span>
                         @endif
                     @else
-                        <x-toggle-form :action="route('kitchen.closures.toggle')" name="closed" :label="$day['label'] . 'を休業日にする'" :checked="$day['closed']" on="休み" off="営業" :notice="'closure-' . $day['date']">
+                        <x-toggle-form :action="route('kitchen.closures.toggle')" name="closed" :label="$day['label'] . 'を休業日にする'" :checked="!$day['open']" on="休み" off="営業" :notice="'closure-' . $day['date']">
                             <input type="hidden" name="date" value="{{ $day['date'] }}">
                         </x-toggle-form>
                     @endif

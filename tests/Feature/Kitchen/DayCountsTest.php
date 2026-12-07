@@ -186,6 +186,15 @@ describe('今日', function (): void {
         expect(dayCountsText(dayCountsDom('/kitchen'), '[data-today-service]'))->toBe('お休み');
     });
 
+    it('営業しない曜日でも、臨時営業の今日は「お弁当の日」（D-63）', function (): void {
+        // 12/3 は木曜。月〜水だけにして、12/3 を臨時営業にする
+        $this->kitchen->forceFill(['business_weekdays' => BusinessWeekdays::fromIsoDays([1, 2, 3])->toBits()])->save();
+        KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-03']);
+        $this->actingAs($this->owner->refresh(), 'kitchen');
+
+        expect(dayCountsText(dayCountsDom('/kitchen'), '[data-today-service]'))->toBe('お弁当の日');
+    });
+
     it('ほかの店の休業日では「お休み」にしない', function (): void {
         KitchenClosure::factory()->create(['kitchen_id' => $this->otherKitchen->id, 'date' => '2026-12-03']);
 
@@ -344,6 +353,13 @@ describe('明日', function (): void {
 
         expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/7（月）')
             ->and(dayCountsText($dom, '[data-next-total]'))->toBe('0食');
+    });
+
+    it('臨時休業の明日（12/4 金）をはさみ、臨時営業の土曜（12/5）を次のお弁当の日にする（D-63）', function (): void {
+        KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-04']);
+        KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-05']);
+
+        expect(dayCountsText(dayCountsDom('/kitchen/tomorrow'), '[data-next] .kakegami .day'))->toBe('12/5（土）');
     });
 
     it('お弁当の日が無ければ「次のお弁当の日はまだありません」だけを出す', function (): void {

@@ -337,6 +337,31 @@ it('休業日にする tx が確定する前は、作成は休業日の行の FO
     $this->stripe->assertNothingCalled();
 });
 
+it('臨時営業の行を消して休みに戻す tx が確定する前は、作成は例外の行の FOR SHARE で待ち（1205）、断って注文を作らない（D-63）', function (): void {
+    $seed = orderPlacementLockSeed();
+    // 毎週は営業しない店が、12/3 だけ臨時営業にしている
+    $seed['kitchen']->forceFill(['business_weekdays' => 0])->save();
+    DB::table('kitchen_closures')->insert([
+        'kitchen_id' => $seed['kitchen']->id,
+        'date' => '2026-12-03',
+        'is_open' => true,
+        'created_at' => '2026-12-01 00:00:00.000000',
+    ]);
+    $second = SecondConnection::open();
+    SecondConnection::shortenLockWait(DB::connection());
+    $second->beginTransaction();
+    expect($second->table('kitchen_closures')->where('kitchen_id', $seed['kitchen']->id)->delete())->toBe(1);
+    $this->withoutExceptionHandling();
+
+    // ロックを取らない読み（tx の前の見極め）は、確定前の削除を見ずに臨時営業として通る。tx1 の FOR SHARE が待ち、1205 で断る
+    orderPlacementLockAssertBusy(orderPlacementLockPost($seed), $seed);
+
+    $second->rollBack();
+
+    expect(DB::table('orders')->count())->toBe(0);
+    $this->stripe->assertNothingCalled();
+});
+
 it('tx の前の見極めの後に、2 本目が同じ日の行を先に作って確定しても、作る文は落ちず、行は 1 つでその行に入れる', function (): void {
     $seed = orderPlacementLockSeed();
     $second = SecondConnection::open();

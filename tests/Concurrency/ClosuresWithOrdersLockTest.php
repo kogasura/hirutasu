@@ -218,6 +218,31 @@ it('数え直しの後にその日の最初の注文の tx が始まると、ロ
         ->and(closuresWithOrdersLockCount($this->kitchen))->toBe(1);
 });
 
+it('2 本目がその日のお弁当の日の行を握る間、臨時営業の日を休みに戻す口は 1205 で止まり、臨時営業の行を消さない（D-63）', function (): void {
+    // 12-05 は土曜（毎週は休み）
+    $saturday = closuresWithOrdersLockDay($this->kitchen, '2026-12-05');
+    KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-05']);
+    closuresWithOrdersLockHold($saturday);
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '1']))
+        ->toThrow(QueryException::class, '1205 Lock wait timeout exceeded');
+
+    expect(KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole()->is_open)->toBeTrue();
+});
+
+it('お弁当の日の行が無い臨時営業の日に、休みに戻す途中で最初の注文が確定したら、断って臨時営業の行を残す（D-63）', function (): void {
+    KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-05']);
+    closuresWithOrdersLockOrderDuring($this->kitchen, '2026-12-05');
+
+    $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '1'])
+        ->assertSessionHas('notice.text', '12月5日は注文があるので休業日にできません');
+
+    expect(KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole()->is_open)->toBeTrue()
+        ->and(AuditLog::query()->count())->toBe(0)
+        ->and(DB::table('orders')->where('kitchen_id', $this->kitchen->id)->where('status', 'PENDING')->count())->toBe(1);
+});
+
 it('お弁当の日の行が無い祝日に、入れる途中で最初の注文が確定したら、祝日をまとめて入れる口はその日を飛ばす', function (): void {
     closuresWithOrdersLockOrderDuring($this->kitchen, '2027-05-05');
 

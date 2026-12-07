@@ -162,6 +162,8 @@ it('kitchen_closures の列・索引・外部キーは決めた形で、updated_
         'id' => 'bigint unsigned not null',
         'kitchen_id' => 'bigint unsigned not null',
         'date' => 'date not null',
+        // 日ごとの例外の向き（D-63・2026_12_07_000002 で足した）
+        'is_open' => 'tinyint(1) not null',
         'created_at' => 'datetime(6) not null',
     ]);
 

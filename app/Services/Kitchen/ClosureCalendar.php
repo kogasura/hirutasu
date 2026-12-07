@@ -6,7 +6,7 @@ namespace App\Services\Kitchen;
 
 use App\Domain\Audit\ActorType;
 use App\Domain\Calendar\JpHolidays;
-use App\Domain\Kitchen\BusinessWeekdays;
+use App\Domain\Kitchen\BusinessDay;
 use App\Domain\Time\JstDate;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
@@ -24,18 +24,22 @@ use InvalidArgumentException;
 use OutOfRangeException;
 
 /**
- * 店の休業日の月表（設計書 §6-2 K-9・Q-04・§13-2）。
- * 休業日は祝日・臨時休業だけを行に持つ。祝日は自動では除かない（H-11）。まとめて休業日にする口を置く。
- * PAID か PENDING の注文がある日は休業日にできない（D-45・M3 の計画 A-17）。外すのはいつでもできる。
- * 休業日にする tx は、先にその日のお弁当の日の行を FOR UPDATE してから注文を数える（ロックの順は service_days → orders・A-5）。
+ * 店の日ごとの例外と月表（設計書 §6-2 K-9・Q-04・§13-2・D-63）。
+ * 例外の行（kitchen_closures）は毎週の決まり（kitchens.business_weekdays）と違う日だけに持つ。is_open が false なら臨時休業、true なら臨時営業。
+ * その日が営業かは BusinessDay が決める（例外があれば例外、無ければ毎週の決まり）。毎週の決まりを変えても例外の行は触らない。
+ * 祝日は自動では除かない（H-11）。まとめて休みにする口を置く。
+ * PAID か PENDING の注文がある日は休みにできない（D-45・M3 の計画 A-17）。営業にするのはいつでもできる（今日から）。
+ * 休みにする tx は、先にその日のお弁当の日の行を FOR UPDATE してから注文を数える（ロックの順は service_days → orders・A-5）。
  * お弁当の日の行は最初の注文で作るので、tx の始めに行が無ければ、その時点では注文も無い。
  * ただし行が無い日は何もロックしない（READ COMMITTED はギャップを取らない）ので、その日の最初の注文が同時に入りうる。
- * そこで、始めに行が無かった日は、休業日の行を入れた後に行を FOR UPDATE して数え直し、注文があれば入れた行を戻す。
- * 注文を作る側は、日の行を FOR UPDATE した後に、休業日の行をロックを取って読み（FOR SHARE か FOR UPDATE）、あれば断る。
- * ロックを取らない読みは使えない。READ COMMITTED のロックを取らない読みは、まだ確定していない休業日の行を見ないので、
- * 数え直しの後にできた最初の注文を通してしまう。ロックを取る読みなら、休業日の tx の確定を待ってから行を見る。
- * 数え直しとはロックの向きが逆（休業日 → 日の行と、日の行 → 休業日）なので 1213 が出うる。そのときはどちらか 1 本が戻る。
- * 両方がそろうと、休業日と PAID か PENDING の注文が同じ日に両方確定することはない。
+ * そこで、始めに行が無かった日は、例外の行を書いた後に行を FOR UPDATE して数え直し、注文があれば書いた行を戻す。
+ * 注文を作る側は、日の行を FOR UPDATE した後に、例外の行をロックを取って読み（FOR SHARE か FOR UPDATE）、臨時休業なら断る。
+ * 行が無ければ毎週の決まりで決め、休みの曜日なら PAID か PENDING の注文がある日だけ受ける（D-45。臨時営業の行を消して休みに戻す tx が先に確定したとき）。
+ * ロックを取らない読みは使えない。READ COMMITTED のロックを取らない読みは、まだ確定していない例外の行の変化を見ないので、
+ * 数え直しの後にできた最初の注文を通してしまう。ロックを取る読みなら、休みにする tx の確定を待ってから行を見る。
+ * 数え直しとはロックの向きが逆（例外の行 → 日の行と、日の行 → 例外の行）なので 1213 が出うる。そのときはどちらか 1 本が戻る。
+ * 両方がそろうと、休みと PAID か PENDING の注文が同じ日に両方確定することはない。
+ * 営業にする tx は例外の行しかロックしないので、注文を作る側と向きがぶつからない。
  * 店の文脈の中で呼ぶ。行は文脈の店の物だけを引く（BelongsToKitchen の scope）。
  * 日付は JST の日付（'Y-m-d'）。範囲（今日から MONTHS_AHEAD か月先の月の終わりまで）は、呼ぶ側の FormRequest が確かめる。
  * どの操作も 1 つのトランザクションで、変わったときだけ監査を 1 行書く（押し直しは行も監査も書かない）。
@@ -105,31 +109,33 @@ final class ClosureCalendar
     }
 
     /**
-     * 月表の日ごとの行。
+     * 月表の日ごとの行。open はその日が営業か（BusinessDay）、weeklyOpen は毎週の決まりで営業の曜日か、
+     * exception は毎週の決まりと違うか（臨時営業か臨時休業）。注文のある日を続けるか（D-45）は見ない。
      *
-     * @return list<array{date: string, label: string, closed: bool, holiday: string|null, businessDay: bool, past: bool}>
+     * @return list<array{date: string, label: string, open: bool, weeklyOpen: bool, exception: bool, holiday: string|null, past: bool}>
      */
     public function days(Kitchen $kitchen, string $month): array
     {
         $today = self::today();
         $first = self::firstDay($month);
         $last = $first->modify('last day of this month');
-        $closed = array_flip(self::datesOf(
+        $exceptions = self::exceptionsOf(
             KitchenClosure::query()->whereBetween('date', [$first->format('Y-m-d'), $last->format('Y-m-d')])->get(),
-        ));
+        );
         $holidays = self::holidays($month) ?? [];
-        $weekdays = BusinessWeekdays::fromBits($kitchen->business_weekdays);
         $days = [];
 
         for ($day = $first; $day <= $last; $day = $day->modify('+1 day')) {
             $date = $day->format('Y-m-d');
-            $iso = (int) $day->format('N');
+            $weeklyOpen = BusinessDay::isOpen($kitchen->business_weekdays, null, $date);
+            $open = BusinessDay::isOpen($kitchen->business_weekdays, $exceptions[$date] ?? null, $date);
             $days[] = [
                 'date' => $date,
-                'label' => $day->format('n月j日').'（'.self::WEEKDAYS[$iso].'）',
-                'closed' => isset($closed[$date]),
+                'label' => $day->format('n月j日').'（'.self::WEEKDAYS[(int) $day->format('N')].'）',
+                'open' => $open,
+                'weeklyOpen' => $weeklyOpen,
+                'exception' => $open !== $weeklyOpen,
                 'holiday' => $holidays[$date] ?? null,
-                'businessDay' => $weekdays->has($iso),
                 'past' => $date < $today,
             ];
         }
@@ -138,57 +144,64 @@ final class ClosureCalendar
     }
 
     /**
-     * 1 日を休業日にする（true）か、外す（false）。変えたら true、もうその形なら何も書かずに false。
+     * 1 日を営業にする（true）か、休みにする（false）。変えたら true、もうその形なら何も書かずに false。
+     * 結果が毎週の決まりと同じなら例外の行を消し、違えば行を入れる（行があれば is_open を書き換える）。
      *
-     * @throws ClosureRefused 休業日にする日に PAID か PENDING の注文があるとき（行も監査も書かない）
+     * @throws InvalidArgumentException 今日（JST）より前の日・日付の形が 'Y-m-d' でないとき
+     * @throws ClosureRefused 休みにする日に PAID か PENDING の注文があるとき（行も監査も書かない）
      */
-    public function setClosed(KitchenAccount $actor, string $date, bool $closed): bool
+    public function setDay(KitchenAccount $actor, string $date, bool $open): bool
     {
-        return DB::transaction(function () use ($actor, $date, $closed): bool {
-            // 休業日の行より先に、お弁当の日の行を取る（A-5）
-            $serviceDays = $closed ? self::lockServiceDays([$date]) : [];
+        JstDate::startOfDay($date);
+
+        if ($date < self::today()) {
+            throw new InvalidArgumentException("今日より前の日は変えられません: {$date}");
+        }
+
+        return DB::transaction(function () use ($actor, $date, $open): bool {
+            $bits = self::weekdayBits($actor);
+            // 休みにするときは、例外の行より先に、お弁当の日の行を取る（A-5）
+            $serviceDays = $open ? [] : self::lockServiceDays([$date]);
             $row = KitchenClosure::query()->where('date', $date)->lockForUpdate()->first();
 
-            if ($closed) {
-                if ($row !== null) {
-                    return false;
-                }
-
-                if (self::datesWithOrders($serviceDays) !== []) {
-                    throw new ClosureRefused($date);
-                }
-
-                $added = self::add($date);
-
-                if ($added === null) {
-                    return false;
-                }
-
-                // 始めに行が無かった日は、入れた後に数え直す。その間に注文ができていたら tx ごと戻す
-                if ($serviceDays === [] && self::datesWithOrders(self::lockServiceDays([$date])) !== []) {
-                    throw new ClosureRefused($date);
-                }
-
-                $this->write($actor, 'kitchen.closure_added', 'kitchen_closure', $added->id, ['date' => $date]);
-
-                return true;
-            }
-
-            if ($row === null) {
+            if (BusinessDay::isOpen($bits, $row?->is_open, $date) === $open) {
                 return false;
             }
 
-            $row->delete();
-            $this->write($actor, 'kitchen.closure_removed', 'kitchen_closure', $row->id, ['date' => $date]);
+            if (! $open && self::datesWithOrders($serviceDays) !== []) {
+                throw new ClosureRefused($date);
+            }
+
+            // 毎週の決まりに戻すなら行を消す（行が無ければ決まりのままなので、営業かは変わらず上で返っている）
+            if ($row !== null && BusinessDay::isOpen($bits, null, $date) === $open) {
+                $row->delete();
+                $action = 'kitchen.day_exception_removed';
+            } else {
+                $row = self::put($row, $date, $open);
+
+                if ($row === null) {
+                    return false;
+                }
+
+                $action = $open ? 'kitchen.day_opened' : 'kitchen.day_closed';
+            }
+
+            // 始めに行が無かった日は、書いた後に数え直す。その間に注文ができていたら tx ごと戻す
+            if (! $open && $serviceDays === [] && self::datesWithOrders(self::lockServiceDays([$date])) !== []) {
+                throw new ClosureRefused($date);
+            }
+
+            $this->write($actor, $action, 'kitchen_closure', $row->id, ['date' => $date, 'open' => $open]);
 
             return true;
         });
     }
 
     /**
-     * その月の祝日のうち、今日より前でなく、まだ休業日でない日を休業日にする。
-     * PAID か PENDING の注文がある日は飛ばして、残りを入れる。足した日の数（added）と飛ばした日の数（skipped）を返す。
-     * 1 日も足さなければ何も書かない。祝日の表に無い年は呼ぶ側が断る。
+     * その月の祝日のうち、今日より前でなく、いま営業で、毎週の決まりでも営業の日を休みにする。
+     * 臨時営業の日（店がその日だけ営業にした日）は上書きしない。毎週休みの曜日の祝日はもう休みなので、行を入れない（例外は決まりと違う日だけ）。
+     * PAID か PENDING の注文がある日は飛ばして、残りを入れる。休みにした日の数（added）と飛ばした日の数（skipped）を返す。
+     * 1 日も休みにしなければ何も書かない。祝日の表に無い年は呼ぶ側が断る。
      *
      * @return array{added: int, skipped: int}
      */
@@ -201,27 +214,38 @@ final class ClosureCalendar
                 return ['added' => 0, 'skipped' => 0];
             }
 
-            // 休業日の行より先に、お弁当の日の行を取る（A-5）
+            $bits = self::weekdayBits($actor);
+            // 例外の行より先に、お弁当の日の行を取る（A-5）
             $serviceDays = self::lockServiceDays($dates);
-            $existing = self::datesOf(KitchenClosure::query()->whereIn('date', $dates)->lockForUpdate()->get());
+            $rows = KitchenClosure::query()->whereIn('date', $dates)->lockForUpdate()->get()
+                ->keyBy(static fn (KitchenClosure $row): string => JstDate::dateOf($row->date))->all();
             $withOrders = self::datesWithOrders($serviceDays);
-            $todo = array_diff($dates, $existing);
+            // 毎週の決まりで営業の日のうち、行が無いか、決まりと同じ（営業）の行が残っている日
+            $todo = array_filter(
+                $dates,
+                static fn (string $date): bool => BusinessDay::isOpen($bits, null, $date) && (! isset($rows[$date]) || $rows[$date]->is_open),
+            );
             $skipped = count(array_intersect($todo, $withOrders));
             $added = [];
 
             foreach (array_diff($todo, $withOrders) as $date) {
-                $row = self::add($date);
+                $row = self::put($rows[$date] ?? null, $date, false);
 
                 if ($row !== null) {
                     $added[$date] = $row;
                 }
             }
 
-            // 始めに行が無かった日は、入れた後に数え直す。その間に注文ができていたら、入れた行を消して飛ばす
+            // 始めに行が無かった日は、書いた後に数え直す。その間に注文ができていたら、書いた行を戻して飛ばす
             $late = self::datesWithOrders(self::lockServiceDays(array_values(array_diff(array_keys($added), array_keys($serviceDays)))));
 
             foreach ($late as $date) {
-                $added[$date]->delete();
+                if (isset($rows[$date])) {
+                    $added[$date]->forceFill(['is_open' => true])->save();
+                } else {
+                    $added[$date]->delete();
+                }
+
                 unset($added[$date]);
                 $skipped++;
             }
@@ -279,13 +303,13 @@ final class ClosureCalendar
     }
 
     /**
-     * 休業日の行を足す。同じ日の行が同時にできていたら（一意の索引に当たる）null。
+     * 例外の行を入れる（無ければ）か、is_open を書き換える。同じ日の行が同時にできていたら（一意の索引に当たる）null。
      */
-    private static function add(string $date): ?KitchenClosure
+    private static function put(?KitchenClosure $row, string $date, bool $open): ?KitchenClosure
     {
-        $row = new KitchenClosure;
+        $row ??= new KitchenClosure;
         // kitchen_id は BelongsToKitchen が文脈の店で入れる
-        $row->forceFill(['date' => $date]);
+        $row->forceFill(['date' => $date, 'is_open' => $open]);
 
         try {
             $row->save();
@@ -297,14 +321,28 @@ final class ClosureCalendar
     }
 
     /**
-     * 休業日の行を 'Y-m-d' の一覧にする。
+     * 例外の行を「日付（'Y-m-d'）=> 営業するか」にする。
      *
      * @param  Collection<int, KitchenClosure>  $rows
-     * @return list<string>
+     * @return array<string, bool>
      */
-    private static function datesOf(Collection $rows): array
+    private static function exceptionsOf(Collection $rows): array
     {
-        return array_values($rows->map(static fn (KitchenClosure $row): string => JstDate::dateOf($row->date))->all());
+        $exceptions = [];
+
+        foreach ($rows as $row) {
+            $exceptions[JstDate::dateOf($row->date)] = $row->is_open;
+        }
+
+        return $exceptions;
+    }
+
+    /**
+     * 文脈の店の毎週の決まり（kitchens.business_weekdays）。tx の中で読み直す。
+     */
+    private static function weekdayBits(KitchenAccount $actor): int
+    {
+        return Kitchen::query()->whereKey($actor->kitchen_id)->firstOrFail()->business_weekdays;
     }
 
     private static function firstDay(string $month): DateTimeImmutable
