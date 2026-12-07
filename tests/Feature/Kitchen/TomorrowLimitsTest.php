@@ -140,20 +140,20 @@ beforeEach(function (): void {
 });
 
 it('まとめて保存し（数・空で上限なし・0）、変わった品目だけを監査に 1 行書いて、知らせを付けて明日へ戻す。押し直しは何も書かない', function (): void {
-    // 全角の数字は半角に直す。c は同じ値なので変わらない
-    $input = ['limits' => [$this->a->id => '２０', $this->b->id => '', $this->c->id => '10']];
+    // 全角の数字は半角に直す（上の境の 300 は通る）。c は同じ値なので変わらない
+    $input = ['limits' => [$this->a->id => '３００', $this->b->id => '', $this->c->id => '10']];
 
     $this->post(route('kitchen.tomorrow.limits'), $input)
         ->assertRedirect(route('kitchen.tomorrow'))
         ->assertSessionHasNoErrors()
         ->assertSessionHas('notice', ['for' => 'limits', 'text' => '保存しました', 'undo' => null, 'tone' => 'ok']);
 
-    expect(tomorrowLimitsOf([$this->a, $this->b, $this->c]))->toBe([$this->a->id => 20, $this->b->id => null, $this->c->id => 10]);
+    expect(tomorrowLimitsOf([$this->a, $this->b, $this->c]))->toBe([$this->a->id => 300, $this->b->id => null, $this->c->id => 10]);
 
     // JSON の列はキーを並べ替えるので、順を見ない
     expect(AuditLog::query()->get()->map(fn (AuditLog $log): array => [$log->action, $log->actor_type, $log->actor_id, $log->target_type, $log->target_id, $log->metadata])->all())
         ->toEqual([
-            ['menu_item.daily_limits_changed', ActorType::KitchenOwner, $this->owner->id, 'kitchen', (string) $this->kitchen->id, ['detail' => [$this->a->id => 20, $this->b->id => null]]],
+            ['menu_item.daily_limits_changed', ActorType::KitchenOwner, $this->owner->id, 'kitchen', (string) $this->kitchen->id, ['detail' => [$this->a->id => 300, $this->b->id => null]]],
         ]);
 
     // 0 は売り切れとして入る。押し直し（同じ値）は書かず、監査も足さない
@@ -165,16 +165,17 @@ it('まとめて保存し（数・空で上限なし・0）、変わった品目
         ->and(AuditLog::query()->latest('id')->firstOrFail()->metadata)->toEqual(['detail' => [$this->a->id => 0]]);
 });
 
-it('上限が :dataset なら戻して品名つきの文を欄の下に出し、どの品目も変えない', function (string $value): void {
+it('上限が :dataset なら戻して品名つきの文を欄の下に出し、最初の誤りの欄にだけ autofocus を付け、どの品目も変えない', function (string $value): void {
     $dom = HTMLDocument::createFromString((string) $this->from(route('kitchen.tomorrow'))->followingRedirects()
-        ->post(route('kitchen.tomorrow.limits'), ['limits' => [$this->a->id => '3', $this->b->id => $value]])
+        ->post(route('kitchen.tomorrow.limits'), ['limits' => [$this->a->id => '3', $this->b->id => $value, $this->c->id => $value]])
         ->assertOk()->getContent(), LIBXML_NOERROR);
 
     expect(trim((string) $dom->querySelector('#f-limits-'.$this->b->id.'-err')?->textContent))->toBe('＊焼き鮭弁当の上限は 0〜300 の整数で入れてください')
         ->and($dom->querySelector('#f-limits-'.$this->b->id)?->getAttribute('aria-invalid'))->toBe('true')
         // 打った値を戻す
         ->and($dom->querySelector('#f-limits-'.$this->b->id)?->getAttribute('value'))->toBe($value)
-        ->and(tomorrowLimitsOf([$this->a, $this->b]))->toBe([$this->a->id => null, $this->b->id => 5])
+        ->and(array_map(fn ($input): bool => $input->hasAttribute('autofocus'), iterator_to_array($dom->querySelectorAll('[data-limits] input[name^="limits["]'))))->toBe([false, true, false])
+        ->and(tomorrowLimitsOf([$this->a, $this->b, $this->c]))->toBe([$this->a->id => null, $this->b->id => 5, $this->c->id => 10])
         ->and(AuditLog::query()->count())->toBe(0);
 })->with([
     '301（上の外）' => ['301'],

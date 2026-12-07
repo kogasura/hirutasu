@@ -6,7 +6,7 @@
     お弁当の日が無ければ「次のお弁当の日はまだありません」。「この数で作ります」などの操作は M4 で足す。
     その下に、品目ごとの「いまの数」と 1 日の上限の欄を並べ、まとめて保存する（K-10・D-65・PRG）。品目は消していない物を全部（休みも）、メニューの並び順で。
     上限は受付中の全部の日に効くので、次のお弁当の日が無くても・掲載中でない店でも、品目があれば出す。いまの数は次のお弁当の日があるときだけ。
-    欄は空で上限なし・0 で売り切れ。断ったら欄の下に文を出し、打った値を戻す。
+    欄は空で上限なし・0 で売り切れ。断ったら欄の下に文を出し、打った値を戻し、最初の誤りの欄に autofocus を付ける。
 --}}
 @extends('layouts.kitchen')
 
@@ -60,7 +60,15 @@
     @endif
 
     @if ($limits !== [])
-        @php($limitsError = $errors->first('limits'))
+        {{-- 断ったら最初の誤りの欄に autofocus を付けて目を運ぶ（JS なし）。行の無い id（別のタブで消した品目など）の誤りは、品名を出さずに form の下に出す --}}
+        {{-- blade-formatter-disable --}}
+        @php
+            $rowKeys = array_map(fn (array $row): string => 'limits.' . $row['id'], $limits);
+            $firstInvalid = collect($rowKeys)->first(fn (string $key): bool => $errors->has($key));
+            $strayError = collect($errors->keys())->contains(fn (string $key): bool => str_starts_with($key, 'limits.') && !in_array($key, $rowKeys, true));
+            $limitsError = $errors->first('limits') ?: ($strayError ? '上限を入れ直してください' : '');
+        @endphp
+        {{-- blade-formatter-enable --}}
         <x-action-form :action="route('kitchen.tomorrow.limits')" submit="保存する" notice="limits" class="k-limits" aria-labelledby="limits-label" data-limits>
             <div class="k-limits__head">
                 <h2 class="section-label" id="limits-label">1 日の上限</h2>
@@ -81,7 +89,7 @@
                                 <span class="meta" data-limit-count>いまの数 <span class="num">{{ $row['count'] }}</span>食</span>
                             @endif
                         </span>
-                        <input class="input k-limit__in" id="f-limits-{{ $row['id'] }}" name="limits[{{ $row['id'] }}]" type="text" inputmode="numeric" autocomplete="off" @if (is_scalar($typed)) value="{{ $typed }}" @endif @if ($rowError !== '') aria-invalid="true" aria-describedby="f-limits-{{ $row['id'] }}-err" @endif>
+                        <input class="input k-limit__in" id="f-limits-{{ $row['id'] }}" name="limits[{{ $row['id'] }}]" type="text" inputmode="numeric" autocomplete="off" @if (is_scalar($typed)) value="{{ $typed }}" @endif @if ($rowError !== '') aria-invalid="true" aria-describedby="f-limits-{{ $row['id'] }}-err" @endif @if ($key === $firstInvalid) autofocus @endif>
                         @if ($rowError !== '')
                             <p class="error" id="f-limits-{{ $row['id'] }}-err">＊{{ $rowError }}</p>
                         @endif
