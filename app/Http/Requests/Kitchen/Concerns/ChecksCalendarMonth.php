@@ -9,12 +9,12 @@ use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * 休業日の画面で受ける月（'Y-m'）の検査（設計書 §6-2 K-9・§13-2）。
+ * 営業日のカレンダーで受ける月（'Y-m'）の検査（設計書 §6-2 K-9・§13-2・D-63）。
  * 月は今月から ClosureCalendar::MONTHS_AHEAD か月先まで（JST）。
  *
  * @phpstan-require-extends FormRequest
  */
-trait ChecksClosureMonth
+trait ChecksCalendarMonth
 {
     private const string MONTH_FORMAT = '/\A\d{4}-(0[1-9]|1[0-2])\z/';
 

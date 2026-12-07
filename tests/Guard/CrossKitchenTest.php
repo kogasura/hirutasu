@@ -32,8 +32,8 @@ uses(RefreshDatabase::class);
 | 引数ごとに別の行を作るので、親子が合わない。入れ子の route が出る PR で、親を受けて子を作る形に広げる。
 */
 
-/** (b) で 200 でなくてよい GET の route の名前（戻すのが正しい物だけ）。今は無い。 */
-const CROSS_KITCHEN_REDIRECTS = [];
+/** (b) で 200 でなくてよい GET の route の名前（戻すのが正しい物だけ）。前の休業日の画面は、お店の画面へ移すだけ（D-63） */
+const CROSS_KITCHEN_REDIRECTS = ['kitchen.closures'];
 
 /**
  * 登録した行を作る関数（引数の名前 → 関数）。

@@ -1,8 +1,9 @@
 {{--
-    お店（設計書 §13-2・§6-2 K-3・K-9・見本 hirutasu-vendor.html の「お店の情報」）。
+    お店（設計書 §13-2・§6-2 K-3・K-9・D-63・見本 hirutasu-vendor.html の「お店の情報」）。
+    いちばん上に営業日のカレンダー（kitchen.partials.calendar）。その下にお店の情報の form（PRG）。
+    営業する曜日は毎週の休みの画面（/kitchen/shop/weekdays）、日ごとの営業・休みは日の画面（/kitchen/shop/days/{date}）で決める（D-63）。
     いまのお店（状態・公開・公開の切り替え）と運営の連絡先は外した（D-62）。お店を始める入口は今日の画面の帯（/kitchen/start）。
-    お店の情報と営業する曜日は 1 つの form で保存する（PRG）。紹介文の欄は高さを固定し、大きさを変えさせない（.input--intro・D-62）。rows="8" は CSS が読めないときの保険。
-    休業日の画面（/kitchen/closures）への口は、営業する曜日の箱の中（曜日の一覧のすぐ下）に置く（D-52）。
+    紹介文の欄は高さを固定し、大きさを変えさせない（.input--intro・D-62）。rows="8" は CSS が読めないときの保険。
     いちばん下にログアウト（POST・CSRF）を置く。
 --}}
 @extends('layouts.kitchen')
@@ -12,17 +13,12 @@
 {{-- 長い行を折らない設定で 1 行に詰まるので外す --}}
 {{-- blade-formatter-disable --}}
 @php
-    $weekdayNames = [1 => '月', 2 => '火', 3 => '水', 4 => '木', 5 => '金', 6 => '土', 7 => '日'];
-    $checkedDays = session()->hasOldInput()
-        ? array_map(strval(...), array_filter((array) old('business_weekdays', []), is_scalar(...)))
-        : array_map(strval(...), $openDays);
     $prefecture = old('prefecture', $kitchen->prefecture);
     $prefecture = is_scalar($prefecture) ? (string) $prefecture : '';
     $intro = old('intro', $kitchen->intro);
     $intro = is_string($intro) ? $intro : '';
     $prefectureError = $errors->first('prefecture');
     $introError = $errors->first('intro');
-    $weekdaysError = $errors->first('business_weekdays') ?: $errors->first('business_weekdays.*');
 @endphp
 {{-- blade-formatter-enable --}}
 
@@ -33,9 +29,11 @@
 @endif
 
 @section('content')
+    @include('kitchen.partials.calendar')
+
     <x-action-form :action="route('kitchen.shop.update')" submit="保存する" notice="shop" class="content">
         @method('PUT')
-        <h2 class="section-label">お店の情報</h2>
+        <h2 class="section-label" id="shop-info">お店の情報</h2>
         <x-field name="name" label="店の名前" :value="$kitchen->name" required autocomplete="organization" maxlength="50" />
         <x-field name="notify_email" label="発注の知らせの宛先" type="email" :value="$kitchen->notify_email" required inputmode="email" autocomplete="email" spellcheck="false" maxlength="254" />
         <x-field name="phone" label="電話" type="tel" :value="$kitchen->phone" inputmode="tel" autocomplete="tel" maxlength="20" class="num" />
@@ -53,7 +51,6 @@
         </div>
         <x-field name="address" label="所在地" :value="$kitchen->address" autocomplete="street-address" maxlength="255" />
         <x-field name="hours" label="営業時間" :value="$kitchen->hours" autocomplete="off" maxlength="100" />
-        <x-field name="closed_days_text" label="定休日" :value="$kitchen->closed_days_text" autocomplete="off" maxlength="100" />
         <div class="field">
             <label class="label" for="f-intro">紹介文</label>
             <textarea class="input input--intro" id="f-intro" name="intro" rows="8" autocomplete="off" @if ($introError !== '') aria-invalid="true" aria-describedby="f-intro-err" @endif>{{ $intro }}</textarea>
@@ -62,18 +59,6 @@
             @endif
         </div>
 
-        <div class="field" role="group" aria-labelledby="f-business_weekdays-label" @if ($weekdaysError !== '') aria-describedby="f-business_weekdays-err" @endif>
-            <span class="label" id="f-business_weekdays-label">営業する曜日</span>
-            <ul class="list">
-                @foreach ($weekdayNames as $isoDay => $dayName)
-                    <li><label class="grow" for="f-business_weekdays-{{ $isoDay }}">{{ $dayName }}</label><input type="checkbox" id="f-business_weekdays-{{ $isoDay }}" name="business_weekdays[]" value="{{ $isoDay }}" @checked(in_array((string) $isoDay, $checkedDays, true))></li>
-                @endforeach
-            </ul>
-            @if ($weekdaysError !== '')
-                <p class="error" id="f-business_weekdays-err">＊{{ $weekdaysError }}</p>
-            @endif
-            <x-button variant="text" :href="route('kitchen.closures')">休業日</x-button>
-        </div>
     </x-action-form>
 
     <x-action-form :action="route('kitchen.logout')" submit="ログアウト" variant="outline" />

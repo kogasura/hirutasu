@@ -86,7 +86,7 @@ it('2 本目がその日のお弁当の日の行を握る間、1 日を休業日
     closuresWithOrdersLockHold($this->day);
     $this->withoutExceptionHandling();
 
-    expect(fn () => $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '1']))
+    expect(fn () => $this->post('/kitchen/shop/days/2026-12-04', ['open' => '0']))
         ->toThrow(QueryException::class, '1205 Lock wait timeout exceeded');
 
     expect(closuresWithOrdersLockCount($this->kitchen))->toBe(0);
@@ -95,8 +95,8 @@ it('2 本目がその日のお弁当の日の行を握る間、1 日を休業日
 it('2 本目が別の日の行を握っていても、1 日を休業日にする口は通る', function (): void {
     closuresWithOrdersLockHold($this->holiday);
 
-    $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '1'])
-        ->assertSessionHas('notice.text', '12月4日を休業日にしました');
+    $this->post('/kitchen/shop/days/2026-12-04', ['open' => '0'])
+        ->assertSessionHas('notice.text', '12月4日を休みにしました');
 
     expect(closuresWithOrdersLockCount($this->kitchen))->toBe(1);
 });
@@ -105,7 +105,7 @@ it('2 本目が祝日のお弁当の日の行を握る間、祝日をまとめ�
     closuresWithOrdersLockHold($this->holiday);
     $this->withoutExceptionHandling();
 
-    expect(fn () => $this->post('/kitchen/closures/holidays', ['month' => '2027-05']))
+    expect(fn () => $this->post('/kitchen/shop/holidays', ['month' => '2027-05']))
         ->toThrow(QueryException::class, '1205 Lock wait timeout exceeded');
 
     expect(closuresWithOrdersLockCount($this->kitchen))->toBe(0);
@@ -161,7 +161,7 @@ function closuresWithOrdersLockOrderDuring(Kitchen $kitchen, string $date): void
 it('お弁当の日の行が無い日に、休業日にする途中で最初の注文が確定したら、1 日を休業日にする口は断り、行も監査も書かない', function (): void {
     closuresWithOrdersLockOrderDuring($this->kitchen, '2026-12-03');
 
-    $this->post('/kitchen/closures/toggle', ['date' => '2026-12-03', 'closed' => '1'])
+    $this->post('/kitchen/shop/days/2026-12-03', ['open' => '0'])
         ->assertSessionHas('notice.text', '12月3日は注文があるので休業日にできません');
 
     expect(closuresWithOrdersLockCount($this->kitchen))->toBe(0)
@@ -209,8 +209,8 @@ it('数え直しの後にその日の最初の注文の tx が始まると、ロ
         $second->rollBack();
     });
 
-    $this->post('/kitchen/closures/toggle', ['date' => '2026-12-03', 'closed' => '1'])
-        ->assertSessionHas('notice.text', '12月3日を休業日にしました');
+    $this->post('/kitchen/shop/days/2026-12-03', ['open' => '0'])
+        ->assertSessionHas('notice.text', '12月3日を休みにしました');
 
     expect($serviceDayLocks)->toBe(2)
         ->and($seen['plain'])->toBe(0)
@@ -225,7 +225,7 @@ it('2 本目がその日のお弁当の日の行を握る間、臨時営業の�
     closuresWithOrdersLockHold($saturday);
     $this->withoutExceptionHandling();
 
-    expect(fn () => $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '1']))
+    expect(fn () => $this->post('/kitchen/shop/days/2026-12-05', ['open' => '0']))
         ->toThrow(QueryException::class, '1205 Lock wait timeout exceeded');
 
     expect(KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole()->is_open)->toBeTrue();
@@ -235,7 +235,7 @@ it('お弁当の日の行が無い臨時営業の日に、休みに戻す途中�
     KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-05']);
     closuresWithOrdersLockOrderDuring($this->kitchen, '2026-12-05');
 
-    $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '1'])
+    $this->post('/kitchen/shop/days/2026-12-05', ['open' => '0'])
         ->assertSessionHas('notice.text', '12月5日は注文があるので休業日にできません');
 
     expect(KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole()->is_open)->toBeTrue()
@@ -248,7 +248,7 @@ it('決まりと同じ向きの営業の行が残る祝日に、休みへ書き�
     $row = KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2027-05-05']);
     closuresWithOrdersLockOrderDuring($this->kitchen, '2027-05-05');
 
-    $this->post('/kitchen/closures/holidays', ['month' => '2027-05'])
+    $this->post('/kitchen/shop/holidays', ['month' => '2027-05'])
         ->assertSessionHas('notice.text', '祝日を 2 日、休業日にしました。注文のある 1 日は休業日にできません');
 
     $kept = KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->where('kitchen_id', $this->kitchen->id)
@@ -262,7 +262,7 @@ it('決まりと同じ向きの営業の行が残る祝日に、休みへ書き�
 it('お弁当の日の行が無い祝日に、入れる途中で最初の注文が確定したら、祝日をまとめて入れる口はその日を飛ばす', function (): void {
     closuresWithOrdersLockOrderDuring($this->kitchen, '2027-05-05');
 
-    $this->post('/kitchen/closures/holidays', ['month' => '2027-05'])
+    $this->post('/kitchen/shop/holidays', ['month' => '2027-05'])
         ->assertSessionHas('notice.text', '祝日を 2 日、休業日にしました。注文のある 1 日は休業日にできません');
 
     $dates = KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->where('kitchen_id', $this->kitchen->id)
