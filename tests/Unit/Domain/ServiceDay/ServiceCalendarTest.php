@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 use App\Domain\ServiceDay\AcceptingServiceDay;
 use App\Domain\ServiceDay\CreatedServiceDay;
+use App\Domain\ServiceDay\CutoffRule;
 use App\Domain\ServiceDay\ServiceCalendar;
 
 // 受付中のお弁当の日の計算を、値だけで確かめる。アプリも DB も起こさない。
-// 2026-11-30 は月曜。締切は前の日の 12:00（JST）＝ UTC の 03:00、受付終了はその 15 分前（UTC の 02:45）。
+// 2026-11-30 は月曜。締切は既定の決まり（CutoffRule::default）で前の日の 12:00（JST）＝ UTC の 03:00、受付終了はその 15 分前（UTC の 02:45）。
 
 /** JST の時刻を作る。 */
 function serviceCalendarJst(string $time): DateTimeImmutable
@@ -32,7 +33,7 @@ function serviceCalendarDates(string $nowJst, int $bits = 31, array $exceptions 
 {
     return array_map(
         static fn (AcceptingServiceDay $day): string => $day->serviceDate,
-        ServiceCalendar::acceptingDays(serviceCalendarJst($nowJst), $bits, $exceptions, $createdDays),
+        ServiceCalendar::acceptingDays(serviceCalendarJst($nowJst), $bits, $exceptions, $createdDays, CutoffRule::default()),
     );
 }
 
@@ -53,7 +54,7 @@ it('月曜の朝は、今日を除いて土日を挟んだ近い順の 5 件を�
 });
 
 it('それぞれの日に締切・受付終了（15 分前）・取消の期限（締切まで）を UTC で付ける', function (): void {
-    $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, [], []);
+    $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, [], [], CutoffRule::default());
     $first = $days[0];
     $monday = $days[4];
 
@@ -86,7 +87,7 @@ it('UTC の時刻を渡しても JST の今日から数える', function (): voi
     // UTC の 2026-11-30 15:30 は JST の 2026-12-01 00:30。12-01 は今日なので出さない。
     // 11-30 は UTC では今日だが JST では昨日なので、締切が先の行があっても出さない。
     $created = [new CreatedServiceDay('2026-11-30', serviceCalendarUtc('2026-12-31 03:00:00'), 'OPEN', true)];
-    $days = ServiceCalendar::acceptingDays(serviceCalendarUtc('2026-11-30 15:30:00'), 31, [], $created);
+    $days = ServiceCalendar::acceptingDays(serviceCalendarUtc('2026-11-30 15:30:00'), 31, [], $created, CutoffRule::default());
 
     expect($days[0]->serviceDate)->toBe('2026-12-02');
 });
@@ -133,7 +134,7 @@ it('作り済みの日は行の締切を使う（計算の締切より前でも�
         new CreatedServiceDay('2026-12-02', serviceCalendarJst('2026-12-02 08:00:00'), 'OPEN', false),
     ];
 
-    $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-12-01 11:50:00'), 31, [], $created);
+    $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-12-01 11:50:00'), 31, [], $created, CutoffRule::default());
 
     expect(array_map(static fn (AcceptingServiceDay $day): string => $day->serviceDate, $days))
         ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08'])
@@ -167,7 +168,7 @@ it('PAID か PENDING の注文がある日は営業しない曜日でも出し�
 });
 
 it('営業する曜日のビットが 0〜127 の外なら断る', function (): void {
-    ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 128, [], []);
+    ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 128, [], [], CutoffRule::default());
 })->throws(InvalidArgumentException::class);
 
 it('作り済みの日の日付が :dataset なら断る', function (string $serviceDate): void {
@@ -177,7 +178,7 @@ it('作り済みの日の日付が :dataset なら断る', function (string $ser
 ]);
 
 it('日ごとの例外の日付が :dataset なら断る（黙って受付中にしない）', function (string $closedDate): void {
-    ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, ['2026-12-03' => false, $closedDate => true], []);
+    ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, ['2026-12-03' => false, $closedDate => true], [], CutoffRule::default());
 })->throws(InvalidArgumentException::class)->with([
     '無い日' => ['2026-02-30'],
 ]);
@@ -209,7 +210,7 @@ describe('その日がお弁当の日か（isServiceDate・弁当屋の「今日
         $created = [new CreatedServiceDay('2026-12-05', serviceCalendarUtc('2026-12-04 03:00:00'), 'OPEN', true)];
         $exceptions = ['2026-12-02' => false, '2026-12-06' => true];
 
-        $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, $exceptions, $created);
+        $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, $exceptions, $created, CutoffRule::default());
 
         // 日が無いと何も確かめずに通るので、先に数を見る
         expect($days)->toHaveCount(5);

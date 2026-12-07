@@ -15,7 +15,7 @@ use InvalidArgumentException;
 /**
  * 受付中のお弁当の日を計算する（設計書 §6-5・計画 A-1）。
  *
- * お弁当の日の行は最初の注文で作るので、行が無くても営業する曜日・日ごとの例外・締切から受付中の日を出す。
+ * お弁当の日の行は最初の注文で作るので、行が無くても営業する曜日・日ごとの例外・店の締切の決まり（CutoffRule・D-67）から受付中の日を出す。
  * 営業するかは BusinessDay（日ごとの例外があれば例外、無ければ毎週の決まり・D-63）。臨時営業の日は出し、臨時休業の日は出さない。
  * 行がある日は、行の締切と status を正にする（OPEN の日だけ出す）。
  * 営業する曜日を外した後も受付を続けるのは、PAID か PENDING の注文がある日だけ（D-45・M3 の計画 A-17・休業日の決まりとそろえる）。
@@ -41,6 +41,7 @@ final class ServiceCalendar
      * @param  int  $businessWeekdayBits  kitchens.business_weekdays（0〜127）
      * @param  array<string, bool>  $exceptions  日ごとの例外（JST の 'Y-m-d' => 営業するか）
      * @param  list<CreatedServiceDay>  $createdDays  作り済みのお弁当の日
+     * @param  CutoffRule  $cutoffRule  店の締切の決まり（行の無い日の締切に使う）
      * @return list<AcceptingServiceDay>
      *
      * @throws InvalidArgumentException 例外の日付の形が 'Y-m-d' でないとき・営業する曜日のビットが 0〜127 の外のとき
@@ -50,6 +51,7 @@ final class ServiceCalendar
         int $businessWeekdayBits,
         array $exceptions,
         array $createdDays,
+        CutoffRule $cutoffRule,
     ): array {
         self::assertDates(array_keys($exceptions));
 
@@ -77,7 +79,7 @@ final class ServiceCalendar
 
             $cutoffAt = $row !== null
                 ? DateTimeImmutable::createFromInterface($row->cutoffAt)->setTimezone(new DateTimeZone('UTC'))
-                : CutoffPolicy::cutoffAt($date);
+                : CutoffPolicy::cutoffAt($date, $cutoffRule);
 
             if (! CutoffPolicy::acceptsOrders($now, $cutoffAt)) {
                 continue;

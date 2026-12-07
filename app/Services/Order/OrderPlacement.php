@@ -50,7 +50,7 @@ use PDOException;
  *    選んだ品目がその店のその日に頼める物か（ロックを取らない読み。誤りやでたらめの品目で日の行を作らない。tx1 でも確かめ直す）→
  *    合計の金額が受ける範囲か（ChargeableAmount・Stripe の JPY の限度。tx1 でも確かめ直す）→
  *    お弁当の日の行がまだ無ければ 1 文で作る（INSERT … ON DUPLICATE KEY UPDATE id = id・A-1。
- *    INSERT IGNORE・firstOrCreate は共有ロックから上げる形でデッドロックしうるので使わない）。締切は CutoffPolicy の値を焼き込む。
+ *    INSERT IGNORE・firstOrCreate は共有ロックから上げる形でデッドロックしうるので使わない）。締切は店の決まりでの CutoffPolicy の値を焼き込む（D-67）。
  * 2. tx1: 最初の文でお弁当の日の行を FOR UPDATE（A-5）→ 受付終了の前か・OPEN か（行の締切と status が正）→
  *    臨時休業の日でないか（日ごとの例外の行を FOR SHARE で読む。ロックを取らない読みは確定前の休みを見ないので使わない。
  *    休みにする側の数え直し〔ClosureCalendar〕とロックの向きが逆なので 1213 が出うる。そのときはどちらか 1 本が戻る。
@@ -198,10 +198,11 @@ final class OrderPlacement
     {
         $now = CarbonImmutable::now('UTC');
         $kitchenId = $kitchen->id;
+        $cutoffRule = $kitchen->cutoffRule();
         ['accepting' => $accepting, 'created' => $created] = AcceptingDays::of($kitchen, $now);
 
         if (! array_any($accepting, fn (AcceptingServiceDay $day): bool => $day->serviceDate === $serviceDate)) {
-            throw self::refusal($serviceDate, $created[$serviceDate]->cutoffAt ?? CutoffPolicy::cutoffAt($serviceDate), $now);
+            throw self::refusal($serviceDate, $created[$serviceDate]->cutoffAt ?? CutoffPolicy::cutoffAt($serviceDate, $cutoffRule), $now);
         }
 
         // 品目の誤りやでたらめの id・範囲の外の金額で、注文の無い日の行を作らない（行がある日は ServiceCalendar が曜日を見ずに受付中とする）。
@@ -217,7 +218,7 @@ final class OrderPlacement
         DB::statement(
             'INSERT INTO service_days (kitchen_id, service_date, cutoff_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?) '
             .'ON DUPLICATE KEY UPDATE id = id',
-            [$kitchenId, $serviceDate, CutoffPolicy::cutoffAt($serviceDate)->format('Y-m-d H:i:s.u'), $stamp, $stamp],
+            [$kitchenId, $serviceDate, CutoffPolicy::cutoffAt($serviceDate, $cutoffRule)->format('Y-m-d H:i:s.u'), $stamp, $stamp],
         );
     }
 

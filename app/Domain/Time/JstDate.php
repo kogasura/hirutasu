@@ -59,14 +59,18 @@ final class JstDate
     }
 
     /**
-     * JST の日付（'Y-m-d'）の前の日の 12:00（JST）の時刻を UTC で返す。形が違えば例外を投げる。
-     * 例: '2026-12-01' は UTC の 2026-11-30 03:00:00。
+     * JST の日付（'Y-m-d'）の n 日前の、JST の 0:00 から m 分の時刻を UTC で返す。形が違えば例外を投げる。
+     * 例: '2026-12-01' の 1 日前の 720 分（12:00）は UTC の 2026-11-30 03:00:00。
+     * 日と分の範囲は呼び手（CutoffRule）が守る。
+     *
+     * @param  int  $daysBefore  何日前か（0 以上）
+     * @param  int  $minute  JST の 0:00 からの分（0〜1439）
      */
-    public static function noonOfPreviousDay(string $date): DateTimeImmutable
+    public static function minuteOfDaysBefore(string $date, int $daysBefore, int $minute): DateTimeImmutable
     {
         return self::inJst(self::startOfDay($date))
-            ->sub(new DateInterval('P1D'))
-            ->setTime(12, 0)
+            ->sub(new DateInterval("P{$daysBefore}D"))
+            ->setTime(intdiv($minute, 60), $minute % 60)
             ->setTimezone(new DateTimeZone('UTC'));
     }
 
