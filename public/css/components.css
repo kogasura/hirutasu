@@ -589,6 +589,12 @@ img.photo {
     z-index: var(--z-tip);
     width: min(264px, calc(100vw - var(--s6)));
 }
+/* ⓘ が行の左の方にあるとき（ラベルのすぐ右）は、中身を左にそろえて開く（右にそろえると画面の左にはみ出す） */
+.tip.tip--start > .tip-box {
+    right: auto;
+    left: 0;
+    width: min(264px, calc(100vw - 112px));
+} /* 112px は ⓘ の左の分（画面の端の余白とラベル）。320px の幅でも右にはみ出さない */
 .tip-box {
     margin: 0;
     padding: var(--s3) var(--s4);

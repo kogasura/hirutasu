@@ -200,6 +200,9 @@ describe('明日', function (): void {
             ->and($dom->querySelector('[data-next-state]')?->getAttribute('class'))->toBe('state state--fixed')
             ->and(dayCountsText($dom, '#next-paid'))->toBe('合計')
             ->and(dayCountsText($dom, '[data-next-cutoff]'))->toBe('12/3（木）12:00')
+            // 言葉は「締切」の 1 つだけ。受付終了は ⓘ に書く（D-67）
+            ->and((string) $dom->querySelector('[data-next]')?->textContent)->not->toContain('受付終了')
+            ->and((string) $dom->querySelector('[data-next] .tip-box')?->textContent)->toBe('新しい注文は締切の 15 分前まで。締切の後は数が変わりません')
             ->and(dayCountsText($dom, '[data-next-total]'))->toBe('3食')
             ->and(dayCountsTomorrowLines($dom))->toBe([['唐揚げ弁当', '2食'], ['焼き鮭弁当', '1食']]);
     });

@@ -94,13 +94,13 @@ final class DayCounts
     }
 
     /**
-     * 次のお弁当の日（今日より後の最初のお弁当の日）と、その日の締切・受付終了・支払い済みの数と、添える字（notice・掲載中なら null）。無ければ null。
+     * 次のお弁当の日（今日より後の最初のお弁当の日）と、その日の締切・支払い済みの数と、添える字（notice・掲載中なら null）。無ければ null。
      * 掲載中でない店は、払い済みの注文がある日だけを候補にする（始める前の店はいつも null）。
      * confirmed は締切を過ぎたか（締切ちょうどは確定の側）。締切の前は受付中の数、後は確定の数。
      * date はその日（JST の 'Y-m-d'）。lines は品目（と注文の時の品名）ごとの明細で、消した品目の明細も入る。
      * byItem は品目の id ごとの数（品名を直す前後の明細も 1 つに足す。品目ごとの行の「いまの数」・D-65）。
      *
-     * @return array{date: string, label: string, when: string|null, confirmed: bool, cutoff: string, orderingEnds: string, lines: list<array{menuItemId: int, name: string, quantity: int}>, byItem: array<int, int>, total: int, notice: string|null}|null
+     * @return array{date: string, label: string, when: string|null, confirmed: bool, cutoff: string, lines: list<array{menuItemId: int, name: string, quantity: int}>, byItem: array<int, int>, total: int, notice: string|null}|null
      */
     public function next(Kitchen $kitchen, CarbonImmutable $now): ?array
     {
@@ -148,7 +148,6 @@ final class DayCounts
             'when' => JstLabel::when($today, $date),
             'confirmed' => $now >= $cutoffAt,
             'cutoff' => JstLabel::shortDateTime($cutoffAt),
-            'orderingEnds' => JstLabel::shortDateTime(CutoffPolicy::orderingEndsAt($cutoffAt)),
             'lines' => $lines,
             'byItem' => $byItem,
             'total' => array_sum(array_column($lines, 'quantity')),
