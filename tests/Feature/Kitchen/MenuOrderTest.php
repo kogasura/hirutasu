@@ -297,7 +297,6 @@ describe('一覧の取っ手', function (): void {
         expect($dom->querySelector('button[name="direction"]'))->toBeNull()
             ->and($dom->querySelector('form[action$="/move"]'))->toBeNull()
             ->and($dom->querySelector('.notice'))->toBeNull();
-
     });
 
     it('一覧でだけ SortableJS を、部品の JS の後・Alpine の本体の前に読む', function (): void {

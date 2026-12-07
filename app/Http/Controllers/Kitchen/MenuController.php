@@ -87,7 +87,7 @@ final class MenuController extends Controller
 
         return redirect()->route('kitchen.menu.edit', ['menuItem' => $menuItem->id])->with('notice', [
             // 弁当を直す画面の <x-toggle-form> の notice と同じ名前
-            'for' => 'menu-serve',
+            'for' => 'menu-serve-'.$menuItem->id,
             'text' => $menuItem->name.($resting ? 'を休みにしました' : 'を出しました'),
             'undo' => $changed ? route('kitchen.menu.rest', ['menuItem' => $menuItem->id, 'serve' => $resting ? 1 : 0]) : null,
             'tone' => $resting ? 'quiet' : 'ok',

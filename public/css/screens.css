@@ -503,12 +503,14 @@
     padding: 0;
     border-top: 0;
 }
-/* 一覧の角（16px から枠の 1px を引く）に、押した時の地と動かす時の形を合わせる */
+/* 一覧の角（16px から枠の 1px を引く）に、押した時の地と動かす時の形を合わせる。
+   浮いた品目（写し）は一覧のいちばん後ろに入るので、その前の品目（いちばん下の品目を持ったときの落とす所）も下の角にする */
 .list > li.menu-item:first-child {
     border-top-left-radius: calc(var(--r-card) - 1px);
     border-top-right-radius: calc(var(--r-card) - 1px);
 }
-.list > li.menu-item:last-child {
+.list > li.menu-item:last-child,
+.list > li.menu-item:has(+ .menu-item--drag) {
     border-bottom-left-radius: calc(var(--r-card) - 1px);
     border-bottom-right-radius: calc(var(--r-card) - 1px);
 }
@@ -528,14 +530,19 @@
     align-items: center;
     gap: var(--menu-gap);
     padding: var(--s3) 0 var(--s3) var(--menu-pad);
-    border-radius: inherit;
+    border-top-left-radius: inherit;
+    border-bottom-left-radius: inherit;
     color: var(--text-1);
     text-decoration: none;
     -webkit-tap-highlight-color: transparent;
 }
+/* 取っ手の無い 1 品のときは、リンクが行の幅いっぱいなので 4 つの角を継ぐ */
 .menu-item--single > .menu-row {
     padding-right: var(--menu-pad);
+    border-radius: inherit;
 }
+/* 押した時の手応え。:has() の無いブラウザでは、リンクの所だけ地を変える */
+.menu-row:active,
 .menu-item:has(> .menu-row:active) {
     background: var(--gray-50);
 }
@@ -549,9 +556,15 @@
     place-items: center;
     background: var(--gray-100);
 }
+/* 写真の無い品目: 地より少し濃い無地に食器の印。字ではなく印の線なので stroke で塗る（地に対して 4.6:1） */
 .menu-thumb--none > .ico {
     stroke: var(--gray-600);
-} /* 写真の無い品目: 地より少し濃い無地に食器の印。字ではなく印の線なので stroke で塗る（地に対して 4.6:1） */
+}
+/* 休みの品目は写真を薄く白黒にする（D-54・字は薄くしない）。無地の四角は印が 3:1 を割るので薄くしない */
+.menu-item--resting img.menu-thumb {
+    opacity: 0.5;
+    filter: grayscale(1);
+}
 .menu-item__info {
     flex: 1;
     min-width: 0;
@@ -573,6 +586,7 @@
     font-size: var(--fs-18);
     line-height: 1.4;
 }
+/* 休みの品目の札。字は濃いまま、枠は地に対して 5.7:1 */
 .menu-tag {
     padding: 0 6px;
     border: 1px solid var(--line-strong);
@@ -580,7 +594,7 @@
     font-size: var(--fs-14);
     font-weight: 700;
     line-height: 1.5;
-} /* 休みの品目の札。字は濃いまま、枠は地に対して 5.7:1 */
+}
 /* 並べ替えの取っ手（≡）。枠なし。押せる所は幅 56px（360px より狭いときは 48px）・行の高さいっぱい。
    指で押して動かすのは取っ手の上だけなので、取っ手だけ touch-action: none にする（ほかの所ではページがふつうに縦に動く） */
 .menu-grip {
@@ -600,10 +614,11 @@
     -webkit-user-select: none;
     -webkit-touch-callout: none;
 }
+/* 横線 3 本（24px の枠の中に、端の丸みを入れて長さ 22px・太さ 2px の線）。字ではなく印の線なので stroke で塗る（地に対して 5.7:1） */
 .menu-grip__ico {
     stroke: var(--gray-600);
     stroke-width: 2;
-} /* 横線 3 本（幅 22px・線 2px）。字ではなく印の線なので stroke で塗る（地に対して 5.7:1） */
+}
 /* 動かしている間（SortableJS が付ける）。押した品目は内側に太い枠／浮いた品目は白い地と影を付けて指に付いて動く／
    落とす所は薄い緑の地と枠だけにして中身を隠す。どれも字を薄くしない（SortableJS が浮いた品目に書く opacity: 0.8 も 1 に戻す）。
    区切りの線は、浮いた品目と落とす所には引かない（区切りの線の :not） */

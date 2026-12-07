@@ -108,9 +108,11 @@ describe('一覧', function (): void {
             ->and($row($later)?->getAttribute('href'))->toBe(route('kitchen.menu.edit', ['menuItem' => $later->id]))
             ->and(trim((string) $row($first)?->querySelector('.name + .sr')?->textContent))->toBe('を直す')
             ->and(trim((string) $row($later)?->querySelector('.menu-item__price')?->textContent))->toBe('1,200円')
-            // 休みの品目だけ、値段の横に札
+            // 休みの品目だけ、値段の横に札を出し、行に休みの印を付ける（写真を薄く白黒にする・D-54）
             ->and(trim((string) $row($first)?->querySelector('.menu-item__price .menu-tag')?->textContent))->toBe('休み中')
             ->and($row($later)?->querySelector('.menu-tag'))->toBeNull()
+            ->and($row($first)?->parentElement?->getAttribute('class'))->toBe('menu-item menu-item--resting')
+            ->and($row($later)?->parentElement?->getAttribute('class'))->toBe('menu-item')
             ->and($dom->querySelector('a[href="'.route('kitchen.menu.create').'"]'))->not->toBeNull();
     });
 
@@ -125,11 +127,22 @@ describe('一覧', function (): void {
             ->and($dom->querySelector('.toggle'))->toBeNull()
             ->and($dom->querySelector('a[href="'.route('kitchen.menu.photo', ['menuItem' => $item->id]).'"]'))->toBeNull()
             ->and($dom->querySelector('.menu-edit'))->toBeNull();
-        $response->assertDontSee('写真を入れる')->assertDontSee('>直す<', false);
+        $response->assertDontSee('写真を入れる');
 
-        // 行の中は、直す画面へのリンクと取っ手の 2 つだけ
-        $children = iterator_to_array($dom->querySelector('li.menu-item[data-id="'.$item->id.'"]')?->children ?? []);
-        expect(array_map(fn ($node): string => (string) $node->getAttribute('class'), $children))->toBe(['menu-row', 'menu-grip']);
+        // 行の中は、直す画面へのリンクと取っ手の 2 つだけ。行のリンクは 1 本だけ（「直す」のボタンを別に置かない）
+        $row = $dom->querySelector('li.menu-item[data-id="'.$item->id.'"]');
+        $children = iterator_to_array($row?->children ?? []);
+        expect(array_map(fn ($node): string => (string) $node->getAttribute('class'), $children))->toBe(['menu-row', 'menu-grip'])
+            ->and($row?->querySelectorAll('a')->length)->toBe(1);
+    });
+
+    it('品目が無いときは、弁当を足す口だけを出す', function (): void {
+        $response = $this->get('/kitchen/menu')->assertStatus(200);
+        $dom = menuTestDom((string) $response->getContent());
+
+        $response->assertSee('まず、売る弁当を', false)->assertDontSee('酒類は出せません');
+        expect($dom->querySelector('.list'))->toBeNull()
+            ->and($dom->querySelector('a.btn--fill[href="'.route('kitchen.menu.create').'"]'))->not->toBeNull();
     });
 
     it('写真のある品目は写真を、無い品目は同じ大きさの無地の四角に食器の印を出す（字は出さない）', function (): void {
@@ -380,19 +393,22 @@ describe('直す', function (): void {
         }
     })->with(['写真が無い' => [false], '止めた写真' => [true]]);
 
-    it('写真の下（保存の form より前）に出す／休みの切り替えを出す', function (bool $resting): void {
+    it('保存の form の下（「ほかの操作」より前）に出す／休みの切り替えを出す', function (bool $resting): void {
         $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'is_resting' => $resting]);
 
         $dom = menuTestDom((string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
         $toggle = $dom->querySelector('form[action="'.route('kitchen.menu.rest', ['menuItem' => $item->id]).'"]');
         $checkbox = $toggle?->querySelector('input[type="checkbox"][name="serve"]');
-        $photoLink = $dom->querySelector('a.menu-pic--lg');
         $saveForm = $dom->querySelector('form[action="'.route('kitchen.menu.update', ['menuItem' => $item->id]).'"]');
+        $more = $dom->querySelector('details.menu-more');
+        $follows = fn (?Node $a, ?Node $b): bool => $a !== null && $b !== null && ($a->compareDocumentPosition($b) & Node::DOCUMENT_POSITION_FOLLOWING) !== 0;
 
         expect($checkbox?->getAttribute('aria-label'))->toBe('焼き鮭弁当を出す')
             ->and($checkbox?->hasAttribute('checked'))->toBe(! $resting)
-            ->and($photoLink !== null && $toggle !== null && ($photoLink->compareDocumentPosition($toggle) & Node::DOCUMENT_POSITION_FOLLOWING) !== 0)->toBeTrue()
-            ->and($toggle !== null && $saveForm !== null && ($toggle->compareDocumentPosition($saveForm) & Node::DOCUMENT_POSITION_FOLLOWING) !== 0)->toBeTrue();
+            // 書きかけの品名と値段を、切り替えで黙って捨てないように、保存の form の下に置く
+            ->and($follows($saveForm, $toggle))->toBeTrue()
+            ->and($follows($toggle, $more))->toBeTrue()
+            ->and($toggle?->closest('details'))->toBeNull();
     })->with(['出している' => [false], '休み' => [true]]);
 
     it('値段の ⓘ に配送料を含めた税込の値段を出す', function (): void {
@@ -477,7 +493,7 @@ describe('出す／休み', function (): void {
         $this->post(route('kitchen.menu.rest', ['menuItem' => $item->id]), ['serve' => '0'])
             ->assertRedirect(route('kitchen.menu.edit', ['menuItem' => $item->id]))
             ->assertSessionHas('notice', [
-                'for' => 'menu-serve',
+                'for' => 'menu-serve-'.$item->id,
                 'text' => '朴葉みそ弁当を休みにしました',
                 'undo' => route('kitchen.menu.rest', ['menuItem' => $item->id, 'serve' => 1]),
                 'tone' => 'quiet',
@@ -487,7 +503,7 @@ describe('出す／休み', function (): void {
 
         menuTestAudit('menu_item.rested', $this->owner, $item);
 
-        // 戻った直す画面の、切り替えの下に知らせが出る（一覧には出ない）
+        // 戻った直す画面の、切り替えの下に知らせが出る
         $dom = menuTestDom((string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
         expect(trim((string) $dom->querySelector('form[action="'.route('kitchen.menu.rest', ['menuItem' => $item->id]).'"] + .notice .grow')?->textContent))->toBe('朴葉みそ弁当を休みにしました')
             ->and($dom->querySelector('input[type="checkbox"][name="serve"]')?->hasAttribute('checked'))->toBeFalse()
@@ -522,7 +538,7 @@ describe('出す／休み', function (): void {
         $this->post(route('kitchen.menu.rest', ['menuItem' => $item->id]), ['serve' => '0'])
             ->assertRedirect(route('kitchen.menu.edit', ['menuItem' => $item->id]))
             ->assertSessionHas('notice', [
-                'for' => 'menu-serve',
+                'for' => 'menu-serve-'.$item->id,
                 'text' => '朴葉みそ弁当を休みにしました',
                 'undo' => null,
                 'tone' => 'quiet',
