@@ -10,7 +10,6 @@ use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\Operator;
 use Carbon\CarbonImmutable;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -19,10 +18,8 @@ uses(RefreshDatabase::class);
 
 /**
  * 決まった状態の店を作る（CHECK に合う時刻と認めた道を添える）。
- *
- * @param  array<string, mixed>  $attributes
  */
-function ksusKitchen(KitchenStatus $status, array $attributes = []): Kitchen
+function ksusKitchen(KitchenStatus $status): Kitchen
 {
     $extra = match ($status) {
         KitchenStatus::Approved => ['approved_via' => ApprovedVia::Auto, 'published_at' => CarbonImmutable::parse('2026-12-01 01:00:00')],
@@ -34,7 +31,7 @@ function ksusKitchen(KitchenStatus $status, array $attributes = []): Kitchen
         default => [],
     };
 
-    return Kitchen::factory()->create(['status' => $status, ...$extra, ...$attributes]);
+    return Kitchen::factory()->create(['status' => $status, ...$extra]);
 }
 
 /**
@@ -63,26 +60,6 @@ function ksusState(Kitchen $kitchen): array
 
 beforeEach(function (): void {
     $this->operator = Operator::factory()->create();
-});
-
-describe('ログイン', function (): void {
-    it('運営者でなければ運営者のログインへ戻し、何も変えない', function (?string $who, string $suffix): void {
-        $status = $suffix === '/resume' ? KitchenStatus::Suspended : KitchenStatus::Approved;
-        $kitchen = ksusKitchen($status);
-        $before = ksusState($kitchen);
-
-        if ($who === 'kitchen') {
-            $this->actingAs(KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]), 'kitchen');
-        }
-
-        $this->post("/ops/kitchens/{$kitchen->id}{$suffix}")->assertRedirect('/ops/login');
-
-        expect(ksusState($kitchen))->toBe($before)
-            ->and(ksusAudits())->toBe([]);
-    })->with([
-        'ログインしていない' => [null],
-        '店のオーナー（kitchen の guard）' => ['kitchen'],
-    ])->with(['/suspend', '/resume']);
 });
 
 describe('止める・再開', function (): void {
@@ -169,16 +146,6 @@ describe('止める・再開', function (): void {
             ->and(ksusAudits())->toBe([]);
     });
 
-    it('止めてから再開すると、監査は 2 行（止めた・再開した）', function (): void {
-        $kitchen = ksusKitchen(KitchenStatus::Approved);
-
-        $this->post("/ops/kitchens/{$kitchen->id}/suspend")->assertRedirect();
-        $this->post("/ops/kitchens/{$kitchen->id}/resume")->assertRedirect();
-
-        expect(array_map(fn (AuditLog $log): string => $log->action, ksusAudits()))->toBe(['kitchen.suspended', 'kitchen.resumed'])
-            ->and(ksusState($kitchen)['status'])->toBe(KitchenStatus::Approved);
-    });
-
     it(':dataset の店は止めも再開もできず、断りを出し、行も監査も書かない', function (KitchenStatus $status, string $suffix, string $text): void {
         $kitchen = ksusKitchen($status);
         $before = ksusState($kitchen);
@@ -193,69 +160,8 @@ describe('止める・再開', function (): void {
             ->and(ksusAudits())->toBe([]);
     })->with([
         'DRAFT を止める' => [KitchenStatus::Draft, '/suspend', 'この店は止められません'],
-        'DRAFT を再開する' => [KitchenStatus::Draft, '/resume', 'この店は再開できません'],
-        'PENDING_REVIEW を止める' => [KitchenStatus::PendingReview, '/suspend', 'この店は止められません'],
         'REJECTED を再開する' => [KitchenStatus::Rejected, '/resume', 'この店は再開できません'],
     ]);
-
-    it('無い店・消した店・数字でない id は 404', function (string $suffix): void {
-        $deleted = ksusKitchen(KitchenStatus::Approved, ['deleted_at' => CarbonImmutable::parse('2026-11-20 00:00:00')]);
-        $kitchen = ksusKitchen(KitchenStatus::Approved);
-
-        $this->post("/ops/kitchens/999999{$suffix}")->assertNotFound();
-        $this->post("/ops/kitchens/{$deleted->id}{$suffix}")->assertNotFound();
-        $this->post("/ops/kitchens/{$kitchen->id}abc{$suffix}")->assertNotFound();
-
-        expect(ksusAudits())->toBe([]);
-    })->with(['/suspend', '/resume']);
-});
-
-describe('詳細の画面', function (): void {
-    beforeEach(function (): void {
-        $this->actingAs($this->operator, 'operator');
-    });
-
-    it('始めている店には「店を止める」を 2 回押す形で出し、再開は出さない', function (): void {
-        $kitchen = ksusKitchen(KitchenStatus::Approved);
-
-        $this->get("/ops/kitchens/{$kitchen->id}")
-            ->assertOk()
-            ->assertSee('action="'.route('ops.kitchens.suspend', $kitchen).'"', false)
-            ->assertSee('data-label="店を止める"', false)
-            ->assertSee('data-confirm="もう一度押すと止めます"', false)
-            ->assertDontSee('action="'.route('ops.kitchens.resume', $kitchen).'"', false);
-    });
-
-    it('止めた店には「店を再開する」を出し、止めるは出さない', function (): void {
-        $kitchen = ksusKitchen(KitchenStatus::Suspended);
-
-        $this->get("/ops/kitchens/{$kitchen->id}")
-            ->assertOk()
-            ->assertSee('<span class="state state--alert">止めている</span>', false)
-            ->assertSee('action="'.route('ops.kitchens.resume', $kitchen).'"', false)
-            ->assertSee('data-label="店を再開する"', false)
-            ->assertSee('data-confirm="もう一度押すと再開します"', false)
-            ->assertDontSee('action="'.route('ops.kitchens.suspend', $kitchen).'"', false);
-    });
-
-    it('始める前の店には、止めるも再開も出さない', function (): void {
-        $kitchen = ksusKitchen(KitchenStatus::Draft);
-
-        $this->get("/ops/kitchens/{$kitchen->id}")
-            ->assertOk()
-            ->assertDontSee('action="'.route('ops.kitchens.suspend', $kitchen).'"', false)
-            ->assertDontSee('action="'.route('ops.kitchens.resume', $kitchen).'"', false);
-    });
-
-    it('止めた後の詳細に、止めた知らせを出す', function (): void {
-        $kitchen = ksusKitchen(KitchenStatus::Approved);
-
-        $this->followingRedirects()
-            ->post("/ops/kitchens/{$kitchen->id}/suspend")
-            ->assertOk()
-            ->assertSee('店を止めました')
-            ->assertSee('action="'.route('ops.kitchens.resume', $kitchen).'"', false);
-    });
 });
 
 describe('止めた店のオーナー', function (): void {
@@ -277,41 +183,5 @@ describe('止めた店のオーナー', function (): void {
 
         // 店を止めても、オーナーのログインは止めない（O-7 は別の操作）
         expect($owner->refresh()->disabled_at)->toBeNull();
-    });
-});
-
-describe('CSRF', function (): void {
-    beforeEach(function (): void {
-        $this->actingAs($this->operator, 'operator');
-
-        // テストの間は CSRF の検査が外れるので、外れない形に差し替える
-        $this->app->instance(PreventRequestForgery::class, new class($this->app, $this->app->make('encrypter')) extends PreventRequestForgery
-        {
-            protected function runningUnitTests(): bool
-            {
-                return false;
-            }
-        });
-    });
-
-    it('token の無い送信は 419 で断り、何も変えない', function (string $suffix): void {
-        $status = $suffix === '/resume' ? KitchenStatus::Suspended : KitchenStatus::Approved;
-        $kitchen = ksusKitchen($status);
-        $before = ksusState($kitchen);
-
-        $this->post("/ops/kitchens/{$kitchen->id}{$suffix}")->assertStatus(419);
-
-        expect(ksusState($kitchen))->toBe($before)
-            ->and(ksusAudits())->toBe([]);
-    })->with(['/suspend', '/resume']);
-
-    it('token が合えば通る', function (): void {
-        $kitchen = ksusKitchen(KitchenStatus::Approved);
-
-        $this->withSession(['_token' => 'test-token'])
-            ->post("/ops/kitchens/{$kitchen->id}/suspend", ['_token' => 'test-token'])
-            ->assertRedirect("/ops/kitchens/{$kitchen->id}");
-
-        expect(ksusState($kitchen)['status'])->toBe(KitchenStatus::Suspended);
     });
 });

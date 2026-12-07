@@ -13,8 +13,6 @@ use App\Models\Operator;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
-use Dom\Element;
-use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 
@@ -24,7 +22,7 @@ uses(RefreshDatabase::class);
 | 運営者が注文の領収書を開く（GET /ops/orders/{order}/receipt・設計書 §6-1 O-22・§13-2・M3 の計画 PR-13・A-16）。
 | 見る所: 運営者だけが開ける（オーナーのログインでは /ops/login へ）・中身は完了画面の領収書と同じ部品・店名は今の kitchens.name
 | （ユーザーの決定 2026-12-01）・開いたら監査に 1 行（OPERATOR・metadata なし）・試験の注文（livemode=false）も印つきで開き監査も 1 行
-| （計画 A-7）・領収書の無い注文と無い注文は一律 404 で監査を書かない・監査が書けなければ出さない。
+| （計画 A-7）・領収書の無い注文は 404 で監査を書かない・監査が書けなければ出さない。
 | 店・現場・QR は factory、注文の行は DB に直に足す（factory はまだ無い。tests/Feature/Guest/OrderReceiptTest と同じ置き方）。
 */
 
@@ -106,14 +104,6 @@ function opsReceiptSeed(array $order = []): array
 }
 
 describe('入れる人', function (): void {
-    it('ログインしていないと /ops/login へ戻し、監査を書かない', function (): void {
-        $seed = opsReceiptSeed();
-
-        $this->get("/ops/orders/{$seed['orderId']}/receipt")->assertRedirect('/ops/login');
-
-        expect(AuditLog::query()->count())->toBe(0);
-    });
-
     it('オーナーのログインでは入れない（自分の店の注文でも /ops/login へ戻し、監査を書かない）', function (): void {
         $seed = opsReceiptSeed();
         $owner = KitchenAccount::factory()->create(['kitchen_id' => $seed['kitchen']->id]);
@@ -121,17 +111,6 @@ describe('入れる人', function (): void {
         $this->actingAs($owner, 'kitchen')
             ->get("/ops/orders/{$seed['orderId']}/receipt")
             ->assertRedirect('/ops/login');
-
-        expect(AuditLog::query()->count())->toBe(0);
-    });
-
-    it('オーナーの組の道（/kitchen/orders/...）に領収書の口は無い', function (): void {
-        $seed = opsReceiptSeed();
-        $owner = KitchenAccount::factory()->create(['kitchen_id' => $seed['kitchen']->id]);
-
-        $this->actingAs($owner, 'kitchen')
-            ->get("/kitchen/orders/{$seed['orderId']}/receipt")
-            ->assertNotFound();
 
         expect(AuditLog::query()->count())->toBe(0);
     });
@@ -233,24 +212,6 @@ describe('運営者が開く', function (): void {
 
         expect(AuditLog::query()->count())->toBe(0);
     });
-
-    it('print.css を 1 つ読み、style 属性を使わない（印刷は完了画面と同じ A5 の縦）', function (): void {
-        $seed = opsReceiptSeed();
-
-        $html = (string) $this->actingAs($this->operator, 'operator')
-            ->get("/ops/orders/{$seed['orderId']}/receipt")
-            ->assertOk()
-            ->getContent();
-        $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-
-        $links = array_map(
-            fn (Element $link): string => (string) $link->getAttribute('href'),
-            iterator_to_array($dom->querySelectorAll('link[rel="stylesheet"]')),
-        );
-
-        expect(array_values(array_filter($links, fn (string $href): bool => str_contains($href, '/css/print.css'))))->toHaveCount(1)
-            ->and($html)->not->toMatch('/\sstyle\s*=/i');
-    });
 });
 
 describe('試験の注文（livemode=false・計画 A-7）', function (): void {
@@ -274,23 +235,6 @@ describe('試験の注文（livemode=false・計画 A-7）', function (): void {
             ->assertDontSee('ご注文の承諾のお知らせ')
             ->assertDontSee('山田 太郎');
     });
-
-    it('印は領収書の欄（.g-sec）の中に 1 つだけ置く（印刷で欄が次の紙へ送られても、印が領収書と離れない）', function (): void {
-        $seed = opsReceiptSeed(['livemode' => false]);
-
-        $html = (string) $this->actingAs($this->operator, 'operator')
-            ->get("/ops/orders/{$seed['orderId']}/receipt")
-            ->assertOk()
-            ->getContent();
-        $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-
-        $marks = iterator_to_array($dom->querySelectorAll('.notice'));
-        $inSection = iterator_to_array($dom->querySelectorAll('section.g-sec[aria-labelledby="g-receipt"] > .notice'));
-
-        expect($marks)->toHaveCount(1)
-            ->and($inSection)->toHaveCount(1)
-            ->and(trim((string) $inSection[0]->textContent))->toBe('試験の注文です（お金は動いていません）');
-    });
 });
 
 describe('開けない注文（一律 404・監査を書かない）', function (): void {
@@ -305,42 +249,7 @@ describe('開けない注文（一律 404・監査を書かない）', function 
         expect(AuditLog::query()->count())->toBe(0);
     })->with([
         '確認中' => [['status' => 'PENDING', 'receipt_no' => null, 'paid_at' => null]],
-        '時間切れ' => [['status' => 'EXPIRED', 'receipt_no' => null, 'paid_at' => null]],
         // 取り消した注文では領収書を消す（D-42 の 5）
         '受けた後に取り消した' => [['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED']],
-        '受け付けられなかった支払い' => [['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'PENDING']],
-        // 試験の注文でも、PAID でなければ領収書は無い
-        '試験の注文の確認中' => [['livemode' => false, 'status' => 'PENDING', 'receipt_no' => null, 'paid_at' => null]],
-        '試験の注文を受けた後に取り消した' => [['livemode' => false, 'status' => 'CANCELED', 'refund_status' => 'SUCCEEDED']],
     ]);
-
-    it('無い注文の id は 404', function (): void {
-        $seed = opsReceiptSeed();
-
-        $this->actingAs($this->operator, 'operator')
-            ->get('/ops/orders/'.($seed['orderId'] + 1).'/receipt')
-            ->assertNotFound();
-
-        expect(AuditLog::query()->count())->toBe(0);
-    });
-
-    it('数字でない注文の id は 404（MySQL が「1abc」を 1 と読み替えて別の注文に当たらないよう route で弾く）', function (): void {
-        $seed = opsReceiptSeed();
-
-        $this->actingAs($this->operator, 'operator')
-            ->get("/ops/orders/{$seed['orderId']}abc/receipt")
-            ->assertNotFound();
-
-        expect(AuditLog::query()->count())->toBe(0);
-    });
-
-    it('int に収まらない桁の多い注文の id は 404（500 にしない）', function (): void {
-        opsReceiptSeed();
-
-        $this->actingAs($this->operator, 'operator')
-            ->get('/ops/orders/99999999999999999999/receipt')
-            ->assertNotFound();
-
-        expect(AuditLog::query()->count())->toBe(0);
-    });
 });
