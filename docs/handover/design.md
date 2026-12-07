@@ -1151,7 +1151,7 @@ sequenceDiagram
 | 毎週の休み | `/kitchen/shop/weekdays` | 月曜〜日曜の 7 行に「休む曜日」のチェック・保存（PUT・「保存しました」）。日ごとの例外は触らない。休みにした曜日でも、PAID か PENDING の注文がある日は受付を続ける（D-45）。戻るは「お店」（K-9・D-63） |
 | （D-63 で廃止）休業日 | `/kitchen/closures` | GET は 301 で同じ月のお店の画面へ移す。POST の口（`/toggle`・`/holidays`）は消した |
 
-- ログアウト: 弁当屋がログインしている画面（route が `kitchen.*` で、右上に店の名前の添え字がある画面。戻るのある画面も）では、右上の店の名前を押すと小さな面が重なって開き、中に「ログアウト」（POST `/kitchen/logout`・CSRF）を出す。`<details class="account">` と `<summary>`（店の名前と下向きの印・高さ 48px・読み上げは「<店の名前>（メニュー）」）で、JS が無くても開ける。外を押すと閉じ、Esc で閉じて summary へフォーカスを戻す（`app.js` の `accountMenu`）。ログインしていない画面・現場の注文者・エラー・運営の画面の添え字は字だけ（ユーザーの決定 2026-12-07・`layouts/partials/shopname.blade.php`）。
+- ログアウト: 弁当屋がログインしている画面（route が `kitchen.*`。戻るのある画面も。添え字の無い画面と名前が空の店も・品目の写真の画面は添え字が品目の名前なので除く）では、右上の店の名前（添え字 → 店の名前 → 「アカウント」の順）を押すと小さな面が重なって開き、中に「ログアウト」（POST `/kitchen/logout`・CSRF）を出す。`<details class="account">` と `<summary>`（店の名前と下向きの印・高さ 48px・読み上げは「<店の名前>（メニュー）」）で、JS が無くても開ける。外を押すと閉じ、Esc（画面のどこでも）で閉じて summary へフォーカスを戻す（`app.js` の `accountMenu`）。ログインしていない画面・現場の注文者・エラー・運営の画面の添え字は字だけ（ユーザーの決定 2026-12-07・`layouts/partials/shopname.blade.php`）。
 - M4 の当日の画面の URL（`docs/plan/url-design.md` の F）: `GET /kitchen/day/{date}`（`{date}` は JST の `Y-m-d`・`where` で `\d{4}-\d{2}-\d{2}`）と、届け先の `GET /kitchen/day/{date}/sites/{site}`。操作はその下の POST。`?at=` にしない（パスの引数なら RouteCoverageTest と CrossKitchenTest が見る）。`/kitchen/today` などの別名は作らない（`/kitchen/tomorrow` は次のお弁当の日を読むだけの画面・D-52。当日の画面への入口は M4 で置く）。お店の営業日の 1 日の画面は、これと分けて `/kitchen/shop/days/{date}` に置いた（D-63）。
 - `Site` は `BelongsToKitchen` を持たないので、`{site}` を route のモデル解決だけで引かない。Service で「その店がその日にその現場へ届けるか」を注文から確かめ、違えば一律 404。CrossKitchenTest の入れ子の登録を広げる。
 

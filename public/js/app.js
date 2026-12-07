@@ -143,7 +143,7 @@ document.addEventListener('alpine:init', () => {
             if (!this.$root.open) {
                 return;
             }
-            this.$root.open = false;
+            this.close();
             this.$root.querySelector('summary')?.focus();
         },
     }));

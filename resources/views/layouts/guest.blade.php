@@ -11,17 +11,13 @@
             <a class="back" href="@yield('back_url')"><svg class="ico" aria-hidden="true">
                     <use href="#i-back" />
                 </svg>@yield('back_label', '戻る')</a>
-            @hasSection('shopname')
-                @include('layouts.partials.shopname')
-            @endif
+            @include('layouts.partials.shopname')
             <h1>@yield('heading')</h1>
         </header>
     @else
         <header class="appbar">
             <h1>@yield('heading')</h1>
-            @hasSection('shopname')
-                @include('layouts.partials.shopname')
-            @endif
+            @include('layouts.partials.shopname')
         </header>
     @endif
     <main class="content">

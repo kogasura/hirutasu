@@ -115,12 +115,12 @@ it('はじめの情報の画面には下のナビを出さない（登録の流�
     expect($dom->querySelector('nav.tabbar'))->toBeNull();
 });
 
-it('店の名前が空白だけなら、appbar に店の名前の添え字を出さない', function (): void {
+it('店の名前が空白だけなら、appbar の右上は店の名前でなく「アカウント」にする', function (): void {
     $owner = homeTestOwner();
     $owner->kitchen?->forceFill(['name' => '　'])->save();
 
     $dom = homeTestDom($this->actingAs($owner->refresh(), 'kitchen')->get('/kitchen')
         ->assertSee('はじめの情報がまだです'));
 
-    expect($dom->querySelector('.shopname'))->toBeNull();
+    expect(trim((string) $dom->querySelector('header .shopname')?->textContent))->toBe('アカウント');
 });

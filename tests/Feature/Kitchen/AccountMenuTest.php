@@ -54,6 +54,14 @@ describe('弁当屋がログインしている画面', function (): void {
         expect($dom->querySelector('header.appbar--sub > a.back + details.account'))->not->toBeNull();
     });
 
+    it('添え字の無い画面（弁当を直す）でも、店の名前でメニューを出す', function (): void {
+        $item = MenuItem::factory()->create(['kitchen_id' => $this->kitchen->id, 'name' => '唐揚げ弁当']);
+        $dom = accountMenuDom((string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertOk()->getContent());
+
+        expect(trim((string) $dom->querySelector('header details.account summary')?->textContent))->toBe('おんたけ弁当（メニュー）')
+            ->and($dom->querySelectorAll('form[action="'.route('kitchen.logout').'"]'))->toHaveCount(1);
+    });
+
     it('品目の写真の画面は、添え字が品目の名前なので字だけにする', function (): void {
         $item = MenuItem::factory()->create(['kitchen_id' => $this->kitchen->id, 'name' => '唐揚げ弁当']);
         $dom = accountMenuDom((string) $this->get(route('kitchen.menu.photo', ['menuItem' => $item->id]))->assertOk()->getContent());
@@ -70,6 +78,15 @@ describe('弁当屋がログインしている画面', function (): void {
             ->assertRedirect(route('public.kitchen.login'));
         $this->assertGuest('kitchen');
     });
+});
+
+it('名前が空の店でも、お店の画面の右上から「アカウント」としてログアウトできる', function (): void {
+    $kitchen = Kitchen::factory()->create(['name' => '']);
+    $this->actingAs(KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]), 'kitchen');
+    $dom = accountMenuDom((string) $this->get('/kitchen/shop')->assertOk()->getContent());
+
+    expect(trim((string) $dom->querySelector('header details.account summary')?->textContent))->toBe('アカウント（メニュー）')
+        ->and($dom->querySelectorAll('form[action="'.route('kitchen.logout').'"]'))->toHaveCount(1);
 });
 
 describe('ログインしていない画面と運営の画面', function (): void {
