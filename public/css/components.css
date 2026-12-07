@@ -719,8 +719,9 @@ img.photo {
     outline: 4px solid transparent;
     box-shadow: var(--focus-ring);
 }
-.limit:has(.limit__btn input:checked) .limit__wheel {
-    opacity: 0.4;
+/* 上限なしのときは、まん中の帯を消して「数を選んでいない」と見せる（字は薄くしない・4.5:1 を保つ） */
+.limit:has(.limit__btn input[value=""]:checked) .limit__frame::before {
+    display: none;
 }
 .limit__btns {
     display: grid;
