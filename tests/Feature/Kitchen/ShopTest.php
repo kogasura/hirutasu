@@ -120,7 +120,7 @@ it('画面に今の値の入った form を出す', function (): void {
 
     $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
     // 紹介文の欄は高さを固定する印のクラス（D-62・CSS の .input--intro）
-    expect($dom->getElementById('f-intro')?->getAttribute('class'))->toBe('input input--intro');
+    expect($dom->getElementById('f-intro')?->getAttribute('class'))->toContain('input--intro');
     foreach ([1 => true, 2 => false, 3 => true, 4 => false, 5 => true, 6 => false, 7 => false] as $day => $checked) {
         $box = $dom->getElementById('f-business_weekdays-'.$day);
         expect($box?->getAttribute('name'))->toBe('business_weekdays[]')

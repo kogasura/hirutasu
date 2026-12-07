@@ -45,13 +45,18 @@ final class StartController extends Controller
 
     /**
      * 始めたら、今日の画面（始める帯のあった所）に知らせを出す。店の側で公開を外す口は無いので「取り消す」は出さない（D-62）。
-     * 押し直し（もう始めた店）も今日の画面へ「もう始めています」。そろわないときは、この画面へ戻す。
+     * 押し直し（もう始めた店）も今日の画面へ「もう始めています」。止められた店は、今日の画面の「お店は止められています」と
+     * 食い違うので、知らせを出さずに戻すだけにする。そろわないときは、この画面へ戻す。
      */
     public function store(KitchenContext $context, KitchenLifecycle $lifecycle): RedirectResponse
     {
-        return match ($lifecycle->submit($context->account(), $context->kitchen())) {
+        $kitchen = $context->kitchen();
+
+        return match ($lifecycle->submit($context->account(), $kitchen)) {
             'started' => self::notice('kitchen.home', 'started', 'お店を始めました', 'ok'),
-            'already' => self::notice('kitchen.home', 'started', 'もう始めています', 'quiet'),
+            'already' => $kitchen->status === KitchenStatus::Suspended
+                ? redirect()->route('kitchen.home')
+                : self::notice('kitchen.home', 'started', 'もう始めています', 'quiet'),
             'not_ready' => self::notice('kitchen.start', 'start', 'そろっていないので、まだ始められません', 'alert'),
         };
     }
@@ -64,6 +69,7 @@ final class StartController extends Controller
         return redirect()->route($route)->with('notice', [
             'for' => $for,
             'text' => $text,
+            // 店の側で始めたことを戻す口は無い（D-62）ので、「取り消す」はいつも出さない
             'undo' => null,
             'tone' => $tone,
         ]);

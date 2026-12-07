@@ -219,18 +219,24 @@ describe('始める', function (): void {
         Mail::assertQueuedCount(1);
     });
 
-    it('止められた店が押しても、状態も公開も変えない', function (): void {
+    it('止められた店が押しても、状態も公開も変えず、知らせを出さずに今日の画面へ戻す', function (): void {
         $suspendedAt = CarbonImmutable::parse('2026-12-01 00:00:00', 'UTC');
         startTestSetState($this->kitchen, ['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => $suspendedAt]);
         $before = startTestRow($this->kitchen);
 
         $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')
             ->assertRedirect(route('kitchen.home'))
-            ->assertSessionHas('notice.text', 'もう始めています');
+            ->assertSessionMissing('notice');
 
         expect(startTestRow($this->kitchen))->toBe($before)
             ->and(AuditLog::query()->count())->toBe(0);
         Mail::assertNothingQueued();
+
+        // 今日の画面には「お店は止められています」だけを出し、「もう始めています」と食い違わせない
+        $this->actingAs($this->owner->fresh() ?? $this->owner, 'kitchen')->get('/kitchen')
+            ->assertOk()
+            ->assertSee('お店は止められています')
+            ->assertDontSee('もう始めています');
     });
 
     it('そろっていないと始めず、この画面へ戻して訳を出す（行も監査もメールも無い）', function (): void {

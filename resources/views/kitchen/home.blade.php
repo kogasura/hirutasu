@@ -3,8 +3,8 @@
     今日（JST）がお弁当の日かと、今日の支払い済みの数を読むだけで出す（作る作業の画面への入口は M4）。
     次のお弁当の日は「明日」（/kitchen/tomorrow）に出す。掲載中でない店は、今日に払い済みの注文があれば日と数に $today['notice'] の字を添え、無ければ $unlisted の字だけを出す。月の個数は注文ができるまで「まだありません」の空の形。
     はじめの情報が済んでいなければ、/kitchen/setup への帯を出す。済んでいて、まだお店を始めていなければ（DRAFT）、/kitchen/start への帯を出す。
-    知らせ（session の flash 'notice' の for が setup の物）は <x-action-form> の知らせと同じ形で出す。
-    お店を始めた（押し直した）ときの知らせ（for が started）も、帯のあった所に出す（D-62）。
+    知らせ（session の flash 'notice' の for が setup の物と、お店を始めた・押し直したときの started の物・D-62）は、
+    kitchen.partials.flash-notice で <x-action-form> の知らせと同じ形で出す。
 --}}
 @extends('layouts.kitchen')
 
@@ -15,18 +15,7 @@
 @endif
 
 @section('content')
-    @php
-        $flash = session('notice');
-        $noticeText = is_array($flash) && ($flash['for'] ?? null) === 'setup' && is_string($flash['text'] ?? null) ? $flash['text'] : null;
-    @endphp
-    @if ($noticeText !== null)
-        <div class="notice" role="status" tabindex="-1" x-data="flashNotice">
-            <svg class="ico ok" aria-hidden="true">
-                <use href="#i-check" />
-            </svg>
-            <span class="grow">{{ $noticeText }}</span>
-        </div>
-    @endif
+    @include('kitchen.partials.flash-notice', ['for' => 'setup'])
     @include('kitchen.partials.flash-notice', ['for' => 'started'])
 
     @if (!$setupDone)
