@@ -18,7 +18,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
 
 /**
- * メニューの品目の一覧・追加・直す・消す・出す／休み・並べ替え（設計書 §6-2 K-5・Q-43・§13-2）。
+ * メニューの品目の一覧・追加・見る・直す・消す・出す／休み・並べ替え（設計書 §6-2 K-5・Q-43・§13-2）。
+ * 品目は、見る画面（写真・品名と値段・出す／休み・消す口）と、「編集する」から開く編集する画面（品名と値段）に分ける。
  * {menuItem} は route のモデルの解決で、店の文脈で絞って引く（ほかの店の品目は 404・§11-1）。
  * 店の文脈は要求ごとに作り直すので、constructor では受けず、メソッドで受ける。
  */
@@ -26,7 +27,7 @@ final class MenuController extends Controller
 {
     /**
      * 一覧は品目ごとに写真も出す（写真と字の両方で分かるように・ユーザーの決定 2026-12-05）。
-     * 写真を出すのは、止めていない写真があり、店が写真を配る状態のときだけ（弁当を直す画面・MenuPhotoServer と同じ見方）。
+     * 写真を出すのは、止めていない写真があり、店が写真を配る状態のときだけ（品目を見る画面・MenuPhotoServer と同じ見方）。
      */
     public function index(KitchenContext $context): View
     {
@@ -42,7 +43,7 @@ final class MenuController extends Controller
 
     public function create(): View
     {
-        return view('kitchen.menu.edit', ['item' => null, 'photoUrl' => null, 'image' => null, 'served' => false, 'removable' => false]);
+        return view('kitchen.menu.edit', ['item' => null]);
     }
 
     /**
@@ -56,16 +57,16 @@ final class MenuController extends Controller
     }
 
     /**
-     * 直す画面は、いちばん上に写真を出す（保存の前に写真が見えるように・ユーザーの決定 2026-12-05）。
+     * 品目を見る画面。いちばん上に写真を出す（保存の前に写真が見えるように・ユーザーの決定 2026-12-05）。
      * 写真の枠を押すと、そのまま写真を選んで上げる・替える（K-7・ユーザーの決定 2026-12-07）。
      * 写真を配らない店（止めた店・差し戻し・P-12）では、画面にも写真を出さない（served）。
      */
-    public function edit(MenuItem $menuItem, KitchenContext $context): View
+    public function show(MenuItem $menuItem, KitchenContext $context): View
     {
         $image = $menuItem->image;
         $served = MenuPhotoServer::serves($context->kitchen()->status);
 
-        return view('kitchen.menu.edit', [
+        return view('kitchen.menu.show', [
             'item' => $menuItem,
             'photoUrl' => self::photoUrl($menuItem, $served),
             'image' => $image,
@@ -75,11 +76,28 @@ final class MenuController extends Controller
         ]);
     }
 
+    /**
+     * 編集する画面は、品名と値段だけ（写真・出す／休み・消す口は見る画面に置く）。
+     */
+    public function edit(MenuItem $menuItem): View
+    {
+        return view('kitchen.menu.edit', ['item' => $menuItem]);
+    }
+
+    /**
+     * 保存したら見る画面へ戻し、品名と値段の表の上に「保存しました」を出す（PRG）。断ったときは編集する画面へ戻る（MenuItemRequest）。
+     */
     public function update(MenuItemRequest $request, MenuItem $menuItem, KitchenContext $context, MenuService $menu): RedirectResponse
     {
         $menu->update($context->account(), $menuItem, $request->item());
 
-        return redirect()->route('kitchen.menu');
+        return redirect()->route('kitchen.menu.show', ['menuItem' => $menuItem->id])->with('notice', [
+            // 見る画面の <x-notice> と同じ名前
+            'for' => 'menu-item',
+            'text' => '保存しました',
+            'undo' => null,
+            'tone' => 'ok',
+        ]);
     }
 
     public function destroy(MenuItem $menuItem, KitchenContext $context, MenuService $menu): RedirectResponse
@@ -90,7 +108,7 @@ final class MenuController extends Controller
     }
 
     /**
-     * 出す／休みを切り替え、弁当を直す画面に戻って、切り替えの下に知らせと「取り消す」（前の形に戻す）を出す（D-60）。
+     * 出す／休みを切り替え、品目を見る画面に戻って、切り替えの下に知らせと「取り消す」（前の形に戻す）を出す（D-60）。
      * もうその形だった（古いタブ・押し直し）ときは、前の形が分からないので「取り消す」を出さない。
      */
     public function rest(MenuItemRestRequest $request, MenuItem $menuItem, KitchenContext $context, MenuService $menu): RedirectResponse
@@ -98,8 +116,8 @@ final class MenuController extends Controller
         $resting = $request->resting();
         $changed = $menu->setResting($context->account(), $menuItem, $resting);
 
-        return redirect()->route('kitchen.menu.edit', ['menuItem' => $menuItem->id])->with('notice', [
-            // 弁当を直す画面の <x-toggle-form> の notice と同じ名前
+        return redirect()->route('kitchen.menu.show', ['menuItem' => $menuItem->id])->with('notice', [
+            // 見る画面の <x-toggle-form> の notice と同じ名前
             'for' => 'menu-serve-'.$menuItem->id,
             'text' => $menuItem->name.($resting ? 'を休みにしました' : 'を出しました'),
             'undo' => $changed ? route('kitchen.menu.rest', ['menuItem' => $menuItem->id, 'serve' => $resting ? 1 : 0]) : null,

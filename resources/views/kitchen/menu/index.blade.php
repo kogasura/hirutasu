@@ -1,7 +1,7 @@
 {{-- メニューの一覧（設計書 §6-2 K-5・Q-43・§13-2・D-60）。
      行は写真・品名と値段・右の端の並べ替えの取っ手（≡）だけ（iOS の表の並べ替えの形・D-60）。並びは並び順の小さい順。
-     写真・品名・値段は 1 つのリンクで、押すと弁当を直す画面（読み上げは「{品名}を直す」）。取っ手はリンクの外に置く。
-     出す／休みと写真の口は、弁当を直す画面に置く（一覧には置かない・D-60）。休みの品目は値段の横に「休み中」の札を出し、写真を薄く白黒にする（D-54）。
+     写真・品名・値段は 1 つのリンクで、押すと品目を見る画面（読み上げは「{品名}を直す」）。取っ手はリンクの外に置く。
+     出す／休みと写真の口は、品目を見る画面に置く（一覧には置かない・D-60）。休みの品目は値段の横に「休み中」の札を出し、写真を薄く白黒にする（D-54）。
      取っ手を持って上下に動かすと品目が浮き、ほかの品目がよける。離すと新しい順を fetch で黙って送る（menuSort・SortableJS・D-59）。
      保存できなかったときだけ、一覧の上に知らせを出して元の順に戻す。キーボードは取っ手で ↑↓ で動かし、Enter か取っ手を離れたときに送る。
      JS が無いときは取っ手は何もしない。
@@ -50,7 +50,7 @@
                         'menu-item--single' => $single,
                         'menu-item--resting' => $item->is_resting,
                     ]) data-id="{{ $item->id }}">
-                        <a class="menu-row" href="{{ route('kitchen.menu.edit', ['menuItem' => $item->id]) }}">
+                        <a class="menu-row" href="{{ route('kitchen.menu.show', ['menuItem' => $item->id]) }}">
                             @if ($photoUrls[$item->id] !== null)
                                 <img class="photo menu-thumb" src="{{ $photoUrls[$item->id] }}" alt="" loading="lazy">
                             @else

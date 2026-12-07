@@ -80,7 +80,7 @@ describe('写真と一緒に足す', function (): void {
             ->and($logs[1]?->metadata)->toBe(['detail' => ['byteSize' => $image->byte_size, 'replaced' => false]]);
 
         // 弁当を直す画面に、入れた写真が出る
-        $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertSee(route('public.photo', ['token' => $image->public_key]), false);
+        $this->get(route('kitchen.menu.show', ['menuItem' => $item->id]))->assertSee(route('public.photo', ['token' => $image->public_key]), false);
     });
 
     it('写真を送らないときは、品目だけを作る', function (): void {
