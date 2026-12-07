@@ -55,44 +55,18 @@ final class MenuPhotos
      */
     public function set(KitchenAccount $actor, MenuItem $item, string $bytes): bool
     {
-        $jpeg = $this->reencoder->reencode($bytes)
-            ?? throw ValidationException::withMessages(['photo' => self::UNREADABLE]);
-
-        $key = Tokens::generate();
-        $path = self::path($key);
-        self::store($path, $jpeg);
+        $file = $this->write($bytes);
 
         try {
-            $oldKey = DB::transaction(function () use ($actor, $item, $key, $jpeg): ?string {
+            $oldKey = DB::transaction(function () use ($actor, $item, $file): ?string {
                 // 店 → 品目 → 写真の順に握る（運営者が枠を変える側と同じ順・P-13）
-                $kitchen = Kitchen::query()->lockForUpdate()->findOrFail($actor->kitchen_id);
+                $kitchen = self::lockKitchen($actor);
                 $locked = MenuItem::query()->lockForUpdate()->findOrFail($item->id);
-                $image = MenuItemImage::query()->where('menu_item_id', $locked->id)->lockForUpdate()->first();
 
-                // 数えるのは消していない品目の写真（数え方は MenuPhotoCount の 1 か所）
-                if ($image === null && MenuPhotoCount::of($kitchen->id) >= $kitchen->image_quota) {
-                    throw ValidationException::withMessages(['photo' => '写真は店ごとに '.$kitchen->image_quota.' 枚までです']);
-                }
-
-                $oldKey = $image?->public_key;
-                $image ??= new MenuItemImage;
-                // kitchen_id は BelongsToKitchen が文脈の店で入れる。止めた印（disabled_at）は替えても残す
-                $image->forceFill([
-                    'menu_item_id' => $locked->id,
-                    'public_key' => $key,
-                    'content_type' => self::CONTENT_TYPE,
-                    'byte_size' => strlen($jpeg),
-                ]);
-                $image->save();
-
-                $this->audit->write(ActorType::KitchenOwner, $actor->id, 'menu_item.photo_set', self::TARGET, $locked->id, [
-                    'detail' => ['byteSize' => $image->byte_size, 'replaced' => $oldKey !== null],
-                ]);
-
-                return $oldKey;
+                return $this->attach($actor, $kitchen, $locked, $file);
             });
         } catch (Throwable $e) {
-            self::disk()->delete($path);
+            self::deleteFile($file['key']);
 
             throw $e;
         }
@@ -101,9 +75,71 @@ final class MenuPhotos
             return false;
         }
 
-        self::disk()->delete(self::path($oldKey));
+        self::deleteFile($oldKey);
 
         return true;
+    }
+
+    /**
+     * 写真を作り直して置き場に書く（トランザクションの外で呼ぶ・作り直しは遅いので行の鍵を持たない）。
+     * 書いたファイルの publicKey と大きさを返す。後の attach が落ちたら、呼び手が deleteFile で消す。
+     *
+     * @return array{key: string, size: int}
+     *
+     * @throws ValidationException 写真を読めないとき
+     */
+    public function write(string $bytes): array
+    {
+        $jpeg = $this->reencoder->reencode($bytes)
+            ?? throw ValidationException::withMessages(['photo' => self::UNREADABLE]);
+
+        $key = Tokens::generate();
+        self::store(self::path($key), $jpeg);
+
+        return ['key' => $key, 'size' => strlen($jpeg)];
+    }
+
+    /**
+     * 店の行を握る（写真の枠を数える前・トランザクションの中で、品目より先に握る・P-13）。
+     */
+    public static function lockKitchen(KitchenAccount $actor): Kitchen
+    {
+        return Kitchen::query()->lockForUpdate()->findOrFail($actor->kitchen_id);
+    }
+
+    /**
+     * write で書いたファイルを品目の写真にする（行を書いて監査を 1 行）。前の写真の publicKey を返す（無ければ null）。
+     * トランザクションの中で、店の行（lockKitchen）と品目の行を握った後に呼ぶ。前のファイルは、確定の後に呼び手が消す。
+     *
+     * @param  array{key: string, size: int}  $file
+     *
+     * @throws ValidationException 枠を越えるとき
+     */
+    public function attach(KitchenAccount $actor, Kitchen $kitchen, MenuItem $locked, array $file): ?string
+    {
+        $image = MenuItemImage::query()->where('menu_item_id', $locked->id)->lockForUpdate()->first();
+
+        // 数えるのは消していない品目の写真（数え方は MenuPhotoCount の 1 か所）
+        if ($image === null && MenuPhotoCount::of($kitchen->id) >= $kitchen->image_quota) {
+            throw ValidationException::withMessages(['photo' => '写真は店ごとに '.$kitchen->image_quota.' 枚までです']);
+        }
+
+        $oldKey = $image?->public_key;
+        $image ??= new MenuItemImage;
+        // kitchen_id は BelongsToKitchen が文脈の店で入れる。止めた印（disabled_at）は替えても残す
+        $image->forceFill([
+            'menu_item_id' => $locked->id,
+            'public_key' => $file['key'],
+            'content_type' => self::CONTENT_TYPE,
+            'byte_size' => $file['size'],
+        ]);
+        $image->save();
+
+        $this->audit->write(ActorType::KitchenOwner, $actor->id, 'menu_item.photo_set', self::TARGET, $locked->id, [
+            'detail' => ['byteSize' => $image->byte_size, 'replaced' => $oldKey !== null],
+        ]);
+
+        return $oldKey;
     }
 
     /**

@@ -26,7 +26,7 @@ final class MenuPhotoServer
     private const array SERVED_STATUSES = [KitchenStatus::Draft, KitchenStatus::PendingReview, KitchenStatus::Approved];
 
     /**
-     * この状態の店の写真を配るか（オーナーの写真の画面も、配らない店では写真を出さない）。
+     * この状態の店の写真を配るか（オーナーの弁当を直す画面も、配らない店では写真を出さない）。
      */
     public static function serves(KitchenStatus $status): bool
     {

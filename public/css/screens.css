@@ -446,8 +446,8 @@
     word-break: auto-phrase;
 }
 
-/* 弁当を直す（K-5）: いちばん上の写真（見本 g-menu.html の menu-pic）。押すと写真の画面。
-   写真が無いときは「写真を入れる」の枠（点線・字は濃いまま） */
+/* 弁当を足す・直す（K-5・K-7）: いちばん上の写真（見本 g-menu.html の menu-pic）。隠した file の入力の label で、押すと写真を選ぶ。
+   写真が無いときは「写真を入れる」の枠（点線・字は濃いまま）。フォーカスは中の隠した入力のものを枠に出す */
 .menu-pic {
     flex: none;
     display: block;
@@ -458,7 +458,7 @@
 .menu-pic > img.photo {
     display: block;
 } /* img を行の中に置くと、下に字の行の隙間ができる */
-.menu-pic:focus-visible {
+.menu-pic:has(input:focus-visible) {
     outline: 4px solid transparent;
     box-shadow: var(--focus-ring);
 }
@@ -694,6 +694,9 @@
 .menu-more[open] > summary {
     margin-bottom: var(--s3);
 }
+.menu-more > form + form {
+    margin-top: var(--s3);
+} /* 「写真を消す」と「この弁当を消す」の間 */
 
 /* お店（K-3・D-62）: 紹介文の欄。8 行（16px × 行間 1.5 × 8 ＋ 上下の余白 24px ＋ 枠 2px）で高さを固定し、
    大きさを変えさせない。字が多いときは欄の中でスクロールする */

@@ -11,6 +11,8 @@ use App\Models\MenuItem;
 use App\Services\Audit\AuditLogger;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * 品目を作る・直す・消す・休みにする・並べ替える（設計書 §6-2 K-5・Q-43）。
@@ -22,40 +24,64 @@ final class MenuService
 {
     private const string TARGET = 'menu_item';
 
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly MenuPhotos $photos,
+    ) {}
 
     /**
      * いちばん下に足す（並び順は、いま並んでいる品目のいちばん大きい値＋1・無ければ 1）。
      * いちばん大きい値は行の鍵を取って読む（並べ替えの途中の値を読まない）。同じ値になっても、一覧は id の順で並ぶ。
      * 税の区分は飲食料品に固定する（店の画面に欄を置かない・D-56）。
      *
+     * 写真（$photo・作り直す前の中身）があれば、品目と写真を 1 つのトランザクションで書く（どちらかだけが残らない）。
+     * 写真の作り直しとファイルを書くのは、トランザクションの前（遅い仕事の間に行の鍵を持たない）。
+     * 枠を越えるなどでトランザクションが戻ったら、書いたファイルを消す。握る順は写真を上げる側と同じく店が先（P-13）。
+     *
      * @param  array{name: string, unit_price: int}  $input
+     *
+     * @throws ValidationException 写真を読めないとき・枠を越えるとき（品目も写真も書かない）
      */
-    public function create(KitchenAccount $actor, array $input): MenuItem
+    public function create(KitchenAccount $actor, array $input, ?string $photo = null): MenuItem
     {
-        return DB::transaction(function () use ($actor, $input): MenuItem {
-            $last = MenuItem::query()->lockForUpdate()->max('sort_order');
+        $file = $photo === null ? null : $this->photos->write($photo);
 
-            $item = new MenuItem;
-            // kitchen_id は BelongsToKitchen が文脈の店で入れる
-            // 入れる列は名指しにする（区分の固定を呼び手の入力に頼らない）
-            $item->forceFill([
-                'name' => $input['name'],
-                'unit_price' => $input['unit_price'],
-                'tax_category' => TaxCategory::Reduced,
-                'sort_order' => (is_numeric($last) ? (int) $last : 0) + 1,
-            ]);
-            $item->save();
+        try {
+            return DB::transaction(function () use ($actor, $input, $file): MenuItem {
+                $kitchen = $file === null ? null : MenuPhotos::lockKitchen($actor);
+                $last = MenuItem::query()->lockForUpdate()->max('sort_order');
 
-            // 区分は固定でも、監査の形は変えずに書いた値を残す（区分の欄を戻したときも同じ形で読める・D-56）
-            $this->write($actor, 'menu_item.created', $item, [
-                'unitPrice' => $item->unit_price,
-                'taxCategory' => $item->tax_category->value,
-                'sortOrder' => $item->sort_order,
-            ]);
+                $item = new MenuItem;
+                // kitchen_id は BelongsToKitchen が文脈の店で入れる
+                // 入れる列は名指しにする（区分の固定を呼び手の入力に頼らない）
+                $item->forceFill([
+                    'name' => $input['name'],
+                    'unit_price' => $input['unit_price'],
+                    'tax_category' => TaxCategory::Reduced,
+                    'sort_order' => (is_numeric($last) ? (int) $last : 0) + 1,
+                ]);
+                $item->save();
 
-            return $item;
-        });
+                // 区分は固定でも、監査の形は変えずに書いた値を残す（区分の欄を戻したときも同じ形で読める・D-56）
+                $this->write($actor, 'menu_item.created', $item, [
+                    'unitPrice' => $item->unit_price,
+                    'taxCategory' => $item->tax_category->value,
+                    'sortOrder' => $item->sort_order,
+                ]);
+
+                if ($kitchen !== null) {
+                    $this->photos->attach($actor, $kitchen, $item, $file);
+                }
+
+                return $item;
+            });
+        } catch (Throwable $e) {
+            if ($file !== null) {
+                MenuPhotos::deleteFile($file['key']);
+            }
+
+            throw $e;
+        }
     }
 
     /**

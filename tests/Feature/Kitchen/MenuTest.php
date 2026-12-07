@@ -366,7 +366,8 @@ describe('直す', function (): void {
         $image = MenuItemImage::factory()->forItem($item)->create();
 
         $dom = menuTestDom((string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
-        $photoLink = $dom->querySelector('a.menu-pic--lg[href="'.route('kitchen.menu.photo', ['menuItem' => $item->id]).'"]');
+        // 写真の枠は、写真を送る form の中の label（押すとすぐ写真を選ぶ・ユーザーの決定 2026-12-07）
+        $photoLink = $dom->querySelector('form[action="'.route('kitchen.menu.photo.store', ['menuItem' => $item->id]).'"] label.menu-pic--lg');
         $saveForm = $dom->querySelector('form[action="'.route('kitchen.menu.update', ['menuItem' => $item->id]).'"]');
         $deleteForm = $dom->querySelector('input[name="_method"][value="DELETE"]')?->closest('form');
 
@@ -379,15 +380,16 @@ describe('直す', function (): void {
             ->and(trim((string) $dom->querySelector('details.menu-more > summary')?->textContent))->toBe('ほかの操作');
     });
 
-    it('写真が無いとき・止めた写真のときは、いちばん上に「写真を入れる」の枠を出す', function (bool $disabledPhoto): void {
+    it('写真が無いとき・止めた写真のときは、いちばん上に写真の無い枠を出す', function (bool $disabledPhoto): void {
         $item = menuTestItem($this->kitchen);
         $image = $disabledPhoto ? MenuItemImage::factory()->forItem($item)->create(['disabled_at' => now()]) : null;
 
         $response = $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200);
         $dom = menuTestDom((string) $response->getContent());
 
-        expect($dom->querySelector('a.menu-pic--lg img'))->toBeNull()
-            ->and(trim((string) $dom->querySelector('a.menu-pic--lg .menu-pic__empty')?->textContent))->toBe('写真を入れる');
+        // 止めた写真は替える物があるので「写真を替える」（替えても止めたまま・K-7）
+        expect($dom->querySelector('label.menu-pic--lg img'))->toBeNull()
+            ->and(trim((string) $dom->querySelector('label.menu-pic--lg .menu-pic__empty')?->textContent))->toBe($disabledPhoto ? '写真を替える' : '写真を入れる');
         if ($image !== null) {
             $response->assertDontSee($image->public_key);
         }
@@ -417,8 +419,9 @@ describe('直す', function (): void {
 
         expect(trim((string) $tip?->querySelector('.tip-box')?->textContent))->toBe('配送料を含めた値段（税込）を入れてください')
             ->and(trim((string) $tip?->querySelector('summary .sr')?->textContent))->toBe('値段のこと')
-            // 足す画面には、まだ写真も出す／休みも消す口も無い
-            ->and($dom->querySelector('a.menu-pic--lg'))->toBeNull()
+            // 足す画面には、まだ出す／休みも消す口も無い。写真の枠は保存の form の中（写真を送るだけの form は無い）
+            ->and($dom->querySelector('form[action="'.route('kitchen.menu.store').'"] label.menu-pic--lg'))->not->toBeNull()
+            ->and($dom->querySelectorAll('form[enctype="multipart/form-data"]'))->toHaveCount(1)
             ->and($dom->querySelector('.toggle'))->toBeNull()
             ->and($dom->querySelector('details.menu-more'))->toBeNull();
     });

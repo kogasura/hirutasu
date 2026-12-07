@@ -9,6 +9,7 @@ use App\Http\Requests\Kitchen\MenuItemRequest;
 use App\Http\Requests\Kitchen\MenuItemRestRequest;
 use App\Http\Requests\Kitchen\MenuOrderRequest;
 use App\Models\MenuItem;
+use App\Services\Kitchen\MenuPhotos;
 use App\Services\Kitchen\MenuPhotoServer;
 use App\Services\Kitchen\MenuService;
 use App\Support\Kitchen\KitchenContext;
@@ -25,7 +26,7 @@ final class MenuController extends Controller
 {
     /**
      * 一覧は品目ごとに写真も出す（写真と字の両方で分かるように・ユーザーの決定 2026-12-05）。
-     * 写真を出すのは、止めていない写真があり、店が写真を配る状態のときだけ（写真の画面・MenuPhotoServer と同じ見方）。
+     * 写真を出すのは、止めていない写真があり、店が写真を配る状態のときだけ（弁当を直す画面・MenuPhotoServer と同じ見方）。
      */
     public function index(KitchenContext $context): View
     {
@@ -41,24 +42,36 @@ final class MenuController extends Controller
 
     public function create(): View
     {
-        return view('kitchen.menu.edit', ['item' => null, 'photoUrl' => null]);
+        return view('kitchen.menu.edit', ['item' => null, 'photoUrl' => null, 'image' => null, 'served' => false, 'removable' => false]);
     }
 
+    /**
+     * 写真を選んでいれば、品目と一緒に入れる（どちらかだけを書かない・MenuService::create）。
+     */
     public function store(MenuItemRequest $request, KitchenContext $context, MenuService $menu): RedirectResponse
     {
-        $menu->create($context->account(), $request->item());
+        $menu->create($context->account(), $request->item(), $request->photo());
 
         return redirect()->route('kitchen.menu');
     }
 
     /**
      * 直す画面は、いちばん上に写真を出す（保存の前に写真が見えるように・ユーザーの決定 2026-12-05）。
+     * 写真の枠を押すと、そのまま写真を選んで上げる・替える（K-7・ユーザーの決定 2026-12-07）。
+     * 写真を配らない店（止めた店・差し戻し・P-12）では、画面にも写真を出さない（served）。
      */
     public function edit(MenuItem $menuItem, KitchenContext $context): View
     {
+        $image = $menuItem->image;
+        $served = MenuPhotoServer::serves($context->kitchen()->status);
+
         return view('kitchen.menu.edit', [
             'item' => $menuItem,
-            'photoUrl' => self::photoUrl($menuItem, MenuPhotoServer::serves($context->kitchen()->status)),
+            'photoUrl' => self::photoUrl($menuItem, $served),
+            'image' => $image,
+            'served' => $served,
+            // 止めた写真を消した後は行だけが残る（消す口を出さない・MenuPhotos::remove と同じ見方）
+            'removable' => $image !== null && ($image->disabled_at === null || MenuPhotos::stored($image)),
         ]);
     }
 
@@ -106,7 +119,7 @@ final class MenuController extends Controller
     }
 
     /**
-     * 画面に出す写真の URL。止めていない写真があり、店が写真を配る状態のときだけ（写真の画面と同じ見方）。
+     * 画面に出す写真の URL。止めていない写真があり、店が写真を配る状態のときだけ。
      */
     private static function photoUrl(MenuItem $item, bool $served): ?string
     {

@@ -149,11 +149,14 @@ document.addEventListener('alpine:init', () => {
     }));
 
     /*
-     * 品目の写真（K-7）: 選んだ写真を、canvas で長い辺 1200px の JPEG に縮めて file の入力に入れ直し、そのまま送る。
+     * 品目の写真（K-7）: 選んだ写真を、canvas で長い辺 1200px の JPEG に縮めて file の入力に入れ直す。
      * canvas に描くと EXIF は落ちる。向きは createImageBitmap に EXIF の向きを読ませて直す（imageOrientation: from-image）。
      * 1MB を越えたら、質を下げて作り直す（サーバーの JpegReencoder と同じ 0.85 → 0.7 → 0.55）。
      * 縮められないブラウザ・写真は、選んだまま送る（サーバーが作り直すか断る）。
-     * 送るのは外の <x-action-form> の submit を通す（二重の止めも効く）。requestSubmit の無いブラウザは予備のボタンを押す。
+     * photoPicker（弁当を直す画面）: 縮めたら、そのまま送る。送るのは外の <x-action-form> の submit を通す（二重の止めも効く）。
+     *   requestSubmit の無いブラウザは予備のボタンを押す。
+     * photoPreview（弁当を足す画面）: 縮めたら送らずに枠に見せる（品名と値段と一緒に「保存する」で送る）。
+     *   見せるのは data: の URL（CSP の img-src は 'self' と data: だけ・blob: を足さない）。縮められなかったら見せずに「写真を選びました」と出す。
      */
     const PHOTO_LONG_EDGE = 1200;
     const PHOTO_QUALITIES = [0.85, 0.7, 0.55];
@@ -187,29 +190,79 @@ document.addEventListener('alpine:init', () => {
         return blob ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : null;
     };
 
+    // 入力の写真を縮めて入れ直す。入れ直したら縮めた File を返す。縮められない・その間に選び直したら null
+    const shrinkInput = async (input) => {
+        const file = input.files?.[0];
+        if (!file) {
+            return null;
+        }
+        try {
+            const shrunk = await shrinkPhoto(file);
+            if (!shrunk || input.files?.[0] !== file) {
+                return null;
+            }
+            const transfer = new DataTransfer();
+            transfer.items.add(shrunk);
+            input.files = transfer.files;
+            return shrunk;
+        } catch {
+            // 読めない写真（ブラウザが描けない形式など）は、選んだまま送る
+            return null;
+        }
+    };
+
+    const readDataUrl = (blob) =>
+        new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(blob);
+        });
+
     Alpine.data('photoPicker', () => ({
         async pick(event) {
             const input = event.target;
-            const file = input.files?.[0];
-            if (!file || !input.form) {
+            if (!input.files?.[0] || !input.form) {
                 return;
             }
-            try {
-                const shrunk = await shrinkPhoto(file);
-                if (shrunk) {
-                    const transfer = new DataTransfer();
-                    transfer.items.add(shrunk);
-                    input.files = transfer.files;
-                }
-            } catch {
-                // 読めない写真（ブラウザが描けない形式など）は、選んだまま送る
-            }
+            await shrinkInput(input);
             const form = input.form;
             if (typeof form.requestSubmit === 'function') {
                 form.requestSubmit();
                 return;
             }
             form.querySelector('[data-submit-fallback]')?.click();
+        },
+    }));
+
+    Alpine.data('photoPreview', () => ({
+        preview: '',
+        picked: false,
+        // 続けて選び直したとき、前の写真の読み込みが後から終わっても見せない
+        turn: 0,
+
+        get chosen() {
+            return this.preview !== '';
+        },
+
+        get empty() {
+            return this.preview === '';
+        },
+
+        get emptyLabel() {
+            return this.picked ? '写真を選びました' : '写真を入れる';
+        },
+
+        async pick(event) {
+            const input = event.target;
+            const turn = ++this.turn;
+            this.preview = '';
+            this.picked = Boolean(input.files?.[0]);
+            const shrunk = await shrinkInput(input);
+            const url = shrunk ? await readDataUrl(shrunk) : '';
+            if (turn === this.turn) {
+                this.preview = url;
+            }
         },
     }));
 });
