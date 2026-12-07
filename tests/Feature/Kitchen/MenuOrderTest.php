@@ -199,7 +199,7 @@ describe('足す・直すと並び順', function (): void {
             ->assertRedirect(route('kitchen.menu'));
         $this->put(route('kitchen.menu.update', ['menuItem' => $this->c->id]), ['name' => '朴葉みそ弁当', 'unit_price' => '800', 'sort_order' => '0'])
             ->assertSessionHasNoErrors()
-            ->assertRedirect(route('kitchen.menu'));
+            ->assertRedirect(route('kitchen.menu.show', ['menuItem' => $this->c->id]));
 
         $added = MenuItem::query()->withoutGlobalScope(KitchenScope::class)->where('name', '生姜焼き弁当')->sole();
         expect($added->sort_order)->toBe(4)

@@ -30,7 +30,7 @@ it('直すときに日替わりの枠の印を送られても、列を書き換�
 
     $this->put(route('kitchen.menu.update', ['menuItem' => $slot->id]), $input)
         ->assertSessionHasNoErrors()
-        ->assertRedirect(route('kitchen.menu'));
+        ->assertRedirect(route('kitchen.menu.show', ['menuItem' => $slot->id]));
 
     $read = MenuItem::query()->withoutGlobalScope(KitchenScope::class)->findOrFail($slot->id);
 

@@ -46,7 +46,7 @@ function photoTestJpegWithExif(string $mark): string
  */
 function photoTestPost(MenuItem $item, mixed $photo): TestResponse
 {
-    return test()->from(photoTestEdit($item))
+    return test()->from(photoTestShow($item))
         ->post(route('kitchen.menu.photo.store', ['menuItem' => $item->id]), $photo === null ? [] : ['photo' => $photo]);
 }
 
@@ -63,11 +63,11 @@ function photoTestSeed(MenuItem $item, ?string $jpeg = null): MenuItemImage
 }
 
 /**
- * 弁当を直す画面の URL（写真の操作の後に戻る所）。
+ * 弁当を直す画面（品目を見る画面）の URL（写真の操作の後に戻る所）。
  */
-function photoTestEdit(MenuItem $item): string
+function photoTestShow(MenuItem $item): string
 {
-    return route('kitchen.menu.edit', ['menuItem' => $item->id]);
+    return route('kitchen.menu.show', ['menuItem' => $item->id]);
 }
 
 function photoTestDom(string $html): HTMLDocument
@@ -103,7 +103,7 @@ describe('弁当を直す画面の写真の口', function (): void {
         $item = photoTestItem($this->kitchen);
         $image = photoTestSeed($item);
 
-        $dom = photoTestDom((string) $this->get(photoTestEdit($item))->assertStatus(200)->getContent());
+        $dom = photoTestDom((string) $this->get(photoTestShow($item))->assertStatus(200)->getContent());
         $label = $dom->querySelector('label.menu-pic--lg');
         // 写真を上げる口と消す口、弁当を直す口と消す口はそれぞれ同じ URL なので、「ほかの操作」の中で見る
         $photoDelete = $dom->querySelector('details.menu-more form[action="'.route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]).'"]');
@@ -122,7 +122,7 @@ describe('弁当を直す画面の写真の口', function (): void {
         $image = photoTestSeed($item);
         $image->forceFill(['disabled_at' => now()])->save();
 
-        $response = $this->get(photoTestEdit($item))->assertStatus(200);
+        $response = $this->get(photoTestShow($item))->assertStatus(200);
 
         expect(photoTestDom((string) $response->getContent())->querySelector('img.photo'))->toBeNull();
         $response->assertSee('この写真は止めています')->assertSee('写真を替える')->assertDontSee($image->public_key);
@@ -134,7 +134,7 @@ describe('上げる・替える', function (): void {
         $item = photoTestItem($this->kitchen);
 
         photoTestPost($item, photoTestUpload(photoTestJpeg()))
-            ->assertRedirect(photoTestEdit($item))
+            ->assertRedirect(photoTestShow($item))
             ->assertSessionHas('notice', ['for' => 'menu-photo', 'text' => '写真を入れました', 'undo' => null, 'tone' => 'ok']);
 
         $image = photoTestImages()->sole();
@@ -184,7 +184,7 @@ describe('上げる・替える', function (): void {
         $old = photoTestSeed($item);
 
         photoTestPost($item, photoTestUpload(photoTestJpeg(800, 600)))
-            ->assertRedirect(photoTestEdit($item))
+            ->assertRedirect(photoTestShow($item))
             ->assertSessionHas('notice', ['for' => 'menu-photo', 'text' => '写真を替えました', 'undo' => null, 'tone' => 'ok']);
 
         $image = photoTestImages()->sole();
@@ -216,7 +216,7 @@ describe('断る', function (): void {
         expect(strlen($content))->toBe($size);
 
         $response = photoTestPost($item, photoTestUpload($content))
-            ->assertRedirect(photoTestEdit($item));
+            ->assertRedirect(photoTestShow($item));
 
         if ($ok) {
             $response->assertSessionHasNoErrors();
@@ -236,7 +236,7 @@ describe('断る', function (): void {
         $item = photoTestItem($this->kitchen);
 
         photoTestPost($item, photoTestUpload($content, $name))
-            ->assertRedirect(photoTestEdit($item))
+            ->assertRedirect(photoTestShow($item))
             ->assertSessionHasErrors(['photo' => $message]);
 
         photoTestAssertNothingStored();
@@ -291,7 +291,7 @@ describe('断る', function (): void {
         $item = photoTestItem($this->kitchen);
 
         photoTestPost($item, photoTestUpload(photoTestJpeg()))
-            ->assertRedirect(photoTestEdit($item))
+            ->assertRedirect(photoTestShow($item))
             ->assertSessionHasErrors(['photo' => '写真は店ごとに 2 枚までです']);
 
         expect(photoTestImages()->where('menu_item_id', $item->id)->exists())->toBeFalse()
@@ -317,7 +317,7 @@ describe('消す', function (): void {
         photoTestSeed($item);
 
         $this->delete(route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]))
-            ->assertRedirect(photoTestEdit($item))
+            ->assertRedirect(photoTestShow($item))
             ->assertSessionHas('notice', ['for' => 'menu-photo', 'text' => '写真を消しました', 'undo' => null, 'tone' => 'quiet']);
 
         expect(photoTestImages()->count())->toBe(0)
@@ -341,7 +341,7 @@ describe('消す', function (): void {
         photoTestAudit('menu_item.photo_removed', $this->owner, $item);
 
         // 消した後は止めていることだけを出し、消す口を出さない。押し直しても何も書かない
-        $response = $this->get(photoTestEdit($item))->assertSee('この写真は止めています');
+        $response = $this->get(photoTestShow($item))->assertSee('この写真は止めています');
         expect(photoTestDom((string) $response->getContent())->querySelector('details.menu-more form[action="'.route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]).'"]'))->toBeNull();
         $this->delete(route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]))
             ->assertSessionHas('notice', ['for' => 'menu-photo', 'text' => 'もう消してあります', 'undo' => null, 'tone' => 'quiet']);
