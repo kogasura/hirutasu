@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Kitchen;
 
+use App\Domain\Menu\DailyLimit;
 use App\Domain\Text\JpText;
 use App\Http\Requests\Kitchen\Concerns\ChecksMenuPhoto;
 use Illuminate\Foundation\Http\FormRequest;
@@ -13,6 +14,8 @@ use Illuminate\Validation\Validator;
 /**
  * 品目の追加と直しの入力（設計書 §6-2 K-5）。
  * 品名は前後の空白を落として 1〜50 字・1 行。値段は円の整数（税込）で 0〜100,000。
+ * 1 日の上限（daily_limit・D-65・E-5）は空（"" か null）で上限なし、0〜DailyLimit::MAX の整数。送られないとき（前の版の画面から送った）は、
+ * 直すなら今の上限を変えず、足すなら上限なし（item() に daily_limit のキーを入れない）。
  * 税の区分は受けない（送られても validated() に入れない）。足すときは飲食料品に固定し、直すときは今の区分を保つ（MenuService・D-56）。
  * 並び順はここで受けない（一覧で動かして決める・MenuOrderRequest・ユーザーの決定 2026-12-06）。
  * 足すときだけ写真（photo）を受ける（無くてよい・検査は写真を上げる口と同じ ChecksMenuPhoto・K-7）。直すときの写真は弁当を直す画面の写真の口で送る。
@@ -44,6 +47,7 @@ final class MenuItemRequest extends FormRequest
             'name' => ['required', 'string', 'max:'.self::NAME_MAX, 'not_regex:'.self::NAME_FORBIDDEN],
             // 符号・小数・空白を通さないように、数字だけかを先に見る
             'unit_price' => ['required', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,100000'],
+            'daily_limit' => ['nullable', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,'.DailyLimit::MAX],
         ];
 
         if ($this->adding()) {
@@ -76,6 +80,8 @@ final class MenuItemRequest extends FormRequest
      */
     public function messages(): array
     {
+        $limit = '上限は 0〜'.DailyLimit::MAX.' の整数で選んでください';
+
         return [
             'name.required' => '品名を入れてください',
             'name.string' => '品名を入れてください',
@@ -85,21 +91,30 @@ final class MenuItemRequest extends FormRequest
             'unit_price.regex' => '値段は 0〜100,000 円の整数で入れてください',
             'unit_price.numeric' => '値段は 0〜100,000 円の整数で入れてください',
             'unit_price.between' => '値段は 0〜100,000 円の整数で入れてください',
+            'daily_limit.regex' => $limit,
+            'daily_limit.numeric' => $limit,
+            'daily_limit.between' => $limit,
             ...self::photoMessages(),
         ];
     }
 
     /**
-     * 検証を通った値。
+     * 検証を通った値。daily_limit のキーは送られたときだけ入れる（null は上限なし）。
      *
-     * @return array{name: string, unit_price: int}
+     * @return array{name: string, unit_price: int, daily_limit?: int|null}
      */
     public function item(): array
     {
-        return [
+        $item = [
             'name' => $this->string('name')->toString(),
             'unit_price' => $this->integer('unit_price'),
         ];
+
+        if ($this->has('daily_limit')) {
+            $item['daily_limit'] = $this->filled('daily_limit') ? $this->integer('daily_limit') : null;
+        }
+
+        return $item;
     }
 
     /**
@@ -119,7 +134,7 @@ final class MenuItemRequest extends FormRequest
     }
 
     /**
-     * 品名の前後の空白を落とす。値段は全角の数字と桁の区切り（, ，）を直してから見る。
+     * 品名の前後の空白を落とす。値段と上限は全角の数字と桁の区切り（, ，）を直してから見る（上限は何も残らなければ空）。
      */
     protected function prepareForValidation(): void
     {
@@ -133,6 +148,12 @@ final class MenuItemRequest extends FormRequest
         $price = $this->input('unit_price');
         if (is_string($price)) {
             $merge['unit_price'] = self::digits($price);
+        }
+
+        $limit = $this->input('daily_limit');
+        if (is_string($limit)) {
+            $limit = self::digits($limit);
+            $merge['daily_limit'] = $limit === '' ? null : $limit;
         }
 
         $this->merge($merge);

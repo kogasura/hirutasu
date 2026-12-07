@@ -32,13 +32,13 @@ final class MenuService
     /**
      * いちばん下に足す（並び順は、いま並んでいる品目のいちばん大きい値＋1・無ければ 1）。
      * いちばん大きい値は行の鍵を取って読む（並べ替えの途中の値を読まない）。同じ値になっても、一覧は id の順で並ぶ。
-     * 税の区分は飲食料品に固定する（店の画面に欄を置かない・D-56）。
+     * 税の区分は飲食料品に固定する（店の画面に欄を置かない・D-56）。1 日の上限は送られなければ上限なし（null・E-5）。
      *
      * 写真（$photo・作り直す前の中身）があれば、品目と写真を 1 つのトランザクションで書く（どちらかだけが残らない）。
      * 写真の作り直しとファイルを書くのは、トランザクションの前（遅い仕事の間に行の鍵を持たない）。
      * 枠を越えるなどでトランザクションが戻ったら、書いたファイルを消す。握る順は写真を上げる側と同じく店が先（P-13）。
      *
-     * @param  array{name: string, unit_price: int}  $input
+     * @param  array{name: string, unit_price: int, daily_limit?: int|null}  $input
      *
      * @throws ValidationException 写真を読めないとき・枠を越えるとき（品目も写真も書かない）
      */
@@ -59,6 +59,7 @@ final class MenuService
                     'unit_price' => $input['unit_price'],
                     'tax_category' => TaxCategory::Reduced,
                     'sort_order' => (is_numeric($last) ? (int) $last : 0) + 1,
+                    'daily_limit' => $input['daily_limit'] ?? null,
                 ]);
                 $item->save();
 
@@ -67,6 +68,7 @@ final class MenuService
                     'unitPrice' => $item->unit_price,
                     'taxCategory' => $item->tax_category->value,
                     'sortOrder' => $item->sort_order,
+                    'dailyLimit' => $item->daily_limit,
                 ]);
 
                 if ($kitchen !== null) {
@@ -87,8 +89,9 @@ final class MenuService
     /**
      * 並び順は変えない（並び順は reorder で変える）。
      * 税の区分も変えない（今の区分を保つ。前に飲食料品でないものにした品目を、黙って飲食料品にしない・D-56）。
+     * 1 日の上限は daily_limit のキーがあるときだけ書く（無ければ今の上限を保つ・前の版の画面から送ったとき・E-5）。
      *
-     * @param  array{name: string, unit_price: int}  $input
+     * @param  array{name: string, unit_price: int, daily_limit?: int|null}  $input
      */
     public function update(KitchenAccount $actor, MenuItem $item, array $input): MenuItem
     {
@@ -96,6 +99,9 @@ final class MenuService
             $locked = self::lock($item);
             // 名指しで入れる（区分や並び順を入力から変えない）
             $locked->forceFill(['name' => $input['name'], 'unit_price' => $input['unit_price']]);
+            if (array_key_exists('daily_limit', $input)) {
+                $locked->forceFill(['daily_limit' => $input['daily_limit']]);
+            }
             $changed = array_keys($locked->getDirty());
 
             if ($changed === []) {

@@ -191,7 +191,7 @@ describe('足す・直すと並び順', function (): void {
         $added = MenuItem::query()->withoutGlobalScope(KitchenScope::class)->where('name', '生姜焼き弁当')->sole();
         expect($added->sort_order)->toBe(4)
             ->and(menuOrderIds($this->kitchen))->toBe([$this->a->id, $this->b->id, $this->c->id, $added->id])
-            ->and(AuditLog::query()->sole()->metadata)->toEqual(['detail' => ['unitPrice' => 700, 'taxCategory' => 'REDUCED', 'sortOrder' => 4]]);
+            ->and(AuditLog::query()->sole()->metadata)->toEqual(['detail' => ['unitPrice' => 700, 'taxCategory' => 'REDUCED', 'sortOrder' => 4, 'dailyLimit' => null]]);
     });
 
     it('足す・直すで並び順を送られても受けない', function (): void {

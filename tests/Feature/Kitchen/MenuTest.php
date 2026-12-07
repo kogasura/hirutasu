@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Audit\ActorType;
+use App\Domain\Menu\DailyLimit;
 use App\Domain\Menu\TaxCategory;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
@@ -128,9 +129,21 @@ describe('足す', function (): void {
             ->and($item->is_daily)->toBeFalse()
             ->and($item->is_resting)->toBeFalse();
 
+        // 上限を送らなければ上限なし（前の版の画面から足したとき）
+        expect($item->daily_limit)->toBeNull();
+
         $log = menuTestAudit('menu_item.created', $this->owner, $item);
         // JSON の列はキーの並びを変えるので、並びは見ない
-        expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'REDUCED', 'sortOrder' => 1]]);
+        expect($log->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'REDUCED', 'sortOrder' => 1, 'dailyLimit' => null]]);
+    });
+
+    it('上限を入れて足すと保存し、監査の dailyLimit に書く', function (): void {
+        $this->post('/kitchen/menu', menuTestInput(['daily_limit' => '20']))
+            ->assertRedirect(route('kitchen.menu'));
+
+        $item = menuTestItems()->sole();
+        expect($item->daily_limit)->toBe(20)
+            ->and(menuTestAudit('menu_item.created', $this->owner, $item)->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'REDUCED', 'sortOrder' => 1, 'dailyLimit' => 20]]);
     });
 
     it('税の区分を送られても受けず、飲食料品にする（:dataset）', function (mixed $category): void {
@@ -141,7 +154,7 @@ describe('足す', function (): void {
 
         $item = menuTestItems()->sole();
         expect($item->tax_category)->toBe(TaxCategory::Reduced)
-            ->and(menuTestAudit('menu_item.created', $this->owner, $item)->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'REDUCED', 'sortOrder' => 1]]);
+            ->and(menuTestAudit('menu_item.created', $this->owner, $item)->metadata)->toEqual(['detail' => ['unitPrice' => 650, 'taxCategory' => 'REDUCED', 'sortOrder' => 1, 'dailyLimit' => null]]);
     })->with([
         'STANDARD' => ['STANDARD'],
     ]);
@@ -189,14 +202,16 @@ describe('入力の断り', function (): void {
 });
 
 describe('直す', function (): void {
-    it('見る画面は品名と値段を表で見せ、「編集する」で編集する画面へ、消す口は「ほかの操作」に出す', function (): void {
+    it('見る画面は品名と値段と上限を表で見せ、「編集する」で編集する画面へ、消す口は「ほかの操作」に出す', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'unit_price' => 1200]);
+        $item->forceFill(['daily_limit' => 20])->save();
 
         $dom = menuTestDom((string) $this->get(route('kitchen.menu.show', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
         // 行の左に名前、右に値
         $rows = array_map(fn ($node): array => [trim((string) $node->firstElementChild?->textContent), trim((string) $node->lastElementChild?->textContent)], iterator_to_array($dom->querySelectorAll('ul.list > li')));
 
-        expect($rows)->toBe([['品名', '焼き鮭弁当'], ['値段', '1,200 円']])
+        // 次のお弁当の日が無い店（始める前）なので、上限の下にいまの数は出さない
+        expect($rows)->toBe([['品名', '焼き鮭弁当'], ['値段', '1,200 円'], ['1 日の上限', '20 食まで']])
             // 見る画面に入力の欄は置かない（品名と値段は編集する画面で直す）
             ->and($dom->querySelector('#f-name'))->toBeNull()
             ->and(trim((string) $dom->querySelector('a.btn[href="'.route('kitchen.menu.edit', ['menuItem' => $item->id]).'"]')?->textContent))->toBe('焼き鮭弁当を編集する')
@@ -204,8 +219,9 @@ describe('直す', function (): void {
             ->and($dom->querySelector('details.menu-more input[name="_method"][value="DELETE"]')?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.menu.destroy', ['menuItem' => $item->id]));
     });
 
-    it('編集する画面はいまの品名と値段だけを出して PUT で送り、「やめる」と戻るは見る画面へ向く', function (): void {
+    it('編集する画面はいまの品名と値段と上限だけを出して PUT で送り、「やめる」と戻るは見る画面へ向く', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'unit_price' => 700, 'tax_category' => TaxCategory::Standard, 'sort_order' => 3]);
+        $item->forceFill(['daily_limit' => 0])->save();
 
         $dom = menuTestDom((string) $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
         $form = route('kitchen.menu.update', ['menuItem' => $item->id]);
@@ -214,6 +230,11 @@ describe('直す', function (): void {
         expect($dom->querySelector('form[action="'.$form.'"] input[name="_method"]')?->getAttribute('value'))->toBe('PUT')
             ->and($dom->querySelector('#f-name')?->getAttribute('value'))->toBe('焼き鮭弁当')
             ->and($dom->querySelector('#f-unit_price')?->getAttribute('value'))->toBe('700')
+            // 上限は 0〜MAX の数と「上限なし」（空）の radio。いまの値（0）を選んでおく
+            ->and(array_map(fn ($node): string => (string) $node->getAttribute('value'), iterator_to_array($dom->querySelectorAll('input[type="radio"][name="daily_limit"]'))))
+            ->toBe([...array_map(strval(...), range(0, DailyLimit::MAX)), ''])
+            ->and(array_map(fn ($node): string => (string) $node->getAttribute('value'), iterator_to_array($dom->querySelectorAll('input[name="daily_limit"][checked]'))))->toBe(['0'])
+            ->and(trim((string) $dom->querySelector('.limit__value')?->textContent))->toBe('売り切れ（0 食）')
             // 並び順の欄は置かない（一覧で動かして決める・ユーザーの決定 2026-12-06）
             ->and($dom->querySelector('#f-sort_order'))->toBeNull()
             // 税の区分の欄も置かない（飲食料品でないものの品目でも出さない・D-56）
@@ -281,6 +302,64 @@ describe('直す', function (): void {
     })->with([
         'STANDARD の品目・REDUCED を送る' => [TaxCategory::Standard, 'REDUCED'],
     ]);
+});
+
+describe('1 日の上限', function (): void {
+    it('編集で上限を :dataset、監査の changed に daily_limit を書いて見る画面へ戻す', function (string $sent, ?int $saved): void {
+        $item = menuTestItem($this->kitchen, ['name' => '唐揚げ弁当', 'unit_price' => 650]);
+        $item->forceFill(['daily_limit' => 5])->save();
+
+        $this->put(route('kitchen.menu.update', ['menuItem' => $item->id]), menuTestInput(['daily_limit' => $sent]))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('kitchen.menu.show', ['menuItem' => $item->id]));
+
+        expect($item->refresh()->daily_limit)->toBe($saved)
+            ->and(menuTestAudit('menu_item.updated', $this->owner, $item)->metadata)->toBe(['detail' => ['changed' => ['daily_limit']]]);
+    })->with([
+        '入れる（全角の数字も受ける）' => ['２０', 20],
+        '空で上限なし' => ['', null],
+        '0 で売り切れ' => ['0', 0],
+    ]);
+
+    it('上限が :dataset なら断り、上限も監査も変えない', function (string $sent): void {
+        $item = menuTestItem($this->kitchen, ['name' => '唐揚げ弁当', 'unit_price' => 650]);
+        $item->forceFill(['daily_limit' => 5])->save();
+        $edit = route('kitchen.menu.edit', ['menuItem' => $item->id]);
+
+        $this->from($edit)
+            ->put(route('kitchen.menu.update', ['menuItem' => $item->id]), menuTestInput(['daily_limit' => $sent]))
+            ->assertRedirect($edit)
+            ->assertSessionHasErrors(['daily_limit' => '上限は 0〜'.DailyLimit::MAX.' の整数で選んでください']);
+
+        expect($item->refresh()->daily_limit)->toBe(5)
+            ->and(AuditLog::query()->count())->toBe(0);
+    })->with([
+        'MAX＋1（上の外）' => [(string) (DailyLimit::MAX + 1)],
+        '小数' => ['1.5'],
+    ]);
+
+    it('daily_limit を送らない直し（前の版の画面から）は、上限を変えない', function (): void {
+        $item = menuTestItem($this->kitchen, ['name' => '唐揚げ弁当', 'unit_price' => 650]);
+        $item->forceFill(['daily_limit' => 5])->save();
+
+        $this->put(route('kitchen.menu.update', ['menuItem' => $item->id]), menuTestInput(['unit_price' => '680']))
+            ->assertRedirect(route('kitchen.menu.show', ['menuItem' => $item->id]));
+
+        expect($item->refresh()->daily_limit)->toBe(5)
+            ->and($item->unit_price)->toBe(680)
+            ->and(menuTestAudit('menu_item.updated', $this->owner, $item)->metadata)->toBe(['detail' => ['changed' => ['unit_price']]]);
+    });
+
+    it('一覧の行の値段の下に「上限 N 食」か「上限なし」を出す', function (): void {
+        $limited = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'sort_order' => 1]);
+        $limited->forceFill(['daily_limit' => 20])->save();
+        menuTestItem($this->kitchen, ['name' => '朴葉みそ弁当', 'sort_order' => 2]);
+
+        $dom = menuTestDom((string) $this->get('/kitchen/menu')->assertStatus(200)->getContent());
+
+        expect(array_map(fn ($node): string => trim((string) $node->textContent), iterator_to_array($dom->querySelectorAll('.menu-item__price + .meta'))))
+            ->toBe(['上限 20 食', '上限なし']);
+    });
 });
 
 describe('消す', function (): void {

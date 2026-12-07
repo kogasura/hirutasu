@@ -1,7 +1,8 @@
 /*
  * 昼タスの画面の動き（共通の部品）。Alpine.data() の登録だけを置く（設計書 §13-3）。
  * x-data には名前だけを書く。属性には式を書かず、ここの名前だけを書く（CSP 版の Alpine で動かす）。
- * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「右上のメニューを閉じる」「写真を縮める」だけ。
+ * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「右上のメニューを閉じる」「写真を縮める」
+ * 「1 日の上限のスクロールで止まった数を選ぶ」だけ。
  * 画面ごとの大きい部品は別のファイル（menu-sort.js・order.js）。どれも全部の画面で読む。
  * このファイルは Alpine の本体より先に読む（alpine:init の登録が先に要る）。
  */
@@ -319,6 +320,88 @@ document.addEventListener('alpine:init', () => {
                 return;
             }
             (submitter ?? form.querySelector('button[type="submit"]'))?.click();
+        },
+    }));
+
+    /*
+     * 弁当を足す・編集するの「1 日の上限」（D-65・E-7）: 0〜MAX の radio（name="daily_limit"）を縦に並べたスクロール（x-ref="wheel"）。
+     * 開いたときと radio が変わったとき（数を押した・「売り切れ（0）」・矢印のキー）は、選んだ数をまん中（緑の帯）へ動かす。
+     * 指やホイールで動かして止まったら、まん中の数を選ぶ。止まったかは scrollend で見る（無いブラウザは、動きが 150ms 止まったら）。
+     * 人が動かす前（開いたとき・ページの戻りでブラウザが動かしたとき）は選び直さない（上限なしを黙って数にしない）。
+     * 上の大きな字（選んでいる値）は fieldset の data-none・data-zero・data-unit から作る。
+     */
+    Alpine.data('limitPicker', () => ({
+        value: '',
+        touched: false,
+
+        init() {
+            const wheel = this.$refs.wheel;
+            this.value = this.$root.querySelector('input[name="daily_limit"]:checked')?.value ?? '';
+            if (this.value !== '') {
+                wheel.scrollTop = this.offsetOf(Number(this.value));
+            }
+            const touch = () => {
+                this.touched = true;
+            };
+            for (const type of ['pointerdown', 'touchstart', 'wheel']) {
+                wheel.addEventListener(type, touch, { passive: true });
+            }
+            if ('onscrollend' in window) {
+                wheel.addEventListener('scrollend', () => this.settle());
+                return;
+            }
+            let timer = 0;
+            wheel.addEventListener(
+                'scroll',
+                () => {
+                    clearTimeout(timer);
+                    timer = setTimeout(() => this.settle(), 150);
+                },
+                { passive: true },
+            );
+        },
+
+        get text() {
+            const { none, zero, unit } = this.$root.dataset;
+            if (this.value === '') {
+                return none;
+            }
+            return this.value === '0' ? zero : `${this.value}${unit}`;
+        },
+
+        changed(event) {
+            const input = event.target;
+            if (input.name !== 'daily_limit') {
+                return;
+            }
+            this.value = input.value;
+            if (input.value !== '') {
+                const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                this.$refs.wheel.scrollTo({
+                    top: this.offsetOf(Number(input.value)),
+                    behavior: reduce ? 'auto' : 'smooth',
+                });
+            }
+        },
+
+        // 止まったとき、まん中の行の radio を選ぶ（radio の並びは 0 から 1 ずつ）
+        settle() {
+            if (!this.touched) {
+                return;
+            }
+            const radios = this.$refs.wheel.querySelectorAll('input[name="daily_limit"]');
+            const index = Math.round(this.$refs.wheel.scrollTop / this.offsetOf(1));
+            const input = radios[Math.min(radios.length - 1, Math.max(0, index))];
+            if (!input || input.checked) {
+                return;
+            }
+            input.checked = true;
+            this.value = input.value;
+        },
+
+        // n の行をまん中に置くときの scrollTop（行の高さ × n）
+        offsetOf(n) {
+            return (this.$refs.wheel.querySelector('.limit__opt')?.offsetHeight || 48) * n;
         },
     }));
 });
