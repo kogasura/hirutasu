@@ -157,6 +157,8 @@ document.addEventListener('alpine:init', () => {
      *   requestSubmit の無いブラウザは予備のボタンを押す。
      * photoPreview（弁当を足す画面）: 縮めたら送らずに枠に見せる（品名と値段と一緒に「保存する」で送る）。
      *   見せるのは data: の URL（CSP の img-src は 'self' と data: だけ・blob: を足さない）。縮められなかったら見せずに「写真を選びました」と出す。
+     *   縮めている間に「保存する」を押されたら、その送りを止め、縮め終わってから送り直す（縮める前の大きい写真を送らない）。
+     * どちらも、縮めている間に選び直したら、いちばん新しく選んだ写真だけを使う（turn）。
      */
     const PHOTO_LONG_EDGE = 1200;
     const PHOTO_QUALITIES = [0.85, 0.7, 0.55];
@@ -171,13 +173,15 @@ document.addEventListener('alpine:init', () => {
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(bitmap.width * scale));
         canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        const context = canvas.getContext('2d');
-        if (!context) {
+        try {
+            const context = canvas.getContext('2d');
+            if (!context) {
+                return null;
+            }
+            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        } finally {
             bitmap.close();
-            return null;
         }
-        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        bitmap.close();
         let blob = null;
         for (const quality of PHOTO_QUALITIES) {
             blob = await new Promise((resolve) => {
@@ -220,12 +224,18 @@ document.addEventListener('alpine:init', () => {
         });
 
     Alpine.data('photoPicker', () => ({
+        turn: 0,
+
         async pick(event) {
             const input = event.target;
+            const turn = ++this.turn;
             if (!input.files?.[0] || !input.form) {
                 return;
             }
             await shrinkInput(input);
+            if (turn !== this.turn) {
+                return;
+            }
             const form = input.form;
             if (typeof form.requestSubmit === 'function') {
                 form.requestSubmit();
@@ -240,6 +250,23 @@ document.addEventListener('alpine:init', () => {
         picked: false,
         // 続けて選び直したとき、前の写真の読み込みが後から終わっても見せない
         turn: 0,
+        // 縮めている間の仕事（終われば null）と、送るのを待たせているか
+        pending: null,
+        waiting: false,
+
+        init() {
+            // 外の <x-action-form> の submit（busy にする）より先に受けるため、document の capture で受ける
+            const form = this.$root.closest('form');
+            document.addEventListener(
+                'submit',
+                (event) => {
+                    if (event.target === form) {
+                        this.hold(event);
+                    }
+                },
+                true,
+            );
+        },
 
         get chosen() {
             return this.preview !== '';
@@ -258,11 +285,40 @@ document.addEventListener('alpine:init', () => {
             const turn = ++this.turn;
             this.preview = '';
             this.picked = Boolean(input.files?.[0]);
-            const shrunk = await shrinkInput(input);
+            const job = shrinkInput(input);
+            this.pending = job;
+            const shrunk = await job;
+            if (this.pending === job) {
+                this.pending = null;
+            }
             const url = shrunk ? await readDataUrl(shrunk) : '';
             if (turn === this.turn) {
                 this.preview = url;
             }
+        },
+
+        // 縮めている間の送りは止め、縮め終わってから送り直す（<x-action-form> の busy はまだ付けない）
+        async hold(event) {
+            if (!this.pending) {
+                return;
+            }
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (this.waiting) {
+                return;
+            }
+            this.waiting = true;
+            const form = event.target;
+            const submitter = event.submitter;
+            while (this.pending) {
+                await this.pending;
+            }
+            this.waiting = false;
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit(submitter ?? undefined);
+                return;
+            }
+            (submitter ?? form.querySelector('button[type="submit"]'))?.click();
         },
     }));
 });

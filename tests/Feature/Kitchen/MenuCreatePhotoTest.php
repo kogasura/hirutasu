@@ -188,6 +188,31 @@ describe('断る（品目も写真も書かない）', function (): void {
             ->and(AuditLog::query()->count())->toBe(0);
     });
 
+    it('正しい写真を送っても品名で断るときは、写真の欄に「写真を選び直してください」と出し、何も書かない', function (): void {
+        createPhotoPost(['name' => '', 'unit_price' => '700', 'photo' => photoTestUpload(photoTestJpeg())])
+            ->assertRedirect(route('kitchen.menu.create'))
+            ->assertSessionHasErrors(['name' => '品名を入れてください', 'photo' => '写真を選び直してください']);
+
+        expect(createPhotoItems())->toBe([]);
+        photoTestAssertNothingStored();
+
+        // テストの要求はクッキーを持ち越さないので、セッションの id を渡す
+        $dom = createPhotoDom((string) $this->withCookie((string) config('session.cookie'), session()->getId())
+            ->get(route('kitchen.menu.create'))
+            ->assertStatus(200)
+            ->getContent());
+
+        expect(trim((string) $dom->querySelector('#f-photo-err')?->textContent))->toBe('＊写真を選び直してください')
+            ->and($dom->querySelector('#f-photo')?->getAttribute('aria-describedby'))->toBe('f-photo-err')
+            ->and($dom->querySelector('#f-unit_price')?->getAttribute('value'))->toBe('700');
+    });
+
+    it('写真を送らずに品名で断るときは、写真の欄に何も出さない', function (): void {
+        createPhotoPost(['name' => ''])
+            ->assertSessionHasErrors(['name' => '品名を入れてください'])
+            ->assertSessionDoesntHaveErrors('photo');
+    });
+
     it('戻った画面に、写真の欄の下の断る文と、前の品名と値段を出す', function (): void {
         createPhotoPost(['name' => '唐揚げ弁当', 'unit_price' => '700', 'photo' => photoTestUpload('これは写真ではありません')]);
 

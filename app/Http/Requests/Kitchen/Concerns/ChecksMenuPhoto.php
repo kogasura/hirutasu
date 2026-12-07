@@ -22,6 +22,7 @@ trait ChecksMenuPhoto
     /**
      * photo の規則。$presence は 'required' か 'nullable'。
      *
+     * @param  'required'|'nullable'  $presence
      * @return list<mixed>
      */
     private static function photoRules(string $presence): array

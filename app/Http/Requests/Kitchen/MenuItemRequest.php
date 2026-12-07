@@ -7,6 +7,8 @@ namespace App\Http\Requests\Kitchen;
 use App\Domain\Text\JpText;
 use App\Http\Requests\Kitchen\Concerns\ChecksMenuPhoto;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\Validator;
 
 /**
  * 品目の追加と直しの入力（設計書 §6-2 K-5）。
@@ -14,6 +16,7 @@ use Illuminate\Foundation\Http\FormRequest;
  * 税の区分は受けない（送られても validated() に入れない）。足すときは飲食料品に固定し、直すときは今の区分を保つ（MenuService・D-56）。
  * 並び順はここで受けない（一覧で動かして決める・MenuOrderRequest・ユーザーの決定 2026-12-06）。
  * 足すときだけ写真（photo）を受ける（無くてよい・検査は写真を上げる口と同じ ChecksMenuPhoto・K-7）。直すときの写真は弁当を直す画面の写真の口で送る。
+ * 写真を送ったのにほかの欄で断ったときは、写真は戻せないので、写真の欄に「写真を選び直してください」と出す。
  * 店の id は受けない（店は文脈で決まる・§11-1）。
  */
 final class MenuItemRequest extends FormRequest
@@ -48,6 +51,24 @@ final class MenuItemRequest extends FormRequest
         }
 
         return $rules;
+    }
+
+    /**
+     * 足すときに写真を送ったのに、ほかの欄だけで断るなら、写真を選び直すように写真の欄にも出す（ファイルは戻せない）。
+     *
+     * @return list<callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                $errors = $validator->errors();
+
+                if ($this->adding() && $this->file('photo') instanceof UploadedFile && $errors->isNotEmpty() && ! $errors->has('photo')) {
+                    $errors->add('photo', '写真を選び直してください');
+                }
+            },
+        ];
     }
 
     /**
