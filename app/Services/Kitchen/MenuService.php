@@ -10,11 +10,10 @@ use App\Models\KitchenAccount;
 use App\Models\MenuItem;
 use App\Services\Audit\AuditLogger;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 品目を作る・直す・消す・休みにする・並べ替える・1 つ動かす（設計書 §6-2 K-5・Q-43）。
+ * 品目を作る・直す・消す・休みにする・並べ替える（設計書 §6-2 K-5・Q-43）。
  * 店の文脈の中で呼ぶ。品目は文脈の店の物だけを引き直す（BelongsToKitchen の scope）。
  * どの操作も 1 つのトランザクションで、監査を 1 行書く。品名は監査の metadata に書かない。
  * 変わらない直しと、もうその形の切り替えは、書かずに監査も残さない（押し直しで行を増やさない）。
@@ -142,32 +141,6 @@ final class MenuService
             $order = [...$sent, ...$items->keys()->diff($sent)->values()->all()];
 
             return $this->renumber($actor, $items, $order);
-        });
-    }
-
-    /**
-     * 品目を、いまの順（並び順 → id）で 1 つ上（$up）か下の品目と入れ替え、1, 2, 3… と振り直す（↑↓ のボタン）。
-     * 変えたら true。もう端なら何も書かずに false。消されていれば ModelNotFoundException（404）。
-     */
-    public function move(KitchenAccount $actor, MenuItem $item, bool $up): bool
-    {
-        return DB::transaction(function () use ($actor, $item, $up): bool {
-            $items = self::lockAll();
-            $order = array_values($items->keys()->all());
-
-            $index = array_search($item->id, $order, true);
-            if ($index === false) {
-                throw (new ModelNotFoundException)->setModel(MenuItem::class, [$item->id]);
-            }
-
-            $neighbor = $up ? $index - 1 : $index + 1;
-            if (! isset($order[$neighbor])) {
-                return false;
-            }
-            [$order[$index], $order[$neighbor]] = [$order[$neighbor], $order[$index]];
-
-            // 入れ替えで鍵の並びは変わらないが、型の上で list に戻す
-            return $this->renumber($actor, $items, array_values($order));
         });
     }
 

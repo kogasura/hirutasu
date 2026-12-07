@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Route;
 
 /*
 | 注文者の完了画面（G-02・/g/order/{完了画面のトークン}・設計書 §13-2・§6-3 G-4・M3 の計画 PR-10a）と、
-| その読み直しの JSON（確認中の間だけ public/js/app.js の orderStatus が GET で読む・§13-3）と、
+| その読み直しの JSON（確認中の間だけ public/js/order.js の orderStatus が GET で読む・§13-3）と、
 | 取消（G-03・POST・完了画面の中の <x-confirm-twice> が送る・PRG で完了画面へ戻す・M3 の計画 PR-12）。
 | 公開の組（routes/web.php が name の頭 public. を付ける）。ログインを見ない。web の middleware は bootstrap/app.php が付ける。
 | ここで決めるのは throttle だけ。数える順は IP（anon_ip）・ログインした人（user）→ 完了画面のトークンのハッシュ（guest_order）。

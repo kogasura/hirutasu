@@ -39,7 +39,8 @@
 # 止めると CD を出し直しても上書きに届かず、直る道が無くなる）。SSH が通らないときは止める。
 # down が落ちたときは、上書きの後に down し直す。
 # 印がある回で artisan がまだ無いときは、上書き先に成果物の印（REVISION か composer.json の name）があれば、
-# 初回の守りを通す（写しかけを知らない物と見ないため）。
+# 初回の守りを通す（写しかけを知らない物と見ないため）。成果物の印もアプリのフォルダに入ってから見て、
+# 入れなければ（つなぎ直しても）上書きせずに止める（見えないまま「印が無い」「上書き先が無い」と取り違えないため）。
 # どこで落ちても、一時フォルダは消す（開けた後の片付けだけは、落ちても警告にして進む）。
 # artisan を呼ぶとき（待ちの artisan list も）にアプリのフォルダに入れなければ（cd が落ちたら）、1 本の SSH の中で
 # 10 秒あけて 3 回（30 秒）まで入り直し、それでも入れなければ、入れなかったときの様子を出して SSH をつなぎ直す。
@@ -48,8 +49,24 @@
 # 相対パスで行う（フォルダが見えない SSH では test -f は「無い」、rm -f は 0 を返し、mkdir -p は別の空のフォルダを作るため。
 # 2026-12-06 は印を消す rm -f が 0 で通ったのに印が残った）。書いた後は中身を、消した後は無いことを確かめる。
 # ただし artisan が見えない回（初めて置く）は、まだフォルダが無いことがあるので、印は絶対パスで見る。
-# 上書き先が昼タスかの確かめは、composer.json を読めなければ 10 秒あけて 18 回（3 分）まで読み直す（name が違えばすぐ止める）。
+# 上書き先が昼タスかの確かめ（composer.json の name）も、アプリのフォルダに入ってから読む。入れないときは artisan と同じく
+# 入り直し・つなぎ直す。入れたのに読めないときも、様子を出して SSH をつなぎ直す（name が違えばすぐ止める）。
 # メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
+# SSH を切られた（終了コード 255・2026-12-06 はロリポップの側から数秒のコマンドの最中に 6 回切られた）ときは、
+# やり直しても害のない呼び出しを 10 秒あけて SSH をつなぎ直して 3 回（30 秒）まで流し直す。
+# 対象は migrate のほかの全部（SSH の確かめ・印と down を見る／書く／消す・昼タスかと成果物の印の確かめ・一時フォルダへの送り・
+# キャッシュの rm・初回の守り・rsync・artisan の down／config:cache／queue:restart／list／hirutasu:deploy-idle／route:cache／view:cache・
+# 片付けの rm）。migrate は途中で切られた後に流し直すと、半端な DDL で落ちたり二重に当たったりしうるので、流し直さずに落とす。
+# up は自分のやり直し（60 回）が 255 も受け持つ（掛け算で長くしないため、ここでは流し直さない）。
+# 255 は ssh 自身の失敗（鍵・known_hosts）でも出るので、回数は少なめにする。
+# 255 の流し直しと、フォルダに入れない（86）ときのつなぎ直しは別に数える（足し算で、掛け算にしない）。
+# 待ちの上限（コマンドそのものの時間と送る時間は数えない。SSH の待ちは 1 本ごとに ConnectTimeout 20 秒＋切れたのに気づくまで
+# ServerAlive 15 秒 × 4 = 60 秒、つまり 80 秒と見る。「寝るだけ」・「SSH の待ちも入れて」の順）:
+#   remote・remote_in（retry_dropped）1 回: 10 秒 × 3 = 30 秒・30 秒 ＋ 4 本 × 80 秒 = 約 6 分
+#   remote_in_app 1 回: 9 本（86 の 6 回り＋255 の 3 回）× 中の入り直し 30 秒 ＋ 10 秒 × 3 = 5 分・9 本 × 80 秒を足して 17 分
+#   migrate: 3 分・11 分。up: 10 分・61 本 × 80 秒を足して約 91 分
+#   全部が重なった理屈の上の上限（artisan がある回・hirutasu:deploy-idle が 37 回まわる・/health の 6 回も入れる）は、
+#   約 4 時間 25 分・約 16 時間 15 分。どちらも Actions の timeout-minutes（150 分）が先に切る
 # DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば Actions がジョブの最後に ::error:: で出す）。
 # 抜けるときに書かないのは、up のやり直しの途中で TERM（キャンセル・時間切れ）が来ても印が残るようにするため。
 
@@ -62,13 +79,10 @@ readonly WAIT_INTERVAL=5
 # 片付けの 50 秒の打ち切りで 1 分ほどで終わるため
 readonly FALLBACK_WAIT_SECONDS=120
 readonly HEALTH_TRIES=6
-# 入り直しの回数と間隔。アプリのフォルダに入れないとき・composer.json を読めないときは、
-# ロリポップの共有のファイルの一時的な不具合と見て入り直す。
+# 入り直しの回数と間隔。アプリのフォルダに入れないときは、ロリポップの共有のファイルの一時的な不具合と見て入り直す
+# （composer.json を読めないときは、待たずに SSH をつなぎ直す）。
 # 入り直しの間の秒
 readonly APP_DIR_RETRY_WAIT=10
-# composer.json を読めないとき（メンテナンスの前）に、サーバーの中で読み直す回数（10 秒 × 18 回 = 3 分）。
-# 2026-12-03 は 5 秒 × 3 回（15 秒）では足りず、up まで落ちて 503 のまま残った
-readonly APP_DIR_RETRIES=18
 # artisan の前でアプリのフォルダに入れないときに、1 本の SSH の中で入り直す回数（10 秒 × 3 回 = 30 秒）。
 # 2026-12-06 は 1 本の SSH の中で 3 分入れず、つなぎ直したらすぐ入れたので、短くしてつなぎ直しを早める
 readonly APP_DIR_SESSION_RETRIES=3
@@ -80,6 +94,15 @@ readonly APP_UP_RETRIES=60
 readonly APP_DIR_RECONNECTS=5
 # アプリのフォルダに入れなかったときの終了コード（つなぎ直すかを、artisan そのものの失敗と見分けるため）
 readonly CD_FAILED_RC=86
+# ssh が SSH を切られた（または ssh 自身が落ちた）ときの終了コード
+readonly SSH_DROPPED_RC=255
+# SSH を切られたときに、つなぎ直して流し直す回数と間の秒（10 秒 × 3 回 = 30 秒）。
+# 255 は鍵や known_hosts が合わないときにも出て、それはやり直しても直らないので、少なめにする。
+# フォルダに入れない（86）ときのつなぎ直し（APP_DIR_RECONNECTS）とは別に数える（待ちの上限は頭のコメント）
+readonly SSH_DROP_RETRIES=3
+readonly SSH_DROP_WAIT=10
+# artisan そのものが 255（PHP の Fatal error）で終わったときに替える終了コード（SSH を切られたのと見分け、流し直さないため）
+readonly ARTISAN_255_RC=254
 
 usage() {
     echo "使い方: $0 [--dry-run] <成果物の tar.gz>" >&2
@@ -190,7 +213,7 @@ remote() {
     ssh -n "${ssh_opts[@]}" "$target" "$1"
 }
 
-# stdin を送る版（成果物を送るときだけ）
+# 成果物を stdin に送る版（成果物を送るときだけ）。流すたびに成果物のファイルを開き直す（流し直しても頭から送るため）
 remote_in() {
     if [ "$dry_run" -eq 1 ]; then
         printf 'ssh> %s < %s\n' "$1" "$artifact"
@@ -198,7 +221,28 @@ remote_in() {
     fi
     # 送るのは、ここで組み立てたコマンドの文字列そのもの（手元で展開してよい）
     # shellcheck disable=SC2029
-    ssh "${ssh_opts[@]}" "$target" "$1"
+    ssh "${ssh_opts[@]}" "$target" "$1" <"$artifact"
+}
+
+# SSH を切られた（255）ので、SSH_DROP_WAIT 秒あけてつなぎ直すと出して待つ。引数は流し直しの何回目か
+ssh_dropped() {
+    echo "?? SSH を切られました（終了コード ${SSH_DROPPED_RC}）。${SSH_DROP_WAIT} 秒あけてつなぎ直します（$1 / ${SSH_DROP_RETRIES} 回目）。" >&2
+    sleep "$SSH_DROP_WAIT"
+}
+
+# やり直しても害のない呼び出し（remote か remote_in とコマンド）を流し、SSH を切られた（255）ら
+# SSH_DROP_WAIT 秒あけて SSH_DROP_RETRIES 回まで流し直す（最長 30 秒）。remote_in_app はこれを使わず、自分で数える
+retry_dropped() {
+    local rc drops=0
+    while :; do
+        rc=0
+        "$@" || rc=$?
+        if [ "$rc" -ne "$SSH_DROPPED_RC" ] || [ "$drops" -ge "$SSH_DROP_RETRIES" ]; then
+            return "$rc"
+        fi
+        drops=$((drops + 1))
+        ssh_dropped "$drops"
+    done
 }
 
 # 入れなかったときの様子を出す（原因を探るため・2026-12-03 と 12-05 は SSH からだけ見えず、Web からは見えていた）。
@@ -234,12 +278,20 @@ cd_app+="[ \"\$entered\" -eq 1 ] || { $app_diag cd '$app' || exit $CD_FAILED_RC;
 # サーバーで、$cd_app でアプリのフォルダに入ってから流すコマンドを流す。
 # フォルダに入れなかった（終了コード CD_FAILED_RC）ときだけ、SSH をつなぎ直して APP_DIR_RECONNECTS 回まで流し直す。
 # 入れなかった回は cd の後を流していないので、やり直しても二重には流れない。
-# cd の後のコマンドは、CD_FAILED_RC で終わらない形にする（入れなかったときと見分けるため）
+# cd の後のコマンドは、CD_FAILED_RC で終わらない形にする（入れなかったときと見分けるため。
+# ただし composer.json を読めないときは、つなぎ直させるためにわざと CD_FAILED_RC で返す）
+# SSH を切られた（255）ときは、SSH_DROP_WAIT 秒あけて 2 つ目の引数の回数（既定は SSH_DROP_RETRIES）まで流し直す。
+# 回数は 86 のつなぎ直しとは別に、この呼び出しの中で通して数える（86 の回りごとに数え直さない・掛け算で長くしないため）
 remote_in_app() {
-    local rc round=0
+    local rc round=0 drops=0 max_drops="${2:-$SSH_DROP_RETRIES}"
     while :; do
         rc=0
         remote "$1" || rc=$?
+        if [ "$rc" -eq "$SSH_DROPPED_RC" ] && [ "$drops" -lt "$max_drops" ]; then
+            drops=$((drops + 1))
+            ssh_dropped "$drops"
+            continue
+        fi
         if [ "$rc" -ne "$CD_FAILED_RC" ] || [ "$round" -ge "$APP_DIR_RECONNECTS" ]; then
             return "$rc"
         fi
@@ -250,14 +302,29 @@ remote_in_app() {
 
 # artisan は必ずアプリのフォルダで、PHP 8.5 の絶対パスで呼ぶ。
 # オプションはコマンド名の後ろに書く（起動の確かめを飛ばすかを argv[1] で決めるため）
+# artisan そのものが CD_FAILED_RC で終わったら 1 に替えて返す（入れなかったときと見分け、二重に流さないため）。
+# 255（PHP の Fatal error）で終わったら ARTISAN_255_RC に替えて返す（SSH を切られたときと見分け、流し直さないため）。
+# 付け替えは前に置く関数で行い、行の終わりは「artisan <コマンド>」のままにする
+artisan_line() {
+    printf '%s' "no_cd_rc() { \"\$@\"; rc=\$?; [ \"\$rc\" -ne $CD_FAILED_RC ] || rc=1; [ \"\$rc\" -ne $SSH_DROPPED_RC ] || rc=$ARTISAN_255_RC; return \"\$rc\"; }; $cd_app && no_cd_rc '$php' artisan $*"
+}
+
+# やり直しても害のない artisan（down・config:cache・queue:restart・list・hirutasu:deploy-idle・route:cache・view:cache）。
+# SSH を切られたら（255）流し直す
 artisan() {
-    # artisan そのものが CD_FAILED_RC で終わったら 1 に替えて返す（入れなかったときと見分け、二重に流さないため）。
-    # 付け替えは前に置く関数で行い、行の終わりは「artisan <コマンド>」のままにする
-    remote_in_app "no_cd_rc() { \"\$@\"; rc=\$?; [ \"\$rc\" -ne $CD_FAILED_RC ] || rc=1; return \"\$rc\"; }; $cd_app && no_cd_rc '$php' artisan $*"
+    remote_in_app "$(artisan_line "$@")"
+}
+
+# 流し直してはいけない artisan（migrate だけ）。SSH を切られても（255）流し直さずに落とす
+# （途中で切られた後に流し直すと、半端な DDL で落ちたり二重に当たったりしうるため）。
+# フォルダに入れなかった（86）ときのつなぎ直しはする（cd の後を流していないので二重にならない）
+artisan_once() {
+    remote_in_app "$(artisan_line "$@")" 0
 }
 
 # メンテナンスを解く。落ちたら（SSH・cd・artisan のどれでも）APP_DIR_RETRY_WAIT 秒あけて APP_UP_RETRIES 回までやり直す。
 # 1 回ごとの cd は入り直さない（入り直しはこの手元の繰り返しが受け持つ・掛け算で長くしないため）。
+# SSH を切られた（255）ときもこの繰り返しでやり直す（retry_dropped を重ねない）。
 # up はもう開いていれば何もせず 0 を返すので、何度打ってもよい。落ちて抜けたら 503 のまま残る
 artisan_up() {
     local rc tries=0
@@ -361,7 +428,7 @@ EOF
         if [ "$is_down" -eq 1 ]; then
             echo "!! 本番がメンテナンスのまま（503）残っています。" >&2
         fi
-        if [ "$release_made" -eq 1 ] && ! remote "rm -rf $release"; then
+        if [ "$release_made" -eq 1 ] && ! retry_dropped remote "rm -rf $release"; then
             echo "!! 一時フォルダ $release_show を消せませんでした。手で消してください。" >&2
         fi
         echo "!! デプロイは失敗しました（終了コード $rc）。" >&2
@@ -472,8 +539,8 @@ readonly MARKER_WAIT_WHY2="   新しいタスク（withoutOverlapping のロッ�
 # artisan list の前にアプリのフォルダに入れなければ、artisan と同じく SSH をつなぎ直して入り直す。
 # 印がある回は、artisan list が落ちた（サーバーの中で 3 に変える）ときと、hirutasu:deploy-idle が 2 のときだけ、
 # 中止せずに FALLBACK_WAIT_SECONDS だけ待って進む（前の回の写しかけや当たりかけの DB では、上書きしないと直らないため）。
-# SSH が通らない（255 など）・つなぎ直してもフォルダに入れない（CD_FAILED_RC）・hirutasu:deploy-idle が落ちたときは、
-# 印があっても中止する。
+# SSH が通らない（255 など・255 はつなぎ直して流し直してから）・つなぎ直してもフォルダに入れない（CD_FAILED_RC）・
+# hirutasu:deploy-idle が落ちたときは、印があっても中止する。
 wait_idle() {
     local rc=0 waited=0
     # cd は $( ) の外で行う（中で行うと、入れなかったときの CD_FAILED_RC が 3 に化けてつなぎ直さない）
@@ -532,10 +599,10 @@ wait_idle() {
 }
 
 # 初めて置くときは、まだ artisan が無い（down も待ちもできない）。
-# test の 1 は「無い」、それ以外の非 0 は SSH が通らなかった。
+# test の 1 は「無い」、それ以外の非 0 は SSH が通らなかった（255 はつなぎ直して流し直してから）。
 first=0
 rc=0
-remote "test -f '$app/artisan'" || rc=$?
+retry_dropped remote "test -f '$app/artisan'" || rc=$?
 case "$rc" in
     0) ;;
     1) first=1 ;;
@@ -547,13 +614,12 @@ esac
 
 # 前の回が上書きの途中で止まっていないか（印があるか）。--dry-run では「無い」として進める。
 # artisan が見えた回は、アプリのフォルダに入ってから見る（フォルダが見えない SSH で「印は無い」と取り違えないため）。
-# 入れたのを確かめてから次の composer.json を読むので、そちらの読み直しはふつう要らない。
 # artisan が見えない回（初めて置く）は、まだフォルダが無いことがあるので、今まで通り絶対パスで見る
 rc=0
 if [ "$first" -eq 0 ]; then
     remote_in_app "$cd_app && test -f '$marker_rel'" || rc=$?
 else
-    remote "test -f '$marker'" || rc=$?
+    retry_dropped remote "test -f '$marker'" || rc=$?
 fi
 [ "$dry_run" -eq 0 ] || rc=1
 case "$rc" in
@@ -568,21 +634,22 @@ case "$rc" in
         ;;
 esac
 
-# 上書き先が昼タスの成果物かを見るコマンド（composer.json の name）。
+# 上書き先が昼タスの成果物かを見るコマンド（composer.json の name）。$cd_app でアプリのフォルダに入ってから流す（相対パス）。
 # 印がある回は、写しかけで composer.json がまだ無いことがあるので、REVISION があってもよい
-is_hirutasu="grep -Eq '^[[:space:]]*\"name\"[[:space:]]*:[[:space:]]*\"hirutasu/hirutasu\"' '$app/composer.json'"
+is_hirutasu="grep -Eq '^[[:space:]]*\"name\"[[:space:]]*:[[:space:]]*\"hirutasu/hirutasu\"' 'composer.json'"
 if [ "$interrupted" -eq 1 ]; then
-    is_hirutasu="test -f '$app/REVISION' || $is_hirutasu"
+    is_hirutasu="test -f 'REVISION' || $is_hirutasu"
 fi
 
 # artisan があるのに昼タスでなければ（別の Laravel のサイトなら）、down も上書きもせずに止める
 if [ "$first" -eq 0 ]; then
     say "上書き先が昼タスか（composer.json の name が hirutasu/hirutasu か）を確かめます。"
-    # 読めない（grep が 2 以上）ときは、フォルダに入れないときと同じく一時的な不具合と見て読み直す
-    # （2026-12-03 の出し直しは終了コード 2 で止まった）。name が違う（1）ときはすぐ止める。
-    # \$ はサーバーで展開する
+    # アプリのフォルダに入ってから読む（入れないときの入り直しは $cd_app、つなぎ直しは remote_in_app が受け持つ）。
+    # 入れたのに読めない（grep が 2 以上）ときも、一時的な不具合と見て様子を出し、CD_FAILED_RC で返してつなぎ直す
+    # （2026-12-03 の出し直しは終了コード 2 で止まった。2026-12-06 は 1 本の SSH の中で 3 分読めず止まった）。
+    # name が違う（1）ときは、つなぎ直さずにすぐ止める。\$ はサーバーで展開する
     rc=0
-    remote "tries=0; while :; do rc=0; { $is_hirutasu; } || rc=\$?; [ \"\$rc\" -ge 2 ] || exit \"\$rc\"; [ \"\$tries\" -lt $APP_DIR_RETRIES ] || { $app_diag exit \"\$rc\"; }; tries=\$((tries + 1)); echo \"?? 上書き先 $app の composer.json を読めません。${APP_DIR_RETRY_WAIT} 秒あけて読み直します（\$tries / $APP_DIR_RETRIES 回目）。\" >&2; sleep $APP_DIR_RETRY_WAIT; done" || rc=$?
+    remote_in_app "$cd_app && { { $is_hirutasu; } || { rc=\$?; [ \"\$rc\" -le 1 ] || { echo \"?? 上書き先 $app の composer.json を読めません（終了コード \$rc）。\" >&2; $app_diag exit $CD_FAILED_RC; }; exit \"\$rc\"; }; }" || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "!! 上書き先 $app の composer.json の name が hirutasu/hirutasu ではありません（または確かめられませんでした・終了コード $rc）。" >&2
         echo "   DEPLOY_APP_DIR が合っているかを見てください。down も上書きもせずに止めます。" >&2
@@ -592,7 +659,8 @@ fi
 
 say "3. 成果物を一時フォルダ $release_show に送ります。"
 release_made=1
-remote_in "rm -rf $release && mkdir -p $release && tar -xzf - -C $release && test -f $release/REVISION" <"$artifact"
+# 切られたら、一時フォルダを消して作り直し、成果物を頭から送り直す
+retry_dropped remote_in "rm -rf $release && mkdir -p $release && tar -xzf - -C $release && test -f $release/REVISION"
 
 if [ "$first" -eq 0 ]; then
     say "4. メンテナンスに入ります。"
@@ -601,7 +669,7 @@ if [ "$first" -eq 0 ]; then
     # 前の回で壊れた .env から作った設定のキャッシュが残っていると、queue:restart が起動の確かめで落ちる。
     # 消して、今の .env で作り直す
     say "設定のキャッシュを今の .env で作り直します。"
-    remote "rm -f '$app'/bootstrap/cache/config.php"
+    retry_dropped remote "rm -f '$app'/bootstrap/cache/config.php"
     soft_artisan config:cache || true
 
     say "5. 動いているタスク（スケジュールの hirutasu:*・queue:work）が止まるのを待ちます（最大 ${WAIT_SECONDS} 秒）。"
@@ -616,15 +684,21 @@ else
     rc=1
     if [ "$interrupted" -eq 1 ]; then
         say "印があるので、上書き先に成果物の印（REVISION か composer.json の name）があるかを確かめます。"
+        # アプリのフォルダに入ってから見る（見えないまま「印が無い」と取り違えて、初回の守りの「上書き先が無い」へ回らないため）。
+        # 入れなければ、つなぎ直しても入れないときは上書きせずに止める
         rc=0
-        remote "$is_hirutasu" || rc=$?
+        remote_in_app "$cd_app && { $is_hirutasu; }" || rc=$?
+        if [ "$rc" -eq "$CD_FAILED_RC" ]; then
+            echo "!! 上書き先 $app に入れず、成果物の印があるかを確かめられませんでした（終了コード $rc）。上書きせずに止めます。" >&2
+            exit 1
+        fi
     fi
     if [ "$rc" -eq 0 ]; then
         echo "?? 上書き先は前の回の写しかけです。初回の守りを通して上書きします。"
     else
         say "上書き先が空か（.env・storage・public だけか）を確かめます。"
         guard_rc=0
-        remote "if [ ! -e '$app' ] && [ ! -L '$app' ]; then exit 0; fi; [ -d '$app' ] || exit 1; extra=\$(cd '$app' && find . -mindepth 1 -maxdepth 1 ! -name .env ! -name storage ! -name public) || exit 1; [ -z \"\$extra\" ] && exit 0; printf '%s\\n' \"\$extra\" | head -n 20 >&2; exit 1" || guard_rc=$?
+        retry_dropped remote "if [ ! -e '$app' ] && [ ! -L '$app' ]; then exit 0; fi; [ -d '$app' ] || exit 1; extra=\$(cd '$app' && find . -mindepth 1 -maxdepth 1 ! -name .env ! -name storage ! -name public) || exit 1; [ -z \"\$extra\" ] && exit 0; printf '%s\\n' \"\$extra\" | head -n 20 >&2; exit 1" || guard_rc=$?
         if [ "$guard_rc" -ne 0 ]; then
             echo "!! 上書き先 $app に .env・storage・public のほかの物があります（または確かめられませんでした・終了コード $guard_rc）。" >&2
             echo "   DEPLOY_APP_DIR が合っているかを見てください。上書きせずに止めます。" >&2
@@ -646,7 +720,11 @@ if ! remote_in_app "$make_app$cd_app && mkdir -p storage/framework && printf '%s
     exit 1
 fi
 overwriting=1
-remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
+# 上書きの途中で切られても、流し直せば同じ形にそろう（印は書いたまま・overwriting も立てたままなので、
+# 流し直しても通らなければ up しない）。
+# 切られた 1 本目がサーバーで残っても、2 本目の --delete が 1 本目の一時ファイルを消すので、1 本目は名前を付け替えられずに終わり、
+# 写しは 2 本目の物になる（手元の rsync 3.2.8 で確かめた・ロリポップの版と、切られた後にプロセスが残るかは未確認）
+retry_dropped remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
 
 # 初めて置くときと、上書きの前の down が落ちたとき（印がある回）は、ここで down する
 if [ "$first" -eq 1 ] || [ "$down_failed" -eq 1 ]; then
@@ -655,12 +733,13 @@ if [ "$first" -eq 1 ] || [ "$down_failed" -eq 1 ]; then
 fi
 
 say "古い設定のキャッシュを消して、作り直します。"
-remote "rm -f '$app'/bootstrap/cache/*.php"
+retry_dropped remote "rm -f '$app'/bootstrap/cache/*.php"
 artisan config:cache
 
 say "7. migrate を当てます。"
 migrating=1
-artisan migrate --force
+# SSH を切られても流し直さない（artisan_once）
+artisan_once migrate --force
 migrating=0
 
 say "8. ルートと画面のキャッシュを作ります。"
@@ -684,8 +763,9 @@ fi
 
 # 一時フォルダの片付けが落ちても（2026-12-06 は rm の途中でロリポップに SSH を切られて 255）、
 # 本番はもう開いて新しい版になっているので、デプロイを失敗にしない。警告を出して /health の確かめへ進む
+# （255 はつなぎ直して流し直してから）
 cleanup_rc=0
-remote "rm -rf $release" || cleanup_rc=$?
+retry_dropped remote "rm -rf $release" || cleanup_rc=$?
 release_made=0
 if [ "$cleanup_rc" -ne 0 ]; then
     echo "?? 一時フォルダ $release_show を消せませんでした（終了コード $cleanup_rc）。本番は開いて新しい版です。残っていれば手で消してください。" >&2

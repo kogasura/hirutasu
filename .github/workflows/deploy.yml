@@ -86,6 +86,8 @@ jobs:
     runs-on: ubuntu-24.04
     # 成果物を作る数分＋出さない窓の待ち（最大 90 分）＋処理の待ち（最大 3 分）＋上書きと migrate
     # ＋フォルダに入れないときの入り直し（artisan ごとに最大およそ 3 分強＝30 秒 × つなぎ直しを入れた 6 回り・up は最大 10 分・deploy.sh）
+    # ＋SSH を切られたときの流し直し（1 回の呼び出しで 30 秒）。
+    # 全部が重なった理屈の上の上限はこれを越える（docs/ops/deploy.md の「いつ出すか」）
     timeout-minutes: 150
     steps:
       # 検査（ci.yml）と同じく、main の先頭（github.sha）を取る

@@ -15,7 +15,7 @@
   返金が FAILED なら、知らせてもらう先（注文の売り手の版の連絡先のメール・$refundContact）を出す（c5）。
   取り消した時刻の列は orders に無いので、見本の「取り消した」の行と状態の行の時刻は出さない。
   欄の形（g-sec・g-h2・g-text・g-noprint）は public/css/print.css が持つので、取消の欄を出すときも print.css を読む。
-  確認中の間だけ orderStatus（public/js/app.js）が状態の JSON を読み直し、PENDING でなくなったら画面を読み直す。
+  確認中の間だけ orderStatus（public/js/order.js）が状態の JSON を読み直し、PENDING でなくなったら画面を読み直す。
   JS が動かない端末は <noscript> の meta refresh で 10 秒ごとに読み直す（§13-3）。
   この meta は本来 <head> に置く物だが、<head> は layouts.app が持ち、この PR では触らない（M3 の計画 PR-10a の割り当ての外）。
   そのため確認中の本文の中に置く（主なブラウザは body の中の meta refresh も効かせるはず・未確認）。
