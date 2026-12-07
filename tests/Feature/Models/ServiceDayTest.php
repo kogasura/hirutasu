@@ -15,25 +15,21 @@ uses(RefreshDatabase::class);
 
 /*
 | お弁当の日のモデル（設計書 §10-3・§11-2 の 1・§11-2 の 7）。
-| 店の持ち物なので店の文脈で絞って引く。状態の列（status）は StateWrites::run の中でしか書けない。
+| 作ると文脈の店の id が入る。状態の列（status）は StateWrites::run の中でしか書けない（save と一括の書き換え）。
 | 行は DB に直に足す（factory はまだ無い）。
 */
 
 beforeEach(function (): void {
     $this->kitchenA = Kitchen::factory()->create();
-    $this->kitchenB = Kitchen::factory()->create();
     $this->ownerA = KitchenAccount::factory()->create(['kitchen_id' => $this->kitchenA->id]);
 
-    $row = fn (int $kitchenId): array => [
-        'kitchen_id' => $kitchenId,
+    $this->dayA = DB::table('service_days')->insertGetId([
+        'kitchen_id' => $this->kitchenA->id,
         'service_date' => '2026-12-10',
         'cutoff_at' => '2026-12-09 03:00:00.000000',
         'created_at' => '2026-12-06 00:00:00.000000',
         'updated_at' => '2026-12-06 00:00:00.000000',
-    ];
-
-    $this->dayA = DB::table('service_days')->insertGetId($row($this->kitchenA->id));
-    $this->dayB = DB::table('service_days')->insertGetId($row($this->kitchenB->id));
+    ]);
 });
 
 // 表の 1 行を、cast を通さずに DB から読む
@@ -70,6 +66,14 @@ describe('店 A の文脈で', function (): void {
         $day->status = ServiceDayStatus::Closed;
 
         expect(fn () => $day->save())->toThrow(LogicException::class, '状態の列（status）は、決まった所でしか書き換えられません。');
+        expect(serviceDayRaw($this->dayA))->toBe($before);
+    });
+
+    it('run の外で、一括の書き換えで status を書くと断る', function (): void {
+        $before = serviceDayRaw($this->dayA);
+
+        expect(fn () => ServiceDay::query()->whereKey($this->dayA)->update(['status' => 'CLOSED']))
+            ->toThrow(LogicException::class, '状態の列を持つ ServiceDay は、決まった所の外で update できません。');
         expect(serviceDayRaw($this->dayA))->toBe($before);
     });
 });

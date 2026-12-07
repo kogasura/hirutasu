@@ -25,7 +25,6 @@ $rows = fn (string $table): array => DB::table($table)->orderBy('id')->get()->ma
 describe('insert の仲間', function () use ($rows): void {
     it('run の外で、:dataset に状態の列を渡すと断り、行は増えない', function (string $table, string $method, Closure $write) use ($rows): void {
         $owner = KitchenAccount::factory()->create();
-        Operator::factory()->create();
         $before = $rows($table);
 
         expect(fn () => $write($owner))->toThrow(LogicException::class, "決まった所の外で {$method} できません。");

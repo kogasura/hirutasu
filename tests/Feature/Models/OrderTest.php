@@ -123,6 +123,8 @@ describe('店 A の文脈で', function (): void {
     })->with([
         'status' => ['status', OrderStatus::Expired],
         'refund_status' => ['refund_status', RefundStatus::Pending],
+        'receipt_no' => ['receipt_no', 1],
+        'refund_id' => ['refund_id', 're_test_1'],
     ]);
 
     it('run の外で、一括の書き換えで状態の列を書くと断る', function (Closure $write, string $method): void {

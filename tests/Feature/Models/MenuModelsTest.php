@@ -19,7 +19,7 @@ use InvalidArgumentException;
 uses(RefreshDatabase::class);
 
 /*
-| メニューと休業日のモデル（設計書 §10-3・§11-2 の 1）。店の持ち物なので、店の文脈で絞って引く。
+| メニューと休業日のモデル（設計書 §10-3・§11-2 の 1）。品目と日替わりは店の文脈で絞って引き、作ると文脈の店の id が入る。
 | 行は factory で作る。文脈を張る前なので、kitchen_id（写真と日替わりは forItem の品目）を渡す。
 */
 
@@ -34,11 +34,8 @@ beforeEach(function (): void {
     $this->slotB = MenuItem::factory()->daily()->create(['kitchen_id' => $this->kitchenB->id]);
 
     $this->imageA = MenuItemImage::factory()->forItem($this->itemA)->create();
-    $this->imageB = MenuItemImage::factory()->forItem($this->itemB)->create();
     $this->dailyA = DailyMenu::factory()->forItem($this->slotA)->create();
     $this->dailyB = DailyMenu::factory()->forItem($this->slotB)->create();
-    $this->closureA = KitchenClosure::factory()->create(['kitchen_id' => $this->kitchenA->id]);
-    $this->closureB = KitchenClosure::factory()->create(['kitchen_id' => $this->kitchenB->id]);
 });
 
 // JST の日付の列を持つモデルと、日付のほかに書く値（beforeEach の後に作る）

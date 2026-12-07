@@ -46,6 +46,7 @@ it('クエリビルダーの一括の書き換えと消しは LogicException で
     expect((array) DB::table('sellers')->where('id', $id)->first())->toBe($before);
 })->with([
     'update' => [fn (Seller $seller) => Seller::query()->where('id', $seller->id)->update(['trade_name' => '別の屋号'])],
+    'delete' => [fn (Seller $seller) => Seller::query()->where('id', $seller->id)->delete()],
 ]);
 
 it('current は、その時刻までに始まった版のうち、いちばん新しい版を返す（未来の版は返さない）', function (): void {
