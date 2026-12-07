@@ -11,6 +11,9 @@ namespace App\Domain\Menu;
  */
 final class DailyLimit
 {
+    /** 作業員の画面に残りを出す数の境（この数以下で出す・G-1） */
+    public const int FEW = 5;
+
     /**
      * その日の残りの数。上限なしは null。上限を下げて数えた数が上限を超えた日は 0。
      */
@@ -18,9 +21,6 @@ final class DailyLimit
     {
         return $limit === null ? null : max(0, $limit - $counted);
     }
-
-    /** 作業員の画面に残りを出す数の境（この数以下で出す・G-1） */
-    public const int FEW = 5;
 
     /**
      * 作業員の画面の品目の札（G-1）。残り 0 は「売り切れ」、FEW 以下は「残り N 個」。上限なし（null）と FEW より多い残りは出さない（null）。
@@ -31,6 +31,6 @@ final class DailyLimit
             return null;
         }
 
-        return $remaining === 0 ? '売り切れ' : '残り '.$remaining.' 個';
+        return $remaining <= 0 ? '売り切れ' : '残り '.$remaining.' 個';
     }
 }
