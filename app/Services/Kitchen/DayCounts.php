@@ -128,7 +128,7 @@ final class DayCounts
         // 作り済みの日は行の締切を正にし、行の無い日は店の決まりで出す（ServiceCalendar と同じ）
         $cutoffAt = $days['created'][$date]->cutoffAt ?? CutoffPolicy::cutoffAt($date, $kitchen->cutoffRule());
 
-        // 品目（と注文の時の品名）ごとに足し、数の多い順 → 品目の id → 最初の明細の順に並べる
+        // 品目（と注文の時の品名）ごとに足し、数の多い順 → 品目の id → 最初の明細の順に並べる（画面では、消した品目の行の並びにだけ効く。生きている品目はメニューの並び順・TomorrowItems）
         $rows = self::paidLines($date)
             ->groupBy('menu_item_id', 'name')
             ->selectRaw('menu_item_id, name, SUM(quantity) AS quantity')

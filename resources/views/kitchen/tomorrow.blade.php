@@ -19,8 +19,7 @@
 
 @section('content')
     @if ($unlisted !== null)
-        <p class="lead" data-unlisted>
-            {{ $unlisted }}</p>
+        <p class="lead" data-unlisted>{{ $unlisted }}</p>
     @elseif ($day === null)
         <p class="lead" data-next-none>次のお弁当の日はまだありません</p>
     @else

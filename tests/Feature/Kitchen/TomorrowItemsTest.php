@@ -139,7 +139,8 @@ beforeEach(function (): void {
 });
 
 it('品目ごとに上限と残り（PAID と期限の中の PENDING を数える）・売り切れ・上限なし・いまの数（PAID）を並び順で出し、消した品目の数を末尾に足す', function (): void {
-    $karaage = tomorrowItemsMenuItem($this->kitchen, '唐揚げ弁当', 1);
+    // 並び順を id の順と変えて、並び順で出すことを見る
+    $karaage = tomorrowItemsMenuItem($this->kitchen, '唐揚げ弁当', 5);
     tomorrowItemsMenuItem($this->kitchen, '焼き鮭弁当', 2, limit: 5, resting: true);
     $hoba = tomorrowItemsMenuItem($this->kitchen, '朴葉みそ弁当', 3, limit: 10);
     $sansai = tomorrowItemsMenuItem($this->kitchen, '山菜弁当', 4, limit: 2);
@@ -154,10 +155,10 @@ it('品目ごとに上限と残り（PAID と期限の中の PENDING を数え�
     $dom = tomorrowItemsDom();
 
     expect(tomorrowItemsRows($dom))->toBe([
-        ['唐揚げ弁当', false, '上限なし', null, '2食'],
         ['焼き鮭弁当', true, '上限 5 食・残り 5 食', '残り 5 食', '0食'],
         ['朴葉みそ弁当', false, '上限 10 食・残り 3 食', '残り 3 食', '3食'],
         ['山菜弁当', false, '上限 2 食・売り切れ', '売り切れ', '2食'],
+        ['唐揚げ弁当', false, '上限なし', null, '2食'],
         ['消した弁当', false, null, null, '1食'],
     ])
         // 行の数を足すと合計になる
