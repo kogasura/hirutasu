@@ -327,7 +327,7 @@ document.addEventListener('alpine:init', () => {
      * 弁当を足す・編集するの「1 日の上限」（D-65・E-7）: 0〜MAX の radio（name="daily_limit"）を縦に並べたスクロール（x-ref="wheel"）。
      * 開いたときと radio が変わったとき（数を押した・「売り切れ（0）」・矢印のキー）は、選んだ数をまん中（緑の帯）へ動かす。
      * 指やホイールで動かして止まったら、まん中の数を選ぶ。止まったかは scrollend で見る（無いブラウザは、動きが 150ms 止まったら）。
-     * 人が動かす前（開いたとき・ページの戻りでブラウザが動かしたとき）は選び直さない（上限なしを黙って数にしない）。
+     * 人が動かす前（開いたとき・ページの戻りでブラウザが動かしたとき）と、押して選んだ後は選び直さない（上限なしを黙って数にしない）。
      * 上の大きな字（選んでいる値）は fieldset の data-none・data-zero・data-unit から作る。
      * どの radio も選ばれていない（前の上限 101〜300 が残る品目）ときは、サーバーが書いた字のまま（value は null）。
      */
@@ -380,6 +380,8 @@ document.addEventListener('alpine:init', () => {
             if (input.name !== 'daily_limit') {
                 return;
             }
+            // 押して選んだ値を、前のスクロール（慣性の残り）や下の scrollTo の「止まった」で上書きしない。次に指で触れば、また止まった数を選ぶ
+            this.touched = false;
             this.value = input.value;
             if (input.value !== '') {
                 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
