@@ -142,6 +142,7 @@
 | D-61 | 2026-12-07 | 改善を早く回すため、PR のレビューの人数を影響の大きさで分ける。ユーザーの決定: お金・注文・ログイン・デプロイ・DB の形（migration）に触れる PR は今まで通り 3 人（正確性・堅牢性・範囲）。それ以外（画面の見た目・字・小さい直し）は独立した係 1 人。指摘の直しが LOW だけなら確かめのレビューはやり直さない。主担当の足し: 3 人の側に、決済・返金（お金の内）・認可と店の分け（`BelongsToKitchen`・ログインの内）・`scripts/deploy/` と `.github/`（デプロイの内）・秘密の扱いも入れる。MEDIUM 以上を直したときは、見つけた係に確かめさせる。変えないこと: 独立したエージェントがレビューする・判定を上書きしない・新しい CRITICAL / HIGH が 0 ならマージ可・LOW は記録だけ（§16-5・CLAUDE.md の「レビュー」） |
 | D-62 | 2026-12-07 | お店の画面（`/kitchen/shop`）を簡単にする。ユーザーの決定: 「いまのお店」の欄（状態・公開・「お店を出す」の切り替え）を外し、店の側の公開を出す・外す（K-16）をやめる。店が注文を止めたい日は休業日（K-9）で止める。店を本当にやめるときは、運営が QR の紐付けを外す。紹介文の欄は高さを増やして固定する（大きさを変えさせない）。「運営の連絡先」の欄を外す。主担当の足し: `POST /kitchen/shop/publish`・`/kitchen/shop/unpublish` を消す。「お店を始める」の口は今日の画面の帯だけにし、始めた・もう始めているの知らせは今日の画面に出す（「取り消す」は出さない・Q-44）。注文の受け付けの判定（`published_at` を見る所）・始めたときに `published_at` を立てる所・運営の止める／再開は変えない（列も残す）。紹介文の欄は 8 行の高さで、字が多いときは欄の中でスクロールする。前に店が休みにしたままの店（始めた後で `published_at` が null）は、migration で掲載の形に戻した。始めた後の押し間違いは運営が止める（O-6）（§6-2 K-3・K-9・K-16・§13-2） |
 | D-63 | 2026-12-07 | 営業日を月のカレンダーで決める。ユーザーの決定: お店の画面のいちばん上に月のカレンダーを置き、日ごとに営業か休みかを見せる。日を押すとその日の画面（下の階層）で「営業する／休む」を切り替える。毎週の休みの曜日は下の階層の画面で決める。日ごとの例外として、臨時休業（毎週は営業の日を休む）と臨時営業（毎週は休みの日を営業する）を持てる。お店の情報のフォームは今のまま、カレンダーの下に置く。フォームから「営業する曜日」と「休業日」への口を外す（カレンダーと毎週の休みの画面へ移る）。「定休日」の自由な字の欄も外す（列 `closed_days_text` は残す）。幅 320px ではカレンダーのマスが 48px を割ってよい（7 列の表を守る・左右の余白を詰めて大きく）。主担当の足し: 表 `kitchen_closures` の名前は変えず、行を「日ごとの例外」にする。列 `is_open`（boolean・NOT NULL・既定 false）を足した（Expand・前からある行は休みのまま・`2026_12_07_000002_add_is_open_to_kitchen_closures`）。行は毎週の決まりと違う日だけに持つ（決まりと同じに戻したら行を消す）。毎週の決まりを後から変えても例外の行は触らない（決まりと同じになった行は害が無い）。営業かの判定は `App\Domain\Kitchen\BusinessDay::isOpen` の 1 か所（例外があれば例外、無ければ毎週の決まり）。D-45 の「注文のある日は受付を続ける」と、臨時休業の日は注文があっても出さないことは変えない。休みにする向き（臨時休業を入れる・臨時営業の行を消す）は PAID か PENDING の注文があれば断る（ロックの順は今のまま）。営業にする向きはいつでも（今日から）。祝日をまとめて休みにする口は、毎週は休みの曜日の祝日には行を入れず、臨時営業の祝日は上書きしない（店がその日だけ営業にした選びを黙って消さないため）。監査は `kitchen.day_opened`・`kitchen.day_closed`・`kitchen.day_exception_removed`（detail は date と open）。画面（カレンダー・日の画面・毎週の休みの画面・フォームの整理）は PR B（#119）で作った（§13-2）。`/kitchen/closures` は GET を 301 でお店の画面へ移し、POST を消した。日の画面と毎週の休みは `/kitchen/shop` の下に置く（`/kitchen/day/{date}` は M4 の当日の画面に取ってある）（§6-2 K-9・K-3・Q-04・§10-3・§13-2） |
+| D-64 | 2026-12-07 | テストが多く遅いので、本当に要る物だけにする（全体の約 3,309 件を約 1,140 件へ・5 本の PR で）。ユーザーの決定: (1) migration や DDL を流すテスト（2 回流しても落ちない・途中で落ちた表にやり直しで足す・backfill など）は書かない（1 本ごとに `migrate:fresh` が走り約 4 秒かかる）。やり直しで落ちない形は、書き方の決まり（§10-4・§16-3）とレビューで守る。(2) 列・索引・照合の形を並べて確かめるテストは書かない。表の大事な約束（店をまたがせない複合 FK・決済の ID と受取番号の一意・状態と受取番号の CHECK）は、DDL を流さないテストで残す。(3) これからも、1 つの振る舞いには本筋と大事な断り 1〜2 本。dataset は代表だけ。全部の route を見る Guard（`RouteCoverageTest`・`CrossKitchenTest`・`ViewRulesTest`）が見る事は画面ごとに繰り返さない。お金・注文・認可・店の分け・Concurrency は削りすぎない（§16-4） |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -838,9 +839,9 @@ erDiagram
 ### 10-4. migration の作り
 
 - Laravel の migration（PHP）で書く。CHECK と生成列は `DB::statement()` の生の SQL で足す。
-- **MySQL の DDL はトランザクションに入らない**。1 本の migration は 1 つの変更にし、前の状態を確かめてやり直しで落ちない形にする（`Schema::hasColumn`・`information_schema`）【おすすめ（未決）】。
+- **MySQL の DDL はトランザクションに入らない**。1 本の migration は 1 つの変更にし、前の状態を確かめてやり直しで落ちない形にする（`Schema::hasColumn`・`information_schema`）【おすすめ（未決）】。テストで流して確かめず、レビューで見る（D-64）。
 - `ENUM` を使わず `VARCHAR` と CHECK にする。CHECK を消すのは `ALTER TABLE … DROP CONSTRAINT <名前>`（MySQL 8.0.19 以上）。CHECK の DDL が表を作り直すかは未確認。大きな表では試してから当てる。外部キーの相手は主キーか一意の索引に限る（MySQL 8.4）。
-- 部分索引は無い。「消していない行で一意」は生成列（`IF(deletedAt IS NULL, x, NULL)`）に一意の索引を張る（null は重なってよい）。索引の一覧を静的なテストで固める【v4 案・v4:397 の考え】。
+- 部分索引は無い。「消していない行で一意」は生成列（`IF(deletedAt IS NULL, x, NULL)`）に一意の索引を張る（null は重なってよい）。索引の一覧を並べて確かめるテストは書かない（D-64）。
 - 大きな表は先頭に `SET SESSION lock_wait_timeout = 5`、使える所は `ALGORITHM=INPLACE, LOCK=NONE`【v4 案・v4:1093-1094 の考え】。
 - 本番で `migrate:fresh`・`migrate:refresh`・`migrate:reset`・`migrate:rollback`・`db:wipe` を止める: `DB::prohibitDestructiveCommands($this->app->isProduction())`（`app/Providers/AppServiceProvider.php`）【おすすめ（未決）・PR #2 で入れる】。戻し方は §9-4（migration は戻さない）。
 - データを引き継がないので、最初は Laravel の既定の migration ＋ アプリの表の migration を 1 回のデプロイで当ててよい【おすすめ（未決）】。その後は Expand-Contract（§16-3）。
@@ -1230,7 +1231,7 @@ sequenceDiagram
 
 TypeScript は写せない（D-19）。引き継ぐのは **決まり・境界の値・ロックの順・テストの筋書き** と **見本の HTML と CSS・祝日の表**。
 
-4 段: **そのまま使う**／**移植する**（PHP で書き直し、テストを 1 対 1 で写して本数を合わせる）／**規律だけ**（規律と値だけ写す）／**写さない**。行数・本数は 2026-11-28 の数。
+4 段: **そのまま使う**／**移植する**（PHP で書き直し、テストの筋書きを写す。本数は合わせない・D-64）／**規律だけ**（規律と値だけ写す）／**写さない**。行数・本数は 2026-11-28 の数。
 
 ### 14-1. Atlas にしかない前提の外し方
 
@@ -1336,7 +1337,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 ### 16-3. migration
 
 - テストの DB も migration で（§14-4）。本番で `migrate:fresh`・`migrate:refresh`・`migrate:reset`・`migrate:rollback`・`db:wipe` を走らせない。`DB::prohibitDestructiveCommands($this->app->isProduction())` で止める（PR #2 で `AppServiceProvider` に・§10-4）。
-- やり直しで落ちない形に書く（§10-4）。破壊的な変更は Expand-Contract（追加と削除を混ぜない・前の版のコードでも動く・§9-4）。
+- やり直しで落ちない形に書く（§10-4）。確かめはレビューで、テストで流さない（D-64）。破壊的な変更は Expand-Contract（追加と削除を混ぜない・前の版のコードでも動く・§9-4）。
 - seed はやり直せる形（`upsert`・`firstOrCreate`）。schema の PR は 1 度に 1 本。`database/migrations/` を触る前に確認点を出す hook（Atlas の `schema-prisma-gate.sh` の考え）。
 - §10-4 の作法（CHECK・enum を使わない・生成列の一意・`lock_wait_timeout`）。
 
@@ -1344,6 +1345,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 
 - 振る舞いは HTTP の Feature テストで。Services を直に呼ぶのは Domain の単体テストだけ。
 - JSON の口は API Resource で形を固定し、変えたら画面の JS も同時に変える（`.claude/rules/trpc.md:7-17`）。
+- テストの数と範囲は D-64（本筋＋大事な断り 1〜2 本・dataset は代表だけ・Guard が見る事を画面ごとに繰り返さない・migration を流すテストと表の形を並べるテストは書かない）。
 - mock は最小限。業務の規則は実 DB（MySQL 8.4）で。副作用は呼び出しを assert する。DB の名前が `_test` で終わらなければ止める（§14-4・P-14）。
 - 同時実行の試験は `tests/Concurrency/`（`phpunit.xml` の組 `Concurrency`・`composer test` で走る）。`tests/Pest.php` の `in()` に入れていないので、各ファイルが次の 3 つを写す（見本は `tests/Concurrency/SchemaLockSmokeTest.php`）: `uses(TestCase::class, DatabaseTruncation::class)`・`afterEach` で `SecondConnection::close()`・残った tx の `rollBack`・`truncateTablesForAllConnections()`。`RefreshDatabase` は使わない（行が確定せず 2 本目の接続から見えない。`SecondConnection::open()` は既定の接続が tx の中なら止める）。M3 の PR-6 で、同じ時期の PR と `Pest.php` でぶつからないようにこの形にした。ぶつかる PR が無くなったら `Pest.php` の 1 か所にまとめてよい。
 
@@ -1386,7 +1388,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 
 | 種類 | 置き場 | 見るもの | 決まり |
 |---|---|---|---|
-| Unit | `tests/Unit/` | Domain の純粋なクラス（お弁当の日・締切・売値・受取番号・状態の遷移・JST の日付） | DB に触らない。Atlas のケースを 1 対 1 で写し、本数を合わせる（上限は除く・D-37・§14） |
+| Unit | `tests/Unit/` | Domain の純粋なクラス（お弁当の日・締切・売値・受取番号・状態の遷移・JST の日付） | DB に触らない。Atlas のケースの筋書きを写す（本数は合わせない・D-64。上限は除く・D-37・§14） |
 | Feature | `tests/Feature/` | HTTP を通した振る舞い（middleware・FormRequest・CSRF・guard）。注文・支払い・取消・締め・返金・登録・店をまたぐ漏れ（§11-2 の 5） | 実 DB。`RefreshDatabase`。Stripe の client を差し替え、`Mail::fake()`・`Queue::fake()` で assert |
 | Concurrency | `tests/Concurrency/` | ロックの順（§12-1・§14-4） | 実 DB。`DatabaseTruncation`。接続を 2 つ |
 | 静的なガード | `tests/Guard/`・Larastan の独自ルール（`phpstan/rules/`） | scope を外す所・素の SQL（独自ルールが本体・grep は補い・§11-2 の 2）・`$fillable` の Reflection（§11-2 の 7）・route の網羅（§11-1）・使っていない Blade の画面（`UnusedViewsTest`）・使っていない `app/` の下のクラス（`UnusedClassesTest`・本番のコードと Laravel が登録した物からたどる。tests・factory・seeder だけが使う物も落とす。外す物は理由つきの表）・層の依存（Pest の `arch()`: `App\Domain` は `Illuminate\Support\Facades\DB` などを使わない） | DB に触らない |
