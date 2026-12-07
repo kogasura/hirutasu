@@ -10,6 +10,7 @@ use DomainException;
 /**
  * 注文を作らなかったときの例外（OrderPlacement・M3 の計画 PR-8）。どの理由でも、お金は動いていない。
  * reason は下の定数のどれか。ENDED のときだけ orderingEndsAt（その日の受付終了・UTC）を持つ。
+ * OVER_DAILY_LIMIT のときだけ itemName（品名）と remaining（その日の残り・0 は売り切れ）を持つ。
  */
 final class OrderRefused extends DomainException
 {
@@ -37,10 +38,15 @@ final class OrderRefused extends DomainException
     /** tx1 がロックの取り合いで戻った（1213 を 1 回やり直しても戻った・1205。注文の行は残っていない） */
     public const string BUSY = 'busy';
 
+    /** 選んだ品目に、その日の残り（品目ごとの 1 日の上限・D-65）より多く頼んだ物がある */
+    public const string OVER_DAILY_LIMIT = 'over_daily_limit';
+
     private function __construct(
         public readonly string $reason,
         public readonly string $serviceDate,
         public readonly ?DateTimeImmutable $orderingEndsAt = null,
+        public readonly ?string $itemName = null,
+        public readonly ?int $remaining = null,
     ) {
         parent::__construct("注文を作りませんでした（{$reason}）。");
     }
@@ -53,5 +59,10 @@ final class OrderRefused extends DomainException
     public static function ended(string $serviceDate, DateTimeImmutable $orderingEndsAt): self
     {
         return new self(self::ENDED, $serviceDate, $orderingEndsAt);
+    }
+
+    public static function overDailyLimit(string $serviceDate, string $itemName, int $remaining): self
+    {
+        return new self(self::OVER_DAILY_LIMIT, $serviceDate, null, $itemName, $remaining);
     }
 }
