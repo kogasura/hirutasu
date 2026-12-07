@@ -41,6 +41,42 @@
     font-size: var(--t-small);
     color: var(--text-2);
 }
+/* 弁当屋のログイン中の右上（layouts/partials/shopname.blade.php）: 店の名前を押すと、下に重ねて「ログアウト」の面を開く */
+.account {
+    position: relative;
+}
+.account__name {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    min-height: var(--tap);
+    margin-right: calc(var(--s2) * -1);
+    padding: 0 var(--s2);
+    border-radius: var(--r-ctl);
+    list-style: none;
+    cursor: pointer;
+}
+.account__name::-webkit-details-marker {
+    display: none;
+}
+.account__name .ico {
+    transform: rotate(90deg);
+} /* 開ける印（下向き）。開いたら上向き */
+.account[open] > .account__name .ico {
+    transform: rotate(-90deg);
+}
+.account__box {
+    position: absolute;
+    right: 0;
+    top: calc(100% + var(--s1));
+    z-index: var(--z-tip);
+    width: 200px;
+    padding: var(--s3);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+} /* 重ねて開く面は ⓘ（.tip-box--float）と同じ影で浮かせる */
 /* 戻るのある画面: 1 段目に戻る（右に添え字）、2 段目に見出し。全組この形 */
 .appbar--sub {
     flex-wrap: wrap;

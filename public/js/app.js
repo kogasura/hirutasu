@@ -1,7 +1,7 @@
 /*
  * 昼タスの画面の動き（共通の部品）。Alpine.data() の登録だけを置く（設計書 §13-3）。
  * x-data には名前だけを書く。属性には式を書かず、ここの名前だけを書く（CSP 版の Alpine で動かす）。
- * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「写真を縮める」だけ。
+ * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「右上のメニューを閉じる」「写真を縮める」だけ。
  * 画面ごとの大きい部品は別のファイル（menu-sort.js・order.js）。どれも全部の画面で読む。
  * このファイルは Alpine の本体より先に読む（alpine:init の登録が先に要る）。
  */
@@ -127,6 +127,24 @@ document.addEventListener('alpine:init', () => {
             window.clearTimeout(this.timer);
             this.timer = null;
             this.armed = false;
+        },
+    }));
+
+    /*
+     * 右上の店の名前のメニュー（layouts/partials/shopname.blade.php の <details class="account">）。
+     * 開く・閉じるは details に任せる（JS が無くても開ける）。ここで足すのは、外を押したら閉じる・Esc で閉じて summary へフォーカスを戻すことだけ。
+     */
+    Alpine.data('accountMenu', () => ({
+        close() {
+            this.$root.open = false;
+        },
+
+        escape() {
+            if (!this.$root.open) {
+                return;
+            }
+            this.$root.open = false;
+            this.$root.querySelector('summary')?.focus();
         },
     }));
 

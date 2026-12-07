@@ -9,7 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-// お店の画面（設計書 §13-2・D-52・D-63）の並びと行き先: いちばん上の営業日のカレンダー（毎週の休みへの口）と、いちばん下の「ログアウト」。
+// お店の画面（設計書 §13-2・D-52・D-63）の並びと行き先: 上の「営業日」のカード（カレンダーと毎週の休みへの口）と、下の「お店の情報」のカード。ログアウトは右上（AccountMenuTest）。
 
 beforeEach(function (): void {
     $this->kitchen = Kitchen::factory()->create();
@@ -28,7 +28,7 @@ it('いちばん上に営業日のカレンダーと毎週の休みへの口を�
     $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
     $form = $dom->querySelector('form[action="'.route('kitchen.shop.update').'"]');
 
-    expect($dom->querySelector('main .k-cal ~ form[action="'.route('kitchen.shop.update').'"]'))->not->toBeNull()
+    expect($dom->querySelector('main .k-cal ~ .k-card form[action="'.route('kitchen.shop.update').'"]'))->not->toBeNull()
         ->and($dom->querySelectorAll('a[href="'.route('kitchen.shop.weekdays').'"]'))->toHaveCount(1)
         ->and($form?->querySelector('[name="business_weekdays[]"]'))->toBeNull()
         ->and($form?->querySelector('[name="closed_days_text"]'))->toBeNull()
@@ -37,20 +37,22 @@ it('いちばん上に営業日のカレンダーと毎週の休みへの口を�
     $response->assertDontSee('定休日')->assertDontSee('営業する曜日')->assertDontSee('日曜・祝日');
 });
 
-it('いちばん下に、ログアウトの form を出す', function (): void {
+it('「営業日」と「お店の情報」を別々のカードに入れ、見出しはカードの頭に置く', function (): void {
     $dom = shopNavTestDom();
-    $forms = iterator_to_array($dom->querySelectorAll('form'));
-    $form = $dom->querySelector('form[action="'.route('kitchen.logout').'"]');
+    $cards = iterator_to_array($dom->querySelectorAll('main > section.k-card'));
 
-    expect($form)->not->toBeNull()
-        ->and(trim((string) $form?->querySelector('button[type="submit"]')?->textContent))->toContain('ログアウト')
-        // 画面の form の最後
-        ->and(end($forms)?->getAttribute('action'))->toBe(route('kitchen.logout'));
+    expect(array_map(fn ($card): string => trim((string) $card->querySelector('h2.k-card__title')?->textContent), $cards))->toBe(['営業日', 'お店の情報'])
+        ->and(array_map(fn ($card): ?string => $card->firstElementChild?->tagName, $cards))->toBe(['H2', 'H2'])
+        // 誤りのときの戻り先（#shop-info）は「お店の情報」の見出し
+        ->and($cards[1]->querySelector('h2')?->getAttribute('id'))->toBe('shop-info')
+        ->and($cards[1]->querySelector('form[action="'.route('kitchen.shop.update').'"] button[type="submit"]')?->textContent)->toContain('保存する')
+        // 「毎週の休み ›」は「営業日」のカードの下の行
+        ->and($cards[0]->lastElementChild?->getAttribute('href'))->toBe(route('kitchen.shop.weekdays'))
+        ->and($cards[0]->querySelector('.k-cal__table'))->not->toBeNull();
 });
 
-it('ログアウトの form は POST で送り、CSRF の印を付ける', function (): void {
-    $form = shopNavTestDom()->querySelector('form[action="'.route('kitchen.logout').'"]');
+it('本文にログアウトのボタンを置かない（右上の店の名前から開く・AccountMenuTest）', function (): void {
+    $dom = shopNavTestDom();
 
-    expect(strtoupper((string) $form?->getAttribute('method')))->toBe('POST')
-        ->and($form?->querySelector('input[type="hidden"][name="_token"]')?->getAttribute('value'))->toBe(session()->token());
+    expect($dom->querySelector('main form[action="'.route('kitchen.logout').'"]'))->toBeNull();
 });

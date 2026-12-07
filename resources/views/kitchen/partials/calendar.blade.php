@@ -1,5 +1,5 @@
 {{--
-    営業日のカレンダー（設計書 §6-2 K-9・§13-2・D-63）。お店の画面のいちばん上に置く。
+    営業日のカレンダー（設計書 §6-2 K-9・§13-2・D-63）。お店の画面のいちばん上に置く。「営業日」のカード（.k-card）で、下に「毎週の休み ›」の行。
     7 列（月〜日）の月の表。営業は緑の地に白の数字、休みは白の地に数字と「休」。毎週の決まりと違う日（臨時営業・臨時休業）には • を付ける。
     今日はマスの内側の太い枠（aria-current="date"）。今日から先のマスはその日の画面へのリンクで、名前は「12月23日（水） 営業」の形。
     過ぎた日は押せない。字は灰にせず、枠も地も無い形で分ける。
@@ -7,8 +7,8 @@
     口が無い月（入れ終えた・古いタブから送った）は、まとめて休みにした知らせを表の下に出す。祝日の表に無い年の月は、祝日がまだ入っていないことを ⓘ で出す。
     使う値: $month・$monthHeading・$weeks・$today・$holidays・$holidaysKnown・$canAddHolidays・$marked・$prevMonth・$nextMonth（ShopController::show）。
 --}}
-<section class="k-cal" aria-labelledby="k-cal-label">
-    <h2 class="section-label" id="k-cal-label">営業日</h2>
+<section class="k-card k-cal" aria-labelledby="k-cal-label">
+    <h2 class="k-card__title" id="k-cal-label">営業日</h2>
     <div class="k-cal__nav">
         @if ($prevMonth !== null)
             <x-button variant="text" :href="route('kitchen.shop', ['month' => $prevMonth])">‹ 前の月</x-button>
@@ -93,9 +93,7 @@
         @include('kitchen.partials.flash-notice', ['for' => 'holidays'])
     @endif
 
-    <div class="list">
-        <a href="{{ route('kitchen.shop.weekdays') }}"><span class="grow name">毎週の休み</span><svg class="ico ico--sm" aria-hidden="true">
-                <use href="#i-chevron" />
-            </svg></a>
-    </div>
+    <a class="k-card__row" href="{{ route('kitchen.shop.weekdays') }}"><span class="grow">毎週の休み</span><svg class="ico ico--sm" aria-hidden="true">
+            <use href="#i-chevron" />
+        </svg></a>
 </section>
