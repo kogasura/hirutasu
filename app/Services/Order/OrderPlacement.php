@@ -6,6 +6,7 @@ namespace App\Services\Order;
 
 use App\Domain\Audit\ActorType;
 use App\Domain\Kitchen\BusinessDay;
+use App\Domain\Menu\DailyLimit;
 use App\Domain\Menu\TaxCategory;
 use App\Domain\Order\ChargeableAmount;
 use App\Domain\Order\CheckoutWindow;
@@ -57,6 +58,7 @@ use PDOException;
  *    やり直しても 1213・ロック待ちの切れ〔1205。待ちが長いのでやり直さない〕なら BUSY で断る〔注文の行は残らない〕）→
  *    QR・現場・店・売り手の版がまだ有効か →
  *    例外の行が無い日は、毎週の決まりで営業する日か、PAID か PENDING の注文がある日か（D-45。臨時営業の行を消して休みに戻す tx が先に確定したら、ここで断る）→
+ *    上限のある品目は、その日の残り（DailyLimitCounts・D-65）より多く頼んでいないか（1 つでも多ければ全部断る）→
  *    明細を写す（品名・店の価格・売値・区分・率）→ 合計の金額が受ける範囲か →
  *    PENDING（期限＝今＋10 分・CheckoutWindow）・売り手の版・Stripe のアカウント・livemode・完了画面のトークンのハッシュ。
  * 3. tx の外: 決済画面を作る（expires_at＝期限＋21 分・カードだけ・冪等キーと metadata の app・env は StripeGateway が付ける）。
@@ -202,8 +204,9 @@ final class OrderPlacement
             throw self::refusal($serviceDate, $created[$serviceDate]->cutoffAt ?? CutoffPolicy::cutoffAt($serviceDate), $now);
         }
 
-        // 品目の誤りやでたらめの id・範囲の外の金額で、注文の無い日の行を作らない（行がある日は ServiceCalendar が曜日を見ずに受付中とする）
-        self::assertChargeable($this->lines($kitchenId, $site, $serviceDate, $quantities), $serviceDate);
+        // 品目の誤りやでたらめの id・範囲の外の金額で、注文の無い日の行を作らない（行がある日は ServiceCalendar が曜日を見ずに受付中とする）。
+        // 品目ごとの 1 日の上限の断り（D-65）は tx1 の中なので、注文の無い日の行が残りうる（受付中と決まった日なので害は無い）
+        self::assertChargeable(self::lines($this->orderableItems($kitchenId, $serviceDate, $quantities), $site, $serviceDate, $quantities), $serviceDate);
 
         if (isset($created[$serviceDate])) {
             return;
@@ -264,7 +267,10 @@ final class OrderPlacement
             throw OrderRefused::because(OrderRefused::NOT_ACCEPTING, $serviceDate);
         }
 
-        $lines = $this->lines($qr->kitchen_id, $site, $serviceDate, $quantities);
+        $items = $this->orderableItems($qr->kitchen_id, $serviceDate, $quantities);
+        self::assertWithinDailyLimits($qr->kitchen_id, $day->id, $items, $quantities, $now, $serviceDate);
+
+        $lines = self::lines($items, $site, $serviceDate, $quantities);
         // tx の前の見積りの後に、値段か加算額が変わっていても、範囲の外の注文を作らない
         $amount = self::assertChargeable($lines, $serviceDate);
 
@@ -326,14 +332,41 @@ final class OrderPlacement
     }
 
     /**
-     * 明細の写し（品目の並び順 → id の順）。どれか 1 つでも、その店のその日に頼めない品目なら断る（orderableItems）。
+     * 上限のある品目（D-65）が、その日の残りより多く頼まれていないか。1 つでも多ければ、最初の品目（品目の並び順）の品名と残りで全部断る。
+     * 上限のある品目が無ければ数えない。お弁当の日の行を握った後に呼ぶ（この tx の間に数は増えない）。
      *
+     * @param  list<MenuItem>  $items  orderableItems の品目
      * @param  array<int, int>  $quantities
-     * @return list<array{menu_item_id: int, name: string, unit_price: int, sale_price: int, tax_category: TaxCategory, tax_rate: int, quantity: int}>
      *
      * @throws OrderRefused
      */
-    private function lines(int $kitchenId, Site $site, string $serviceDate, array $quantities): array
+    private static function assertWithinDailyLimits(int $kitchenId, int $serviceDayId, array $items, array $quantities, DateTimeInterface $now, string $serviceDate): void
+    {
+        $limited = array_values(array_filter($items, static fn (MenuItem $item): bool => $item->daily_limit !== null));
+
+        if ($limited === []) {
+            return;
+        }
+
+        $counted = DailyLimitCounts::of($kitchenId, $serviceDayId, array_map(static fn (MenuItem $item): int => $item->id, $limited), $now);
+
+        foreach ($limited as $item) {
+            $remaining = DailyLimit::remaining($item->daily_limit, $counted[$item->id]);
+
+            if ($remaining !== null && $quantities[$item->id] > $remaining) {
+                throw OrderRefused::overDailyLimit($serviceDate, $item->name, $remaining);
+            }
+        }
+    }
+
+    /**
+     * 明細の写し（品目の並び順 → id の順）。
+     *
+     * @param  list<MenuItem>  $items  orderableItems の品目
+     * @param  array<int, int>  $quantities
+     * @return list<array{menu_item_id: int, name: string, unit_price: int, sale_price: int, tax_category: TaxCategory, tax_rate: int, quantity: int}>
+     */
+    private static function lines(array $items, Site $site, string $serviceDate, array $quantities): array
     {
         return array_map(static fn (MenuItem $item): array => [
             'menu_item_id' => $item->id,
@@ -343,7 +376,7 @@ final class OrderPlacement
             'tax_category' => $item->tax_category,
             'tax_rate' => TaxRates::rateFor($item->tax_category, $serviceDate),
             'quantity' => $quantities[$item->id],
-        ], $this->orderableItems($kitchenId, $serviceDate, $quantities));
+        ], $items);
     }
 
     /**
