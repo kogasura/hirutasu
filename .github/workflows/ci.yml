@@ -65,6 +65,10 @@ jobs:
       - name: デプロイの判定の試験
         run: bash tests/deploy/test-should-deploy.sh
 
+      # 出すコミットが PR の CI を通ったかの判定。gh は偽物に差し替える
+      - name: デプロイの検査済みの判定の試験
+        run: bash tests/deploy/test-already-tested.sh
+
       # runner に shellcheck が無ければ、版を固定した入れ物で回す
       - name: デプロイのスクリプトの静的検査（shellcheck）
         run: |

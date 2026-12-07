@@ -616,7 +616,7 @@ flowchart LR
 - main へのマージで GitHub Actions が出す（CD）。承認は使わない【決定 D-43】。手でも起こせる（`workflow_dispatch`・最初の 1 回と出し直し）。出せるのは main だけ。
 - 守り: docs だけの変更は飛ばす。締切の前後 30 分は出さない（窓の中なら終わるまで待つ）。10 で `/health` の版を見る。落ちたら GitHub が起こした人にメールで知らせる。中身と止め方は `docs/ops/deploy.md`。
 - 手順:
-  1. CI と同じ検査（`composer check`・§16-8）を通す。
+  1. CI と同じ検査（`composer check`・§16-8）を通す。PR の CI を通った中身と同じで、PR の先頭がマージの直前の main を含むときは、もう一度は回さない（ユーザーの決定 2026-12-07・条件は `docs/ops/deploy.md` の「検査を飛ばすとき」）。
   2. `composer install --no-dev --optimize-autoloader` で成果物を作る。Node の組み立てを入れたら、ここで `npm ci && npm run build` もして `public/build/` を入れる。サーバーでは composer も npm も動かさない。
   3. デプロイ専用の SSH 鍵で、成果物をサーバーの一時フォルダに送る。
   4. `/usr/local/php/8.5/bin/php artisan down`（`artisan` は全部この絶対パスで呼ぶ・C-1）。スケジュールも止まる（`evenInMaintenanceMode` を付けない）。`/stripe/webhook` も 503 を返す（Stripe が後で送り直す。受取番号はその分遅れる）。上書きの途中の混ざったコードを動かさないため。
