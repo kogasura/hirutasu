@@ -937,6 +937,71 @@ if [ "$RC" -eq 1 ] && ! grep -qF "artisan down" "$SSH_LOG" && ! grep -qF "rsync"
     && grep -qF "!! メンテナンスかを確かめられませんでした" <<<"$OUT"; then ok; else ng "down を見るときにずっとフォルダが見えないのに、down でないとして進んだ（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 rm -rf "$TMP/vanish"
 
+# ── 上書きの rsync の前・途中に一時フォルダが見えない（2026-12-07 は送りの後に見えなくなり、rsync が change_dir で 23 を返した）────
+# rs_run <FAKE_SSH_EXEC> [FAKE_SLEEP_NTH] [FAKE_SLEEP_RUN] [PATH の頭に足すフォルダ] : 上書き先は $TMP/rs/app（.env と storage/ がある）、
+# サーバーのホームは $TMP/rs/remote-home。上書きは本物の rsync で流す
+rs_rel="$TMP/rs/remote-home/.hirutasu-release-$REV"
+rs_open="mkdir -p '$rs_rel' && tar -xzf '$ART' -C '$rs_rel'"
+rs_run() {
+    set_env
+    rm -rf "$TMP/rs" && mkdir -p "$TMP/rs/remote-home" "$TMP/rs/app/storage/logs"
+    echo 'APP_KEY=keep' >"$TMP/rs/app/.env"
+    export DEPLOY_APP_DIR="$TMP/rs/app" FAKE_SSH_EXEC="$1"
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    [ -z "${2:-}" ] || export FAKE_SLEEP_NTH="$2" FAKE_SLEEP_RUN="$3"
+    HOME="$TMP/rs/remote-home" PATH="${4:+$4:}$PATH" run_deploy "$ART"
+}
+rs_copied() { [ "$(cat "$TMP/rs/app/REVISION" 2>/dev/null)" = "$REV" ] && [ "$(cat "$TMP/rs/app/.env")" = "APP_KEY=keep" ] && [ -d "$TMP/rs/app/storage/logs" ]; }
+rel_retry_lines() { grep -cF "一時フォルダ $rs_rel に入れません。10 秒あけて入り直します" <<<"$OUT"; }
+# 送りは流さない（一時フォルダは始めは無い）。1 回目の寝で見える: 1 本の SSH の中で入り直して上書きし、最後まで通す
+rs_run "rsync -a" 1 "$rs_open"
+if [ "$RC" -eq 0 ] && did_up && rs_copied && [ "$(runs_of "rsync -a")" -eq 1 ] && [ "$(retry_sleeps)" -eq 1 ] && [ "$(rel_retry_lines)" -eq 1 ] \
+    && [ "$(reconnect_lines)" -eq 0 ] && grep -qF "一時フォルダ $rs_rel に入れました（入り直しの 1 回目）" <<<"$OUT"; then ok; else ng "上書きの前に一時フォルダが一時的に見えないのに、入り直して上書きしない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 1 回目のつなぎ直しの 1 回目の寝（4 回目）で見える: つなぎ直して上書きし、最後まで通す
+rs_run "rsync -a" 4 "$rs_open"
+if [ "$RC" -eq 0 ] && did_up && rs_copied && [ "$(runs_of "rsync -a")" -eq 2 ] && [ "$(retry_sleeps)" -eq 4 ] && [ "$(reconnect_lines)" -eq 1 ] \
+    && [ "$(diag_lines)" -eq 1 ] && grep -qF "cd: $rs_rel: No such file or directory" <<<"$OUT"; then ok; else ng "上書きの前に一時フォルダが見えず、つなぎ直して見えたのに上書きしない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 6 回りとも見えない（送りに失敗していた形）: 18 回の入り直しと 5 回のつなぎ直しで止まり、up せず 503 のまま。印も消さない
+rs_run "rsync -a"
+if [ "$RC" -ne 0 ] && ! did_up && [ ! -e "$TMP/rs/app/REVISION" ] && [ "$(runs_of "rsync -a")" -eq 6 ] && [ "$(retry_sleeps)" -eq 18 ] && [ "$(rel_retry_lines)" -eq 18 ] \
+    && [ "$(reconnect_lines)" -eq 5 ] && [ "$(diag_lines)" -eq 6 ] && ! grep -qF "（6 / 5 回目）" <<<"$OUT" \
+    && grep -qF "!! 上書きを始めた後で落ちました。メンテナンスのまま（503）にしてあります。" <<<"$OUT" && grep -qF "!! 本番がメンテナンスのまま（503）残っています。" <<<"$OUT" \
+    && ! grep -qF "$mark_rm" "$SSH_LOG" && release_removed; then ok; else ng "一時フォルダがずっと見えないのに、上限で止まらない・up した・印を消した（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
+# 一時フォルダは見えるが、アプリのフォルダが 1 回目の寝まで見えない: 入り直してから上書きする
+# （rs_run は上書き先を作るので、ここは手で組む）
+set_env
+rm -rf "$TMP/rs" && mkdir -p "$TMP/rs/remote-home" "$TMP/rs/app.hidden/storage/logs"
+echo 'APP_KEY=keep' >"$TMP/rs/app.hidden/.env"
+export DEPLOY_APP_DIR="$TMP/rs/app" FAKE_SSH_EXEC="tar -xzf -|rsync -a" FAKE_SLEEP_NTH=1 FAKE_SLEEP_RUN="mv '$TMP/rs/app.hidden' '$TMP/rs/app'"
+export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+HOME="$TMP/rs/remote-home" run_deploy "$ART"
+if [ "$RC" -eq 0 ] && did_up && rs_copied && [ "$(runs_of "rsync -a")" -eq 1 ] && [ "$(retry_sleeps)" -eq 1 ] \
+    && grep -qF "アプリのフォルダ $TMP/rs/app に入れました（入り直しの 1 回目）" <<<"$OUT"; then ok; else ng "上書きの前にアプリのフォルダが見えないのに、入り直してから上書きしない（rc=$RC）" "$OUT"; fi
+# rs_fake <終了コード> <1 なら一時フォルダを隠す> : 1 回目だけその番号で落ちる偽物の rsync（2 回目からは本物）を $TMP/rs-fake に置く
+rs_fake() {
+    local hide=":"
+    rm -rf "$TMP/rs-fake" && mkdir -p "$TMP/rs-fake"
+    [ "$2" != 1 ] || hide="mv $(printf %q "$rs_rel") $(printf %q "$rs_rel.hidden")"
+    printf '#!/usr/bin/env bash\nif [ ! -e %q ]; then touch %q; %s; exit %s; fi\nexec %q "$@"\n' \
+        "$TMP/rs-fake/once" "$TMP/rs-fake/once" "$hide" "$1" "$(command -v rsync)" >"$TMP/rs-fake/rsync"
+    chmod +x "$TMP/rs-fake/rsync"
+}
+# rsync の途中で一時フォルダが見えなくなって 23・24 で落ちた: 見直して見えないので、つなぎ直して流し直し、最後まで通す
+for code in 23 24; do
+    rs_fake "$code" 1
+    rs_run "tar -xzf -|rsync -a" 1 "mv '$rs_rel.hidden' '$rs_rel'" "$TMP/rs-fake"
+    if [ "$RC" -eq 0 ] && did_up && rs_copied && [ "$(runs_of "rsync -a")" -eq 2 ] && [ "$(reconnect_lines)" -eq 1 ] && [ "$(retry_sleeps)" -eq 1 ] \
+        && grep -qF "?? rsync が終了コード $code で落ち、一時フォルダかアプリのフォルダが見えません。" <<<"$OUT"; then ok; else ng "rsync が $code で落ちて一時フォルダが見えないのに、つなぎ直して流し直さない（rc=$RC）" "$OUT"; fi
+done
+# 一時フォルダもアプリのフォルダも見えるのに 23 で落ちた・ほかの番号（11）で落ちた: 流し直さずに落とし、up しない
+for code in 23 11; do
+    rs_fake "$code" 0
+    rs_run "tar -xzf -|rsync -a" "" "" "$TMP/rs-fake"
+    if [ "$RC" -eq "$code" ] && ! did_up && [ "$(runs_of "rsync -a")" -eq 1 ] && [ "$(reconnect_lines)" -eq 0 ] && [ ! -s "$SLEEP_LOG" ] \
+        && grep -qF "上書きを始めた後で落ちました" <<<"$OUT"; then ok; else ng "rsync が $code で落ちてフォルダは見えるのに、流し直した・up した（rc=$RC）" "$OUT"; fi
+done
+rm -rf "$TMP/rs" "$TMP/rs-fake"
+
 # ── メンテナンスを解く artisan up のやり直し（2026-12-03 に up まで落ちて 503 のまま残った）────
 # up_with <cmd の型> [N 回目の寝でフォルダが見えるようになる（空なら見えないまま）]:
 # 型に当たる ssh だけ手元の bash で流す。上書き先は始めは無い。メンテナンスのままの印は $TMP/maint に書かせる
