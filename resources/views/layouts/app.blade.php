@@ -122,9 +122,9 @@
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                 <path d="M16 17l5-5-5-5M21 12H9" />
             </symbol>
-            {{-- 上下に動かす（メニューの並べ替えの取っ手・Lucide の move-vertical） --}}
-            <symbol id="i-move" viewBox="0 0 24 24">
-                <path d="M12 2v20M8 18l4 4 4-4M8 6l4-4 4 4" />
+            {{-- 並べ替えの取っ手（横線 3 本・iOS の表の並べ替えの形・D-60）。線の太さは CSS の .menu-grip__ico で 2px --}}
+            <symbol id="i-grip" viewBox="0 0 24 24">
+                <path d="M2 7h20M2 12h20M2 17h20" />
             </symbol>
         </defs>
     </svg>

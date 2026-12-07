@@ -265,8 +265,12 @@ describe('一覧の取っ手', function (): void {
         $grips = iterator_to_array($dom->querySelectorAll('.list > li.menu-item button.menu-grip[type="button"]'));
         expect(array_map(fn ($node): string => trim((string) $node->querySelector('.sr')?->textContent), $grips))
             ->toBe(['唐揚げ弁当を動かす', '焼き鮭弁当を動かす', '朴葉みそ弁当を動かす'])
-            ->and($grips[0]->querySelector('svg use')?->getAttribute('href'))->toBe('#i-move')
-            ->and($dom->querySelector('symbol#i-move'))->not->toBeNull()
+            // 取っ手は横線 3 本（≡）の印で、リンクの外（行の右の端）に置く（D-60）
+            ->and($grips[0]->querySelector('svg use')?->getAttribute('href'))->toBe('#i-grip')
+            ->and($dom->querySelector('symbol#i-grip'))->not->toBeNull()
+            ->and($dom->querySelector('symbol#i-move'))->toBeNull()
+            ->and($dom->querySelector('a .menu-grip'))->toBeNull()
+            ->and(array_map(fn ($node): bool => $node->nextElementSibling === null, $grips))->toBe([true, true, true])
             // 使い方は 1 か所に置き（読み上げだけ）、全部の取っ手から指す
             ->and(array_map(fn ($node): ?string => $node->getAttribute('aria-describedby'), $grips))->toBe(['menu-sort-help', 'menu-sort-help', 'menu-sort-help'])
             ->and($dom->querySelectorAll('#menu-sort-help')->length)->toBe(1)
@@ -293,13 +297,6 @@ describe('一覧の取っ手', function (): void {
         expect($dom->querySelector('button[name="direction"]'))->toBeNull()
             ->and($dom->querySelector('form[action$="/move"]'))->toBeNull()
             ->and($dom->querySelector('.notice'))->toBeNull();
-
-        // 行の中は、取っ手・写真・品名と値段・出す／休み・直すの順
-        $classes = array_map(
-            fn ($node): string => (string) $node->getAttribute('class'),
-            iterator_to_array($dom->querySelector('.list > li.menu-item')?->children ?? []),
-        );
-        expect($classes)->toBe(['menu-grip', 'menu-pic', 'menu-item__info', 'menu-item__serve', 'btn btn--text menu-edit']);
     });
 
     it('一覧でだけ SortableJS を、部品の JS の後・Alpine の本体の前に読む', function (): void {

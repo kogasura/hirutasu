@@ -446,8 +446,8 @@
     word-break: auto-phrase;
 }
 
-/* メニューの一覧（K-5）: 品目ごとの写真（見本 g-menu.html の menu-pic）。押すと写真の画面。
-   写真が無いときは「写真を入れる」の枠（点線・字は濃いまま）。休みの品目は写真だけ薄くする（字は灰にしない） */
+/* 弁当を直す（K-5）: いちばん上の写真（見本 g-menu.html の menu-pic）。押すと写真の画面。
+   写真が無いときは「写真を入れる」の枠（点線・字は濃いまま） */
 .menu-pic {
     flex: none;
     display: block;
@@ -474,64 +474,142 @@
     line-height: 1.3;
     text-align: center;
 }
-.menu-item:has(.toggle input:not(:checked)) img.photo {
-    opacity: 0.5;
-    filter: grayscale(1);
-}
 
-/* メニューの一覧（K-5）: 行は 2 段（D-59）。左の端に並べ替えの取っ手（48px 四方）を 2 段にまたがって置く。
-   上の段: 写真・品名と値段／下の段: 出す／休み・右の端に「直す」。出す／休みの知らせは、その下に行の幅いっぱいで出す。
-   1 段では 320px で品名の欄が 3 字ほどしか取れないので 2 段にする（2 段なら 320px でも 6 字より多く入る） */
+/* メニューの一覧（K-5・D-60）: iOS の表の並べ替えの形。行は [写真 64px] [品名・値段] [≡ の取っ手（右の端）] だけ。
+   写真・品名・値段は 1 つのリンク（押すと弁当を直す画面）で、取っ手はリンクの外。行の高さは写真＋上下 12px で 88px。
+   区切りは名前の始まりから右の端までの 1px の線（地の白に対して 4.5:1）。
+   幅 360px より狭いときは写真を 56px に、取っ手の幅を 48px に、左の余白と間を詰めて、320px でも品名の欄に 20px の字が 8 字入るようにする */
 .menu-sort {
+    --menu-pad: var(--s4);
+    --menu-thumb: 64px;
+    --menu-gap: var(--s3);
+    --menu-grip: 56px;
     display: flex;
     flex-direction: column;
     gap: var(--s3);
 }
+@media (max-width: 359px) {
+    .menu-sort {
+        --menu-pad: var(--s3);
+        --menu-thumb: 56px;
+        --menu-gap: var(--s2);
+        --menu-grip: var(--tap);
+    }
+}
 .list > li.menu-item {
-    display: grid;
-    grid-template-columns: var(--tap) auto minmax(0, 1fr) auto;
-    grid-template-areas:
-        "grip pic info info"
-        "grip serve serve edit";
+    position: relative;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    border-top: 0;
+}
+/* 一覧の角（16px から枠の 1px を引く）に、押した時の地と動かす時の形を合わせる。
+   浮いた品目（写し）は一覧のいちばん後ろに入るので、その前の品目（いちばん下の品目を持ったときの落とす所）も下の角にする */
+.list > li.menu-item:first-child {
+    border-top-left-radius: calc(var(--r-card) - 1px);
+    border-top-right-radius: calc(var(--r-card) - 1px);
+}
+.list > li.menu-item:last-child,
+.list > li.menu-item:has(+ .menu-item--drag) {
+    border-bottom-left-radius: calc(var(--r-card) - 1px);
+    border-bottom-right-radius: calc(var(--r-card) - 1px);
+}
+.list > li.menu-item + li.menu-item:not(.menu-item--drag, .menu-item--ghost)::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: calc(var(--menu-pad) + var(--menu-thumb) + var(--menu-gap));
+    right: 0;
+    height: 1px;
+    background: var(--gray-536);
+}
+.menu-row {
+    flex: 1;
+    min-width: 0;
+    display: flex;
     align-items: center;
-    gap: var(--s2) var(--s3);
+    gap: var(--menu-gap);
+    padding: var(--s3) 0 var(--s3) var(--menu-pad);
+    border-top-left-radius: inherit;
+    border-bottom-left-radius: inherit;
+    color: var(--text-1);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
 }
-/* 品目が 1 つのときは取っ手を出さないので、取っ手の列を置かない */
-.list > li.menu-item--single {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-        "pic info info"
-        "serve serve edit";
+/* 取っ手の無い 1 品のときは、リンクが行の幅いっぱいなので 4 つの角を継ぐ */
+.menu-item--single > .menu-row {
+    padding-right: var(--menu-pad);
+    border-radius: inherit;
 }
-.menu-item > .menu-grip {
-    grid-area: grip;
+/* 押した時の手応え。:has() の無いブラウザでは、リンクの所だけ地を変える。
+   :has() を知らないブラウザは並べた決まりごと捨てるので、2 つに分ける */
+.menu-row:active {
+    background: var(--gray-50);
 }
-.menu-item > .menu-pic {
-    grid-area: pic;
+.menu-item:has(> .menu-row:active) {
+    background: var(--gray-50);
 }
-.menu-item__info {
-    grid-area: info;
-    overflow-wrap: anywhere;
+.menu-thumb {
+    display: block;
+    width: var(--menu-thumb);
+    height: var(--menu-thumb);
 }
-.menu-item__serve {
-    grid-area: serve;
-}
-.menu-item > .menu-edit {
-    grid-area: edit;
-}
-.menu-item > .notice {
-    grid-column: 1 / -1;
-}
-/* 指で押して動かすのは取っ手の上だけなので、取っ手だけ touch-action: none にする（ほかの所ではページがふつうに縦に動く） */
-.menu-grip {
+.menu-thumb--none {
     display: grid;
     place-items: center;
-    width: var(--tap);
-    height: var(--tap);
-    padding: 0;
+    background: var(--gray-100);
+}
+/* 写真の無い品目: 地より少し濃い無地に食器の印。字ではなく印の線なので stroke で塗る（地に対して 4.6:1） */
+.menu-thumb--none > .ico {
+    stroke: var(--gray-600);
+}
+/* 休みの品目は写真を薄く白黒にする（D-54・字は薄くしない）。無地の四角は印が 3:1 を割るので薄くしない */
+.menu-item--resting img.menu-thumb {
+    opacity: 0.5;
+    filter: grayscale(1);
+}
+.menu-item__info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-wrap: anywhere;
+}
+.list .menu-item__info > .name {
+    font-size: var(--fs-20);
+    font-weight: 700;
+    line-height: 1.4;
+}
+.menu-item__price {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s2);
+    font-size: var(--fs-18);
+    line-height: 1.4;
+}
+/* 休みの品目の札。字は濃いまま、枠は地に対して 5.7:1 */
+.menu-tag {
+    padding: 0 6px;
     border: 1px solid var(--line-strong);
-    border-radius: var(--r-ctl);
-    background: var(--surface);
+    border-radius: var(--r-sm);
+    font-size: var(--fs-14);
+    font-weight: 700;
+    line-height: 1.5;
+}
+/* 並べ替えの取っ手（≡）。枠なし。押せる所は幅 56px（360px より狭いときは 48px）・行の高さいっぱい。
+   指で押して動かすのは取っ手の上だけなので、取っ手だけ touch-action: none にする（ほかの所ではページがふつうに縦に動く） */
+.menu-grip {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--menu-grip);
+    min-height: var(--tap);
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
     color: var(--text-1);
     cursor: grab;
     touch-action: none;
@@ -539,15 +617,21 @@
     -webkit-user-select: none;
     -webkit-touch-callout: none;
 }
-/* 動かしている間（SortableJS が付ける）。押した品目は内側に太い枠／浮いた品目は影を付けて指に付いて動く／
-   落とす所は薄い緑の地と枠だけにして中身を隠す。どれも字を薄くしない（SortableJS が浮いた品目に書く opacity: 0.8 も 1 に戻す） */
+/* 横線 3 本（24px の枠の中に、端の丸みを入れて長さ 22px・太さ 2px の線）。字ではなく印の線なので stroke で塗る（地に対して 5.7:1） */
+.menu-grip__ico {
+    stroke: var(--gray-600);
+    stroke-width: 2;
+}
+/* 動かしている間（SortableJS が付ける）。押した品目は内側に太い枠／浮いた品目は白い地と影を付けて指に付いて動く／
+   落とす所は薄い緑の地と枠だけにして中身を隠す。どれも字を薄くしない（SortableJS が浮いた品目に書く opacity: 0.8 も 1 に戻す）。
+   区切りの線は、浮いた品目と落とす所には引かない（区切りの線の :not） */
 .menu-item--chosen {
     background: var(--surface);
     box-shadow: inset 0 0 0 3px var(--key-900);
 }
 .list > li.menu-item--drag {
-    border: 0;
     border-radius: var(--r-card);
+    background: var(--surface);
     box-shadow:
         inset 0 0 0 3px var(--key-900),
         0 8px 24px rgba(0, 0, 0, 0.2);
@@ -571,7 +655,7 @@
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
 }
 
-/* 弁当を直す（K-5）: いちばん上の写真（押すと写真の画面）と、いちばん下の「ほかの操作」（消す口をしまう） */
+/* 弁当を直す（K-5）: いちばん上の写真の大きさと、いちばん下の「ほかの操作」（消す口をしまう） */
 .menu-pic--lg {
     border-radius: var(--r-card);
 }
