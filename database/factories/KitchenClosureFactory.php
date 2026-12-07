@@ -10,7 +10,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * 店の休業日。
+ * 店の日ごとの例外。既定は臨時休業（is_open が false）。臨時営業は open()。
  * 店は新しく作る。店の文脈を張っているときは、その店の kitchen_id を渡す（違う店の行は BelongsToKitchen が断る）。
  *
  * @extends Factory<KitchenClosure>
@@ -29,6 +29,15 @@ class KitchenClosureFactory extends Factory
             'kitchen_id' => Kitchen::factory(),
             // JST の日付（DATE）
             'date' => CarbonImmutable::parse('2030-01-01')->addDays(self::$nextDay++)->toDateString(),
+            'is_open' => false,
         ];
+    }
+
+    /**
+     * 臨時営業（毎週は休みの日を営業する）。
+     */
+    public function open(): static
+    {
+        return $this->state(['is_open' => true]);
     }
 }

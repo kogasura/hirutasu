@@ -11,6 +11,7 @@ use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\KitchenClosure;
 use App\Models\Scopes\KitchenScope;
+use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -218,8 +219,9 @@ describe('1 日を立てる・外す', function (): void {
             ->and(JstDate::dateOf($row->date))->toBe('2026-12-04');
 
         expect(closuresTestAudits())->toEqual([
-            ['kitchen.closure_added', ActorType::KitchenOwner, $this->owner->id, 'kitchen_closure', (string) $row->id, ['detail' => ['date' => '2026-12-04']]],
+            ['kitchen.day_closed', ActorType::KitchenOwner, $this->owner->id, 'kitchen_closure', (string) $row->id, ['detail' => ['date' => '2026-12-04', 'open' => false]]],
         ]);
+        expect($row->is_open)->toBeFalse();
     });
 
     it('範囲の端の日も休業日にできる', function (string $date, string $month): void {
@@ -256,7 +258,7 @@ describe('1 日を立てる・外す', function (): void {
 
         expect(closuresTestDates($this->kitchen))->toBe([])
             ->and(closuresTestAudits())->toEqual([
-                ['kitchen.closure_removed', ActorType::KitchenOwner, $this->owner->id, 'kitchen_closure', (string) $row->id, ['detail' => ['date' => '2026-12-04']]],
+                ['kitchen.day_exception_removed', ActorType::KitchenOwner, $this->owner->id, 'kitchen_closure', (string) $row->id, ['detail' => ['date' => '2026-12-04', 'open' => true]]],
             ]);
 
         $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '0'])
@@ -272,7 +274,7 @@ describe('1 日を立てる・外す', function (): void {
             ->assertRedirect(route('kitchen.closures', ['month' => '2026-12']));
 
         expect(closuresTestDates($this->kitchen))->toBe([])
-            ->and(array_column(closuresTestAudits(), 0))->toBe(['kitchen.closure_added', 'kitchen.closure_removed']);
+            ->and(array_column(closuresTestAudits(), 0))->toBe(['kitchen.day_closed', 'kitchen.day_exception_removed']);
     });
 
     it('過ぎた日・開けない月の日・形の違う入力は 422 で断り、行も監査も書かない', function (array $input): void {
@@ -295,15 +297,82 @@ describe('1 日を立てる・外す', function (): void {
 
     it('ほかの店の同じ日の行は変わらない', function (): void {
         closuresTestClose($this->otherKitchen, '2026-12-04');
-        closuresTestClose($this->otherKitchen, '2026-12-05');
+        closuresTestClose($this->otherKitchen, '2026-12-03');
+        KitchenClosure::factory()->open()->create(['kitchen_id' => $this->otherKitchen->id, 'date' => '2026-12-05']);
 
         $this->post('/kitchen/closures/toggle', ['date' => '2026-12-04', 'closed' => '1']);
-        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '0'])
+        // 12-03（木）は営業のまま、12-05（土）は休みのまま。ほかの店の行を見て変えたことにしない
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-03', 'closed' => '0'])
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['undo'] === null);
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '1'])
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['undo'] === null);
 
         expect(closuresTestDates($this->kitchen))->toBe(['2026-12-04'])
-            ->and(closuresTestDates($this->otherKitchen))->toBe(['2026-12-04', '2026-12-05'])
-            ->and(array_column(closuresTestAudits(), 0))->toBe(['kitchen.closure_added']);
+            ->and(closuresTestDates($this->otherKitchen))->toBe(['2026-12-03', '2026-12-04', '2026-12-05'])
+            ->and(KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->where('kitchen_id', $this->otherKitchen->id)->where('is_open', true)->count())->toBe(1)
+            ->and(array_column(closuresTestAudits(), 0))->toBe(['kitchen.day_closed']);
+    });
+});
+
+describe('臨時営業と毎週の決まり（D-63）', function (): void {
+    it('毎週は休みの土曜を営業にすると、営業の行を入れて監査を 1 行書き、休みに戻すと行を消す', function (): void {
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '0'])
+            ->assertRedirect(route('kitchen.closures', ['month' => '2026-12']))
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['undo'] === route('kitchen.closures.toggle', ['date' => '2026-12-05', 'closed' => 1]));
+
+        $row = KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole();
+        expect($row->kitchen_id)->toBe($this->kitchen->id)
+            ->and(JstDate::dateOf($row->date))->toBe('2026-12-05')
+            ->and($row->is_open)->toBeTrue();
+
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '1'])
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['undo'] === route('kitchen.closures.toggle', ['date' => '2026-12-05', 'closed' => 0]));
+
+        expect(closuresTestDates($this->kitchen))->toBe([])
+            ->and(closuresTestAudits())->toEqual([
+                ['kitchen.day_opened', ActorType::KitchenOwner, $this->owner->id, 'kitchen_closure', (string) $row->id, ['detail' => ['date' => '2026-12-05', 'open' => true]]],
+                ['kitchen.day_exception_removed', ActorType::KitchenOwner, $this->owner->id, 'kitchen_closure', (string) $row->id, ['detail' => ['date' => '2026-12-05', 'open' => false]]],
+            ]);
+    });
+
+    it('毎週の決まりのままの日を同じ向きに押しても、行も監査も書かず、取り消すを出さない', function (string $date, string $closed): void {
+        $this->post('/kitchen/closures/toggle', ['date' => $date, 'closed' => $closed])
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['undo'] === null);
+
+        expect(closuresTestDates($this->kitchen))->toBe([])
+            ->and(closuresTestAudits())->toBe([]);
+    })->with([
+        '休みの土曜を休みに' => ['2026-12-05', '1'],
+        '営業の金曜を営業に' => ['2026-12-04', '0'],
+    ]);
+
+    it('毎週の決まりを変えて決まりと同じになった行は、逆の向きに押すと 1 行のまま書き換える', function (string $date, string $closed, bool $before, bool $after, string $action): void {
+        $row = KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => $date, 'is_open' => $before]);
+
+        $this->post('/kitchen/closures/toggle', ['date' => $date, 'closed' => $closed]);
+
+        $rows = KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->get();
+        expect($rows)->toHaveCount(1)
+            ->and($rows[0]->id)->toBe($row->id)
+            ->and($rows[0]->is_open)->toBe($after)
+            ->and(array_column(closuresTestAudits(), 0))->toBe([$action]);
+    })->with([
+        // 12-04 は金曜（営業）。前は休みの曜日だったときの「営業」の行が残っている
+        '営業の金曜に残った営業の行を休みに' => ['2026-12-04', '1', true, false, 'kitchen.day_closed'],
+        // 12-05 は土曜（休み）。前は営業の曜日だったときの「休み」の行が残っている
+        '休みの土曜に残った休みの行を営業に' => ['2026-12-05', '0', false, true, 'kitchen.day_opened'],
+    ]);
+
+    it('月表は、毎週の休みの曜日を休みとして、臨時営業の日を営業として出す', function (): void {
+        KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-11-14']);
+
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures')->assertStatus(200)->getContent());
+        $toggle = fn (string $date) => $dom->querySelector('li[data-date="'.$date.'"] input[type="checkbox"][name="closed"]');
+
+        // 11-14 は土曜（臨時営業）、11-15 は日曜（休み）
+        expect($toggle('2026-11-14')?->hasAttribute('checked'))->toBeFalse()
+            ->and($toggle('2026-11-15')?->hasAttribute('checked'))->toBeTrue()
+            ->and((string) $dom->querySelector('li[data-date="2026-11-14"]')?->textContent)->toContain('営業しない曜日');
     });
 });
 
@@ -407,6 +476,27 @@ describe('祝日をまとめて休業日にする', function (): void {
 
         expect(closuresTestDates($this->kitchen))->toBe(['2027-05-03', '2027-05-04', '2027-05-05'])
             ->and(closuresTestDates($this->otherKitchen))->toBe(['2027-05-03']);
+    });
+
+    it('毎週は休みの曜日の祝日には行を入れず、臨時営業の祝日は上書きせず、決まりと同じ営業の行は休みに書き換える', function (): void {
+        // 月曜を休みにする（火〜金）。2027-05-03 は月曜・05-04 は火曜・05-05 は水曜
+        StateWrites::run(fn () => $this->kitchen->forceFill(['business_weekdays' => BusinessWeekdays::fromIsoDays([2, 3, 4, 5])->toBits()])->save());
+        $opened = KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2027-05-03']);
+        // 前に水曜が休みだったときの「営業」の行が残っている
+        $stale = KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2027-05-05']);
+
+        $this->post('/kitchen/closures/holidays', ['month' => '2027-05'])
+            ->assertSessionHas('notice.text', '祝日を 2 日、休業日にしました');
+
+        $rows = KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->where('kitchen_id', $this->kitchen->id)->orderBy('date')->get();
+        expect($rows->map(fn (KitchenClosure $row): array => [JstDate::dateOf($row->date), $row->is_open])->all())
+            ->toBe([['2027-05-03', true], ['2027-05-04', false], ['2027-05-05', false]])
+            ->and($rows[0]->id)->toBe($opened->id)
+            ->and($rows[2]->id)->toBe($stale->id);
+
+        // 残りの祝日（05-03）は臨時営業なので、口は出さない
+        $dom = closuresTestDom((string) $this->get('/kitchen/closures?month=2027-05')->assertStatus(200)->getContent());
+        expect($dom->querySelector('form[action="'.route('kitchen.closures.holidays').'"]'))->toBeNull();
     });
 
     it('月の形が違うか、開けない月なら 422 で断り、行も監査も書かない', function (array $input): void {

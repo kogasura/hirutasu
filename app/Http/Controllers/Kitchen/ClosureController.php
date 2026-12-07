@@ -27,8 +27,8 @@ final class ClosureController extends Controller
         $month = $request->month();
         $days = $calendar->days($context->kitchen(), $month);
         $first = new DateTimeImmutable($month.'-01');
-        // まとめて入れる口は、この先の祝日のうち、まだ休業日でない日がある月だけに出す
-        $canAddHolidays = array_filter($days, static fn (array $day): bool => $day['holiday'] !== null && ! $day['past'] && ! $day['closed']) !== [];
+        // まとめて入れる口は、この先の祝日のうち、まだ休みでなく臨時営業でもない日がある月だけに出す（ClosureCalendar::addHolidays と同じ日）
+        $canAddHolidays = array_filter($days, static fn (array $day): bool => $day['holiday'] !== null && ! $day['past'] && $day['open'] && ! $day['exception']) !== [];
 
         return view('kitchen.closures', [
             'heading' => $first->format('Y年n月'),
@@ -58,7 +58,7 @@ final class ClosureController extends Controller
         $back = redirect()->route('kitchen.closures', ['month' => substr($date, 0, 7)]);
 
         try {
-            $changed = $calendar->setClosed($context->account(), $date, $closed);
+            $changed = $calendar->setDay($context->account(), $date, ! $closed);
         } catch (ClosureRefused) {
             return $back->with('notice', [
                 'for' => 'closure-'.$date,

@@ -22,7 +22,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * 弁当屋の「今日」と「明日」の画面に出す、お弁当の日と支払い済みの数（設計書 §13-2・K-10・D-52）。読むだけで、何も書かない。
- * 店の文脈の中で、文脈の店を渡して呼ぶ。お弁当の日・休業日・注文は文脈の店の物だけを引く（BelongsToKitchen の scope）。
+ * 店の文脈の中で、文脈の店を渡して呼ぶ。お弁当の日・日ごとの例外・注文は文脈の店の物だけを引く（BelongsToKitchen の scope）。
  * 次のお弁当の日は、今日（JST）より後の最初のお弁当の日（ServiceCalendar::nextServiceDate）。締切の後の日も出す（締切の後は確定の数）。
  * 数えるのは PAID の注文の明細の数だけ（PENDING・EXPIRED・CANCELED は数えない）。
  * 掲載中でない店でも、公開していない店と止められている店は、払い済みの注文がある日だけを出し（作り忘れを防ぐ）、paidNotice の字を添える。
@@ -84,7 +84,7 @@ final class DayCounts
             'isServiceDay' => ServiceCalendar::isServiceDate(
                 $date,
                 $kitchen->business_weekdays,
-                KitchenClosure::query()->where('date', $date)->exists(),
+                KitchenClosure::query()->where('date', $date)->first()?->is_open,
                 // 作り済みの日と生きている注文の有無は、注文者のメニューと同じ AcceptingDays の組み立て（今日を含む）
                 AcceptingDays::of($kitchen, $now)['created'][$date] ?? null,
             ),
@@ -114,7 +114,7 @@ final class DayCounts
         $date = ServiceCalendar::nextServiceDate(
             $today,
             $kitchen->business_weekdays,
-            $days['closed'],
+            $days['exceptions'],
             array_values($days['created']),
             $published ? null : self::paidDatesAfter($today),
         );

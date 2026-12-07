@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Order;
 
 use App\Domain\Audit\ActorType;
+use App\Domain\Kitchen\BusinessDay;
 use App\Domain\Menu\TaxCategory;
 use App\Domain\Order\ChargeableAmount;
 use App\Domain\Order\CheckoutWindow;
@@ -50,11 +51,13 @@ use PDOException;
  *    お弁当の日の行がまだ無ければ 1 文で作る（INSERT … ON DUPLICATE KEY UPDATE id = id・A-1。
  *    INSERT IGNORE・firstOrCreate は共有ロックから上げる形でデッドロックしうるので使わない）。締切は CutoffPolicy の値を焼き込む。
  * 2. tx1: 最初の文でお弁当の日の行を FOR UPDATE（A-5）→ 受付終了の前か・OPEN か（行の締切と status が正）→
- *    休業日でないか（休業日の行を FOR SHARE で読む。ロックを取らない読みは確定前の休業日を見ないので使わない。
- *    休業日にする側の数え直し〔ClosureCalendar〕とロックの向きが逆なので 1213 が出うる。そのときはどちらか 1 本が戻る。
- *    作る側が戻ったら tx1 を 1 回だけやり直す〔外への副作用が無いので安全。休業日が先に確定していれば、2 回目は休業日を見て断る〕。
+ *    臨時休業の日でないか（日ごとの例外の行を FOR SHARE で読む。ロックを取らない読みは確定前の休みを見ないので使わない。
+ *    休みにする側の数え直し〔ClosureCalendar〕とロックの向きが逆なので 1213 が出うる。そのときはどちらか 1 本が戻る。
+ *    作る側が戻ったら tx1 を 1 回だけやり直す〔外への副作用が無いので安全。休みが先に確定していれば、2 回目は休みを見て断る〕。
  *    やり直しても 1213・ロック待ちの切れ〔1205。待ちが長いのでやり直さない〕なら BUSY で断る〔注文の行は残らない〕）→
- *    QR・現場・店・売り手の版がまだ有効か → 明細を写す（品名・店の価格・売値・区分・率）→ 合計の金額が受ける範囲か →
+ *    QR・現場・店・売り手の版がまだ有効か →
+ *    例外の行が無い日は、毎週の決まりで営業する日か、PAID か PENDING の注文がある日か（D-45。臨時営業の行を消して休みに戻す tx が先に確定したら、ここで断る）→
+ *    明細を写す（品名・店の価格・売値・区分・率）→ 合計の金額が受ける範囲か →
  *    PENDING（期限＝今＋10 分・CheckoutWindow）・売り手の版・Stripe のアカウント・livemode・完了画面のトークンのハッシュ。
  * 3. tx の外: 決済画面を作る（expires_at＝期限＋21 分・カードだけ・冪等キーと metadata の app・env は StripeGateway が付ける）。
  * 4. tx2: 決済画面の ID を書く。作れなければ PENDING を条件に EXPIRED にし、監査を 1 行（GUEST・A-16）。
@@ -240,18 +243,27 @@ final class OrderPlacement
             throw self::refusal($serviceDate, $day->cutoff_at, $now);
         }
 
-        $closed = KitchenClosure::query()
+        // 日ごとの例外（D-63）。true＝臨時営業・false＝臨時休業・行が無ければ null
+        $exception = KitchenClosure::query()
             ->withoutGlobalScope(KitchenScope::class)
             ->where('kitchen_id', $qr->kitchen_id)
             ->where('date', $serviceDate)
             ->lock('for share')
-            ->first();
+            ->first()
+            ?->is_open;
 
-        if ($closed !== null) {
+        if ($exception === false) {
             throw OrderRefused::because(OrderRefused::NOT_ACCEPTING, $serviceDate);
         }
 
-        [$site, $seller] = $this->stillOpen($qr, $now) ?? throw OrderRefused::because(OrderRefused::GONE, $serviceDate);
+        [$site, $seller, $kitchen] = $this->stillOpen($qr, $now) ?? throw OrderRefused::because(OrderRefused::GONE, $serviceDate);
+
+        // 日の行を握っているので、この tx の間に注文は増えない（PENDING が切れて減ることはある・減っても断る向きにしか動かない）
+        if ($exception === null && ! BusinessDay::isOpen($kitchen->business_weekdays, null, $serviceDate)
+            && AcceptingDays::serviceDayIdsWithLiveOrders(self::orders()->where('kitchen_id', $qr->kitchen_id), [$day->id]) === []) {
+            throw OrderRefused::because(OrderRefused::NOT_ACCEPTING, $serviceDate);
+        }
+
         $lines = $this->lines($qr->kitchen_id, $site, $serviceDate, $quantities);
         // tx の前の見積りの後に、値段か加算額が変わっていても、範囲の外の注文を作らない
         $amount = self::assertChargeable($lines, $serviceDate);
@@ -295,9 +307,9 @@ final class OrderPlacement
     }
 
     /**
-     * QR・現場・店・売り手の版が、まだ有効か（入口の GuestAccess と同じ条件）。有効なら現場と売り手の版。
+     * QR・現場・店・売り手の版が、まだ有効か（入口の GuestAccess と同じ条件）。有効なら現場と売り手の版と店。
      *
-     * @return array{0: Site, 1: Seller}|null
+     * @return array{0: Site, 1: Seller, 2: Kitchen}|null
      */
     private function stillOpen(SiteQr $qr, DateTimeInterface $now): ?array
     {
@@ -310,7 +322,7 @@ final class OrderPlacement
             return null;
         }
 
-        return [$site, $seller];
+        return [$site, $seller, $kitchen];
     }
 
     /**

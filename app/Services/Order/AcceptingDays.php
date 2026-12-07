@@ -22,33 +22,33 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * 店の受付中のお弁当の日を、DB の行から ServiceCalendar に渡して決める（設計書 §6-5・D-45）。
  * 注文者のメニュー（GuestMenu）と注文の作成（OrderPlacement）が同じ判定を使い、メニューに出る日と注文を受ける日を食い違わせない。
- * 生きている注文（PAID か PENDING）の数え方は serviceDayIdsWithLiveOrders の 1 か所（休業日の ClosureCalendar も使う）。
+ * 生きている注文（PAID か PENDING）の数え方は serviceDayIdsWithLiveOrders の 1 か所（日ごとの例外の ClosureCalendar も使う）。
  * 全部の表を、渡した店の id で絞る（店の id は入力で受けない）。
  */
 #[UnscopedAccess(reason: '公開の経路は店の文脈を張らず、QR の行から決まった店の id で絞って引く（§11-2 の 3・計画 A-4）')]
 final class AcceptingDays
 {
     /**
-     * 受付中の日（近い順・ServiceCalendar）と、今日から探す範囲の作り済みのお弁当の日（日付 => 値）と休業日（JST の 'Y-m-d'）。
+     * 受付中の日（近い順・ServiceCalendar）と、今日から探す範囲の作り済みのお弁当の日（日付 => 値）と日ごとの例外（JST の 'Y-m-d' => 営業するか・D-63）。
      *
-     * @return array{accepting: list<AcceptingServiceDay>, created: array<string, CreatedServiceDay>, closed: list<string>}
+     * @return array{accepting: list<AcceptingServiceDay>, created: array<string, CreatedServiceDay>, exceptions: array<string, bool>}
      */
     public static function of(Kitchen $kitchen, CarbonImmutable $now): array
     {
         $today = JstDate::dateOf($now);
         $until = JstDate::dateOf(JstDate::startOfDay($today)->add(new DateInterval('P'.ServiceCalendar::SEARCH_DAYS.'D')));
         $created = self::createdDays($kitchen->id, $today, $until);
-        $closed = self::closedDates($kitchen->id, $today, $until);
+        $exceptions = self::exceptions($kitchen->id, $today, $until);
 
         return [
             'accepting' => ServiceCalendar::acceptingDays(
                 $now,
                 $kitchen->business_weekdays,
-                $closed,
+                $exceptions,
                 array_values($created),
             ),
             'created' => $created,
-            'closed' => $closed,
+            'exceptions' => $exceptions,
         ];
     }
 
@@ -75,20 +75,24 @@ final class AcceptingDays
     }
 
     /**
-     * 今日から探す範囲の休業日（JST の 'Y-m-d'）。
+     * 今日から探す範囲の日ごとの例外（JST の 'Y-m-d' => 営業するか）。
      *
-     * @return list<string>
+     * @return array<string, bool>
      */
-    private static function closedDates(int $kitchenId, string $today, string $until): array
+    private static function exceptions(int $kitchenId, string $today, string $until): array
     {
-        return array_values(KitchenClosure::query()
+        $exceptions = [];
+
+        foreach (KitchenClosure::query()
             ->withoutGlobalScope(KitchenScope::class)
             ->where('kitchen_id', $kitchenId)
             ->where('date', '>=', $today)
             ->where('date', '<', $until)
-            ->get()
-            ->map(static fn (KitchenClosure $closure): string => JstDate::dateOf($closure->date))
-            ->all());
+            ->get() as $row) {
+            $exceptions[JstDate::dateOf($row->date)] = $row->is_open;
+        }
+
+        return $exceptions;
     }
 
     /**

@@ -146,7 +146,7 @@ describe('1 日を休業日にする', function (): void {
             ->assertSessionHas('notice.text', '12月4日を休業日にしました');
 
         expect(closuresWithOrdersDates($this->kitchen))->toBe(['2026-12-04'])
-            ->and(array_column(closuresWithOrdersAudits(), 0))->toBe(['kitchen.closure_added']);
+            ->and(array_column(closuresWithOrdersAudits(), 0))->toBe(['kitchen.day_closed']);
     });
 
     it('ほかの店の同じ日の注文では断らない', function (): void {
@@ -158,13 +158,14 @@ describe('1 日を休業日にする', function (): void {
         expect(closuresWithOrdersDates($this->kitchen))->toBe(['2026-12-04']);
     });
 
-    it('注文のある日の前の日と次の日は休業日にできる', function (): void {
+    it('注文のある日の前と後の営業日は休業日にできる', function (): void {
         closuresWithOrdersAdd($this->kitchen, '2026-12-04', 'PAID');
 
+        // 12-04 は金曜。後の営業日は 12-07（月）
         $this->post('/kitchen/closures/toggle', ['date' => '2026-12-03', 'closed' => '1']);
-        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '1']);
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-07', 'closed' => '1']);
 
-        expect(closuresWithOrdersDates($this->kitchen))->toBe(['2026-12-03', '2026-12-05']);
+        expect(closuresWithOrdersDates($this->kitchen))->toBe(['2026-12-03', '2026-12-07']);
     });
 
     it('もう休業日の日は、注文があっても押し直しとして扱い、外すこともできる', function (): void {
@@ -178,7 +179,7 @@ describe('1 日を休業日にする', function (): void {
             ->assertSessionHas('notice.text', '12月4日を営業日に戻しました');
 
         expect(closuresWithOrdersDates($this->kitchen))->toBe([])
-            ->and(array_column(closuresWithOrdersAudits(), 0))->toBe(['kitchen.closure_removed']);
+            ->and(array_column(closuresWithOrdersAudits(), 0))->toBe(['kitchen.day_exception_removed']);
     });
 
     it('営業日に戻した後に注文が入ったら、取り消す（休業日に戻す）も断る', function (): void {
@@ -191,7 +192,34 @@ describe('1 日を休業日にする', function (): void {
             ->assertSessionHas('notice.text', '12月4日は注文があるので休業日にできません');
 
         expect(closuresWithOrdersDates($this->kitchen))->toBe([])
-            ->and(array_column(closuresWithOrdersAudits(), 0))->toBe(['kitchen.closure_removed']);
+            ->and(array_column(closuresWithOrdersAudits(), 0))->toBe(['kitchen.day_exception_removed']);
+    });
+});
+
+describe('臨時営業の日を休みに戻す（D-63）', function (): void {
+    it(':dataset の注文がある臨時営業の日は休みに戻さず、断る文を出し、行も監査も変えない', function (string $status): void {
+        // 12-05 は土曜（毎週は休み）
+        $row = KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-05']);
+        closuresWithOrdersAdd($this->kitchen, '2026-12-05', $status);
+
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '1'])
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '12月5日は注文があるので休業日にできません' && $notice['undo'] === null);
+
+        expect(KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole()->only(['id', 'is_open']))->toBe(['id' => $row->id, 'is_open' => true])
+            ->and(closuresWithOrdersAudits())->toBe([]);
+    })->with([
+        'PAID' => ['PAID'],
+        'PENDING' => ['PENDING'],
+    ]);
+
+    it('注文がある日でも、毎週は休みの日を営業にはできる', function (): void {
+        closuresWithOrdersAdd($this->kitchen, '2026-12-05', 'PAID');
+
+        $this->post('/kitchen/closures/toggle', ['date' => '2026-12-05', 'closed' => '0'])
+            ->assertSessionHas('notice.text', '12月5日を営業日に戻しました');
+
+        expect(KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole()->is_open)->toBeTrue()
+            ->and(array_column(closuresWithOrdersAudits(), 0))->toBe(['kitchen.day_opened']);
     });
 });
 
