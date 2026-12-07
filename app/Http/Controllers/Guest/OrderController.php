@@ -72,7 +72,7 @@ final class OrderController extends Controller
         }
 
         // 品名と残りを持つのは OVER_DAILY_LIMIT だけ（OrderRefused::overDailyLimit・D-65）
-        if ($refused->itemName !== null && $refused->remaining !== null) {
+        if ($refused->reason === OrderRefused::OVER_DAILY_LIMIT) {
             return $refused->remaining === 0
                 ? $refused->itemName.'は売り切れです。お金は動いていません'
                 : $refused->itemName.'は残り '.$refused->remaining.' 個です。お金は動いていません';

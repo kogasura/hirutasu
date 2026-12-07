@@ -174,13 +174,16 @@ it('残りちょうどの数は受け、上限の無い品目と一緒に決済�
 
 it('残りより多い品目が 1 つでもあれば全部断り、品名と残りを出して打った数を残す（:dataset）', function (int $limit, string $message): void {
     $seed = orderDailyLimitSeed();
+    // お茶は id も注文も先で、並び順が後。お茶にも上限があり、頼む数は残りの中
+    // （数えは品目ごとで、先に入ったお茶の分だけで止まらない・断るのは並び順で最初に超えた品目）
+    $tea = orderDailyLimitItem($seed['kitchen'], ['name' => 'お茶', 'unit_price' => 150, 'daily_limit' => 5, 'sort_order' => 1]);
     $karaage = orderDailyLimitItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'daily_limit' => $limit, 'sort_order' => 0]);
-    $tea = orderDailyLimitItem($seed['kitchen'], ['name' => 'お茶', 'unit_price' => 150, 'sort_order' => 1]);
     $dayId = orderDailyLimitDay($seed['kitchen'], '2026-12-03');
+    orderDailyLimitExisting($seed, $dayId, $tea, 2);
     orderDailyLimitExisting($seed, $dayId, $karaage, 2);
     $qty = [$karaage->id => '4', $tea->id => '1'];
 
-    orderDailyLimitAssertRefused(orderDailyLimitPost($seed['token'], $qty), $seed['token'], $message, $qty, ['orders' => 1, 'lines' => 1]);
+    orderDailyLimitAssertRefused(orderDailyLimitPost($seed['token'], $qty), $seed['token'], $message, $qty, ['orders' => 2, 'lines' => 2]);
 })->with([
     '残りがあれば残りの数' => [5, '唐揚げ弁当は残り 3 個です。お金は動いていません'],
     '上限を下げて数が超えた日は売り切れ' => [1, '唐揚げ弁当は売り切れです。お金は動いていません'],
@@ -206,10 +209,14 @@ it('PENDING は期限の中だけ数え、期限の切れた物（片付けの�
     '期限ちょうど（今）は切れた物で数えない' => ['2026-12-02 01:28:00.000000', true],
 ]);
 
-it('別のお弁当の日の注文は数えない（日ごとに数える）', function (): void {
+it('別のお弁当の日の注文と、同じ日の CANCELED・EXPIRED の注文は数えない（日ごとに PAID と期限の中の PENDING だけ数える）', function (): void {
     $seed = orderDailyLimitSeed();
     $karaage = orderDailyLimitItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'daily_limit' => 3]);
     orderDailyLimitExisting($seed, orderDailyLimitDay($seed['kitchen'], '2026-12-04'), $karaage, 3);
+    $dayId = orderDailyLimitDay($seed['kitchen'], '2026-12-03');
+    // 期限は今より後（status だけで外れることを見る）
+    orderDailyLimitExisting($seed, $dayId, $karaage, 3, 'CANCELED', '2026-12-02 01:38:00.000000');
+    orderDailyLimitExisting($seed, $dayId, $karaage, 3, 'EXPIRED', '2026-12-02 01:38:00.000000');
 
     orderDailyLimitPost($seed['token'], [$karaage->id => '3'])->assertStatus(303);
 

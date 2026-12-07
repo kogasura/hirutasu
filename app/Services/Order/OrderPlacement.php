@@ -204,7 +204,8 @@ final class OrderPlacement
             throw self::refusal($serviceDate, $created[$serviceDate]->cutoffAt ?? CutoffPolicy::cutoffAt($serviceDate), $now);
         }
 
-        // 品目の誤りやでたらめの id・範囲の外の金額で、注文の無い日の行を作らない（行がある日は ServiceCalendar が曜日を見ずに受付中とする）
+        // 品目の誤りやでたらめの id・範囲の外の金額で、注文の無い日の行を作らない（行がある日は ServiceCalendar が曜日を見ずに受付中とする）。
+        // 品目ごとの 1 日の上限の断り（D-65）は tx1 の中なので、注文の無い日の行が残りうる（受付中と決まった日なので害は無い）
         self::assertChargeable(self::lines($this->orderableItems($kitchenId, $serviceDate, $quantities), $site, $serviceDate, $quantities), $serviceDate);
 
         if (isset($created[$serviceDate])) {
@@ -350,7 +351,7 @@ final class OrderPlacement
         $counted = DailyLimitCounts::of($kitchenId, $serviceDayId, array_map(static fn (MenuItem $item): int => $item->id, $limited), $now);
 
         foreach ($limited as $item) {
-            $remaining = DailyLimit::remaining($item->daily_limit, $counted[$item->id] ?? 0);
+            $remaining = DailyLimit::remaining($item->daily_limit, $counted[$item->id]);
 
             if ($remaining !== null && $quantities[$item->id] > $remaining) {
                 throw OrderRefused::overDailyLimit($serviceDate, $item->name, $remaining);
