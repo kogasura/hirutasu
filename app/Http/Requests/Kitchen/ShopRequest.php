@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Requests\Kitchen;
 
 use App\Domain\Geo\Prefecture;
-use App\Domain\Kitchen\BusinessWeekdays;
 use App\Domain\Kitchen\KitchenReadiness;
 use App\Domain\Kitchen\KitchenReadinessInput;
 use App\Domain\Kitchen\KitchenStatus;
@@ -17,7 +16,8 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * お店の情報の入力（設計書 §6-2 K-3・K-9）。店の id は受けない（店はログインのアカウントで決まる）。
+ * お店の情報の入力（設計書 §6-2 K-3）。店の id は受けない（店はログインのアカウントで決まる）。
+ * 営業する曜日は毎週の休みの画面（WeekdaysRequest）で、定休日の字の欄は D-63 で外した（どちらも受けず、書かない）。
  * 1 行の欄は、前後の空白を JpText::trim で落としてから確かめる。紹介文は行頭の字下げを残し、
  * 前後の改行と行末の空白だけを落とす。任意の欄は空なら null にする。
  * 正しくない UTF-8 は落とさずにそのまま確かめ、「<欄>に使えない字が入っています」で断る（黙って空にしない）。
@@ -48,7 +48,6 @@ final class ShopRequest extends FormRequest
     private const array LINE_FIELDS = [
         'address' => 255,
         'hours' => 100,
-        'closed_days_text' => 100,
     ];
 
     /** 欄の名前（断る文に使う） */
@@ -59,9 +58,7 @@ final class ShopRequest extends FormRequest
         'address' => '所在地',
         'phone' => '電話',
         'hours' => '営業時間',
-        'closed_days_text' => '定休日',
         'intro' => '紹介文',
-        'business_weekdays' => '営業する曜日',
     ];
 
     /** 電話の形が違うときの字 */
@@ -86,9 +83,6 @@ final class ShopRequest extends FormRequest
             // 20 字は kitchens.phone の長さ。お店を始めた後は必須。状態は確かめるときに文脈の店から読む
             'phone' => ['nullable', Rule::requiredIf(fn (): bool => $this->kitchenStarted()), 'string', self::utf8Rule('phone'), 'max:20', self::phoneRule()],
             'intro' => ['nullable', 'string', self::utf8Rule('intro'), 'not_regex:'.self::NO_CONTROL_BUT_LF, self::introLengthRule()],
-            // 営業する曜日は ISO の番号（月＝1〜日＝7）。1 つも選ばなければ送られない（どの曜日も休み）
-            'business_weekdays' => ['nullable', 'array', 'max:7'],
-            'business_weekdays.*' => ['required', 'regex:/\A[1-7]\z/'],
         ];
 
         foreach (self::LINE_FIELDS as $key => $max) {
@@ -116,8 +110,6 @@ final class ShopRequest extends FormRequest
             'phone.required' => '電話を入れてください',
             'phone.string' => self::PHONE_MESSAGE,
             'phone.max' => self::PHONE_MESSAGE,
-            'business_weekdays' => '営業する曜日を選んでください',
-            'business_weekdays.*' => '営業する曜日を選んでください',
         ];
 
         foreach (self::LINE_FIELDS as $key => $max) {
@@ -135,14 +127,10 @@ final class ShopRequest extends FormRequest
     /**
      * 確かめた後の値（前後の空白を落とし、空を null にした物）。確かめた後だけ呼ぶ。
      *
-     * @return array{name: string, notify_email: string, prefecture: int|null, address: string|null, phone: string|null, hours: string|null, closed_days_text: string|null, intro: string|null, business_weekdays: int}
+     * @return array{name: string, notify_email: string, prefecture: int|null, address: string|null, phone: string|null, hours: string|null, intro: string|null}
      */
     public function profile(): array
     {
-        /** @var array<string> $days 値は検証で 1〜7 の数字の字だけになっている */
-        $days = (array) $this->input('business_weekdays', []);
-        $isoDays = array_values(array_map(intval(...), $days));
-
         return [
             'name' => $this->string('name')->toString(),
             'notify_email' => $this->string('notify_email')->toString(),
@@ -150,9 +138,7 @@ final class ShopRequest extends FormRequest
             'address' => $this->optional('address'),
             'phone' => $this->optional('phone'),
             'hours' => $this->optional('hours'),
-            'closed_days_text' => $this->optional('closed_days_text'),
             'intro' => $this->optional('intro'),
-            'business_weekdays' => BusinessWeekdays::fromIsoDays($isoDays)->toBits(),
         ];
     }
 

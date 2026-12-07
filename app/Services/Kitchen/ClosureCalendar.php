@@ -7,6 +7,7 @@ namespace App\Services\Kitchen;
 use App\Domain\Audit\ActorType;
 use App\Domain\Calendar\JpHolidays;
 use App\Domain\Kitchen\BusinessDay;
+use App\Domain\Order\OrderStatus;
 use App\Domain\Time\JstDate;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
@@ -41,7 +42,7 @@ use OutOfRangeException;
  * 両方がそろうと、休みと PAID か PENDING の注文が同じ日に両方確定することはない。
  * 営業にする tx は例外の行しかロックしないので、注文を作る側と向きがぶつからない。
  * 店の文脈の中で呼ぶ。行は文脈の店の物だけを引く（BelongsToKitchen の scope）。
- * 日付は JST の日付（'Y-m-d'）。範囲（今日から MONTHS_AHEAD か月先の月の終わりまで）は、呼ぶ側の FormRequest が確かめる。
+ * 日付は JST の日付（'Y-m-d'）。範囲（今日から MONTHS_AHEAD か月先の月の終わりまで・isEditable）は、呼ぶ側が確かめる。
  * どの操作も 1 つのトランザクションで、変わったときだけ監査を 1 行書く（押し直しは行も監査も書かない）。
  */
 final class ClosureCalendar
@@ -69,6 +70,22 @@ final class ClosureCalendar
     public static function lastMonth(): string
     {
         return self::shiftMonth(self::firstMonth(), self::MONTHS_AHEAD);
+    }
+
+    /** 開ける最後の日（最後の月の終わり・'Y-m-d'） */
+    public static function lastDay(): string
+    {
+        return self::firstDay(self::lastMonth())->format('Y-m-t');
+    }
+
+    /**
+     * 変えられる日か。'Y-m-d' の形の実在する日で、今日から lastDay までなら true。
+     */
+    public static function isEditable(string $date): bool
+    {
+        $day = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+
+        return $day !== false && $day->format('Y-m-d') === $date && $date >= self::today() && $date <= self::lastDay();
     }
 
     /** 'Y-m' の月を n か月ずらす */
@@ -109,11 +126,12 @@ final class ClosureCalendar
     }
 
     /**
-     * 月表の日ごとの行。open はその日が営業か（BusinessDay）、weeklyOpen は毎週の決まりで営業の曜日か、
-     * exception は毎週の決まりと違うか（臨時営業か臨時休業）。例外の行があっても、決まりと同じ向きなら false。
-     * 注文のある日を続けるか（D-45）は見ない。
+     * 月表の日ごとの行。weeklyOpen は毎週の決まりで営業の曜日か、exception は日ごとの例外で毎週の決まりと違うか（臨時営業か臨時休業）。
+     * 例外の行があっても、決まりと同じ向きなら exception は false。hasOrders はその日に PAID か PENDING の注文があるか（休みにできない日）。
+     * open はその日がお弁当の日か。例外か毎週の決まり（BusinessDay）で営業の日と、臨時休業でなく注文がある日（D-45・ServiceCalendar と同じ決まり）。
+     * 注文のある日は、注文の行を 1 本の問い合わせで引く（文脈の店の注文だけ）。
      *
-     * @return list<array{date: string, label: string, open: bool, weeklyOpen: bool, exception: bool, holiday: string|null, past: bool}>
+     * @return list<array{date: string, label: string, open: bool, weeklyOpen: bool, exception: bool, hasOrders: bool, holiday: string|null, past: bool}>
      */
     public function days(Kitchen $kitchen, string $month): array
     {
@@ -123,25 +141,48 @@ final class ClosureCalendar
         $exceptions = self::exceptionsOf(
             KitchenClosure::query()->whereBetween('date', [$first->format('Y-m-d'), $last->format('Y-m-d')])->get(),
         );
+        $withOrders = array_flip(self::datesWithLiveOrders($first->format('Y-m-d'), $last->format('Y-m-d')));
         $holidays = self::holidays($month) ?? [];
         $days = [];
 
         for ($day = $first; $day <= $last; $day = $day->modify('+1 day')) {
             $date = $day->format('Y-m-d');
+            $exception = $exceptions[$date] ?? null;
             $weeklyOpen = BusinessDay::isOpen($kitchen->business_weekdays, null, $date);
-            $open = BusinessDay::isOpen($kitchen->business_weekdays, $exceptions[$date] ?? null, $date);
+            $settled = BusinessDay::isOpen($kitchen->business_weekdays, $exception, $date);
+            $hasOrders = isset($withOrders[$date]);
             $days[] = [
                 'date' => $date,
                 'label' => $day->format('n月j日').'（'.self::WEEKDAYS[(int) $day->format('N')].'）',
-                'open' => $open,
+                // 臨時休業の日は注文があっても出さない。それ以外は注文があれば受付を続ける（D-45）
+                'open' => $settled || ($hasOrders && $exception !== false),
                 'weeklyOpen' => $weeklyOpen,
-                'exception' => $open !== $weeklyOpen,
+                'exception' => $settled !== $weeklyOpen,
+                'hasOrders' => $hasOrders,
                 'holiday' => $holidays[$date] ?? null,
                 'past' => $date < $today,
             ];
         }
 
         return $days;
+    }
+
+    /**
+     * 1 日の行（days の 1 つ）。
+     *
+     * @return array{date: string, label: string, open: bool, weeklyOpen: bool, exception: bool, hasOrders: bool, holiday: string|null, past: bool}
+     *
+     * @throws InvalidArgumentException 日付の形が 'Y-m-d' でないとき
+     */
+    public function day(Kitchen $kitchen, string $date): array
+    {
+        foreach ($this->days($kitchen, substr($date, 0, 7)) as $day) {
+            if ($day['date'] === $date) {
+                return $day;
+            }
+        }
+
+        throw new InvalidArgumentException("日付の形が正しくありません: {$date}");
     }
 
     /**
@@ -319,6 +360,24 @@ final class ClosureCalendar
         }
 
         return $row;
+    }
+
+    /**
+     * 期間の日のうち、PAID か PENDING の注文がある日（'Y-m-d' の一覧・文脈の店のお弁当の日だけ）。1 本の問い合わせで引く。
+     *
+     * @return list<string>
+     */
+    private static function datesWithLiveOrders(string $from, string $to): array
+    {
+        // お弁当の日と注文は文脈の店の物だけ（BelongsToKitchen の scope）。注文はその日の行を指す物だけを見る
+        return array_values(ServiceDay::query()
+            ->whereBetween('service_date', [$from, $to])
+            ->whereExists(Order::query()
+                ->whereColumn('orders.service_day_id', 'service_days.id')
+                ->whereIn('orders.status', [OrderStatus::Paid->value, OrderStatus::Pending->value]))
+            ->get()
+            ->map(static fn (ServiceDay $day): string => JstDate::dateOf($day->service_date))
+            ->all());
     }
 
     /**

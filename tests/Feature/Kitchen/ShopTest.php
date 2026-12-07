@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
-// お店（設計書 §13-2・§6-2 K-3・K-9）。お店の情報と営業する曜日（いまのお店と運営の連絡先は D-62 で外した）。
+// お店（設計書 §13-2・§6-2 K-3）。お店の情報の form（いまのお店と運営の連絡先は D-62、営業する曜日と定休日は D-63 で外した）。
+// 上のカレンダーは ShopCalendarTest、毎週の休みは ShopWeekdaysTest で見る。
 
 beforeEach(function (): void {
     $this->kitchen = Kitchen::factory()->create([
@@ -41,9 +42,7 @@ function shopTestInput(array $over = []): array
         'address' => '木曽郡木曽町福島 1-2',
         'phone' => '0264-12-3456',
         'hours' => '6:00〜14:00',
-        'closed_days_text' => '日曜・祝日',
         'intro' => "木曽のお米で作ります。\n毎朝炊きます。",
-        'business_weekdays' => ['1', '2', '3', '4', '5', '6'],
         ...$over,
     ];
 }
@@ -98,10 +97,7 @@ it('画面に今の値の入った form を出す', function (): void {
         'address' => '木曽郡木曽町福島 1-2',
         'phone' => '0264-12-3456',
         'hours' => '6:00〜14:00',
-        'closed_days_text' => '日曜・祝日',
         'intro' => '木曽のお米で作ります',
-        // 月・水・金（1＋4＋16）
-        'business_weekdays' => 21,
     ])->save();
 
     $response = $this->actingAs($this->owner, 'kitchen')->get('/kitchen/shop')
@@ -115,18 +111,30 @@ it('画面に今の値の入った form を出す', function (): void {
         ->assertSee('<option value="20" selected>長野県</option>', false)
         ->assertSee('value="木曽郡木曽町福島 1-2"', false)
         ->assertSee('value="6:00〜14:00"', false)
-        ->assertSee('value="日曜・祝日"', false)
         ->assertSee('>木曽のお米で作ります</textarea>', false);
 
     $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
     // 紹介文の欄は高さを固定する印のクラス（D-62・CSS の .input--intro）
     expect($dom->getElementById('f-intro')?->getAttribute('class'))->toContain('input--intro');
-    foreach ([1 => true, 2 => false, 3 => true, 4 => false, 5 => true, 6 => false, 7 => false] as $day => $checked) {
-        $box = $dom->getElementById('f-business_weekdays-'.$day);
-        expect($box?->getAttribute('name'))->toBe('business_weekdays[]')
-            ->and($box?->getAttribute('value'))->toBe((string) $day)
-            ->and($box?->hasAttribute('checked'))->toBe($checked);
-    }
+});
+
+it('外した欄を送っても、営業する曜日と定休日の列は変えない（D-63）', function (): void {
+    $this->kitchen->forceFill(['business_weekdays' => 31, 'closed_days_text' => '土曜・日曜'])->save();
+
+    $this->actingAs($this->owner, 'kitchen')
+        ->put('/kitchen/shop', shopTestInput([
+            'name' => 'おんたけ弁当（本店）',
+            'business_weekdays' => ['1', '2', '3', '4', '5', '6', '7'],
+            'closed_days_text' => '無し',
+        ]))
+        ->assertRedirect(route('kitchen.shop'))
+        ->assertSessionHasNoErrors();
+
+    $row = shopTestRow($this->kitchen);
+    expect($row['business_weekdays'])->toBe(31)
+        ->and($row['closed_days_text'])->toBe('土曜・日曜')
+        ->and($row['name'])->toBe('おんたけ弁当（本店）')
+        ->and(AuditLog::query()->sole()->metadata)->toBe(['detail' => ['changed' => ['name', 'prefecture', 'address', 'phone', 'hours', 'intro']]]);
 });
 
 it(':dataset の店の画面に、いまのお店・公開の切り替え・お店を始める口・運営の連絡先を出さない（D-62）', function (?string $state): void {
@@ -172,10 +180,7 @@ it('保存すると、店の行に書いてお店の画面へ戻し、知らせ�
         ->and($kitchen->address)->toBe('木曽郡木曽町福島 1-2')
         ->and($kitchen->phone)->toBe('0264-12-3456')
         ->and($kitchen->hours)->toBe('6:00〜14:00')
-        ->and($kitchen->closed_days_text)->toBe('日曜・祝日')
-        ->and($kitchen->intro)->toBe("木曽のお米で作ります。\n毎朝炊きます。")
-        // 月〜土（1＋2＋4＋8＋16＋32）
-        ->and($kitchen->business_weekdays)->toBe(63);
+        ->and($kitchen->intro)->toBe("木曽のお米で作ります。\n毎朝炊きます。");
 
     $this->actingAs($this->owner->refresh(), 'kitchen')->get('/kitchen/shop')
         ->assertSee('保存しました');
@@ -194,7 +199,7 @@ it('保存すると監査に 1 行書き、metadata は変えた欄の名前だ�
         ->and($log->target_id)->toBe((string) $this->kitchen->id)
         // notify_email は前と同じ値なので入らない。並びは書いた順
         ->and($log->metadata)->toBe(['detail' => ['changed' => [
-            'name', 'prefecture', 'address', 'phone', 'hours', 'closed_days_text', 'intro', 'business_weekdays',
+            'name', 'prefecture', 'address', 'phone', 'hours', 'intro',
         ]]]);
 
     // 値は監査に残さない
@@ -230,7 +235,6 @@ it('何も変わらなければ、行も監査も書かない', function (): voi
         ->put('/kitchen/shop', shopTestInput([
             'name' => '　おんたけ弁当 ',
             'intro' => "木曽のお米で作ります。\r\n毎朝炊きます。\n",
-            'business_weekdays' => ['6', '5', '4', '3', '2', '1', '1'],
         ]))
         ->assertRedirect(route('kitchen.shop'))
         ->assertSessionHasNoErrors();
@@ -239,13 +243,12 @@ it('何も変わらなければ、行も監査も書かない', function (): voi
         ->and(AuditLog::query()->count())->toBe(1);
 });
 
-it('任意の欄を空にすると NULL にし、曜日を 1 つも選ばないと 0 にする', function (): void {
+it('任意の欄を空にすると NULL にする', function (): void {
     $this->kitchen->forceFill([
         'prefecture' => 20,
         'address' => '木曽町',
         'phone' => '0264-12-3456',
         'hours' => '6:00〜',
-        'closed_days_text' => '日曜',
         'intro' => '紹介',
     ])->save();
 
@@ -254,10 +257,8 @@ it('任意の欄を空にすると NULL にし、曜日を 1 つも選ばない�
         'address' => '　',
         'phone' => '',
         'hours' => '',
-        'closed_days_text' => '',
         'intro' => "\n",
     ]);
-    unset($input['business_weekdays']);
 
     $this->actingAs($this->owner, 'kitchen')->put('/kitchen/shop', $input)
         ->assertRedirect(route('kitchen.shop'))
@@ -268,9 +269,7 @@ it('任意の欄を空にすると NULL にし、曜日を 1 つも選ばない�
         ->and($row['address'])->toBeNull()
         ->and($row['phone'])->toBeNull()
         ->and($row['hours'])->toBeNull()
-        ->and($row['closed_days_text'])->toBeNull()
-        ->and($row['intro'])->toBeNull()
-        ->and($row['business_weekdays'])->toBe(0);
+        ->and($row['intro'])->toBeNull();
 });
 
 it('お店を始めた後の店は、電話を空にすると断り、行を変えない', function (string $state, array $over, bool $drop): void {
@@ -328,9 +327,7 @@ it('準備中（DRAFT）の店は、電話を空にできる', function (array $
         'address' => '木曽郡木曽町福島 1-2',
         'phone' => '0264-12-3456',
         'hours' => '6:00〜14:00',
-        'closed_days_text' => '日曜・祝日',
         'intro' => "木曽のお米で作ります。\n毎朝炊きます。",
-        'business_weekdays' => 63,
     ])->save();
     expect($this->kitchen->status)->toBe(KitchenStatus::Draft);
 
@@ -369,7 +366,6 @@ it('正しくない UTF-8 は空にせずに断り、今の値を残す', functi
         'address' => '木曽町',
         'phone' => '0264-12-3456',
         'hours' => '6:00〜',
-        'closed_days_text' => '日曜',
         'intro' => '紹介',
     ])->save();
     $before = shopTestRow($this->kitchen);
@@ -391,7 +387,6 @@ it('正しくない UTF-8 は空にせずに断り、今の値を残す', functi
     '所在地' => ['address', '所在地に使えない字が入っています'],
     '電話' => ['phone', '電話に使えない字が入っています'],
     '営業時間' => ['hours', '営業時間に使えない字が入っています'],
-    '定休日' => ['closed_days_text', '定休日に使えない字が入っています'],
     '紹介文' => ['intro', '紹介文に使えない字が入っています'],
 ]);
 
@@ -408,11 +403,9 @@ it('境目の値は通す', function (array $over): void {
     '電話が 10 桁' => [['phone' => '0312345678']],
     '電話が 11 桁' => [['phone' => '09012345678']],
     '営業時間が 100 字' => [['hours' => str_repeat('時', 100)]],
-    '定休日が 100 字' => [['closed_days_text' => str_repeat('休', 100)]],
     // 4 バイトの字で TEXT（65,535 バイト）に収まる上の端
     '紹介文が 65,532 バイト' => [['intro' => str_repeat("\u{1F371}", 16383)]],
     '紹介文に改行' => [['intro' => "1 行目\n2 行目\r\n3 行目"]],
-    '曜日が全部' => [['business_weekdays' => ['1', '2', '3', '4', '5', '6', '7']]],
     // 絵文字をつなぐ ZWJ（U+200D）は通す
     '店の名前に ZWJ' => [['name' => "おんたけ\u{1F468}\u{200D}\u{1F373}弁当"]],
 ]);
@@ -463,18 +456,11 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
     '電話が配列' => [['phone' => ['09012345678']], 'phone'],
     '営業時間が 101 字' => [['hours' => str_repeat('時', 101)], 'hours'],
     '営業時間に改行' => [['hours' => "6:00\n14:00"], 'hours', '営業時間に使えない字が入っています'],
-    '定休日が 101 字' => [['closed_days_text' => str_repeat('休', 101)], 'closed_days_text'],
-    '定休日に行の区切りの字' => [['closed_days_text' => "日曜\u{2028}祝日"], 'closed_days_text', '定休日に使えない字が入っています'],
     '紹介文に制御文字（NUL）' => [['intro' => "木曽\u{0000}のお米"], 'intro', '紹介文に使えない字が入っています'],
     '紹介文にタブ' => [['intro' => "木曽\tのお米"], 'intro', '紹介文に使えない字が入っています'],
     '紹介文に向きを変える字（U+202E）' => [['intro' => "木曽\u{202E}のお米"], 'intro', '紹介文に使えない字が入っています'],
     '紹介文が 65,536 バイト' => [['intro' => str_repeat("\u{1F371}", 16384)], 'intro', '紹介文が長すぎます'],
     '紹介文が配列' => [['intro' => ['紹介']], 'intro'],
-    '曜日が 0' => [['business_weekdays' => ['0']], 'business_weekdays.0'],
-    '曜日が 8' => [['business_weekdays' => ['8']], 'business_weekdays.0'],
-    '曜日が字' => [['business_weekdays' => ['月']], 'business_weekdays.0'],
-    '曜日が配列でない' => [['business_weekdays' => '1'], 'business_weekdays'],
-    '曜日が 8 つ' => [['business_weekdays' => ['1', '2', '3', '4', '5', '6', '7', '1']], 'business_weekdays'],
 ]);
 
 it('店の id や状態を送っても無視し、ログインの店だけに書く。ほかの店の行は変わらない', function (?string $key): void {
@@ -514,7 +500,6 @@ it('状態の列を送っても書かない', function (): void {
 
 it('FormRequest の規則に店の id と状態の列が無い', function (): void {
     expect(array_keys((new ShopRequest)->rules()))->toEqualCanonicalizing([
-        'name', 'notify_email', 'prefecture', 'phone', 'intro', 'business_weekdays', 'business_weekdays.*',
-        'address', 'hours', 'closed_days_text',
+        'name', 'notify_email', 'prefecture', 'phone', 'intro', 'address', 'hours',
     ]);
 });

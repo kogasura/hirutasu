@@ -703,3 +703,118 @@
     resize: none;
     overflow-y: auto;
 }
+
+/* ==== 弁当屋の画面: 営業日のカレンダー（K-9・D-63）。お店の画面のいちばん上。接頭辞は k-cal ==== */
+.k-cal {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+}
+.k-cal .section-label {
+    margin: 0;
+}
+.k-cal__nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    min-height: var(--tap);
+}
+.k-cal__month {
+    flex: 1;
+    margin: 0;
+    font-size: var(--t-h2);
+    line-height: var(--lh-h2);
+    font-weight: 700;
+    text-align: center;
+}
+/* 7 列を守る。幅 390 で 1 マス 48px 以上。320 では左右の余白を詰めて大きくする（48px を割ってよい・D-63） */
+.k-cal__table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 2px;
+}
+@media (max-width: 359px) {
+    .k-cal__table {
+        width: calc(100% + var(--s4));
+        margin-inline: calc(var(--s2) * -1);
+    }
+}
+.k-cal__table th {
+    padding: 0 0 var(--s1);
+    font-size: var(--fs-14);
+    font-weight: 700;
+    text-align: center;
+}
+.k-cal__table td {
+    padding: 0;
+    height: 52px;
+}
+.k-cal__day {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 52px;
+    border-radius: var(--r-sm);
+    color: var(--text-1);
+    text-decoration: none;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+.k-cal__num {
+    font-size: var(--fs-17);
+    font-weight: 700;
+}
+.k-cal__off {
+    font-size: var(--fs-14);
+}
+/* 営業は緑の地に白の字、休みは白の地に枠。過ぎた日（押せない）は地も枠も持たない */
+a.k-cal__day.is-open {
+    background: var(--key-900);
+    color: var(--white);
+}
+a.k-cal__day.is-open:hover {
+    background: var(--key-1000);
+}
+a.k-cal__day.is-closed {
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+}
+/* 今日はマスの内側の太い枠（緑の地でも見えるように、黒の内側に白を重ねる） */
+.k-cal__day.is-today::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+        inset 0 0 0 3px var(--gray-900),
+        inset 0 0 0 5px var(--white);
+    pointer-events: none;
+}
+/* 毎週の決まりと違う日の印（右上の点） */
+.k-cal__mark {
+    font-size: var(--fs-14);
+    font-weight: 700;
+    line-height: 1;
+}
+.k-cal__day .k-cal__mark {
+    position: absolute;
+    top: 3px;
+    right: 5px;
+}
+.k-cal__holidays {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--fs-16);
+}
+.k-cal__legend {
+    margin: 0;
+    font-size: var(--fs-14);
+}
