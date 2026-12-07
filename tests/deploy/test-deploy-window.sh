@@ -49,7 +49,7 @@ EOF
 chmod +x "$FAKE"/*
 export PATH="$FAKE:$PATH"
 # 外から渡された値で試験の結果を変えない
-unset DEPLOY_CUTOFF_TIMES
+unset DEPLOY_CUTOFF_TIMES DEPLOY_CUTOFF_FIRST
 
 pass=0
 fail=0
@@ -185,6 +185,12 @@ expect_stop "重なる窓で 90 分を越える（16:29:59）" "$WINDOW" "$(jst 
 # 既定の窓と重なる（12:30 → 11:50〜13:00）
 DEPLOY_CUTOFF_TIMES="12:30"
 expect_wait "既定の窓と重なる締切（12:00 から 13:00 まで）" "$WINDOW" "$(jst '2026-12-01 12:00:00')" 3600
+# 0 時をまたぐ締切（23:50 → 23:20〜00:20・余白で 23:10 から待つ）
+DEPLOY_CUTOFF_TIMES="23:50"
+expect_go "またぐ締切の余白の前（23:09:59）" "$WINDOW" "$(jst '2026-12-01 23:09:59')"
+expect_wait "またぐ締切の余白の始め（23:10）" "$WINDOW" "$(jst '2026-12-01 23:10:00')" 4200
+expect_wait "またぐ締切の 0 時の後（00:10）" "$WINDOW" "$(jst '2026-12-02 00:10:00')" 600
+expect_go "またぐ締切の窓の後（00:20）" "$WINDOW" "$(jst '2026-12-02 00:20:00')"
 # 空なら既定の窓だけ
 DEPLOY_CUTOFF_TIMES=""
 expect_go "締切が空なら既定の窓の外は出す（17:00）" "$WINDOW" "$(jst '2026-12-01 17:00:00')"
@@ -238,16 +244,24 @@ read_cutoffs "" "$(printf '11:00\n17:30')"
 if [ "$RC" -eq 0 ] && [ "$OUT" = "times=11:00 17:30" ] && [ "$CALLS" = 1 ]; then ok; else ng "読めた時刻を times= の 1 行で出さない（rc=$RC・out=$OUT）" "$ERR"; fi
 read_cutoffs "" ""
 if [ "$RC" -eq 0 ] && [ "$OUT" = "times=" ]; then ok; else ng "時刻が無いときに times= を出さない（rc=$RC・out=$OUT）" "$ERR"; fi
-read_cutoffs "255 3 0" "17:00"
+# 124 は timeout が 1 本の上限で切ったとき
+read_cutoffs "255 124 0" "17:00"
 if [ "$RC" -eq 0 ] && [ "$OUT" = "times=17:00" ] && [ "$SLEPT" = "$(printf '10\n10')" ]; then ok; else ng "落ちた後に 10 秒あけて読み直さない（rc=$RC・out=$OUT・sleep=$SLEPT）" "$ERR"; fi
 read_cutoffs "255 255 255 255" ""
 if [ "$RC" -ne 0 ] && [ -z "$OUT" ] && [ "$CALLS" = 4 ]; then ok; else ng "4 回読めないときに止まらない（rc=$RC・out=$OUT・ssh=$CALLS 回）" "$ERR"; fi
 read_cutoffs "" "$(printf '17:00\nPHP Warning: x')"
 if [ "$RC" -ne 0 ] && [ -z "$OUT" ] && [ "$CALLS" = 4 ] && ! grep -qF 'Warning' <<<"$ERR"; then ok; else ng "形の違う出力を渡すか、中身を出す（rc=$RC・out=$OUT・ssh=$CALLS 回）" "$ERR"; fi
-for mark in "#first" "#missing"; do
-    read_cutoffs "" "$mark"
-    if [ "$RC" -eq 0 ] && [ "$OUT" = "times=" ] && [ "$CALLS" = 1 ]; then ok; else ng "$mark のときに既定の窓だけで進まない（rc=$RC・out=$OUT）" "$ERR"; fi
-done
+# artisan が見えない（#first）のは読めないと見て、読み直してから止まる（フォルダが一時的に見えない SSH で既定の窓に落とさない）
+read_cutoffs "" "#first"
+if [ "$RC" -ne 0 ] && [ -z "$OUT" ] && [ "$CALLS" = 4 ]; then ok; else ng "artisan が見えないのに既定の窓で進む（rc=$RC・out=$OUT・ssh=$CALLS 回）" "$ERR"; fi
+# 初めて置く回だけ、DEPLOY_CUTOFF_FIRST=1 で既定の窓だけで進む
+DEPLOY_CUTOFF_FIRST=1 read_cutoffs "" "#first"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "times=" ] && [ "$CALLS" = 1 ]; then ok; else ng "DEPLOY_CUTOFF_FIRST=1 で artisan が無いときに既定の窓だけで進まない（rc=$RC・out=$OUT）" "$ERR"; fi
+DEPLOY_CUTOFF_FIRST=yes read_cutoffs "" "#first"
+if [ "$RC" -ne 0 ] && [ "$CALLS" = 0 ]; then ok; else ng "DEPLOY_CUTOFF_FIRST が 1 でも空でもないのに SSH を打つ（rc=$RC・ssh=$CALLS 回）" "$ERR"; fi
+# コマンドが無い版（この PR の最初のデプロイ）は既定の窓だけで進む
+read_cutoffs "" "#missing"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "times=" ] && [ "$CALLS" = 1 ]; then ok; else ng "#missing のときに既定の窓だけで進まない（rc=$RC・out=$OUT）" "$ERR"; fi
 DEPLOY_APP_DIR="" read_cutoffs "" "17:00"
 if [ "$RC" -ne 0 ] && [ "$CALLS" = 0 ]; then ok; else ng "宛先が無いのに SSH を打つ（rc=$RC・ssh=$CALLS 回）" "$ERR"; fi
 
