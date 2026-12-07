@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
+use App\Domain\ServiceDay\CutoffRule;
 use App\Models\Concerns\GuardsStateColumns;
 use App\Models\Concerns\StoresDatesInUtc;
 use App\Models\Contracts\HasStateColumns;
@@ -37,6 +38,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $intro
  * @property list<string>|null $notify_emails_cc
  * @property int $business_weekdays
+ * @property int $cutoff_days_before
+ * @property int $cutoff_minute
  * @property int $image_quota
  * @property string|null $permit_no
  * @property CarbonImmutable|null $permit_expires_on
@@ -64,6 +67,14 @@ class Kitchen extends Model implements HasStateColumns
     }
 
     /**
+     * 店の締切の決まり（D-67）。列の値から作る。
+     */
+    public function cutoffRule(): CutoffRule
+    {
+        return new CutoffRule($this->cutoff_days_before, $this->cutoff_minute);
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -76,6 +87,8 @@ class Kitchen extends Model implements HasStateColumns
             'prefecture' => 'integer',
             'notify_emails_cc' => 'array',
             'business_weekdays' => 'integer',
+            'cutoff_days_before' => 'integer',
+            'cutoff_minute' => 'integer',
             'image_quota' => 'integer',
             'permit_expires_on' => 'immutable_date',
             'agreement_signed_at' => 'immutable_date',

@@ -12,10 +12,9 @@ use DateTimeInterface;
 /**
  * お弁当の日の締切と、新規の注文の受付終了を決める 1 か所（設計書 §6-5・D-40・計画 A-2）。
  *
- * 締切は全部の店で前日 12:00（JST）。お弁当の日の行を作るときにこの値を焼き込み、作った日は行の値を正にする。
+ * 締切は店の決まり（CutoffRule・n 日前の HH:MM・JST）で決める。お弁当の日の行を作るときにこの値を焼き込み、作った日は行の値を正にする（D-67）。
  * 受付終了は締切の 15 分前（決済画面の期限 10 分＋余裕 5 分）。受付終了ちょうどは締め側。
  * 取消の期限は締切まで（締切ちょうどは締め側）。
- * 店ごとに締め時刻を持つときは、ここに店の値を渡す形に変える。
  */
 final class CutoffPolicy
 {
@@ -23,11 +22,11 @@ final class CutoffPolicy
     public const int ORDERING_ENDS_MINUTES_BEFORE_CUTOFF = 15;
 
     /**
-     * お弁当の日（JST の 'Y-m-d'）の締切を UTC の時刻で返す。形が違えば例外を投げる。
+     * お弁当の日（JST の 'Y-m-d'）の、店の決まりでの締切を UTC の時刻で返す。形が違えば例外を投げる。
      */
-    public static function cutoffAt(string $serviceDate): DateTimeImmutable
+    public static function cutoffAt(string $serviceDate, CutoffRule $rule): DateTimeImmutable
     {
-        return JstDate::noonOfPreviousDay($serviceDate);
+        return JstDate::minuteOfDaysBefore($serviceDate, $rule->daysBefore, $rule->minute);
     }
 
     /**

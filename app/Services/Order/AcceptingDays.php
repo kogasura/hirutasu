@@ -46,6 +46,7 @@ final class AcceptingDays
                 $kitchen->business_weekdays,
                 $exceptions,
                 array_values($created),
+                $kitchen->cutoffRule(),
             ),
             'created' => $created,
             'exceptions' => $exceptions,
