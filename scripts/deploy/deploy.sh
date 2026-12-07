@@ -51,6 +51,8 @@
 # ただし artisan が見えない回（初めて置く）は、まだフォルダが無いことがあるので、印は絶対パスで見る。
 # 上書き先が昼タスかの確かめ（composer.json の name）も、アプリのフォルダに入ってから読む。入れないときは artisan と同じく
 # 入り直し・つなぎ直す。入れたのに読めないときも、様子を出して SSH をつなぎ直す（name が違えばすぐ止める）。
+# 上書きの rsync も、一時フォルダとアプリのフォルダに入ってから流し、入れなければ同じく入り直し・つなぎ直す。
+# rsync が 23・24 で落ちて一時フォルダかアプリのフォルダが見えないときも、つなぎ直して流し直す（2026-12-07）。
 # メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
 # SSH を切られた（終了コード 255・2026-12-06 はロリポップの側から数秒のコマンドの最中に 6 回切られた）ときは、
 # やり直しても害のない呼び出しを 10 秒あけて SSH をつなぎ直して 3 回（30 秒）まで流し直す。
@@ -64,9 +66,10 @@
 # ServerAlive 15 秒 × 4 = 60 秒、つまり 80 秒と見る。「寝るだけ」・「SSH の待ちも入れて」の順）:
 #   remote・remote_in（retry_dropped）1 回: 10 秒 × 3 = 30 秒・30 秒 ＋ 4 本 × 80 秒 = 約 6 分
 #   remote_in_app 1 回: 9 本（86 の 6 回り＋255 の 3 回）× 中の入り直し 30 秒 ＋ 10 秒 × 3 = 5 分・9 本 × 80 秒を足して 17 分
+#   上書きの rsync 1 回: 一時フォルダとアプリのフォルダの 2 つで入り直すので、1 本の中が最大 60 秒。9 本 × 60 秒 ＋ 10 秒 × 3 = 9 分半・21 分半
 #   migrate: 3 分・11 分。up: 10 分・61 本 × 80 秒を足して約 91 分
 #   全部が重なった理屈の上の上限（artisan がある回・hirutasu:deploy-idle が 37 回まわる・/health の 6 回も入れる）は、
-#   約 4 時間 25 分・約 16 時間 15 分。どちらも Actions の timeout-minutes（150 分）が先に切る
+#   約 4 時間 34 分・約 16 時間 31 分。どちらも Actions の timeout-minutes（150 分）が先に切る
 # DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば Actions がジョブの最後に ::error:: で出す）。
 # 抜けるときに書かないのは、up のやり直しの途中で TERM（キャンセル・時間切れ）が来ても印が残るようにするため。
 
@@ -253,33 +256,42 @@ while [ -n "$diag_p" ] && [ "$diag_p" != "/" ] && [ "$diag_p" != "." ]; do
     diag_paths="'$diag_p' $diag_paths"
     diag_p=$(dirname "$diag_p")
 done
-app_diag="{ echo '-- 入れなかったときの様子（原因を探るため）'; "
-app_diag+="echo \"host=\$(hostname 2>&1) user=\$(id -un 2>&1) time=\$(date '+%F %T %z')\"; "
+diag_head="echo '-- 入れなかったときの様子（原因を探るため）'; "
+diag_head+="echo \"host=\$(hostname 2>&1) user=\$(id -un 2>&1) time=\$(date '+%F %T %z')\"; "
+app_diag="{ $diag_head"
 app_diag+="for p in $diag_paths; do ls -ld \"\$p\" 2>&1; done; "
 app_diag+="echo \"$(dirname "$app") の一覧に $(basename "$app") がある数: \$(ls -a '$(dirname "$app")' 2>&1 | grep -cxF '$(basename "$app")')\"; "
 app_diag+="} >&2; "
+release_diag="{ $diag_head ls -ld \"\$HOME\" $release 2>&1; } >&2; "
 
-# サーバーでアプリのフォルダに入るコマンド。cd が落ちたら APP_DIR_RETRY_WAIT 秒あけて
+# cd_retry <サーバーで展開するフォルダ> <出す名前> <入れなかったときの様子>:
+# サーバーでフォルダに入るコマンド。cd が落ちたら APP_DIR_RETRY_WAIT 秒あけて
 # APP_DIR_SESSION_RETRIES 回まで入り直し、そのたびに出す。それでも入れなければ、様子と最後の cd のエラーを出し、
 # CD_FAILED_RC で落ちる（つなぎ直すかは remote_in_app が決める）。
 # 上書きの rsync はフォルダを消さないのに、migrate の cd で「No such file or directory」が出て止まったことがある
 # （2026-12-01・次の回は通った）。落ちたのは cd（chdir）なので、[ -d ]（stat）ではなく cd そのもので確かめる
-# \$ はサーバーで展開する（$app・$APP_DIR_SESSION_RETRIES・$APP_DIR_RETRY_WAIT は手元で展開する）
-
-cd_app="tries=0; entered=0; "
-cd_app+="while :; do if cd '$app' 2>/dev/null; then entered=1; break; fi; "
-cd_app+="[ \"\$tries\" -lt $APP_DIR_SESSION_RETRIES ] || break; tries=\$((tries + 1)); "
-cd_app+="echo \"?? アプリのフォルダ $app に入れません。${APP_DIR_RETRY_WAIT} 秒あけて入り直します（\$tries / $APP_DIR_SESSION_RETRIES 回目）。\" >&2; "
-cd_app+="sleep $APP_DIR_RETRY_WAIT; done; "
-cd_app+="if [ \"\$entered\" -eq 1 ] && [ \"\$tries\" -gt 0 ]; then "
-cd_app+="echo \"?? アプリのフォルダ $app に入れました（入り直しの \$tries 回目）。\" >&2; fi; "
-cd_app+="[ \"\$entered\" -eq 1 ] || { $app_diag cd '$app' || exit $CD_FAILED_RC; }"
+# \$ はサーバーで展開する（引数・$APP_DIR_SESSION_RETRIES・$APP_DIR_RETRY_WAIT は手元で展開する）
+cd_retry() {
+    local s="tries=0; entered=0; "
+    s+="while :; do if cd $1 2>/dev/null; then entered=1; break; fi; "
+    s+="[ \"\$tries\" -lt $APP_DIR_SESSION_RETRIES ] || break; tries=\$((tries + 1)); "
+    s+="echo \"?? $2 に入れません。${APP_DIR_RETRY_WAIT} 秒あけて入り直します（\$tries / $APP_DIR_SESSION_RETRIES 回目）。\" >&2; "
+    s+="sleep $APP_DIR_RETRY_WAIT; done; "
+    s+="if [ \"\$entered\" -eq 1 ] && [ \"\$tries\" -gt 0 ]; then "
+    s+="echo \"?? $2 に入れました（入り直しの \$tries 回目）。\" >&2; fi; "
+    s+="[ \"\$entered\" -eq 1 ] || { $3 cd $1 || exit $CD_FAILED_RC; }"
+    printf '%s' "$s"
+}
+cd_app="$(cd_retry "'$app'" "アプリのフォルダ $app" "$app_diag")"
+# 一時フォルダに入る（上書きの rsync の前だけ）。2026-12-07 は送りの後、上書きの rsync で一時フォルダが見えず 23 で落ちた
+cd_release="$(cd_retry "$release" "一時フォルダ $release_show" "$release_diag")"
 
 # サーバーで、$cd_app でアプリのフォルダに入ってから流すコマンドを流す。
 # フォルダに入れなかった（終了コード CD_FAILED_RC）ときだけ、SSH をつなぎ直して APP_DIR_RECONNECTS 回まで流し直す。
 # 入れなかった回は cd の後を流していないので、やり直しても二重には流れない。
 # cd の後のコマンドは、CD_FAILED_RC で終わらない形にする（入れなかったときと見分けるため。
-# ただし composer.json を読めないときは、つなぎ直させるためにわざと CD_FAILED_RC で返す）
+# ただし composer.json を読めないときと、rsync の後で一時フォルダかアプリのフォルダが見えないときは、
+# つなぎ直させるためにわざと CD_FAILED_RC で返す）
 # SSH を切られた（255）ときは、SSH_DROP_WAIT 秒あけて 2 つ目の引数の回数（既定は SSH_DROP_RETRIES）まで流し直す。
 # 回数は 86 のつなぎ直しとは別に、この呼び出しの中で通して数える（86 の回りごとに数え直さない・掛け算で長くしないため）
 remote_in_app() {
@@ -296,7 +308,7 @@ remote_in_app() {
             return "$rc"
         fi
         round=$((round + 1))
-        echo "?? アプリのフォルダに入れないので、SSH をつなぎ直して入り直します（$round / $APP_DIR_RECONNECTS 回目）。" >&2
+        echo "?? フォルダに入れないので、SSH をつなぎ直して入り直します（$round / $APP_DIR_RECONNECTS 回目）。" >&2
     done
 }
 
@@ -720,11 +732,21 @@ if ! remote_in_app "$make_app$cd_app && mkdir -p storage/framework && printf '%s
     exit 1
 fi
 overwriting=1
-# 上書きの途中で切られても、流し直せば同じ形にそろう（印は書いたまま・overwriting も立てたままなので、
-# 流し直しても通らなければ up しない）。
-# 切られた 1 本目がサーバーで残っても、2 本目の --delete が 1 本目の一時ファイルを消すので、1 本目は名前を付け替えられずに終わり、
-# 写しは 2 本目の物になる（手元の rsync 3.2.8 で確かめた・ロリポップの版と、切られた後にプロセスが残るかは未確認）
-retry_dropped remote "rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
+# 一時フォルダとアプリのフォルダに入ってから rsync する。入れなければ artisan と同じく入り直し・つなぎ直す
+# （2026-12-07 は送りの後に一時フォルダが見えなくなり、rsync が change_dir で 23 を返して 503 のまま止まった）。
+# rsync が 23（一部を写せなかった）か 24（写す途中で元が消えた）で落ちたら、一時フォルダ（REVISION があるか）と
+# アプリのフォルダに入れるかを見直し、見えなければ CD_FAILED_RC で返してつなぎ直す。見えるのに落ちた 23・24 と、
+# ほかの番号（書けない・壊れたなど）は、流し直しても直らない見込みが高いので流し直さずに落とす。
+# rsync の終了コードは 35 以下（man rsync）で、CD_FAILED_RC（86）と重ならない。
+# 流し直せば同じ形にそろう（印は書いたまま・overwriting も立てたままなので、流し直しても通らなければ up しない）。
+# 切られた（255）1 本目がサーバーで残っても、2 本目の --delete が 1 本目の一時ファイルを消すので、1 本目は名前を付け替えられずに終わり、
+# 写しは 2 本目の物になる（手元の rsync 3.2.8 で確かめた。ロリポップは 3.1.2（2026-12-07 のログの sender=3.1.2）で、
+# 3.1.2 での形と、切られた後にプロセスが残るかは未確認）。
+# 入れずにつなぎ直す（86）ときは、1 本目の rsync は走っていないか、終わってから返っているので、重ならない
+rsync_line="rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
+# 23・24 の後の見直し: 一時フォルダに入れて REVISION があり、アプリのフォルダにも入れるか。どれかが落ちたら CD_FAILED_RC
+rsync_recheck="cd $release && test -f REVISION && cd '$app' || { echo \"?? rsync が終了コード \$rc で落ち、一時フォルダかアプリのフォルダが見えません。\" >&2; exit $CD_FAILED_RC; }"
+remote_in_app "$cd_release && $cd_app && { $rsync_line || { rc=\$?; if [ \"\$rc\" -eq 23 ] || [ \"\$rc\" -eq 24 ]; then $rsync_recheck; fi; exit \"\$rc\"; }; }"
 
 # 初めて置くときと、上書きの前の down が落ちたとき（印がある回）は、ここで down する
 if [ "$first" -eq 1 ] || [ "$down_failed" -eq 1 ]; then
