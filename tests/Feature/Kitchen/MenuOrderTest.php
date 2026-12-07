@@ -364,7 +364,7 @@ describe('足す・直すと並び順', function (): void {
         // ほかの店の並び順も数えない
         menuOrderItem($this->otherKitchen, 'よその店の弁当', 20);
 
-        $this->post('/kitchen/menu', ['name' => '生姜焼き弁当', 'unit_price' => '700', 'tax_category' => 'REDUCED'])
+        $this->post('/kitchen/menu', ['name' => '生姜焼き弁当', 'unit_price' => '700'])
             ->assertRedirect(route('kitchen.menu'));
 
         $added = MenuItem::query()->withoutGlobalScope(KitchenScope::class)->where('name', '生姜焼き弁当')->sole();
@@ -374,9 +374,9 @@ describe('足す・直すと並び順', function (): void {
     });
 
     it('足す・直すで並び順を送られても受けない', function (): void {
-        $this->post('/kitchen/menu', ['name' => '生姜焼き弁当', 'unit_price' => '700', 'tax_category' => 'REDUCED', 'sort_order' => '0'])
+        $this->post('/kitchen/menu', ['name' => '生姜焼き弁当', 'unit_price' => '700', 'sort_order' => '0'])
             ->assertRedirect(route('kitchen.menu'));
-        $this->put(route('kitchen.menu.update', ['menuItem' => $this->c->id]), ['name' => '朴葉みそ弁当', 'unit_price' => '800', 'tax_category' => 'REDUCED', 'sort_order' => '0'])
+        $this->put(route('kitchen.menu.update', ['menuItem' => $this->c->id]), ['name' => '朴葉みそ弁当', 'unit_price' => '800', 'sort_order' => '0'])
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('kitchen.menu'));
 

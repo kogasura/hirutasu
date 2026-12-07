@@ -27,8 +27,9 @@ final class MenuService
     /**
      * いちばん下に足す（並び順は、いま並んでいる品目のいちばん大きい値＋1・無ければ 1）。
      * いちばん大きい値は行の鍵を取って読む（並べ替えの途中の値を読まない）。同じ値になっても、一覧は id の順で並ぶ。
+     * 税の区分は飲食料品に固定する（店の画面に欄を置かない・D-56）。
      *
-     * @param  array{name: string, unit_price: int, tax_category: TaxCategory}  $input
+     * @param  array{name: string, unit_price: int}  $input
      */
     public function create(KitchenAccount $actor, array $input): MenuItem
     {
@@ -37,9 +38,16 @@ final class MenuService
 
             $item = new MenuItem;
             // kitchen_id は BelongsToKitchen が文脈の店で入れる
-            $item->forceFill($input + ['sort_order' => (is_numeric($last) ? (int) $last : 0) + 1]);
+            // 入れる列は名指しにする（区分の固定を呼び手の入力に頼らない）
+            $item->forceFill([
+                'name' => $input['name'],
+                'unit_price' => $input['unit_price'],
+                'tax_category' => TaxCategory::Reduced,
+                'sort_order' => (is_numeric($last) ? (int) $last : 0) + 1,
+            ]);
             $item->save();
 
+            // 区分は固定でも、監査の形は変えずに書いた値を残す（区分の欄を戻したときも同じ形で読める・D-56）
             $this->write($actor, 'menu_item.created', $item, [
                 'unitPrice' => $item->unit_price,
                 'taxCategory' => $item->tax_category->value,
@@ -52,14 +60,16 @@ final class MenuService
 
     /**
      * 並び順は変えない（並び順は reorder で変える）。
+     * 税の区分も変えない（今の区分を保つ。前に飲食料品でないものにした品目を、黙って飲食料品にしない・D-56）。
      *
-     * @param  array{name: string, unit_price: int, tax_category: TaxCategory}  $input
+     * @param  array{name: string, unit_price: int}  $input
      */
     public function update(KitchenAccount $actor, MenuItem $item, array $input): MenuItem
     {
         return DB::transaction(function () use ($actor, $item, $input): MenuItem {
             $locked = self::lock($item);
-            $locked->forceFill($input);
+            // 名指しで入れる（区分や並び順を入力から変えない）
+            $locked->forceFill(['name' => $input['name'], 'unit_price' => $input['unit_price']]);
             $changed = array_keys($locked->getDirty());
 
             if ($changed === []) {
