@@ -165,7 +165,7 @@ it('お弁当の日の行が無い日に、休業日にする途中で最初の�
         ->assertSessionHas('notice.text', '12月3日は注文があるので休業日にできません');
 
     expect(closuresWithOrdersLockCount($this->kitchen))->toBe(0)
-        ->and(AuditLog::query()->where('action', 'kitchen.closure_added')->count())->toBe(0)
+        ->and(AuditLog::query()->count())->toBe(0)
         ->and(DB::table('orders')->where('kitchen_id', $this->kitchen->id)->where('status', 'PENDING')->count())->toBe(1);
 });
 
@@ -240,6 +240,22 @@ it('お弁当の日の行が無い臨時営業の日に、休みに戻す途中�
 
     expect(KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole()->is_open)->toBeTrue()
         ->and(AuditLog::query()->count())->toBe(0)
+        ->and(DB::table('orders')->where('kitchen_id', $this->kitchen->id)->where('status', 'PENDING')->count())->toBe(1);
+});
+
+it('決まりと同じ向きの営業の行が残る祝日に、休みへ書き換える途中で最初の注文が確定したら、行を営業に戻して飛ばす（D-63）', function (): void {
+    // 2027-05-05（水・こどもの日）は毎週の決まりで営業。決まりと同じ向きの営業の行が残っている
+    $row = KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2027-05-05']);
+    closuresWithOrdersLockOrderDuring($this->kitchen, '2027-05-05');
+
+    $this->post('/kitchen/closures/holidays', ['month' => '2027-05'])
+        ->assertSessionHas('notice.text', '祝日を 2 日、休業日にしました。注文のある 1 日は休業日にできません');
+
+    $kept = KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->where('kitchen_id', $this->kitchen->id)
+        ->where('date', '2027-05-05')->sole();
+
+    expect($kept->id)->toBe($row->id)
+        ->and($kept->is_open)->toBeTrue()
         ->and(DB::table('orders')->where('kitchen_id', $this->kitchen->id)->where('status', 'PENDING')->count())->toBe(1);
 });
 

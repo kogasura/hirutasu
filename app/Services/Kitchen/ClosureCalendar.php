@@ -110,7 +110,8 @@ final class ClosureCalendar
 
     /**
      * 月表の日ごとの行。open はその日が営業か（BusinessDay）、weeklyOpen は毎週の決まりで営業の曜日か、
-     * exception は毎週の決まりと違うか（臨時営業か臨時休業）。注文のある日を続けるか（D-45）は見ない。
+     * exception は毎週の決まりと違うか（臨時営業か臨時休業）。例外の行があっても、決まりと同じ向きなら false。
+     * 注文のある日を続けるか（D-45）は見ない。
      *
      * @return list<array{date: string, label: string, open: bool, weeklyOpen: bool, exception: bool, holiday: string|null, past: bool}>
      */

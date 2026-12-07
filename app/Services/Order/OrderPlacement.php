@@ -258,7 +258,7 @@ final class OrderPlacement
 
         [$site, $seller, $kitchen] = $this->stillOpen($qr, $now) ?? throw OrderRefused::because(OrderRefused::GONE, $serviceDate);
 
-        // 日の行を握っているので、注文の有無はこの tx の間は変わらない
+        // 日の行を握っているので、この tx の間に注文は増えない（PENDING が切れて減ることはある・減っても断る向きにしか動かない）
         if ($exception === null && ! BusinessDay::isOpen($kitchen->business_weekdays, null, $serviceDate)
             && AcceptingDays::serviceDayIdsWithLiveOrders(self::orders()->where('kitchen_id', $qr->kitchen_id), [$day->id]) === []) {
             throw OrderRefused::because(OrderRefused::NOT_ACCEPTING, $serviceDate);
