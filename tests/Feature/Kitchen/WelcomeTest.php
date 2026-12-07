@@ -206,6 +206,15 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
         $this->assertGuest('kitchen');
     });
 
+    it('期限切れの token は断り、行は増えずログインしない', function (): void {
+        $token = welcomeSignup(expiresAt: CarbonImmutable::now('UTC')->subSecond());
+
+        expectWelcomeRefused(postWelcomePassword($this, $token));
+
+        expectRowCounts();
+        $this->assertGuest('kitchen');
+    });
+
     it('同じメールのオーナーがもういれば断り、行は増えず、token は使わない', function (): void {
         $existing = KitchenAccount::factory()->create(['email' => 'owner@example.jp']);
         $token = welcomeSignup('owner@example.jp');

@@ -154,19 +154,17 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
     '電話が 0 で始まらない' => [['owner_phone' => '9012345678'], 'owner_phone'],
 ]);
 
-it('店の id を送っても無視し、ログインの店に書く。ほかの店とオーナーの行は変わらない', function (?string $key): void {
+it('店の id（kitchen_id）を送っても無視し、ログインの店に書く。ほかの店とオーナーの行は変わらない', function (): void {
     $otherKitchen = Kitchen::factory()->create(['name' => 'ほかの弁当', 'notify_email' => 'other@example.jp']);
     $otherOwner = KitchenAccount::factory()->create(['kitchen_id' => $otherKitchen->id]);
     $before = setupRows($otherKitchen, $otherOwner);
 
     $this->actingAs($this->owner, 'kitchen')
-        ->post('/kitchen/setup', $key === null ? setupInput() : setupInput([$key => $otherKitchen->id]))
+        ->post('/kitchen/setup', setupInput(['kitchen_id' => $otherKitchen->id]))
         ->assertRedirect(route('kitchen.home'));
 
     expect(setupRows($otherKitchen, $otherOwner))->toBe($before)
         ->and(Kitchen::query()->findOrFail($this->kitchen->id)->name)->toBe('おんたけ弁当')
         ->and(KitchenAccount::query()->findOrFail($this->owner->id)->kitchen_id)->toBe($this->kitchen->id)
         ->and(AuditLog::query()->sole()->target_id)->toBe((string) $this->kitchen->id);
-})->with([
-    'kitchen_id' => ['kitchen_id'],
-]);
+});

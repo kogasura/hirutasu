@@ -128,7 +128,7 @@ it('正しい token でパスワードを決め、ログインさせずに /kitc
     ['account' => $account, 'link' => $link] = kitchenResetIssued($this, $email);
     $rememberBefore = $account->remember_token;
 
-    // リンクのメールは元のメールのまま（+ が空白に化けない）
+    // リンクのメールは元のメールのまま
     expect($link['email'])->toBe($email);
 
     kitchenResetCheck($this, $link['token'], $link['email'])->assertRedirect(route('public.kitchen.reset'));
@@ -217,14 +217,21 @@ it('72 バイトちょうどのパスワードは決められる', function (str
     '日本語 24 字（72 バイト）' => [str_repeat('あ', 24)],
 ]);
 
-it('期限切れの token は、決まった文で断る', function (): void {
+it('期限切れ・でたらめの token は、同じ文で断る', function (string $case): void {
     ['account' => $account, 'link' => $link] = kitchenResetIssued($this);
     $passwordBefore = $account->password;
 
-    // 期限は 60 分（config/auth.php）
-    $this->travel(61)->minutes();
+    [$token, $email] = match ($case) {
+        'expired' => [$link['token'], $link['email']],
+        'random' => [str_repeat('a', 64), $link['email']],
+    };
 
-    kitchenResetCheck($this, $link['token'], $link['email'])
+    if ($case === 'expired') {
+        // 期限は 60 分（config/auth.php）
+        $this->travel(61)->minutes();
+    }
+
+    kitchenResetCheck($this, $token, $email)
         ->assertRedirect(route('public.kitchen.forgot'))
         ->assertSessionHas('kitchen_reset_refused', KITCHEN_RESET_REFUSED);
 
@@ -237,7 +244,7 @@ it('期限切れの token は、決まった文で断る', function (): void {
         ->assertSessionHas('kitchen_reset_refused', KITCHEN_RESET_REFUSED);
 
     expect($account->refresh()->password)->toBe($passwordBefore);
-});
+})->with(['期限切れ' => ['expired'], 'でたらめ' => ['random']]);
 
 it('一度使った token は、もう確かめられない', function (): void {
     ['link' => $link] = kitchenResetIssued($this);

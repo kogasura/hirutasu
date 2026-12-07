@@ -72,7 +72,7 @@ describe('月の表', function (): void {
             ->and($cell('2026-11-19')?->querySelector('.k-cal__mark'))->toBeNull();
     });
 
-    it('月の形が違うか、開けない月なら、今月のお店の画面へ戻す', function (string $query): void {
+    it('開けない月（前の月）なら、今月のお店の画面へ戻す', function (string $query): void {
         $this->get('/kitchen/shop?'.$query)->assertRedirect(route('kitchen.shop'));
     })->with([
         '前の月' => ['month=2026-10'],

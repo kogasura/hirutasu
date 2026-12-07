@@ -15,8 +15,8 @@ uses(RefreshDatabase::class);
 
 /*
 | メニューの並び順（一覧で動かして決める・ユーザーの決定 2026-12-06・D-59）を、オーナーの組の HTTP で確かめる。
-| 並べ替え（POST /kitchen/menu/order・一覧は fetch で JSON の要求を送り 204・JSON でない要求は一覧へ戻す）・
-| 一覧の取っ手・足した品目がいちばん下に来ること・直すで並び順が変わらないこと。
+| 並べ替え（POST /kitchen/menu/order・一覧は fetch で JSON の要求を送り 204・JSON でない要求は一覧へ戻す・token が無ければ 419）・
+| 一覧の取っ手・足した品目がいちばん下に来ること・足す・直すで並び順を受けないこと。
 | 店 A のオーナーでログインする。テストの中は店の文脈が無いので、品目は scope を外して引く。
 */
 
@@ -116,8 +116,8 @@ describe('並べ替え', function (): void {
 
 describe('並べ替えの入力の断り', function (): void {
     it(':dataset は 422 で、並び順も監査も変えない（JSON の要求には JSON で返す）', function (mixed $ids): void {
-        $this->post(route('kitchen.menu.order'), $ids === null ? [] : ['ids' => $ids])->assertStatus(422);
-        $this->postJson(route('kitchen.menu.order'), $ids === null ? [] : ['ids' => $ids])
+        $this->post(route('kitchen.menu.order'), ['ids' => $ids])->assertStatus(422);
+        $this->postJson(route('kitchen.menu.order'), ['ids' => $ids])
             ->assertStatus(422)
             ->assertHeader('Content-Type', 'application/json')
             ->assertJsonStructure(['message']);
@@ -128,6 +128,21 @@ describe('並べ替えの入力の断り', function (): void {
         '数字でない' => [['abc']],
         '201 個' => [array_map(strval(...), range(1, 201))],
     ]);
+
+    it('CSRF の token が無ければ 419 で、並び順を変えない', function (): void {
+        // テストの間は Laravel が CSRF の検査を外すので、local にして効かせる
+        $this->app['env'] = 'local';
+
+        $this->post(route('kitchen.menu.order'), ['ids' => [(string) $this->c->id]])->assertStatus(419);
+        // 一覧の fetch（JSON の要求）には JSON で返す
+        $this->postJson(route('kitchen.menu.order'), ['ids' => [(string) $this->c->id]])
+            ->assertStatus(419)
+            ->assertHeader('Content-Type', 'application/json')
+            ->assertJsonPath('message', 'CSRF token mismatch.');
+
+        expect(menuOrderSorts())->toBe([$this->a->id => 1, $this->b->id => 2, $this->c->id => 3])
+            ->and(AuditLog::query()->count())->toBe(0);
+    });
 });
 
 describe('一覧の取っ手', function (): void {

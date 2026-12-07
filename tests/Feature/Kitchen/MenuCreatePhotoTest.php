@@ -83,8 +83,8 @@ describe('写真と一緒に足す', function (): void {
         $this->get(route('kitchen.menu.edit', ['menuItem' => $item->id]))->assertSee(route('public.photo', ['token' => $image->public_key]), false);
     });
 
-    it('写真を選ばない（欄が空）ときは、品目だけを作る', function (array $photo): void {
-        createPhotoPost($photo)
+    it('写真を送らないときは、品目だけを作る', function (): void {
+        createPhotoPost([])
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('kitchen.menu'));
 
@@ -92,9 +92,7 @@ describe('写真と一緒に足す', function (): void {
             ->and(photoTestImages()->count())->toBe(0)
             ->and(photoTestFiles())->toBe([])
             ->and(AuditLog::query()->sole()->action)->toBe('menu_item.created');
-    })->with([
-        '送らない' => [[]],
-    ]);
+    });
 
     it('送られた店の id は使わず、品目も写真も文脈の店に作る', function (): void {
         createPhotoPost(['kitchen_id' => (string) $this->otherKitchen->id, 'photo' => photoTestUpload(photoTestJpeg())])

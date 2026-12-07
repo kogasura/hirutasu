@@ -56,22 +56,6 @@ function shopTestRow(Kitchen $kitchen): array
     return (array) DB::table('kitchens')->where('id', $kitchen->id)->first();
 }
 
-/**
- * お店を始めた後の店の列（公開している／始めたが公開していない／止められている）。
- *
- * @return array<string, mixed>
- */
-function shopTestStarted(string $state): array
-{
-    $now = CarbonImmutable::now('UTC');
-
-    return match ($state) {
-        'published' => ['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto, 'published_at' => $now],
-        'approved' => ['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto],
-        'suspended' => ['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => $now],
-    };
-}
-
 it('お店の情報の画面（編集する）に、今の値の入った form を出す', function (): void {
     $this->kitchen->forceFill([
         'prefecture' => 20,
@@ -133,36 +117,29 @@ it('保存すると、店の行に書いてお店の画面へ戻し、監査に�
     }
 });
 
-it('お店を始めた後の店は、電話を空にすると断り、行を変えない', function (string $state, array $over, bool $drop): void {
+it('お店を始めた後（公開している）の店は、電話を空にすると断り、行を変えない', function (): void {
     $kitchen = Kitchen::factory()->create([
         'name' => 'おんたけ弁当',
         'notify_email' => 'order@ontake.example.jp',
         'phone' => '0264-12-3456',
-        ...shopTestStarted($state),
+        'status' => KitchenStatus::Approved,
+        'approved_via' => ApprovedVia::Auto,
+        'published_at' => CarbonImmutable::now('UTC'),
     ]);
     $owner = KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
     $before = shopTestRow($kitchen);
 
-    $input = shopTestInput(['name' => 'おんたけ弁当（本店）', ...$over]);
-    if ($drop) {
-        unset($input['phone']);
-    }
-
     $this->actingAs($owner, 'kitchen')
         ->from('/kitchen/shop/edit')
-        ->put('/kitchen/shop', $input)
+        ->put('/kitchen/shop', shopTestInput(['name' => 'おんたけ弁当（本店）', 'phone' => '']))
         ->assertRedirect('/kitchen/shop/edit')
         ->assertSessionHasErrors(['phone' => '電話を入れてください']);
 
     expect(shopTestRow($kitchen))->toBe($before)
         ->and(AuditLog::query()->count())->toBe(0);
-})->with([
-    '公開している' => ['published'],
-])->with([
-    '空' => [['phone' => ''], false],
-]);
+});
 
-it('準備中（DRAFT）の店は、電話を空にできる', function (array $over, bool $drop): void {
+it('準備中（DRAFT）の店は、電話を空にできる', function (): void {
     // 電話のほかは入力と同じ値にしておき、変わるのが電話だけになるようにする
     $this->kitchen->forceFill([
         'prefecture' => 20,
@@ -173,20 +150,13 @@ it('準備中（DRAFT）の店は、電話を空にできる', function (array $
     ])->save();
     expect($this->kitchen->status)->toBe(KitchenStatus::Draft);
 
-    $input = shopTestInput($over);
-    if ($drop) {
-        unset($input['phone']);
-    }
-
-    $this->actingAs($this->owner, 'kitchen')->put('/kitchen/shop', $input)
+    $this->actingAs($this->owner, 'kitchen')->put('/kitchen/shop', shopTestInput(['phone' => '']))
         ->assertRedirect(route('kitchen.shop'))
         ->assertSessionHasNoErrors();
 
     expect(shopTestRow($this->kitchen)['phone'])->toBeNull()
         ->and(AuditLog::query()->sole()->metadata)->toBe(['detail' => ['changed' => ['phone']]]);
-})->with([
-    '空' => [['phone' => ''], false],
-]);
+});
 
 it('正しくない UTF-8 は空にせずに断り、今の値を残す', function (string $field, string $message): void {
     $this->kitchen->forceFill([
@@ -241,22 +211,20 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
     '紹介文が 65,536 バイト' => [['intro' => str_repeat("\u{1F371}", 16384)], 'intro', '紹介文が長すぎます'],
 ]);
 
-it('店の id や状態を送っても無視し、ログインの店だけに書く。ほかの店の行は変わらない', function (?string $key): void {
+it('店の id（kitchen_id）を送っても無視し、ログインの店だけに書く。ほかの店の行は変わらない', function (): void {
     $otherKitchen = Kitchen::factory()->create(['name' => 'ほかの弁当', 'notify_email' => 'other@example.jp']);
     KitchenAccount::factory()->create(['kitchen_id' => $otherKitchen->id]);
     $before = shopTestRow($otherKitchen);
 
     $this->actingAs($this->owner, 'kitchen')
-        ->put('/kitchen/shop', $key === null ? shopTestInput(['name' => '新しい名前']) : shopTestInput(['name' => '新しい名前', $key => $otherKitchen->id]))
+        ->put('/kitchen/shop', shopTestInput(['name' => '新しい名前', 'kitchen_id' => $otherKitchen->id]))
         ->assertRedirect(route('kitchen.shop'))
         ->assertSessionHasNoErrors();
 
     expect(shopTestRow($otherKitchen))->toBe($before)
         ->and(Kitchen::query()->findOrFail($this->kitchen->id)->name)->toBe('新しい名前')
         ->and(AuditLog::query()->sole()->target_id)->toBe((string) $this->kitchen->id);
-})->with([
-    'kitchen_id' => ['kitchen_id'],
-]);
+});
 
 it('状態の列を送っても書かない', function (): void {
     $this->actingAs($this->owner, 'kitchen')

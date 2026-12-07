@@ -40,15 +40,10 @@ it('見出しは「今日」で、月の個数を空の形で出し、次のお�
         ->assertDontSee('data-next', false);
 });
 
-it('はじめの情報が済んでいなければ、/kitchen/setup への帯を出す', function (string $missing): void {
+it('はじめの情報が済んでいなければ（店の名前が空）、/kitchen/setup への帯を出す', function (): void {
     $owner = homeTestOwner();
-
-    if ($missing === 'name') {
-        // 登録した直後の店は、店の名前が空（全角の空白だけも空とみなす）
-        $owner->kitchen?->forceFill(['name' => '　'])->save();
-    } else {
-        $owner->forceFill([$missing => null])->save();
-    }
+    // 登録した直後の店は、店の名前が空（全角の空白だけも空とみなす）
+    $owner->kitchen?->forceFill(['name' => '　'])->save();
 
     $dom = homeTestDom($this->actingAs($owner->refresh(), 'kitchen')->get('/kitchen')
         ->assertSee('はじめの情報がまだです'));
@@ -56,4 +51,4 @@ it('はじめの情報が済んでいなければ、/kitchen/setup への帯を�
 
     expect($link?->getAttribute('href'))->toBe(route('kitchen.setup'))
         ->and(route('kitchen.setup'))->toEndWith('/kitchen/setup');
-})->with(['name']);
+});

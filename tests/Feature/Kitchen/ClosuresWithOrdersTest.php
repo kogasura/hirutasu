@@ -187,19 +187,17 @@ describe('1 日を休みにする', function (): void {
 });
 
 describe('臨時営業の日を休みに戻す（D-63）', function (): void {
-    it(':dataset の注文がある臨時営業の日は休みに戻さず、断る文を出し、行も監査も変えない', function (string $status): void {
+    it('PAID の注文がある臨時営業の日は休みに戻さず、断る文を出し、行も監査も変えない', function (): void {
         // 12-05 は土曜（毎週は休み）
         $row = KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-05']);
-        closuresWithOrdersAdd($this->kitchen, '2026-12-05', $status);
+        closuresWithOrdersAdd($this->kitchen, '2026-12-05', 'PAID');
 
         $this->post('/kitchen/shop/days/2026-12-05', ['open' => '0'])
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === '12月5日は注文があるので休業日にできません' && $notice['undo'] === null);
 
         expect(KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->sole()->only(['id', 'is_open']))->toBe(['id' => $row->id, 'is_open' => true])
             ->and(closuresWithOrdersAudits())->toBe([]);
-    })->with([
-        'PAID' => ['PAID'],
-    ]);
+    });
 
     it('毎週は休みの曜日で、注文が残るので受付を続けている日を休みにしようとすると、断る文を出し、行も監査も書かない', function (): void {
         // 12-05 は土曜（毎週は休み）。例外の行は無い

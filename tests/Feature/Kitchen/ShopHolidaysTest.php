@@ -138,7 +138,7 @@ it('毎週は休みの曜日の祝日には行を入れず、臨時営業の祝�
         ->and(shopHolidaysForm(shopHolidaysDom('2027-05')))->toBeNull();
 });
 
-it('月の形が違うか、開けない月なら 422 で断り、行も監査も書かない', function (array $input): void {
+it('開けない月（前の月）なら 422 で断り、行も監査も書かない', function (array $input): void {
     $this->travelTo(CarbonImmutable::parse('2027-06-10 03:00:00', 'UTC'));
 
     $this->post('/kitchen/shop/holidays', $input)->assertStatus(422);

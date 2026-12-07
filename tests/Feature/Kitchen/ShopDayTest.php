@@ -78,6 +78,13 @@ describe('画面', function (): void {
             ->and($dom->querySelector('a[href="'.route('kitchen.shop', ['month' => '2026-11']).'"]'))->not->toBeNull();
     });
 
+    it('ほかの店の臨時休業の行は見ず、自分の店の営業の日は切り替えが入ったまま', function (): void {
+        // ほかの店の臨時休業の行は見ない
+        KitchenClosure::factory()->create(['kitchen_id' => $this->otherKitchen->id, 'date' => '2026-12-04']);
+
+        expect(shopDayDom('2026-12-04')->querySelector('input[type="checkbox"][name="open"]')?->hasAttribute('checked'))->toBeTrue();
+    });
+
     it('過ぎた日は、見るのも送るのも 404 で、行も監査も書かない', function (string $date): void {
         $this->get('/kitchen/shop/days/'.$date)->assertStatus(404);
         $this->post('/kitchen/shop/days/'.$date, ['open' => '0'])->assertStatus(404);

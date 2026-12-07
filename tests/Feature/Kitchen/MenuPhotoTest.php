@@ -251,6 +251,30 @@ describe('断る', function (): void {
         }, 'photo.jpg', '写真は JPEG にしてください'],
     ]);
 
+    it('形は JPEG でも画素を読めない物は断り、ファイルを残さない', function (): void {
+        $item = photoTestItem($this->kitchen);
+        // SOF（寸法）までは読めるが、画素のデータが無い JPEG
+        $jpeg = photoTestJpeg();
+        $sos = strpos($jpeg, "\xFF\xDA");
+        expect($sos)->toBeInt();
+        $broken = substr($jpeg, 0, (int) $sos)."\xFF\xD9";
+        expect(getimagesizefromstring($broken))->not->toBeFalse();
+
+        photoTestPost($item, photoTestUpload($broken))
+            ->assertSessionHasErrors(['photo' => '写真を読めませんでした。別の写真を選んでください']);
+
+        photoTestAssertNothingStored();
+    });
+
+    it('縦か横が 4096px を越える写真は断る', function (): void {
+        $item = photoTestItem($this->kitchen);
+
+        photoTestPost($item, photoTestUpload(photoTestJpeg(4097, 16, 30)))
+            ->assertSessionHasErrors(['photo' => '写真は縦と横を 4096px までにしてください']);
+
+        expect(photoTestImages()->count())->toBe(0);
+    });
+
     it('枠（image_quota）を越える新しい写真は断る。消した品目とほかの店の写真は数えない', function (): void {
         StateWrites::run(fn () => $this->kitchen->forceFill(['image_quota' => 2])->save());
         photoTestSeed(photoTestItem($this->kitchen, '焼き鮭弁当'));
@@ -274,6 +298,16 @@ describe('断る', function (): void {
             ->and(photoTestFiles())->toBe($filesBefore)
             // 書いた監査は、品目を消したときと 2 枚目を入れたときの 2 行だけ
             ->and(AuditLog::query()->count())->toBe(2);
+    });
+
+    it('枠いっぱいでも、替えるのは通す', function (): void {
+        StateWrites::run(fn () => $this->kitchen->forceFill(['image_quota' => 1])->save());
+        $item = photoTestItem($this->kitchen);
+        $old = photoTestSeed($item);
+
+        photoTestPost($item, photoTestUpload(photoTestJpeg()))->assertSessionHasNoErrors();
+
+        expect(photoTestImages()->sole()->public_key)->not->toBe($old->public_key);
     });
 });
 

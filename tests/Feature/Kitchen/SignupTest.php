@@ -103,22 +103,14 @@ describe('入力', function (): void {
         Queue::fake();
     });
 
-    it('同意のチェックが無いと断り、積まない', function (mixed $consent): void {
-        $input = ['email' => 'shop@example.jp'];
-
-        if ($consent !== null) {
-            $input['consent'] = $consent;
-        }
-
-        signupTestPost($this, $input)
+    it('同意のチェックが無いと断り、積まない', function (): void {
+        signupTestPost($this, ['email' => 'shop@example.jp'])
             ->assertRedirect('/kitchen/signup')
             ->assertSessionHasErrors(['consent' => '同意のチェックを入れてください'])
             ->assertSessionDoesntHaveErrors('email');
 
         Queue::assertNothingPushed();
-    })->with([
-        '無い' => [null],
-    ]);
+    });
 
     it('形の違うメールは断り、積まない', function (mixed $email, string $message): void {
         signupTestPost($this, ['email' => $email, 'consent' => '1'])

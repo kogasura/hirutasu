@@ -92,19 +92,17 @@ it('入れないときは、メールがあってもなくても同じ文で戻�
     'メールが無い' => ['nobody@hirutasu.example.jp', 'password'],
 ]);
 
-it('止めたアカウントは、正しいパスワードでも同じ文で入れない', function (Closure $disable): void {
+it('止めたアカウントは、正しいパスワードでも同じ文で入れない', function (): void {
     $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
-    $disable($account);
+    kitchenDisable($account);
 
     kitchenLoginPost($this, ['email' => 'owner@hirutasu.example.jp', 'password' => 'password'])
         ->assertRedirect(route('public.kitchen.login'))
         ->assertSessionHasErrors(['email' => KITCHEN_LOGIN_FAILED]);
 
     $this->assertGuest('kitchen');
-    expect(KitchenAccount::withTrashed()->findOrFail($account->id)->last_login_at)->toBeNull();
-})->with([
-    '止めた' => [fn (KitchenAccount $account) => kitchenDisable($account)],
-]);
+    expect($account->refresh()->last_login_at)->toBeNull();
+});
 
 it('ログアウトすると、ログインを外し、セッションを捨てて /kitchen/login へ行く', function (): void {
     $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
