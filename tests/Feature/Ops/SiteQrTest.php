@@ -295,7 +295,7 @@ describe('止める', function (): void {
         $this->qr = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => $this->kitchen->id]);
     });
 
-    it('ハッシュを消して止め、監査を 1 行書いて詳細へ戻す', function (): void {
+    it('ハッシュを消して止め、監査を 1 行書いて詳細へ戻す。押し直しても監査を重ねない', function (): void {
         $issuedAt = $this->qr->issued_at;
 
         $this->post('/ops/sites/'.$this->site->id.'/qrs/'.$this->qr->id.'/stop')
@@ -314,6 +314,24 @@ describe('止める', function (): void {
             ->and($audits[0]->actor_id)->toBe($this->operator->id)
             ->and($audits[0]->target_id)->toBe((string) $this->qr->id)
             ->and($audits[0]->metadata)->toEqual(['detail' => ['siteId' => $this->site->id, 'kitchenId' => $this->kitchen->id]]);
+
+        // 押し直しは「もう止めてあります」と出し、監査を重ねない
+        $this->post('/ops/sites/'.$this->site->id.'/qrs/'.$this->qr->id.'/stop')
+            ->assertRedirect('/ops/sites/'.$this->site->id)
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === 'もう止めてあります');
+
+        expect(siteQrAudits())->toHaveCount(1);
+    });
+
+    it('別の現場の QR・無い QR は 404 で、何も変えない', function (): void {
+        $other = Site::factory()->create();
+        $hash = $this->qr->token_hash;
+
+        $this->post('/ops/sites/'.$other->id.'/qrs/'.$this->qr->id.'/stop')->assertNotFound();
+        $this->post('/ops/sites/'.$this->site->id.'/qrs/'.($this->qr->id + 1).'/stop')->assertNotFound();
+
+        expect($this->qr->refresh()->token_hash)->toBe($hash)
+            ->and(siteQrAudits())->toBe([]);
     });
 });
 

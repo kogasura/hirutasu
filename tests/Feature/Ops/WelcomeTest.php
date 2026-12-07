@@ -192,6 +192,26 @@ it('止めた人は、確かめも決めるのも断り、状態の列を書か�
         ->and(opsPasswordSetLogs())->toBe(0);
 });
 
+it('パスワードが短いと、token を残したままパスワードの欄に誤りを出す', function (): void {
+    $link = opsInvite();
+
+    // パスワードの欄は、確かめ（POST /ops/welcome/check）の返事の画面にある。
+    // ブラウザはその URL を Referer に付けるが、戻り先はリンクを開いた画面
+    $this->withHeader('Referer', url('/ops/welcome/check'));
+    opsLinkPost('/ops/welcome', $link, ['password' => 'short'])
+        ->assertRedirect(route('public.ops.welcome', ['token' => $link['token'], 'email' => $link['email']]));
+
+    expect($link['operator']->refresh()->password_set_at)->toBeNull()
+        ->and(DB::table('operator_invites')->count())->toBe(1)
+        ->and(opsPasswordSetLogs())->toBe(0);
+
+    // 戻った画面は、パスワードの欄と誤りの文
+    $this->get($link['url'])
+        ->assertOk()
+        ->assertSee('name="password"', false)
+        ->assertSee('短すぎます。12 文字以上にしてください。');
+});
+
 it('パスワードの長さは 12 文字から 72 バイトまで（bcrypt は 72 バイトより後ろを見ない）', function (string $password, ?string $error): void {
     $link = opsInvite();
     $before = $link['operator']->refresh()->password;

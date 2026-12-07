@@ -16,11 +16,9 @@ uses(RefreshDatabase::class);
 
 /** テストの値（形は本物と同じ頭・後ろは目印の字。秘密の検出に当たらないよう下線で区切る）。HTML に出ないことを見る */
 const OPS_PAYMENTS_SECRET = 'rk_test_OpsPayments_secret_marker';
-/** 公開の前は制限なしの test の鍵も受ける（設計書 D-48） */
-const OPS_PAYMENTS_SECRET_UNRESTRICTED = 'sk_test_OpsPayments_secret_marker';
 const OPS_PAYMENTS_WEBHOOK = 'whsec_OpsPayments_webhook_marker';
 const OPS_PAYMENTS_ACCOUNT = 'acct_OpsPayments_account_marker';
-const OPS_PAYMENTS_VALUES = [OPS_PAYMENTS_SECRET, OPS_PAYMENTS_SECRET_UNRESTRICTED, OPS_PAYMENTS_WEBHOOK, OPS_PAYMENTS_ACCOUNT];
+const OPS_PAYMENTS_VALUES = [OPS_PAYMENTS_SECRET, OPS_PAYMENTS_WEBHOOK, OPS_PAYMENTS_ACCOUNT];
 
 /**
  * 3 つの env の config を当て、運営者で /ops/payments を開いた HTML を返す。
@@ -70,7 +68,7 @@ it('3 つの env の有無を「あり」「なし」で出し（空の文字は
             'STRIPE_ACCOUNT_ID' => $state($account),
         ]);
 
-    // 頭の文字（rk_test_・sk_test_・whsec_・acct_）が出ない（値の全体はこれに含まれる）。後ろの目印の字も出ない
+    // 頭の文字（rk_test_・whsec_・acct_）が出ない（値の全体はこれに含まれる）。後ろの目印の字も出ない
     foreach (OPS_PAYMENTS_VALUES as $value) {
         expect($html)->not->toContain(explode('OpsPayments', $value)[0]);
     }

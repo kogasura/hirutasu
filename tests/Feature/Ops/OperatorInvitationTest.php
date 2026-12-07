@@ -101,8 +101,10 @@ it('使えないパスワードで行を作り、監査を 1 行書き、招待�
         ->and($link['email'])->toBe('ops@hirutasu.example.jp');
 
     // token は operator_invites にハッシュで入り、broker で使える。再設定の表には置かない
-    $stored = (string) DB::table('operator_invites')->sole()->token;
-    expect($stored)->not->toBe($link['token'])
+    $invite = DB::table('operator_invites')->sole();
+    $stored = (string) $invite->token;
+    expect($invite->email)->toBe('ops@hirutasu.example.jp')
+        ->and($stored)->not->toBe($link['token'])
         ->and(Hash::check($link['token'], $stored))->toBeTrue()
         ->and(DB::table('operator_password_reset_tokens')->count())->toBe(0);
 

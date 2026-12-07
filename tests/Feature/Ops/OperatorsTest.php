@@ -116,15 +116,8 @@ describe('招待', function (): void {
             ->and($audits[0]->metadata)->toEqual(['detail' => ['via' => 'screen']]);
     });
 
-    it('オーナーと同じメールは断り、行も監査もメールも作らない', function (string $taken): void {
-        if ($taken === 'owner') {
-            KitchenAccount::factory()->create(['email' => 'new-ops@hirutasu.example.jp']);
-        } else {
-            $other = Operator::factory()->create(['email' => 'new-ops@hirutasu.example.jp']);
-            if ($taken === 'disabled') {
-                operatorsDisable($other);
-            }
-        }
+    it('オーナーと同じメールは断り、行も監査もメールも作らない', function (): void {
+        KitchenAccount::factory()->create(['email' => 'new-ops@hirutasu.example.jp']);
         $operators = Operator::query()->count();
 
         $this->from('/ops/operators')
@@ -136,9 +129,7 @@ describe('招待', function (): void {
             ->and(operatorsAudits())->toBe([])
             ->and(DB::table('operator_invites')->count())->toBe(0);
         Mail::assertNothingQueued();
-    })->with([
-        'オーナーと同じ' => ['owner'],
-    ]);
+    });
 
     it('入力が違えば断り、行も監査もメールも作らない', function (string $field, mixed $value): void {
         $this->from('/ops/operators')
@@ -196,11 +187,10 @@ describe('送り直し', function (): void {
             ->and($audits[1]->metadata)->toEqual(['detail' => ['via' => 'screen']]);
     });
 
-    it('止めた人には送らない', function (bool $disabled, string $text): void {
-        $target = $disabled ? operatorsInvited() : Operator::factory()->create();
-        if ($disabled) {
-            operatorsDisable($target);
-        }
+    it('止めた人には送らない', function (): void {
+        $target = operatorsInvited();
+        operatorsDisable($target);
+        $text = 'この運営者は止めてあります。';
 
         $this->post('/ops/operators/'.$target->id.'/resend')
             ->assertRedirect('/ops/operators')
@@ -208,15 +198,13 @@ describe('送り直し', function (): void {
                 && $notice['text'] === $text
                 && $notice['tone'] === 'alert');
 
-        // 断りの字は、その行の『戻す』や『止める』の下に出る
+        // 断りの字は、その行の『戻す』の下に出る
         $this->get('/ops/operators')->assertOk()->assertSee($text);
 
         Mail::assertNothingQueued();
         expect(operatorsAudits())->toBe([])
             ->and(DB::table('operator_invites')->count())->toBe(0);
-    })->with([
-        '止めた人' => [true, 'この運営者は止めてあります。'],
-    ]);
+    });
 });
 
 describe('止める・戻す', function (): void {

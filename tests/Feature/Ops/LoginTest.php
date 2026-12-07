@@ -42,6 +42,14 @@ it('正しいメールとパスワードで入り、last_login_at を立てて /
     expect($operator->refresh()->last_login_at?->equalTo(CarbonImmutable::now('UTC')))->toBeTrue();
 });
 
+it('メールは前後の空白と大小を見ない', function (): void {
+    $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
+
+    opsLogin('  OPS@Hirutasu.Example.JP　', 'password')->assertRedirect(url('/ops'));
+
+    $this->assertAuthenticatedAs($operator, 'operator');
+});
+
 it('ログインするとセッションの id が変わる。失敗では変わらない', function (): void {
     Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
 

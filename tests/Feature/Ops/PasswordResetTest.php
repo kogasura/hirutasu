@@ -6,11 +6,13 @@ use App\Http\Controllers\Ops\LinkPage;
 use App\Mail\Ops\PasswordResetMail;
 use App\Models\Operator;
 use App\Support\StateWrites;
+use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -48,7 +50,7 @@ function opsResetLinkTo(string $email): array
     return opsLinkFromUrl($mail->resetUrl);
 }
 
-it('返事はいつも同じで、メールはパスワードを決めた人だけに積む（:dataset）', function (Closure $arrange, string $email, bool $sent): void {
+it('返事はいつも同じで、メールはパスワードを決めた有効な人だけに積む（:dataset）', function (Closure $arrange, string $email, bool $sent): void {
     $arrange();
 
     opsForgot($email)
@@ -75,6 +77,7 @@ it('返事はいつも同じで、メールはパスワードを決めた人だ�
 })->with([
     'パスワードを決めた人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']), 'ops@hirutasu.example.jp', true],
     'メールが無い' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']), 'nobody@hirutasu.example.jp', false],
+    '招待しただけの人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'password_set_at' => null]), 'ops@hirutasu.example.jp', false],
     '止めた人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'disabled_at' => now()]), 'ops@hirutasu.example.jp', false],
 ]);
 
@@ -114,7 +117,6 @@ it('リンクを開いた（GET）だけでは token を使わず、ボタンだ
 
 it('だめな token は、確かめのボタンで「使えません」を出す（:dataset）', function (Closure $tamper): void {
     Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
-    Operator::factory()->create(['email' => 'other@hirutasu.example.jp']);
     opsForgot('ops@hirutasu.example.jp');
     $link = $tamper(opsResetLinkTo('ops@hirutasu.example.jp'));
 
@@ -166,7 +168,7 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
     $this->assertAuthenticatedAs($operator, 'operator');
 });
 
-it('だめな token・使った token・止めた人では決め直せない（:dataset）', function (Closure $spoil): void {
+it('だめな token・使った token・期限の切れた token・止めた人では決め直せない（:dataset）', function (Closure $spoil): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
     opsForgot('ops@hirutasu.example.jp');
     $link = $spoil(opsResetLinkTo('ops@hirutasu.example.jp'), $operator);
@@ -185,12 +187,34 @@ it('だめな token・使った token・止めた人では決め直せない（:
 
         return $link;
     }],
+    '60 分を過ぎた' => [function (array $link): array {
+        test()->travel(61)->minutes();
+
+        return $link;
+    }],
     '送った後に止めた' => [function (array $link, Operator $operator): array {
         StateWrites::run(fn () => $operator->forceFill(['disabled_at' => now()])->save());
 
         return $link;
     }],
 ]);
+
+it('再設定の token があっても、招待しただけの人は再設定で決められない', function (): void {
+    $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'password_set_at' => null]);
+    $before = $operator->refresh()->password;
+
+    /** @var PasswordBroker $broker */
+    $broker = Password::broker('operators');
+    $token = $broker->createToken($operator);
+    $link = ['url' => route('public.ops.reset', ['token' => $token, 'email' => $operator->email]), 'token' => $token, 'email' => $operator->email];
+
+    opsLinkPost('/ops/reset', $link, ['password' => 'new-password-1'])
+        ->assertSessionHasErrors(['token' => LinkPage::INVALID]);
+
+    $row = $operator->refresh();
+    expect($row->password)->toBe($before)
+        ->and($row->password_set_at)->toBeNull();
+});
 
 it('同じ token を同時に 2 回送ったとき、後の側は鍵を待つ間に token が消えていれば上書きしない', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);

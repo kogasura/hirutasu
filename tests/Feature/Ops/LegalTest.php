@@ -179,6 +179,27 @@ describe('版を足す', function (): void {
         $this->get('/ops/legal')->assertSeeInOrder(['今の版', '屋号', '新しい屋号']);
     });
 
+    it('トライアルの間は、屋号と連絡先のメールだけの版を足せる', function (): void {
+        $this->post('/ops/legal', opsLegalInput([
+            'legal_name' => '',
+            'supervisor_name' => '',
+            'notice_address' => '　',
+            'notice_phone' => '',
+            'invoice_registration_no' => '',
+        ]))->assertRedirect('/ops/legal')->assertSessionHasNoErrors();
+
+        $added = Seller::query()->sole();
+        expect($added->legal_name)->toBeNull()
+            ->and($added->supervisor_name)->toBeNull()
+            ->and($added->notice_address)->toBeNull()
+            ->and($added->notice_phone)->toBeNull()
+            ->and($added->invoice_registration_no)->toBeNull()
+            // 版が 1 つも無ければ、写す列は空
+            ->and($added->stripe_account_id)->toBeNull()
+            ->and($added->representative_name)->toBeNull()
+            ->and(opsLegalAudits())->toHaveCount(1);
+    });
+
     it('使い始める日の時点の版と同じ中身なら足さず、監査も書かない', function (array $over): void {
         $this->post('/ops/legal', opsLegalInput(['valid_from' => '2026-12-01']))->assertRedirect('/ops/legal');
         $before = opsLegalRows();

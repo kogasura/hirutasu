@@ -93,7 +93,7 @@ describe('止める・戻す', function (): void {
             ->and($audits[0]->metadata)->toBe(['detail' => ['kitchenId' => $this->kitchen->id]]);
     });
 
-    it('戻すと disabled_at を外し、監査を 1 行書く。ログインの版は戻さない', function (): void {
+    it('戻すと disabled_at を外し、監査を 1 行書く。ログインの版は戻さない。押し直しても版も監査も変えない', function (): void {
         kitchenDisable($this->owner);
 
         $this->post("/ops/kitchens/{$this->kitchen->id}/owner-login/enable")
@@ -112,6 +112,16 @@ describe('止める・戻す', function (): void {
             ->and($audits[0]->actor_id)->toBe($this->operator->id)
             ->and($audits[0]->target_id)->toBe((string) $this->owner->id)
             ->and($audits[0]->metadata)->toBe(['detail' => ['kitchenId' => $this->kitchen->id]]);
+
+        // 戻してあるログインを戻すと「もう戻してあります」と出し、版も監査も変えない
+        $this->post("/ops/kitchens/{$this->kitchen->id}/owner-login/enable")
+            ->assertRedirect("/ops/kitchens/{$this->kitchen->id}")
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'owner-login' && $notice['text'] === 'もう戻してあります');
+
+        $this->owner->refresh();
+        expect($this->owner->disabled_at)->toBeNull()
+            ->and($this->owner->login_version)->toBe(0)
+            ->and(olcAudits())->toHaveCount(1);
     });
 
     it('止めてあるログインをもう一度止めると「もう止めてあります」と出し、行も監査も書かない', function (): void {
@@ -179,6 +189,42 @@ describe('今のセッション', function (): void {
         Auth::forgetGuards();
         $this->withCookie($recaller, $value)->get('/kitchen')->assertRedirect('/kitchen/login');
         $this->assertGuest('kitchen');
+    });
+
+    it('前の版のセッションを切っても、入り直した別の端末の「ログインしたまま」は消さない', function (): void {
+        $recaller = Auth::guard('kitchen')->getRecallerName();
+
+        // 端末 A: 止める前にログインしたセッション（版 0）
+        olcLogin($this);
+        $sessionA = session()->all();
+
+        olcOperatorPost($this, $this->operator, "/ops/kitchens/{$this->kitchen->id}/owner-login/disable");
+        olcOperatorPost($this, $this->operator, "/ops/kitchens/{$this->kitchen->id}/owner-login/enable");
+
+        // 端末 C: 戻した後に「ログインしたまま」で入る（版 1）
+        session()->flush();
+        Auth::forgetGuards();
+        $this->get('/kitchen/login')->assertOk();
+        $login = $this->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password', 'remember' => '1'])
+            ->assertRedirect('/kitchen');
+        $cookie = $login->getCookie($recaller);
+        expect($cookie)->not->toBeNull();
+        $value = (string) $cookie?->getValue();
+        $rememberC = $this->owner->refresh()->remember_token;
+
+        // 端末 A の古いセッションで 1 回要求する → A だけが切れる
+        session()->flush();
+        session()->put($sessionA);
+        Auth::forgetGuards();
+        $this->get('/kitchen')->assertRedirect('/kitchen/login');
+        $this->assertGuest('kitchen');
+        expect($this->owner->refresh()->remember_token)->toBe($rememberC);
+
+        // 端末 C は cookie だけで入れる（セッションを捨てても入れる）
+        session()->flush();
+        Auth::forgetGuards();
+        $this->withCookie($recaller, $value)->get('/kitchen')->assertOk();
+        $this->assertAuthenticatedAs($this->owner, 'kitchen');
     });
 
     it('パスワードを決め直すと、ログインの版を上げ、前からのセッションは /kitchen/login へ', function (): void {

@@ -18,10 +18,8 @@ uses(RefreshDatabase::class);
 
 /**
  * 決まった状態の店を作る（CHECK に合う時刻と認めた道を添える）。
- *
- * @param  array<string, mixed>  $attributes
  */
-function ksusKitchen(KitchenStatus $status, array $attributes = []): Kitchen
+function ksusKitchen(KitchenStatus $status): Kitchen
 {
     $extra = match ($status) {
         KitchenStatus::Approved => ['approved_via' => ApprovedVia::Auto, 'published_at' => CarbonImmutable::parse('2026-12-01 01:00:00')],
@@ -33,7 +31,7 @@ function ksusKitchen(KitchenStatus $status, array $attributes = []): Kitchen
         default => [],
     };
 
-    return Kitchen::factory()->create(['status' => $status, ...$extra, ...$attributes]);
+    return Kitchen::factory()->create(['status' => $status, ...$extra]);
 }
 
 /**
