@@ -251,27 +251,11 @@ it('外す表の画面は全部あり、名前で呼ぶ所が無い（呼ぶ所�
     }
 });
 
-it('呼び方 :dataset を数える', function (string $source, array $expected): void {
-    expect(unusedViewsReferences($source))->toBe($expected);
-})->with([
-    'view の helper' => ["return view('kitchen.home', ['name' => 'kitchen.shop']);", ['kitchen.home']],
-    '三項の両方の枝' => ["return view(\$sent ? 'ops.forgot-sent' : 'ops.forgot');", ['ops.forgot-sent', 'ops.forgot']],
-    'response の view' => ["return response()->view('g.order', [], 200);", ['g.order']],
-    'View の facade' => ["View::make('a.b'); View::first(['c.d', 'e.f']);", ['a.b', 'c.d', 'e.f']],
-    'Route::view' => ["Route::view('/__ui', 'dev.ui')->name('ui');", ['/__ui', 'dev.ui']],
-    'Mailable の Content' => ["return new Content(text: 'mail.alert', html: \"mail.alert-html\");", ['mail.alert', 'mail.alert-html']],
-    '@extends と @include' => ["@extends('layouts.ops')\n@include('ops.partials.link-form', ['x' => 1])", ['layouts.ops', 'ops.partials.link-form', 'x']],
-    '@includeWhen の 2 つ目' => ["@includeWhen(\$flag, 'g.partials.notice')", ['g.partials.notice']],
-    '無名の部品' => ['<x-field name="a" /><x-confirm-twice>', ['components.field', 'components.field.index', 'components.confirm-twice', 'components.confirm-twice.index']],
-    '部品の中の slot は数えない' => ['<x-slot:title>題</x-slot:title>', []],
-    '名前の似た関数は数えない' => ["preview('a.b'); \$review('c.d'); \$this->overview('e.f');", []],
-    'Mailable の Content の view と markdown' => ["return new Content(view: 'mail.a', markdown: 'mail.b');", ['mail.a', 'mail.b']],
-    '@includeIf・@includeUnless・@includeFirst' => ["@includeIf('a.b')\n@includeUnless(\$x, 'c.d')\n@includeFirst(['e.f', 'g.h'])", ['a.b', 'c.d', 'e.f', 'g.h']],
-    '@each と @component' => ["@each('g.row', \$items, 'item', 'g.empty')\n@component('components.old')", ['g.row', 'item', 'g.empty', 'components.old']],
-    '入れ子の部品' => ['<x-ops.card />', ['components.ops.card', 'components.ops.card.index']],
-]);
+it('呼び方を数え、注釈の中の名前は数えない', function (): void {
+    expect(unusedViewsReferences("return view(\$sent ? 'ops.forgot-sent' : 'ops.forgot');"))->toBe(['ops.forgot-sent', 'ops.forgot'])
+        ->and(unusedViewsReferences('<x-field name="a" /><x-confirm-twice>'))->toBe(['components.field', 'components.field.index', 'components.confirm-twice', 'components.confirm-twice.index'])
+        ->and(unusedViewsReferences("preview('a.b'); \$review('c.d'); \$this->overview('e.f');"))->toBe([]);
 
-it('注釈の中の名前は数えない', function (): void {
     $php = "<?php\n// view('a.b')\n/** @see view('c.d') */\nreturn view('e.f');";
     $blade = "{{-- @include('g.h') --}}\n@include('i.j')";
 

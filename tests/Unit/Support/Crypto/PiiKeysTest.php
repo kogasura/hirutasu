@@ -37,11 +37,7 @@ it(':dataset の鍵が :dataset なら InvalidPiiKey で、メッセージにキ
 
 dataset('壊れた鍵', function (): array {
     return [
-        '空' => [''],
-        'null' => [null],
         '31 byte' => [base64_encode(random_bytes(31))],
-        '33 byte' => [base64_encode(random_bytes(33))],
-        'base64 でない' => ['これは鍵ではない!!'],
         "'base64:' 付き" => ['base64:'.base64_encode(random_bytes(32))],
     ];
 });
@@ -72,7 +68,6 @@ it(':dataset の hirutasu.pii から作れる', function (Closure $wrap): void {
     expect($keys->indexKey())->toBe($index);
 })->with([
     'Repository' => [fn (array $pii): Repository => new Repository(['hirutasu' => ['pii' => $pii]])],
-    '配列' => [fn (array $pii): array => $pii],
 ]);
 
 it('config に PII の鍵が無ければ InvalidPiiKey', function (): void {

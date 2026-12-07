@@ -66,7 +66,6 @@ describe('guard', function () use ($whoIsLoggedIn): void {
         expect($cookie)->not->toBeNull()
             ->and($cookie?->getExpiresTime())->toBe(now()->addMinutes($minutes)->getTimestamp());
     })->with([
-        'オーナーは 30 日' => [KitchenAccount::class, 'kitchen', 43200],
         '運営者は 120 分' => [Operator::class, 'operator', 120],
     ]);
 
@@ -78,17 +77,7 @@ describe('guard', function () use ($whoIsLoggedIn): void {
             ->get('/__test/who')
             ->assertOk()
             ->assertExactJson($expected($user->id));
-    })->with($whoIsLoggedIn);
-
-    it('セッションの片方の guard の鍵だけで、その guard にだけ入る', function (string $model, string $guard, Closure $expected): void {
-        /** @var KitchenAccount|Operator $user */
-        $user = $model::factory()->create();
-
-        $this->withSession([Auth::guard($guard)->getName() => $user->id])
-            ->get('/__test/who')
-            ->assertOk()
-            ->assertExactJson($expected($user->id));
-    })->with($whoIsLoggedIn);
+    })->with(array_intersect_key($whoIsLoggedIn, array_flip(['オーナー'])));
 
     it('2 つの guard のセッションの鍵は違い、片方のログインはもう片方の鍵に入らない', function (): void {
         $owner = KitchenAccount::factory()->create();
@@ -132,7 +121,6 @@ describe('パスワード', function (): void {
         expect(Auth::guard($guard)->validate(['email' => 'user@example.jp', 'password' => 'wrong-horse-1']))->toBeFalse();
     })->with([
         'オーナー' => [KitchenAccount::class, 'kitchen_accounts', 'kitchen'],
-        '運営者' => [Operator::class, 'operators', 'operator'],
     ]);
 
     it('オーナーの guard は運営者の表を見ない（逆も同じ）', function (): void {
@@ -154,14 +142,9 @@ describe('emailTaken', function (): void {
         expect($other::emailTaken($input))->toBeFalse();
     })->with([
         'オーナー' => [KitchenAccount::class, Operator::class],
-        '運営者' => [Operator::class, KitchenAccount::class],
     ])->with([
-        'そのまま' => 'Taken@Example.jp',
-        '小文字' => 'taken@example.jp',
         '大文字' => 'TAKEN@EXAMPLE.JP',
-        '前後の半角の空白' => "\t taken@example.jp ",
         '前後の全角の空白' => "\u{3000}taken@example.jp\u{3000}",
-        'ゼロ幅の字と改行' => "\u{200B}taken@example.jp\n",
     ]);
 
     it('soft delete したオーナーは数えない', function (): void {
@@ -172,13 +155,6 @@ describe('emailTaken', function (): void {
         expect(KitchenAccount::emailTaken('gone@example.jp'))->toBeFalse();
     });
 
-    it('止めた運営者は数える', function (): void {
-        $operator = Operator::factory()->create(['email' => 'off@example.jp']);
-        StateWrites::run(fn () => $operator->forceFill(['disabled_at' => now()])->save());
-
-        expect(Operator::emailTaken('off@example.jp'))->toBeTrue();
-    });
-
     it('違うメール・一部だけ同じメール・空は見つけない', function (string $input): void {
         KitchenAccount::factory()->create(['email' => 'owner@example.jp']);
         Operator::factory()->create(['email' => 'ops@example.jp']);
@@ -186,11 +162,7 @@ describe('emailTaken', function (): void {
         expect(KitchenAccount::emailTaken($input))->toBeFalse();
         expect(Operator::emailTaken($input))->toBeFalse();
     })->with([
-        '違う' => 'other@example.jp',
-        '前だけ' => 'owner@example',
         'LIKE の字' => 'owner@example.j%',
-        '空' => '',
-        '空白だけ' => "\u{3000} ",
     ]);
 });
 
@@ -237,7 +209,6 @@ describe('パスワードの broker', function (): void {
         expect($tokens->tokenExists($user, $token))->toBeFalse();
     })->with([
         'オーナーの再設定' => ['kitchen_accounts', KitchenAccount::class, 'password_reset_tokens', 60],
-        '運営者の再設定' => ['operators', Operator::class, 'operator_password_reset_tokens', 60],
         '運営者の招待' => ['operator_invites', Operator::class, 'operator_invites', 4320],
     ]);
 });

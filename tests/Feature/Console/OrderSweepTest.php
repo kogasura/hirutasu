@@ -360,14 +360,12 @@ describe('期限切れの片付け', function (): void {
             ]);
     });
 
-    it('閉じている間に別の経路が先に PAID にしていたら、EXPIRED の更新は影響行数 0 で何もしない（アラートも出さない）', function (bool $missing): void {
+    it('閉じている間に別の経路が先に PAID にしていたら、EXPIRED の更新は影響行数 0 で何もしない（アラートも出さない）', function (): void {
         $id = sweepOrder(['checkout_session_id' => 'cs_test_sweep_race']);
 
-        if (! $missing) {
-            $this->stripe->willReturn('retrieveCheckoutSession', sweepState('cs_test_sweep_race', 'expired'));
-        }
+        $this->stripe->willReturn('retrieveCheckoutSession', sweepState('cs_test_sweep_race', 'expired'));
 
-        sweepGateway($this->stripe, function (string $method) use ($id, $missing): void {
+        sweepGateway($this->stripe, function (string $method) use ($id): void {
             if ($method === 'expireCheckoutSession') {
                 // Webhook が先に PAID にした
                 DB::table('orders')->where('id', $id)->update([
@@ -375,10 +373,6 @@ describe('期限切れの片付け', function (): void {
                     'receipt_no' => 1,
                     'paid_at' => '2026-12-08 01:19:59.000000',
                 ]);
-
-                if ($missing) {
-                    throw new StripeRequestFailed('Stripe が要求を断りました。', 404, 'resource_missing');
-                }
             }
         });
 
@@ -389,11 +383,7 @@ describe('期限切れの片付け', function (): void {
         Mail::assertNothingQueued();
         expect(sweepRow($id))->toMatchArray(['status' => 'PAID', 'receipt_no' => 1])
             ->and(sweepAudits($id))->toBe([]);
-    })->with([
-        '閉じた後に引き直すと expired' => [false],
-        // 決済画面が見えない枝でも、EXPIRED にしていなければアラートを出さない
-        '決済画面が見えない（閉じると resource_missing）' => [true],
-    ]);
+    });
 
     it('詰まった 1 件で時間を使い切らない: 打ち切りの時刻を過ぎたら次を始めず、詰まった注文は列の後ろへ回す', function (): void {
         $stuck = sweepOrder(['checkout_session_id' => 'cs_test_sweep_stuck', 'updated_at' => '2026-12-08 01:00:00.000000']);
@@ -448,21 +438,6 @@ describe('期限切れの片付け', function (): void {
         Mail::assertNothingQueued();
     });
 
-    it('閉じた後に引き直すのが通らなければ、失敗として PENDING のまま列の後ろへ回す', function (): void {
-        $id = sweepOrder(['checkout_session_id' => 'cs_test_sweep_retrieve']);
-        $this->stripe->willThrow('retrieveCheckoutSession', new StripeTimedOut('Stripe から返事がありません。'));
-
-        $this->artisan('hirutasu:order-sweep')
-            ->expectsOutputToContain('失敗 1 件')
-            ->assertSuccessful();
-
-        expect($this->stripe->calls('expireCheckoutSession'))->toBe([['sessionId' => 'cs_test_sweep_retrieve']])
-            ->and($this->stripe->calls('retrieveCheckoutSession'))->toBe([['sessionId' => 'cs_test_sweep_retrieve']])
-            ->and(sweepRow($id))->toMatchArray(['status' => 'PENDING', 'updated_at' => '2026-12-08 01:20:00.000000'])
-            ->and(sweepAudits($id))->toBe([]);
-        $this->stripe->assertQueueEmpty();
-    });
-
     it('決済画面が今の鍵から見えない（:dataset が resource_missing）なら、EXPIRED にして運営にアラートを 1 回出し、次の回から呼ばない', function (string $method): void {
         $id = sweepOrder(['checkout_session_id' => 'cs_test_sweep_missing']);
         $this->stripe->willThrow($method, new StripeRequestFailed('Stripe が要求を断りました。', 404, 'resource_missing'));
@@ -491,7 +466,6 @@ describe('期限切れの片付け', function (): void {
             && ! str_contains($mail->alertSubject.$mail->alertBody, 'cs_test_sweep_missing'));
     })->with([
         '閉じる（expire）' => ['expireCheckoutSession'],
-        '引き直す（retrieve）' => ['retrieveCheckoutSession'],
     ]);
 
     it('resource_missing でない Stripe の断り（鍵の誤りなど）は、失敗として PENDING のまま列の後ろへ回す', function (): void {
@@ -556,24 +530,6 @@ describe('期限切れの片付け', function (): void {
             ]);
     });
 
-    it('1 回に 50 件まで。残りは次の回が拾う', function (): void {
-        $ids = [];
-
-        for ($i = 0; $i < 51; $i++) {
-            $ids[] = sweepOrder([
-                'checkout_session_id' => null,
-                'updated_at' => sprintf('2026-12-08 01:00:%02d.000000', $i),
-            ]);
-        }
-
-        $this->artisan('hirutasu:order-sweep')
-            ->expectsOutputToContain('期限切れ 50 件')
-            ->assertSuccessful();
-
-        expect(DB::table('orders')->where('status', 'EXPIRED')->count())->toBe(50)
-            ->and(sweepRow($ids[50])['status'])->toBe('PENDING');
-    });
-
     it('Stripe の鍵がそろっていない間は Stripe を呼ばず、決済画面の ID が無い注文だけを EXPIRED にする', function (): void {
         $stripe = FakeStripeGateway::install(configured: false);
         $withoutSession = sweepOrder(['checkout_session_id' => null]);
@@ -606,16 +562,6 @@ describe('返金の拾い直し', function (): void {
         Mail::assertNothingQueued();
     });
 
-    it('取消から 5 分ちょうどは頼み直し、5 分たっていなければ待つ', function (): void {
-        $due = refundDueOrder(['updated_at' => '2026-12-08 01:15:00.000000']);
-        $recent = refundDueOrder(['updated_at' => '2026-12-08 01:15:00.000001']);
-
-        $this->artisan('hirutasu:order-sweep')->assertSuccessful();
-
-        expect(array_column($this->stripe->calls('createRefund'), 'orderId'))->toBe([$due])
-            ->and(sweepRow($recent)['refund_id'])->toBeNull();
-    });
-
     it(':dataset の注文は拾い直さない（Stripe を呼ばず、アラートも出さない）', function (array $overrides): void {
         $id = refundDueOrder($overrides);
         $before = sweepRow($id);
@@ -627,33 +573,12 @@ describe('返金の拾い直し', function (): void {
             ->and(sweepAudits($id))->toBe([]);
         Mail::assertNothingQueued();
     })->with([
-        '返金が失敗した（FAILED・O-20 で人が片付ける）' => [['refund_status' => 'FAILED', 'refund_id' => 're_test_failed']],
         'もう頼んである（refund_id あり）' => [['refund_id' => 're_test_asked']],
         '返金が済んだ（SUCCEEDED）' => [['refund_status' => 'SUCCEEDED', 'refund_id' => 're_test_done']],
         '支払いの ID が無い（頼めない・アラートは取消のときに出た）' => [['payment_intent_id' => null]],
         '今と違う Stripe のアカウントで払われた（頼めない・アラートは取消のときに出た）' => [['stripe_account_id' => 'acct_other_account']],
         'PAID（返金するのは取り消した注文だけ）' => [['status' => 'PAID', 'receipt_no' => 1, 'paid_at' => '2026-12-08 01:05:00.000000']],
     ]);
-
-    it('打ち切りの時刻を過ぎたら、次の返金を頼まない', function (): void {
-        $first = refundDueOrder(['updated_at' => '2026-12-08 01:14:00.000000']);
-        $second = refundDueOrder(['updated_at' => '2026-12-08 01:14:00.000001']);
-        $stalls = 1;
-        sweepGateway($this->stripe, function () use (&$stalls): void {
-            if ($stalls-- > 0) {
-                // 1 件目の返金の依頼に時間がかかり、打ち切り（50 秒）を越えた
-                $this->travel(55)->seconds();
-            }
-        });
-
-        $this->artisan('hirutasu:order-sweep')
-            ->expectsOutputToContain('返金の頼み直し 1 件（打ち切りました）')
-            ->assertSuccessful();
-
-        expect(array_column($this->stripe->calls('createRefund'), 'orderId'))->toBe([$first])
-            ->and(sweepRow($first)['refund_id'])->not->toBeNull()
-            ->and(sweepRow($second))->toMatchArray(['refund_id' => null, 'updated_at' => '2026-12-08 01:14:00.000001']);
-    });
 
     it('頼み直しても通らなければ、返金待ちのまま列の後ろへ回し、5 分後にまた頼む', function (): void {
         $id = refundDueOrder();

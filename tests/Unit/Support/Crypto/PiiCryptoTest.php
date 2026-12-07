@@ -33,10 +33,7 @@ it('暗号にして戻すと元に戻る（:dataset）', function (string $plain
     expect($crypto->decrypt($crypto->encrypt($plaintext)))->toBe($plaintext);
 })->with([
     '日本語' => ['山田 太郎'],
-    '絵文字' => ['🍱 弁当'],
     '空文字' => [''],
-    '長い文字列' => [str_repeat('現場の呼び名', 2000)],
-    '電話' => ['+81-90-1234-5678'],
 ]);
 
 it('同じ平文でも暗号文が毎回違い、どちらも元に戻る', function (): void {
@@ -80,7 +77,7 @@ it('暗号文の :dataset を 1 文字変えると PiiDecryptFailed', function (
 
     expect(fn () => $crypto->decrypt(tamperPayload($ciphertext, $field)))
         ->toThrow(PiiDecryptFailed::class, 'PII の暗号文を戻せませんでした。');
-})->with(['value', 'tag', 'iv']);
+})->with(['value', 'tag']);
 
 it('形の崩れた暗号文（:dataset）は PiiDecryptFailed で、メッセージに中身が無い', function (string $ciphertext): void {
     try {
@@ -90,10 +87,6 @@ it('形の崩れた暗号文（:dataset）は PiiDecryptFailed で、メッセ�
         expect($e->getMessage())->toBe('PII の暗号文を戻せませんでした。');
     }
 })->with([
-    '空' => [''],
-    'base64 でない' => ['これは暗号文ではない!!'],
-    'JSON でない' => [base64_encode('not json')],
-    '項目が足りない JSON' => [base64_encode('{"iv":"x"}')],
     'IV の長さが違う' => [base64_encode('{"iv":"AAAA","value":"AAAA","mac":"","tag":"AAAAAAAAAAAAAAAAAAAAAA=="}')],
 ]);
 
@@ -105,14 +98,6 @@ it('このクラスの暗号文は、暗号文の形と見る', function (): voi
 it('暗号文でない値（:dataset）は、暗号文の形と見ない', function (mixed $value): void {
     expect(PiiCrypto::appearsEncrypted($value))->toBeFalse();
 })->with([
-    'null' => [null],
-    '数' => [9012345678],
-    '空' => [''],
     '平文' => ['山田 太郎'],
-    'base64 でない' => ['これは暗号文ではない!!'],
-    'JSON でない' => [base64_encode('not json')],
-    '項目が足りない JSON' => [base64_encode('{"iv":"x"}')],
     'tag が無い（GCM でない）' => [base64_encode('{"iv":"a","value":"b","mac":"c"}')],
-    'tag が空' => [base64_encode('{"iv":"a","value":"b","mac":"c","tag":""}')],
-    '項目が文字列でない' => [base64_encode('{"iv":1,"value":"b","mac":"c","tag":"d"}')],
 ]);

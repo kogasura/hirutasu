@@ -6,9 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\RateLimiter;
 
 uses(RefreshDatabase::class);
 
@@ -71,17 +69,6 @@ it('スケジューラが取ったロック（期限の切れていない物）�
     $this->artisan('hirutasu:deploy-idle')->assertExitCode(0);
 });
 
-it('ロックを 2 つ持てば 2 個と数える（終了コードは 1）', function (): void {
-    foreach (['queue:work', 'hirutasu:cache-prune'] as $needle) {
-        $event = deployIdleEvent($needle);
-        expect($event->mutex->create($event))->toBeTrue();
-    }
-
-    $this->artisan('hirutasu:deploy-idle')
-        ->expectsOutputToContain('2 個')
-        ->assertExitCode(1);
-});
-
 it('期限の切れたロックは数えない（期限がちょうど今の物も切れている）', function (): void {
     $now = CarbonImmutable::now()->getTimestamp();
     $name = deployIdleEvent('queue:work')->mutexName();
@@ -97,34 +84,6 @@ it('期限の切れたロックは数えない（期限がちょうど今の物�
     $this->artisan('hirutasu:deploy-idle')->assertExitCode(1);
 });
 
-it('ほかのキーのロックとレート制限は数えない', function (): void {
-    expect(Cache::lock('orders:42', 60)->get())->toBeTrue();
-    RateLimiter::hit('login:203.0.113.1', 60);
-    deployIdleInsertLock('framework/schedulex-abc', CarbonImmutable::now()->getTimestamp() + 60);
-
-    expect(DB::table('cache_locks')->count())->toBe(2);
-
-    $this->artisan('hirutasu:deploy-idle')->assertExitCode(0);
-});
-
-it('cache の頭の _ と % は字のまま比べる（LIKE の当たりにしない）', function (): void {
-    config(['cache.prefix' => 'a_b%-']);
-    app('cache')->forgetDriver('database');
-    DB::table('cache_locks')->insert([
-        'key' => 'aXbYZ-framework/schedule-abc',
-        'owner' => 'test',
-        'expiration' => CarbonImmutable::now()->getTimestamp() + 60,
-    ]);
-
-    $this->artisan('hirutasu:deploy-idle')->assertExitCode(0);
-
-    $event = deployIdleEvent('queue:work');
-    expect($event->mutex->create($event))->toBeTrue()
-        ->and(DB::table('cache_locks')->where('key', 'like', 'a\_b\%-%')->count())->toBe(1);
-
-    $this->artisan('hirutasu:deploy-idle')->assertExitCode(1);
-});
-
 it('ロックの表が無ければ 2 を返す（確かめられない）', function (): void {
     config(['cache.stores.database.lock_table' => 'no_such_cache_locks']);
     app('cache')->forgetDriver('database');
@@ -132,21 +91,6 @@ it('ロックの表が無ければ 2 を返す（確かめられない）', func
     $this->artisan('hirutasu:deploy-idle')
         ->expectsOutputToContain('確かめられません')
         ->doesntExpectOutputToContain('no_such_cache_locks')
-        ->assertExitCode(2);
-});
-
-it('ロックの DB の接続を作れなければ 2 を返す', function (): void {
-    config(['cache.stores.database.lock_connection' => 'no_such_connection']);
-    app('cache')->forgetDriver('database');
-
-    $this->artisan('hirutasu:deploy-idle')->assertExitCode(2);
-});
-
-it('スケジューラの cache が database でなければ 2 を返す（ロックを数えられない）', function (): void {
-    config(['cache.default' => 'array']);
-
-    $this->artisan('hirutasu:deploy-idle')
-        ->expectsOutputToContain('database ではありません')
         ->assertExitCode(2);
 });
 

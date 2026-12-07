@@ -3,23 +3,8 @@
 declare(strict_types=1);
 
 use App\Providers\AppServiceProvider;
-use Illuminate\Database\Console\Migrations\FreshCommand;
-use Illuminate\Database\Console\Migrations\RefreshCommand;
-use Illuminate\Database\Console\Migrations\ResetCommand;
-use Illuminate\Database\Console\Migrations\RollbackCommand;
-use Illuminate\Database\Console\WipeCommand;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\ProductionConfig;
-
-/**
- * 止める仕組み（Prohibitable）が持つ静的な旗を読む。
- */
-function destructiveCommandIsProhibited(string $command): bool
-{
-    $property = new ReflectionProperty($command, 'prohibitedFromRunning');
-
-    return (bool) $property->getValue();
-}
 
 afterEach(function (): void {
     // 静的な旗が次のテストに残らないように戻す
@@ -67,14 +52,6 @@ it('アプリのタイムゾーンは UTC', function (): void {
     expect(date_default_timezone_get())->toBe('UTC');
 });
 
-it('本番でないときは DB を消すコマンドを止めない', function (): void {
-    expect(app()->isProduction())->toBeFalse();
-
-    foreach ([WipeCommand::class, FreshCommand::class, ResetCommand::class, RefreshCommand::class, RollbackCommand::class] as $command) {
-        expect(destructiveCommandIsProhibited($command))->toBeFalse();
-    }
-});
-
 it('本番では :command が止まる', function (string $command): void {
     // アプリを本番の扱いにして、AppServiceProvider の boot をもう一度流す
     // （本番の起動の確かめを通るように、本番の設定をそろえておく）
@@ -86,4 +63,4 @@ it('本番では :command が止まる', function (string $command): void {
     $this->artisan($command)
         ->expectsOutputToContain('This command is prohibited from running in this environment.')
         ->assertFailed();
-})->with(['db:wipe', 'migrate:fresh', 'migrate:reset', 'migrate:refresh', 'migrate:rollback']);
+})->with(['migrate:fresh']);

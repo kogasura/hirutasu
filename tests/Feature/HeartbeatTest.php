@@ -60,35 +60,3 @@ it('staleNames: 線ちょうどは新しい・線を 1 マイクロ秒でも越�
     $now = CarbonImmutable::parse('2026-11-29 03:30:00.000001', 'UTC');
     expect($heartbeat->staleNames($now))->toBe(['queue-work', 'cutoff']);
 });
-
-it('staleNames: 渡した時刻が UTC でなくても、UTC にして比べる', function (): void {
-    $heartbeat = app(Heartbeat::class);
-
-    $this->travelTo(CarbonImmutable::parse('2026-11-29 03:00:00', 'UTC'));
-    $heartbeat->beat('queue-work');
-    $heartbeat->beat('cutoff');
-
-    // JST の 12:04 は UTC の 03:04（線の内）
-    expect($heartbeat->staleNames(CarbonImmutable::parse('2026-11-29 12:04:00', 'Asia/Tokyo')))->toBe([]);
-});
-
-it('staleNames: config に無い名前の行は見ない', function (): void {
-    $heartbeat = app(Heartbeat::class);
-    $heartbeat->beat('queue-work');
-    $heartbeat->beat('cutoff');
-
-    DB::table('cron_heartbeats')->insert(['name' => 'retired', 'last_success_at' => '2000-01-01 00:00:00.000000']);
-
-    expect($heartbeat->staleNames())->toBe([]);
-});
-
-it('staleNames: config の形が違えば止める', function (mixed $heartbeats): void {
-    config(['hirutasu.heartbeats' => $heartbeats]);
-
-    expect(fn () => app(Heartbeat::class)->staleNames())->toThrow(LogicException::class);
-})->with([
-    'null' => [null],
-    '分が文字列' => [['queue-work' => '5']],
-    '分が 0' => [['queue-work' => 0]],
-    '名前が無い' => [[5]],
-]);

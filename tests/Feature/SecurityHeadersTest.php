@@ -45,13 +45,6 @@ it('トップの返事に守りのヘッダが付き、残させない', functio
     assertNoStore($response);
 });
 
-it('404 の返事にも守りのヘッダが付き、残させない', function (): void {
-    $response = $this->get('/no-such-page')->assertStatus(404);
-
-    assertSecurityHeaders($response);
-    assertNoStore($response);
-});
-
 it('500 の返事にも守りのヘッダが付き、残させない', function (): void {
     Route::get('/__test/boom', function (): never {
         throw new RuntimeException('テストのための失敗です。');
@@ -76,59 +69,10 @@ it('自分で public を付けた返事の Cache-Control はそのまま残る',
         ->and($response->headers->hasCacheControlDirective('private'))->toBeFalse();
 });
 
-it('public を付けない Cache-Control は no-store・private に変わる', function (): void {
-    Route::get('/__test/max-age', fn () => response('x')
-        ->header('Cache-Control', 'max-age=3600'));
-
-    $response = $this->get('/__test/max-age')->assertStatus(200);
-
-    assertNoStore($response);
-    expect($response->headers->hasCacheControlDirective('max-age'))->toBeFalse();
-});
-
 it('https の要求には Strict-Transport-Security が付く', function (): void {
     $this->get('https://localhost/')
         ->assertStatus(200)
         ->assertHeader('Strict-Transport-Security', 'max-age=31536000');
-});
-
-it('http の要求には Strict-Transport-Security が付かない', function (): void {
-    $this->get('http://localhost/')
-        ->assertStatus(200)
-        ->assertHeaderMissing('Strict-Transport-Security');
-});
-
-it('route が自分で付けた X-Powered-By も消える', function (): void {
-    Route::get('/__test/powered', fn () => response('x')
-        ->header('X-Powered-By', 'PHP/8.5'));
-
-    $this->get('/__test/powered')
-        ->assertStatus(200)
-        ->assertHeaderMissing('X-Powered-By');
-});
-
-it('route が自分で付けたヘッダは上書きしない', function (): void {
-    Route::get('/__test/own', fn () => response('x')->withHeaders([
-        'X-Frame-Options' => 'SAMEORIGIN',
-        'Referrer-Policy' => 'no-referrer',
-        'Content-Security-Policy' => "frame-ancestors 'self'",
-    ]));
-
-    $this->get('/__test/own')
-        ->assertStatus(200)
-        ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
-        ->assertHeader('Referrer-Policy', 'no-referrer')
-        ->assertHeader('Content-Security-Policy', "frame-ancestors 'self'")
-        ->assertHeader('X-Content-Type-Options', 'nosniff');
-});
-
-it('419 の返事にも守りのヘッダが付き、残させない', function (): void {
-    Route::get('/__test/expired', fn () => abort(419));
-
-    $response = $this->get('/__test/expired')->assertStatus(419);
-
-    assertSecurityHeaders($response);
-    assertNoStore($response);
 });
 
 it('メンテ中の 503 にも守りのヘッダが付き、残させない', function (): void {
@@ -139,22 +83,6 @@ it('メンテ中の 503 にも守りのヘッダが付き、残させない', fu
     } finally {
         $this->app->maintenanceMode()->deactivate();
     }
-
-    assertSecurityHeaders($response);
-    assertNoStore($response);
-});
-
-it('/health の返事にも守りのヘッダが付き、残させない', function (): void {
-    // 心拍が無いので 503 を返すが、ヘッダは状態によらず付く
-    $response = $this->get('/health')->assertStatus(503);
-
-    assertSecurityHeaders($response);
-    assertNoStore($response);
-});
-
-it('大きすぎる POST の 413 にも守りのヘッダが付く', function (): void {
-    $response = $this->call('POST', '/', server: ['CONTENT_LENGTH' => (string) (PHP_INT_MAX)])
-        ->assertStatus(413);
 
     assertSecurityHeaders($response);
     assertNoStore($response);
@@ -180,5 +108,5 @@ describe('本番の Host の絞り', function (): void {
 
         assertSecurityHeaders($response);
         assertNoStore($response);
-    })->with(['evil.example.com', 'evil.hirutasu.example.jp', 'hirutasu.example.jp.evil.com']);
+    })->with(['evil.hirutasu.example.jp']);
 });

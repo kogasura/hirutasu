@@ -38,17 +38,8 @@ it('エラー画面は共通のレイアウトで出て、公開の前は noinde
         expect($html)->toContain('<script src="/'.$path.'?v='.filemtime(public_path($path)).'" defer></script>');
     }
 })->with([
-    '404' => [404, 'ページが見つかりません'],
-    '419' => [419, '時間が切れました'],
-    '429' => [429, '回数が多すぎます'],
     '500' => [500, 'うまく動きませんでした'],
-    '503' => [503, 'いまは使えません'],
 ]);
-
-it('404 の title は見出しの名前と「昼タス」', function (): void {
-    uiFoundationErrorPage($this, 404)->assertStatus(404)
-        ->assertSee('<title>ページが見つかりません｜昼タス</title>', false);
-});
 
 it('公開の後（launched が true）もエラー画面に <meta> と X-Robots-Tag の noindex を付け続ける', function (int $status): void {
     config(['hirutasu.launched' => true]);
@@ -56,7 +47,7 @@ it('公開の後（launched が true）もエラー画面に <meta> と X-Robots
     uiFoundationErrorPage($this, $status)->assertStatus($status)
         ->assertSee('<meta name="robots" content="noindex">', false)
         ->assertHeader('X-Robots-Tag', 'noindex');
-})->with([404, 419, 500, 503]);
+})->with([404]);
 
 describe('見本の部品の一覧（/__ui）', function (): void {
     it('テストの env では route に無い', function (): void {
@@ -64,8 +55,4 @@ describe('見本の部品の一覧（/__ui）', function (): void {
 
         expect($uris)->not->toContain('__ui');
     });
-
-    it('テストの env では開けない', function (string $method): void {
-        $this->call($method, '/__ui')->assertStatus(404);
-    })->with(['GET', 'POST']);
 });

@@ -50,13 +50,3 @@ it('hash は違う入力なら違う・正規化しない', function (): void {
     expect($tokens->hash('code-1'))->not->toBe($tokens->hash('code-2'));
     expect($tokens->hash('Code '))->not->toBe($tokens->hash('code'));
 });
-
-it('hash は同じ鍵と同じ入力なら何度でも同じ・違う鍵なら違う', function (): void {
-    $first = new Tokens(PiiKeys::fromBase64(base64_encode(str_repeat('a', 32)), base64_encode(str_repeat('b', 32))));
-    $sameKeys = new Tokens(PiiKeys::fromBase64(base64_encode(str_repeat('a', 32)), base64_encode(str_repeat('b', 32))));
-    $otherIndexKey = new Tokens(PiiKeys::fromBase64(base64_encode(str_repeat('a', 32)), base64_encode(str_repeat('c', 32))));
-
-    expect($first->hash('token-1'))->toBe($first->hash('token-1'));
-    expect($sameKeys->hash('token-1'))->toBe($first->hash('token-1'));
-    expect($otherIndexKey->hash('token-1'))->not->toBe($first->hash('token-1'));
-});

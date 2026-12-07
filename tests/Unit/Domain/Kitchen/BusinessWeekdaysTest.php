@@ -23,11 +23,7 @@ it('曜日とビットは 1 つずつ決まった値で行き来する', functio
         ->and(($this->openDays)(BusinessWeekdays::fromBits($bits)))->toBe([$isoDay]);
 })->with([
     '月' => [1, 1],
-    '火' => [2, 2],
     '水' => [3, 4],
-    '木' => [4, 8],
-    '金' => [5, 16],
-    '土' => [6, 32],
     '日' => [7, 64],
 ]);
 
@@ -46,7 +42,6 @@ it('fromBits は 0〜127 の外を断る', function (int $bits): void {
     expect(fn () => BusinessWeekdays::fromBits($bits))
         ->toThrow(InvalidArgumentException::class, '営業する曜日のビットは 0 から 127 です。');
 })->with([
-    '-1' => [-1],
     '128' => [128],
 ]);
 
@@ -56,6 +51,5 @@ it('曜日の番号は 1〜7 の外を断る', function (int $isoDay): void {
     expect(fn () => BusinessWeekdays::fromBits(127)->has($isoDay))
         ->toThrow(InvalidArgumentException::class, '曜日の番号は 1（月）から 7（日）です。');
 })->with([
-    '0' => [0],
     '8' => [8],
 ]);

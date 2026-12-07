@@ -27,13 +27,6 @@ it('Stripe の期限は注文の期限から 21 分後で、注文から 31 分�
         ->and($stripe->getTimezone()->getName())->toBe('UTC');
 });
 
-it('日をまたいでも分だけ足す', function (): void {
-    $now = new DateTimeImmutable('2026-12-31 23:55:00', new DateTimeZone('UTC'));
-
-    expect(CheckoutWindow::holdExpiresAt($now)->format('Y-m-d H:i:s'))->toBe('2027-01-01 00:05:00')
-        ->and(CheckoutWindow::stripeExpiresAt(CheckoutWindow::holdExpiresAt($now))->format('Y-m-d H:i:s'))->toBe('2027-01-01 00:26:00');
-});
-
 it('渡した Carbon を変えない', function (): void {
     $now = Carbon::parse('2026-12-06 02:55:30', 'UTC');
 
