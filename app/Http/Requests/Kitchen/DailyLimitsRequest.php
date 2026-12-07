@@ -13,7 +13,7 @@ use Illuminate\Foundation\Http\FormRequest;
  * 品目ごとの 1 日の上限をまとめて保存する入力（設計書 §6-2 K-10・§6-5・D-65・計画 docs/plan/menu-daily-limit.md の L-6・L-8）。
  * limits[<品目の id>]。空は上限なし（null）、0〜DailyLimit::MAX の整数。店の id は受けない（店は文脈で決まる）。
  * 店の品目かどうかはここで見ない（MenuService::saveDailyLimits が店の文脈の中で引き、引けない id は無視する）。
- * 断ったら「明日」の画面に戻し、欄の下に「{品名}の上限は 0〜300 の整数で入れてください」を出す。
+ * 断ったら「明日」の画面に戻し、欄の下に「{品名}の上限は 0〜DailyLimit::MAX の整数で入れてください」を出す。
  */
 final class DailyLimitsRequest extends FormRequest
 {
