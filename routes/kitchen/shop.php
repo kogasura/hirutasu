@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Route;
 | 営業日の画面は /kitchen/shop の下に置く（/kitchen/day/{date} は M4 の店の当日の画面に取ってある・docs/plan/url-design.md の F）。
 */
 Route::get('/shop', [ShopController::class, 'show'])->name('shop');
+Route::get('/shop/edit', [ShopController::class, 'edit'])->name('shop.edit');
 Route::put('/shop', [ShopController::class, 'update'])->name('shop.update');
 
 Route::controller(DayController::class)->group(function (): void {
