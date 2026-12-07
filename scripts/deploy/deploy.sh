@@ -26,7 +26,7 @@
 #   → migrate → route:cache・view:cache → up → 印を消す → /health の版を確かめる
 # 初めて置くとき（artisan が無いとき）は、上書き先が空か .env・storage・public だけかを確かめ、
 # 上書きの後に down する。
-# 一時フォルダは、送った後と上書きの直前に、新しい SSH で REVISION（版）と composer.json を見る。見えない・合わなければ
+# 一時フォルダは、送った後と上書きの直前に、新しい SSH で送り終わりの印（.uploaded）・REVISION（版）・composer.json を見る。見えない・合わなければ
 # 30 秒あけて 3 回まで送り直し、それでも合わなければ止める（2026-12-07 は送りが通ったのに、後の SSH から見えなかった）。
 # 上書きの rsync を流す前（送る・確かめ・待ち・queue:restart・印を書く・rsync の前の cd）で落ちたら、down のままなら up し、
 # この回が書いた印を消して非 0 で抜ける（アプリのフォルダは前の版のまま）。
@@ -56,6 +56,7 @@
 # 上書き先が昼タスかの確かめ（composer.json の name）も、アプリのフォルダに入ってから読む。入れないときは artisan と同じく
 # 入り直し・つなぎ直す。入れたのに読めないときも、様子を出して SSH をつなぎ直す（name が違えばすぐ止める）。
 # 上書きの rsync も、一時フォルダとアプリのフォルダに入ってから流し、入れなければ同じく入り直し・つなぎ直す。
+# 同じ SSH で rsync の前に一時フォルダの中身も見て、そろっていなければ入れないときと同じく流さずにつなぎ直す。
 # rsync が 23・24 で落ちて一時フォルダかアプリのフォルダが見えないときも、つなぎ直して流し直す（2026-12-07）。
 # メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
 # SSH を切られた（終了コード 255・2026-12-06 はロリポップの側から数秒のコマンドの最中に 6 回切られた）ときは、
@@ -301,8 +302,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/release.sh"
 # フォルダに入れなかった（終了コード CD_FAILED_RC）ときだけ、SSH をつなぎ直して APP_DIR_RECONNECTS 回まで流し直す。
 # 入れなかった回は cd の後を流していないので、やり直しても二重には流れない。
 # cd の後のコマンドは、CD_FAILED_RC で終わらない形にする（入れなかったときと見分けるため。
-# ただし composer.json を読めないときと、rsync の後で一時フォルダかアプリのフォルダが見えないときは、
-# つなぎ直させるためにわざと CD_FAILED_RC で返す）
+# ただし composer.json を読めないときは、つなぎ直させるためにわざと CD_FAILED_RC で返す。
+# 上書きの rsync はこれを使わず、release.sh の overwrite が流す（rsync の後で見えないときは RSYNC_LOST_RC）
 # SSH を切られた（255）ときは、SSH_DROP_WAIT 秒あけて 2 つ目の引数の回数（既定は SSH_DROP_RETRIES）まで流し直す。
 # 回数は 86 のつなぎ直しとは別に、この呼び出しの中で通して数える（86 の回りごとに数え直さない・掛け算で長くしないため）
 remote_in_app() {
@@ -451,9 +452,20 @@ EOF
                 echo "!! artisan up も ${APP_UP_RETRIES} 回やり直して落ちました。手で cd '$app' && '$php' artisan up を打ってください。" >&2
             fi
         fi
-        # この回が書いた印は、上書きを始めていなければ消す（残すと次の回が「前の回が上書きの途中で止まっています」と取り違える）
-        if [ "$marker_mine" -eq 1 ] && [ "$overwriting" -eq 0 ] && ! remote_in_app "$unmark"; then
-            echo "!! 印 $marker を消せませんでした。上書きはしていません。次の回は「前の回が上書きの途中で止まっています」と出ますが、上書きから up まで通れば消えます。" >&2
+        # この回が書いた印は、上書きを始めていなければ消す（残すと次の回が「前の回が上書きの途中で止まっています」と取り違える）。
+        # 初めて置く回は、上書き先がまだ無い（作れなかった）ことがあるので、入り直さずに 1 本で見る（無ければ印も無い）
+        if [ "$marker_mine" -eq 1 ] && [ "$overwriting" -eq 0 ]; then
+            local unmark_rc=0
+            if [ "$first" -eq 1 ]; then
+                retry_dropped remote "[ ! -d '$app' ] || { cd '$app' && rm -f '$marker_rel' && [ ! -e '$marker_rel' ]; }" || unmark_rc=$?
+            else
+                remote_in_app "$unmark" || unmark_rc=$?
+            fi
+            if [ "$unmark_rc" -eq 0 ]; then
+                echo "!! 上書きはしていないので、この回が書いた印 $marker を消しました。" >&2
+            else
+                echo "!! 印 $marker を消せませんでした。上書きはしていません。次の回は「前の回が上書きの途中で止まっています」と出ますが、上書きから up まで通れば消えます。" >&2
+            fi
         fi
         if [ "$is_down" -eq 1 ]; then
             echo "!! 本番がメンテナンスのまま（503）残っています。" >&2
