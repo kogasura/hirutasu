@@ -304,14 +304,9 @@
     width: 72px;
     height: 72px;
 }
-/* 品目の写真の画面（K-7）: 写真は枠に合わせて切り抜く。選ぶボタン（label）は、中の隠した入力のフォーカスを枠に出す */
+/* 品目の写真（K-7）: 写真は枠に合わせて切り抜く */
 img.photo {
     object-fit: cover;
-}
-.menu-file:has(input:focus-visible) {
-    outline: 4px solid transparent;
-    outline-offset: 2px;
-    box-shadow: var(--focus-ring);
 }
 
 /* ---- ボタン（DADS button） ---- */

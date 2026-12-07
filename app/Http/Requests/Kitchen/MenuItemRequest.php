@@ -5,17 +5,24 @@ declare(strict_types=1);
 namespace App\Http\Requests\Kitchen;
 
 use App\Domain\Text\JpText;
+use App\Http\Requests\Kitchen\Concerns\ChecksMenuPhoto;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\Validator;
 
 /**
  * 品目の追加と直しの入力（設計書 §6-2 K-5）。
  * 品名は前後の空白を落として 1〜50 字・1 行。値段は円の整数（税込）で 0〜100,000。
  * 税の区分は受けない（送られても validated() に入れない）。足すときは飲食料品に固定し、直すときは今の区分を保つ（MenuService・D-56）。
  * 並び順はここで受けない（一覧で動かして決める・MenuOrderRequest・ユーザーの決定 2026-12-06）。
+ * 足すときだけ写真（photo）を受ける（無くてよい・検査は写真を上げる口と同じ ChecksMenuPhoto・K-7）。直すときの写真は弁当を直す画面の写真の口で送る。
+ * 写真を送ったのにほかの欄で断ったときは、写真は戻せないので、写真の欄に「写真を選び直してください」と出す。
  * 店の id は受けない（店は文脈で決まる・§11-1）。
  */
 final class MenuItemRequest extends FormRequest
 {
+    use ChecksMenuPhoto;
+
     /** 品名の長さ */
     private const int NAME_MAX = 50;
 
@@ -32,11 +39,35 @@ final class MenuItemRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
+        $rules = [
             // 改行・タブ・行の区切り・向きの上書きは断る（1 行の品名にする）
             'name' => ['required', 'string', 'max:'.self::NAME_MAX, 'not_regex:'.self::NAME_FORBIDDEN],
             // 符号・小数・空白を通さないように、数字だけかを先に見る
             'unit_price' => ['required', 'regex:/\A[0-9]+\z/', 'numeric', 'between:0,100000'],
+        ];
+
+        if ($this->adding()) {
+            $rules['photo'] = self::photoRules('nullable');
+        }
+
+        return $rules;
+    }
+
+    /**
+     * 足すときに写真を送ったのに、ほかの欄だけで断るなら、写真を選び直すように写真の欄にも出す（ファイルは戻せない）。
+     *
+     * @return list<callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                $errors = $validator->errors();
+
+                if ($this->adding() && $this->file('photo') instanceof UploadedFile && $errors->isNotEmpty() && ! $errors->has('photo')) {
+                    $errors->add('photo', '写真を選び直してください');
+                }
+            },
         ];
     }
 
@@ -54,6 +85,7 @@ final class MenuItemRequest extends FormRequest
             'unit_price.regex' => '値段は 0〜100,000 円の整数で入れてください',
             'unit_price.numeric' => '値段は 0〜100,000 円の整数で入れてください',
             'unit_price.between' => '値段は 0〜100,000 円の整数で入れてください',
+            ...self::photoMessages(),
         ];
     }
 
@@ -68,6 +100,22 @@ final class MenuItemRequest extends FormRequest
             'name' => $this->string('name')->toString(),
             'unit_price' => $this->integer('unit_price'),
         ];
+    }
+
+    /**
+     * 足すときに送られた写真の中身（作り直す前）。送られていなければ null。直すときはいつも null。
+     */
+    public function photo(): ?string
+    {
+        return $this->adding() ? $this->sentPhoto() : null;
+    }
+
+    /**
+     * 足す口（POST /kitchen/menu）か。
+     */
+    private function adding(): bool
+    {
+        return $this->routeIs('kitchen.menu.store');
     }
 
     /**

@@ -63,14 +63,6 @@ describe('弁当屋がログインしている画面', function (): void {
             ->and($dom->querySelectorAll('form[action="'.route('kitchen.logout').'"]'))->toHaveCount(1);
     });
 
-    it('品目の写真の画面は、添え字が品目の名前なので字だけにする', function (): void {
-        $item = MenuItem::factory()->create(['kitchen_id' => $this->kitchen->id, 'name' => '唐揚げ弁当']);
-        $dom = accountMenuDom((string) $this->get(route('kitchen.menu.photo', ['menuItem' => $item->id]))->assertOk()->getContent());
-
-        expect($dom->querySelector('details.account'))->toBeNull()
-            ->and(trim((string) $dom->querySelector('header .shopname')?->textContent))->toBe('唐揚げ弁当');
-    });
-
     it('メニューからのログアウトは、ログインを外してログインの画面へ戻す', function (): void {
         $dom = accountMenuDom((string) $this->get('/kitchen/shop')->assertOk()->getContent());
         $form = $dom->querySelector('details.account form');
