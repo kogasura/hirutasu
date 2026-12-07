@@ -308,7 +308,7 @@ remote_in_app() {
             return "$rc"
         fi
         round=$((round + 1))
-        echo "?? アプリのフォルダに入れないので、SSH をつなぎ直して入り直します（$round / $APP_DIR_RECONNECTS 回目）。" >&2
+        echo "?? フォルダに入れないので、SSH をつなぎ直して入り直します（$round / $APP_DIR_RECONNECTS 回目）。" >&2
     done
 }
 
@@ -740,10 +740,13 @@ overwriting=1
 # rsync の終了コードは 35 以下（man rsync）で、CD_FAILED_RC（86）と重ならない。
 # 流し直せば同じ形にそろう（印は書いたまま・overwriting も立てたままなので、流し直しても通らなければ up しない）。
 # 切られた（255）1 本目がサーバーで残っても、2 本目の --delete が 1 本目の一時ファイルを消すので、1 本目は名前を付け替えられずに終わり、
-# 写しは 2 本目の物になる（手元の rsync 3.2.8 で確かめた・ロリポップの版と、切られた後にプロセスが残るかは未確認）。
+# 写しは 2 本目の物になる（手元の rsync 3.2.8 で確かめた。ロリポップは 3.1.2（2026-12-07 のログの sender=3.1.2）で、
+# 3.1.2 での形と、切られた後にプロセスが残るかは未確認）。
 # 入れずにつなぎ直す（86）ときは、1 本目の rsync は走っていないか、終わってから返っているので、重ならない
 rsync_line="rsync -a --delete --exclude=/.env --filter='protect /.env' --exclude=/storage/ --filter='protect /storage/' $release/ '$app/'"
-remote_in_app "$cd_release && $cd_app && { $rsync_line || { rc=\$?; if [ \"\$rc\" -eq 23 ] || [ \"\$rc\" -eq 24 ]; then cd $release && test -f REVISION && cd '$app' || { echo \"?? rsync が終了コード \$rc で落ち、一時フォルダかアプリのフォルダが見えません。\" >&2; exit $CD_FAILED_RC; }; fi; exit \"\$rc\"; }; }"
+# 23・24 の後の見直し: 一時フォルダに入れて REVISION があり、アプリのフォルダにも入れるか。どれかが落ちたら CD_FAILED_RC
+rsync_recheck="cd $release && test -f REVISION && cd '$app' || { echo \"?? rsync が終了コード \$rc で落ち、一時フォルダかアプリのフォルダが見えません。\" >&2; exit $CD_FAILED_RC; }"
+remote_in_app "$cd_release && $cd_app && { $rsync_line || { rc=\$?; if [ \"\$rc\" -eq 23 ] || [ \"\$rc\" -eq 24 ]; then $rsync_recheck; fi; exit \"\$rc\"; }; }"
 
 # 初めて置くときと、上書きの前の down が落ちたとき（印がある回）は、ここで down する
 if [ "$first" -eq 1 ] || [ "$down_failed" -eq 1 ]; then

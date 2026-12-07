@@ -705,7 +705,7 @@ export FAKE_SSH_FAIL="$mark_rm" FAKE_SSH_RC=255 FAKE_SSH_FAIL_NTHS="2 4 6 8 10 1
 export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
 run_deploy "$ART"
 if [ "$RC" -eq 1 ] && [ "$(runs_of "$mark_rm")" -eq 8 ] && [ "$(dropped_lines)" -eq 3 ] && ! grep -qF "（4 / 3 回目）" <<<"$OUT" \
-    && [ "$(grep -cF "SSH をつなぎ直して入り直します（" <<<"$OUT")" -eq 4 ] && [ "$(grep -cxF 10 "$SLEEP_LOG")" -eq 15 ] \
+    && [ "$(grep -cF "フォルダに入れないので、SSH をつなぎ直して入り直します（" <<<"$OUT")" -eq 4 ] && [ "$(grep -cxF 10 "$SLEEP_LOG")" -eq 15 ] \
     && grep -qF "を消せませんでした" <<<"$OUT"; then ok; else ng "86 のつなぎ直しと 255 の流し直しを別に数えていない・4 回目の 255 で返らない（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
 # 初めて置く回の守りで 1 回切られた: 流し直して上書きまで通す（上書き先は無い）
 set_env
@@ -764,11 +764,11 @@ if [ "$RC" -eq 0 ] && did_up && [ "$(retry_sleeps)" -eq 1 ] && [ "$(retry_lines)
     && grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "フォルダが 2 回目に見えたのに最後まで通らない・確かめ直しを出していない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 # 6 回り（18 回）とも無い: 1 本の SSH の中で 10 秒ずつ 3 回（30 秒）確かめ直し、SSH を 5 回つなぎ直して同じだけ確かめてから、
 # 今まで通り migrate で落とし、up せずメンテナンスのまま。入れなかったたびに様子（道すじの各段・一覧に名前がある数）を出す
-reconnect_lines() { grep -cF "SSH をつなぎ直して入り直します（" <<<"$OUT"; }
+reconnect_lines() { grep -cF "フォルダに入れないので、SSH をつなぎ直して入り直します（" <<<"$OUT"; }
 diag_lines() { grep -cF -- "-- 入れなかったときの様子（原因を探るため）" <<<"$OUT"; }
 vanish_with
 if [ "$RC" -ne 0 ] && ! did_up && [ "$(retry_sleeps)" -eq 18 ] && [ "$(retry_lines)" -eq 18 ] \
-    && [ "$(reconnect_lines)" -eq 5 ] && grep -qF "SSH をつなぎ直して入り直します（5 / 5 回目）" <<<"$OUT" && [ "$(diag_lines)" -eq 6 ] \
+    && [ "$(reconnect_lines)" -eq 5 ] && grep -qF "フォルダに入れないので、SSH をつなぎ直して入り直します（5 / 5 回目）" <<<"$OUT" && [ "$(diag_lines)" -eq 6 ] \
     && [ "$(grep -cF "artisan migrate --force" "$SSH_LOG")" -eq 6 ] \
     && grep -qF "$TMP/vanish の一覧に app がある数: 0" <<<"$OUT" && grep -qF "host=" <<<"$OUT" \
     && grep -qF "（3 / 3 回目）" <<<"$OUT" && ! grep -qF "（4 / 3 回目）" <<<"$OUT" && ! grep -qF "に入れました" <<<"$OUT" \
@@ -787,7 +787,7 @@ for reconnect_spec in 4:1:1 10:3:1 17:5:2; do
     export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
     run_deploy "$ART"
     if [ "$RC" -eq 0 ] && did_up && [ "$(retry_sleeps)" -eq "$nth" ] && [ "$(reconnect_lines)" -eq "$rounds" ] && [ "$(diag_lines)" -eq "$rounds" ] \
-        && grep -qF "SSH をつなぎ直して入り直します（$rounds / 5 回目）" <<<"$OUT" && [ "$(grep -cF "artisan migrate --force" "$SSH_LOG")" -eq $((rounds + 1)) ] \
+        && grep -qF "フォルダに入れないので、SSH をつなぎ直して入り直します（$rounds / 5 回目）" <<<"$OUT" && [ "$(grep -cF "artisan migrate --force" "$SSH_LOG")" -eq $((rounds + 1)) ] \
         && grep -qF "に入れました（入り直しの $nth_in_round 回目）" <<<"$OUT"; then ok; else ng "つなぎ直しの $rounds 回目の後に見えたのに最後まで通らない（rc=$RC）" "$OUT"$'\n'"sleep: $(cat "$SLEEP_LOG")"; fi
 done
 # [ -d ]（stat）は通るのに cd（chdir）が落ちる: cd そのもので確かめるので入り直す（root は権限で cd が落ちないので飛ばす）
@@ -977,25 +977,39 @@ export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":tru
 HOME="$TMP/rs/remote-home" run_deploy "$ART"
 if [ "$RC" -eq 0 ] && did_up && rs_copied && [ "$(runs_of "rsync -a")" -eq 1 ] && [ "$(retry_sleeps)" -eq 1 ] \
     && grep -qF "アプリのフォルダ $TMP/rs/app に入れました（入り直しの 1 回目）" <<<"$OUT"; then ok; else ng "上書きの前にアプリのフォルダが見えないのに、入り直してから上書きしない（rc=$RC）" "$OUT"; fi
-# rs_fake <終了コード> <1 なら一時フォルダを隠す> : 1 回目だけその番号で落ちる偽物の rsync（2 回目からは本物）を $TMP/rs-fake に置く
+# rs_fake <終了コード（exec なら本物の rsync を流す）> [隠す物] : 1 回目だけ、隠す物を「.hidden」に付け替えてから
+# その番号で落ちる（exec なら本物の rsync を流して本物の失敗を返す）偽物の rsync を $TMP/rs-fake に置く。
+# 2 回目からは、まだ隠れていれば戻してから本物を流す（フォルダは、入り直しの寝で FAKE_SLEEP_RUN が戻す）
 rs_fake() {
-    local hide=":"
     rm -rf "$TMP/rs-fake" && mkdir -p "$TMP/rs-fake"
-    [ "$2" != 1 ] || hide="mv $(printf %q "$rs_rel") $(printf %q "$rs_rel.hidden")"
-    printf '#!/usr/bin/env bash\nif [ ! -e %q ]; then touch %q; %s; exit %s; fi\nexec %q "$@"\n' \
-        "$TMP/rs-fake/once" "$TMP/rs-fake/once" "$hide" "$1" "$(command -v rsync)" >"$TMP/rs-fake/rsync"
+    {
+        printf '#!/usr/bin/env bash\nonce=%q target=%q code=%q real=%q\n' "$TMP/rs-fake/once" "${2:-}" "$1" "$(command -v rsync)"
+        cat <<'FAKE'
+if [ ! -e "$once" ]; then
+    touch "$once"
+    [ -z "$target" ] || mv "$target" "$target.hidden"
+    [ "$code" = exec ] || exit "$code"
+elif [ -n "$target" ] && [ -e "$target.hidden" ]; then
+    mv "$target.hidden" "$target"
+fi
+exec "$real" "$@"
+FAKE
+    } >"$TMP/rs-fake/rsync"
     chmod +x "$TMP/rs-fake/rsync"
 }
-# rsync の途中で一時フォルダが見えなくなって 23・24 で落ちた: 見直して見えないので、つなぎ直して流し直し、最後まで通す
-for code in 23 24; do
-    rs_fake "$code" 1
-    rs_run "tar -xzf -|rsync -a" 1 "mv '$rs_rel.hidden' '$rs_rel'" "$TMP/rs-fake"
-    if [ "$RC" -eq 0 ] && did_up && rs_copied && [ "$(runs_of "rsync -a")" -eq 2 ] && [ "$(reconnect_lines)" -eq 1 ] && [ "$(retry_sleeps)" -eq 1 ] \
-        && grep -qF "?? rsync が終了コード $code で落ち、一時フォルダかアプリのフォルダが見えません。" <<<"$OUT"; then ok; else ng "rsync が $code で落ちて一時フォルダが見えないのに、つなぎ直して流し直さない（rc=$RC）" "$OUT"; fi
+# rsync が 23・24 で落ち、見直しで一時フォルダ・その REVISION・アプリのフォルダのどれかが見えない: つなぎ直して流し直し、最後まで通す
+# <終了コード>|<隠す物>|<入り直しで寝る回数>|<出る終了コード>（exec は一時フォルダを隠して本物の rsync の change_dir を落とす）
+for spec in "exec|$rs_rel|1|23" "24|$rs_rel|1|24" "23|$rs_rel/REVISION|0|23" "23|$TMP/rs/app|1|23"; do
+    IFS='|' read -r code hidden sleeps shown <<<"$spec"
+    rs_fake "$code" "$hidden"
+    rs_run "tar -xzf -|rsync -a" 1 "[ ! -e '$hidden.hidden' ] || mv '$hidden.hidden' '$hidden'" "$TMP/rs-fake"
+    if [ "$RC" -eq 0 ] && did_up && rs_copied && [ "$(runs_of "rsync -a")" -eq 2 ] && [ "$(reconnect_lines)" -eq 1 ] && [ "$(retry_sleeps)" -eq "$sleeps" ] \
+        && grep -qF "?? rsync が終了コード $shown で落ち、一時フォルダかアプリのフォルダが見えません。" <<<"$OUT" \
+        && { [ "$code" != exec ] || grep -qF "change_dir" <<<"$OUT"; }; then ok; else ng "rsync が $shown で落ちて $hidden が見えないのに、つなぎ直して流し直さない（rc=$RC）" "$OUT"; fi
 done
 # 一時フォルダもアプリのフォルダも見えるのに 23 で落ちた・ほかの番号（11）で落ちた: 流し直さずに落とし、up しない
 for code in 23 11; do
-    rs_fake "$code" 0
+    rs_fake "$code"
     rs_run "tar -xzf -|rsync -a" "" "" "$TMP/rs-fake"
     if [ "$RC" -eq "$code" ] && ! did_up && [ "$(runs_of "rsync -a")" -eq 1 ] && [ "$(reconnect_lines)" -eq 0 ] && [ ! -s "$SLEEP_LOG" ] \
         && grep -qF "上書きを始めた後で落ちました" <<<"$OUT"; then ok; else ng "rsync が $code で落ちてフォルダは見えるのに、流し直した・up した（rc=$RC）" "$OUT"; fi
