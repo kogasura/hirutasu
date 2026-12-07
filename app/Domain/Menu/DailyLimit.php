@@ -11,6 +11,9 @@ namespace App\Domain\Menu;
  */
 final class DailyLimit
 {
+    /** 店が入れられる上限のいちばん大きい値（0〜MAX の整数・L-8・ユーザーの決定 2026-12-07） */
+    public const int MAX = 300;
+
     /** 作業員の画面に残りを出す数の境（この数以下で出す・G-1） */
     public const int FEW = 5;
 

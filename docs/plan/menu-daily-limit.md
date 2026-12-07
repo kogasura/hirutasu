@@ -26,8 +26,8 @@
 | L-3 | 残りの計算と、出し方（5 個以下で「残り N 個」・0 以下で「売り切れ」）は `App\Domain` の純粋なクラス `App\Domain\Menu\DailyLimit`（PR-1 は残りの計算 `remaining()` だけ）。上限を下げて数が上限を超えた日は、残り 0 として扱う | 純粋な関数は Unit で安く確かめられる |
 | L-4 | tx1 では、日の行を握り、`orderableItems` の後に数える（`createPending` の中・明細を作る前）。tx の前の見積りでは数えない。上限のある品目が無ければ数えない。残りより多い品目が 1 つでもあれば、`OrderRefused::OVER_DAILY_LIMIT`（品名と残りを持つ・最初の品目は品目の並び順）で全部断る。Stripe は呼ばない。`OrderPlacement` が 500 行に近づくので、数えは L-2 のクラスに出す | 作成は日の行で一列に並ぶので、数えた後に他の注文が割り込まない（§12-1） |
 | L-5 | PAID にするとき・`EXPIRED → PAID` では上限を見ない（§5-3・§12-1 のまま）。`PaymentRecorder` は変えない | ユーザーの決定（D-65） |
-| L-6 | 店の保存は `POST /kitchen/tomorrow/limits`（案・名前 `kitchen.tomorrow.limits`）。入力は `limits[<品目の id>]`（空＝上限なし・整数）。店の id を受けない。品目は店の文脈（`BelongsToKitchen`）の `lockAll()` で引き、引けない id（ほかの店・消した物）は無視する（`reorder` と同じ）。保存の後は `/kitchen/tomorrow` へ戻す（PRG） | §8 の店の分け・PRG |
-| L-7 | 監査は 1 回の保存で店に 1 行（`reorder` と同じ形）。action の案 `menu_item.daily_limits_changed`・`detail` は変わった品目の `{id: 新しい値（null 可）}` だけ。どれも変わらなければ書かない | 監査の書き方をそろえる。品名と PII を書かない |
+| L-6 | 店の保存は `POST /kitchen/tomorrow/limits`（名前 `kitchen.tomorrow.limits`・`TomorrowLimitsController`）。入力は `limits[<品目の id>]`（空＝上限なし・整数・前後の空白を落とし全角を半角に）。一度に 200 品目まで（並び順の口 `MenuOrderRequest` と同じ）。店の id を受けない。品目は店の文脈（`BelongsToKitchen`）の `lockAll()` で引き、引けない id（ほかの店・消した物）は無視する（`reorder` と同じ）。保存の後は `/kitchen/tomorrow` へ戻す（PRG） | §8 の店の分け・PRG |
+| L-7 | 監査は 1 回の保存で店に 1 行（`reorder` と同じ形）。action は `menu_item.daily_limits_changed`・`detail` は変わった品目の `{id: 新しい値（null 可）}` だけ。どれも変わらなければ書かない | 監査の書き方をそろえる。品名と PII を書かない |
 | L-8 | 店が入れられる上限は 0〜300 の整数。定数 `DailyLimit::MAX = 300` は PR-3 で足す | ユーザーの決定（2026-12-07・「300 くらいまでで一旦いい」） |
 | L-9 | 注文の断りの文は「{品名}は残り N 個です。お金は動いていません」、残り 0 は「{品名}は売り切れです。お金は動いていません」。打った数を残してメニューへ戻す（`OrderController::KEEPS_INPUT` に入れる） | 主担当が決めた（PR-1）。数だけ直せば押し直せるため |
 
@@ -56,16 +56,17 @@
 
 **PR-3 `feat/kitchen-tomorrow-limits`**（店の「明日」の画面・PR-1 の後・PR-2 と並べてよい）
 - 新規: `app/Http/Requests/Kitchen/DailyLimitsRequest.php`（0〜`DailyLimit::MAX`・L-8）。
-- 変更: `app/Domain/Menu/DailyLimit.php`（`MAX = 300`・L-8）・`routes/kitchen/tomorrow.php`（POST・L-6）・`app/Http/Controllers/Kitchen/TomorrowController.php`（保存の口を足すか、別の Controller に分ける）・`app/Services/Kitchen/MenuService.php`（まとめての保存・L-6・L-7）・`resources/views/kitchen/tomorrow.blade.php`（品目ごとに「いまの数」と「上限」の欄・保存のボタン・保存の知らせ）・`public/css/screens.css`（要れば）。
+- 新規: `app/Http/Controllers/Kitchen/TomorrowLimitsController.php`（保存の口・L-6）。
+- 変更: `app/Domain/Menu/DailyLimit.php`（`MAX = 300`・L-8）・`routes/kitchen/tomorrow.php`（POST・L-6）・`app/Http/Controllers/Kitchen/TomorrowController.php`（上限の欄の行）・`app/Services/Kitchen/DayCounts.php`（`next()` に品目の id ごとの数 `byItem`）・`app/Services/Kitchen/MenuService.php`（まとめての保存・L-6・L-7）・`resources/views/kitchen/tomorrow.blade.php`（品目ごとに「いまの数」と「上限」の欄・保存のボタン・保存の知らせ）・`public/css/screens.css`（要れば）。
 - テスト: `tests/Feature/Kitchen/TomorrowLimitsTest.php`（保存して戻る・監査 1 行の中身／範囲の外を断る／ほかの店の品目の id を無視する）。
 - docs: 設計書 §13-2 の「明日」・K-10。
 
 ## 5. 決めていない所（作る前に主担当が決める）
 
-- 「いまの数」の欄の数。【おすすめ（未決）】次のお弁当の日の PAID の数（今の「明日」の画面の品目ごとの数〔`DayCounts::next`〕と同じ）。PENDING は 10 分で消えるので出さない。
-- 欄に出す品目。【おすすめ（未決）】消していない品目を全部（休みも）、メニューの並び順で。
-- 次のお弁当の日が無いとき・掲載中でない店でも欄を出すか。【おすすめ（未決）】品目があれば出す（上限は受付中の全部の日に効くため）。
-- 上限の入力が範囲（L-8）の外のときの文。【おすすめ（未決）】D-45 の形で「{品名}の上限は 0〜300 の整数で入れてください」。
+- 「いまの数」の欄の数。→ 主担当が決めた（PR-3）: 次のお弁当の日の PAID の数（`DayCounts::next` の `byItem`）。PENDING は 10 分で消えるので出さない。
+- 欄に出す品目。→ 主担当が決めた（PR-3）: 消していない品目を全部（休みも・「休み中」の札）、メニューの並び順で。
+- 次のお弁当の日が無いとき・掲載中でない店でも欄を出すか。→ 主担当が決めた（PR-3）: 品目があれば出す（上限は受付中の全部の日に効くため）。いまの数は出さない。
+- 上限の入力が範囲（L-8）の外のときの文。→ 主担当が決めた（PR-3）: 「{品名}の上限は 0〜300 の整数で入れてください」で全部断り、打った値を戻し、画面の順で最初の誤りの欄に autofocus。行の無い id の誤りは保存のボタンの上に「上限を入れ直してください」。
 - 全部の品目が売り切れの日を、日の選択肢に出すか。→ 主担当が決めた（PR-2）: 出す（品目に「売り切れ」を見せる）。
 - 申込みの内容の「1 品目 1〜99 食」（`g/menu.blade.php`）と `/legal` の「数量の範囲（1〜99）」に、品目の上限を書く必要があるか。特商法の扱いは未確認。
 
@@ -75,3 +76,4 @@
 - 毎日決めることの催促（D-65）。
 - 上限を下げたときの、入っている注文の取消（D-65）。
 - 数の欄に最大より多い数を打った行の見せ方（選んだ色になるが、申込みの内容と合計に出ない）。99 のときからある形で、最大が残りになって当たりやすくなった。数の誤りの知らせ（見本 m5）と合わせて画面の宿題にする。
+- 店の上限の保存で、記録だけにした残り（PR-3 のレビューの LOW）: 古いタブから保存すると、別のタブで変えた値を戻す（まとめて保存の帰結）。201 品目以上の店は保存できない（L-6）。品名に `:max` などがあると、断る文の中で置き換わる。
