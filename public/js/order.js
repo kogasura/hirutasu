@@ -80,13 +80,15 @@ document.addEventListener('alpine:init', () => {
 
     /*
      * 数量・合計・申込みの内容を端末の中で計算する（G-01）。JS が無くても数は打って送れ、送った数はサーバーが確かめる。
-     * orderForm: 品目・申込みの内容・承諾の文を囲む枠。数（打った字のまま）と売値を品目の id ごとに持つ。
-     * orderItem: 品目の行（data-item-id・data-price）。−／＋ と数の欄。0 のとき −、99 以上のとき ＋ を押せない形にする。
-     *   99 を越えた数の − は 99 にする。行の印（1 以上で選んだ形）は、申込みの内容（1〜99 だけを数える）とわざと分けてある。
-     *   99 を越えた行の見せ方は、数の誤りの知らせ（見本 m5）と一緒に M3 の計画 PR-8 で決める。
-     * orderLine: 申込みの内容の 1 行（data-item-id）。1〜99 の数の品目だけを出す。
+     * orderForm: 品目・申込みの内容・承諾の文を囲む枠。数（打った字のまま）と売値と数の最大を品目の id ごとに持つ。
+     * orderItem: 品目の行（data-item-id・data-price・data-qty-max）。−／＋ と数の欄。0 のとき −、最大以上のとき ＋ を押せない形にする。
+     *   最大は 99、上限のある品目（D-65）は残りの数との小さい方（売り切れは 0 で、−／＋ とも押せない）。
+     *   最大を越えた数の − は最大にする。行の印（1 以上で選んだ形）は、申込みの内容（1〜最大だけを数える）とわざと分けてある。
+     *   最大を越えた行の見せ方は、数の誤りの知らせ（見本 m5）と一緒に M3 の計画 PR-8 で決める。
+     * orderLine: 申込みの内容の 1 行（data-item-id）。1〜最大の数の品目だけを出す。
      * 「決済へ」は form（id=g-order・x-action-form の actionForm）が送る。JS が無くても送れる（M3 の計画 PR-8）。
      */
+    // 数の最大の既定（data-qty-max が無い・読めないとき）
     const ORDER_QTY_MAX = 99;
     const yen = (amount) => amount.toLocaleString('ja-JP');
     // 打った字を整数にする（数字だけでなければ 0。桁の数は問わない）
@@ -95,11 +97,17 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('orderForm', () => ({
         counts: {},
         prices: {},
+        maxes: {},
 
-        // 申込みの内容に数える数（1〜99 でなければ 0）
+        // 品目の数の最大
+        maxOf(itemId) {
+            return this.maxes[itemId] ?? ORDER_QTY_MAX;
+        },
+
+        // 申込みの内容に数える数（1〜最大でなければ 0）
         countOf(itemId) {
             const count = typedCount(this.counts[itemId]);
-            return count <= ORDER_QTY_MAX ? count : 0;
+            return count <= this.maxOf(itemId) ? count : 0;
         },
 
         get anyChosen() {
@@ -122,6 +130,8 @@ document.addEventListener('alpine:init', () => {
             this.itemId = this.$el.dataset.itemId ?? '';
             this.counts[this.itemId] = this.$el.querySelector('input')?.value ?? '0';
             this.prices[this.itemId] = Number(this.$el.dataset.price ?? 0);
+            const max = this.$el.dataset.qtyMax ?? '';
+            this.maxes[this.itemId] = /^\d+$/.test(max) ? Math.min(Number(max), ORDER_QTY_MAX) : ORDER_QTY_MAX;
         },
 
         get countText() {
@@ -137,7 +147,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         get plusOff() {
-            return typedCount(this.counts[this.itemId]) >= ORDER_QTY_MAX;
+            return typedCount(this.counts[this.itemId]) >= this.maxOf(this.itemId);
         },
 
         typed(event) {
@@ -148,7 +158,9 @@ document.addEventListener('alpine:init', () => {
             if (this.minusOff) {
                 return;
             }
-            this.counts[this.itemId] = String(Math.min(typedCount(this.counts[this.itemId]) - 1, ORDER_QTY_MAX));
+            this.counts[this.itemId] = String(
+                Math.min(typedCount(this.counts[this.itemId]) - 1, this.maxOf(this.itemId)),
+            );
         },
 
         increase() {

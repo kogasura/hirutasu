@@ -253,6 +253,16 @@
 .g-price .num {
     font-size: var(--fs-17);
 }
+/* 品目の残り（D-65）: 5 個以下で「残り N 個」、0 で「売り切れ」。字は地の字のまま、枠と太さで分ける */
+.g-stock {
+    align-self: flex-start;
+    padding: 0 var(--s2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-ctl);
+    font-size: var(--fs-16);
+    font-weight: 700;
+    line-height: 1.6;
+}
 
 /* 数量: 左右に 48px の −／＋、まん中は素の数の欄（JS が無くても入れられる） */
 .g-qty {
@@ -307,6 +317,14 @@
 }
 .g-qty-in:hover {
     border-color: var(--black);
+}
+/* 売り切れの欄（送らない）。止めた −／＋ と同じ形。字は灰にしない（端末の既定の薄い字と透かしを消す） */
+.g-qty-in:disabled {
+    border-color: var(--gray-420);
+    background: var(--gray-50);
+    color: var(--text-1);
+    -webkit-text-fill-color: var(--text-1);
+    opacity: 1;
 }
 .g-unit {
     font-size: var(--fs-16);

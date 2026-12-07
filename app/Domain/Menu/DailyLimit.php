@@ -18,4 +18,19 @@ final class DailyLimit
     {
         return $limit === null ? null : max(0, $limit - $counted);
     }
+
+    /** 作業員の画面に残りを出す数の境（この数以下で出す・G-1） */
+    public const int FEW = 5;
+
+    /**
+     * 作業員の画面の品目の札（G-1）。残り 0 は「売り切れ」、FEW 以下は「残り N 個」。上限なし（null）と FEW より多い残りは出さない（null）。
+     */
+    public static function label(?int $remaining): ?string
+    {
+        if ($remaining === null || $remaining > self::FEW) {
+            return null;
+        }
+
+        return $remaining === 0 ? '売り切れ' : '残り '.$remaining.' 個';
+    }
 }

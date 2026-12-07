@@ -84,10 +84,10 @@ function guestMenuServiceDay(Kitchen $kitchen, string $date, string $cutoffUtc, 
 }
 
 /**
- * お弁当の日に status の注文を 1 件、DB に直に足す（factory はまだ無い）。
+ * お弁当の日に status の注文を 1 件、DB に直に足す（factory はまだ無い）。品目を渡せば、その数の明細も足す。
  * 売り手は guestMenuSeed で置いた版を使う（新しい版を作ると、今効く版が変わる）。
  */
-function guestMenuOrder(Kitchen $kitchen, int $serviceDayId, string $status, Seller $seller): void
+function guestMenuOrder(Kitchen $kitchen, int $serviceDayId, string $status, Seller $seller, ?MenuItem $item = null, int $quantity = 1, string $holdExpiresAt = '2026-12-01 01:10:00.000000'): void
 {
     $site = Site::factory()->create();
     // orders の (site_id, kitchen_id) は site_qrs を指す（外部キー）
@@ -97,14 +97,14 @@ function guestMenuOrder(Kitchen $kitchen, int $serviceDayId, string $status, Sel
         ? ((int) DB::table('orders')->where('service_day_id', $serviceDayId)->max('receipt_no')) + 1
         : null;
 
-    DB::table('orders')->insert([
+    $orderId = DB::table('orders')->insertGetId([
         'service_day_id' => $serviceDayId,
         'site_id' => $site->id,
         'kitchen_id' => $kitchen->id,
         'status' => $status,
         'receipt_no' => $receiptNo,
         'paid_at' => $status === 'PAID' ? '2026-12-01 01:00:00.000000' : null,
-        'hold_expires_at' => '2026-12-01 01:10:00.000000',
+        'hold_expires_at' => $holdExpiresAt,
         'livemode' => false,
         'amount' => 650,
         'site_name_snapshot' => $site->name,
@@ -117,6 +117,20 @@ function guestMenuOrder(Kitchen $kitchen, int $serviceDayId, string $status, Sel
         'created_at' => '2026-12-01 01:00:00.000000',
         'updated_at' => '2026-12-01 01:00:00.000000',
     ]);
+
+    if ($item !== null) {
+        DB::table('order_lines')->insert([
+            'order_id' => $orderId,
+            'menu_item_id' => $item->id,
+            'name' => $item->name,
+            'unit_price' => $item->unit_price,
+            'sale_price' => $item->unit_price,
+            'tax_category' => 'REDUCED',
+            'tax_rate' => 8,
+            'quantity' => $quantity,
+            'created_at' => '2026-12-01 01:00:00.000000',
+        ]);
+    }
 }
 
 function guestMenuGet(string $token, string $query = ''): TestResponse
@@ -338,6 +352,61 @@ describe('品目', function (): void {
             ->and(guestMenuAttributes($dom, '.g-items img.photo', 'alt'))->toBe([''])
             ->and($response->getContent())->not->toContain($stopped->public_key)
             ->and(guestMenuAttributes($dom, '.g-items span.photo', 'aria-hidden'))->toBe(['true', 'true']);
+    });
+});
+
+describe('品目ごとの 1 日の上限（D-65）', function (): void {
+    it('選んだ日の残りが 5 個以下なら「残り N 個」の札を出し、数の欄の最大を残りにする。6 個以上と上限なしは札を出さない（:dataset）', function (?int $limit, int $paid, array $stock, string $max): void {
+        $seed = guestMenuSeed();
+        $item = guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'daily_limit' => $limit]);
+        if ($paid > 0) {
+            // 数えるのは選んだ日（12/3）だけ。別の日（12/4）の注文は数えない
+            guestMenuOrder($seed['kitchen'], guestMenuServiceDay($seed['kitchen'], '2026-12-03', '2026-12-02 03:00:00'), 'PAID', $seed['seller'], $item, $paid);
+            guestMenuOrder($seed['kitchen'], guestMenuServiceDay($seed['kitchen'], '2026-12-04', '2026-12-03 03:00:00'), 'PAID', $seed['seller'], $item, 50);
+        }
+
+        $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-03')->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-items .g-stock'))->toBe($stock)
+            ->and(guestMenuAttributes($dom, '.g-items > li', 'data-qty-max'))->toBe([$max])
+            ->and(guestMenuAttributes($dom, '.g-qty-in', 'max'))->toBe([$max])
+            ->and(guestMenuAttributes($dom, '.g-qty-in', 'disabled'))->toBe([null]);
+    })->with([
+        '上限 8・PAID 3 で残り 5（境）' => [8, 3, ['残り 5 個'], '5'],
+        '上限 6・お弁当の日の行がまだ無い日は残り 6' => [6, 0, [], '6'],
+        '上限なし' => [null, 0, [], '99'],
+    ]);
+
+    it('期限の中の PENDING も数え、期限の切れた PENDING は数えない（注文の作成と同じ数え）', function (): void {
+        $seed = guestMenuSeed();
+        $item = guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'daily_limit' => 5]);
+        $dayId = guestMenuServiceDay($seed['kitchen'], '2026-12-03', '2026-12-02 03:00:00');
+        // 今は 01:28（UTC）
+        guestMenuOrder($seed['kitchen'], $dayId, 'PENDING', $seed['seller'], $item, 2, '2026-12-02 01:30:00.000000');
+        guestMenuOrder($seed['kitchen'], $dayId, 'PENDING', $seed['seller'], $item, 2, '2026-12-02 01:28:00.000000');
+
+        $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-03')->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-items .g-stock'))->toBe(['残り 3 個'])
+            ->and(guestMenuAttributes($dom, '.g-qty-in', 'max'))->toBe(['3']);
+    });
+
+    it('残り 0 は「売り切れ」の札を出し、数の欄を止めて送らない。全部の品目が売り切れの日も日の選択肢に出す', function (): void {
+        $seed = guestMenuSeed();
+        $item = guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'daily_limit' => 0]);
+
+        // 前に打った数（断られて戻った画面）があっても、売り切れの欄は 0 にする
+        $dom = guestMenuDom($this->withSession(['_old_input' => ['qty' => [$item->id => '2']]])
+            ->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
+            ->get('/g/'.$seed['token'].'?date=2026-12-03')
+            ->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-items .g-stock'))->toBe(['売り切れ'])
+            ->and(guestMenuAttributes($dom, '.g-qty-in', 'disabled'))->toBe([''])
+            ->and(guestMenuAttributes($dom, '.g-qty-in', 'max'))->toBe(['0'])
+            ->and(guestMenuAttributes($dom, '.g-qty-in', 'value'))->toBe(['0'])
+            ->and(guestMenuAttributes($dom, '.g-qty-btn', 'aria-disabled'))->toBe(['true', 'true'])
+            ->and(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）']);
     });
 });
 

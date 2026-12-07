@@ -4,6 +4,8 @@
   中: お弁当の日（GET のリンク・受付中の近い 5 件のうち品目のある日だけ・無ければ出さない）→ 掛け紙の帯 → 受付終了と取消の期限 → 品目と数量 → 申込みの内容（特商法 12 条の 6）→ 承諾の文。
   受付中の日が無いとき・品目のある日が無いときは、空の画面（m6）。品目の無い日を ?date= で直に開いたときは、その日の空の画面。下に直近の注文（端末の localStorage・JS があるときだけ）と、表記とプライバシー。
   数量・合計・申込みの内容は public/js/order.js の orderForm・orderItem・orderLine が端末の中で計算する。
+  品目ごとの 1 日の上限（D-65）: 残り 5 個以下で「残り N 個」、0 で「売り切れ」の札（GuestMenu・DailyLimit::label）。
+  数の欄の最大は残りと 99 の小さい方（行の data-qty-max と欄の max）。売り切れは欄を disabled にして送らない（−／＋も止める）。
   JS が無ければ合計は 0 のまま。数は打って送れる（送るのはサーバーが確かめる）。
   「決済へ」（M3 の計画 PR-8）: form は申込みの内容の下の 1 つ（id=g-order）。数の欄は form 属性でその form に入れる。
   送る先は今の URL（action=""・トークンを画面に書かない）。押した瞬間に「送っています」にする（x-action-form・見本 m3）。
@@ -71,9 +73,10 @@
                 <div class="g-submit" x-data="orderForm">
                     <ul class="list g-items">
                         @foreach ($menu['items'] as $item)
-                            @php($typed = old('qty.' . $item['id']))
+                            @php($soldOut = $item['max'] === 0)
+                            @php($typed = $soldOut ? null : old('qty.' . $item['id']))
                             @php($qtyError = $errors->first('qty.' . $item['id']))
-                            <li x-data="orderItem" data-item-id="{{ $item['id'] }}" data-price="{{ $item['price'] }}" x-bind:class="rowClass">
+                            <li x-data="orderItem" data-item-id="{{ $item['id'] }}" data-price="{{ $item['price'] }}" data-qty-max="{{ $item['max'] }}" x-bind:class="rowClass">
                                 @if ($item['photoUrl'] !== null)
                                     <img class="photo photo--md" src="{{ $item['photoUrl'] }}" alt="" loading="lazy">
                                 @else
@@ -82,12 +85,15 @@
                                 <div class="g-item-body">
                                     <span class="name g-item-name" id="g-item-{{ $item['id'] }}">{{ $item['name'] }}</span>
                                     <span class="g-price"><span class="num">{{ number_format($item['price']) }}</span> 円</span>
+                                    @if ($item['stock'] !== null)
+                                        <span class="g-stock">{{ $item['stock'] }}</span>
+                                    @endif
                                     <div class="g-qty" role="group" aria-labelledby="g-item-{{ $item['id'] }}">
                                         <button class="g-qty-btn" type="button" aria-label="1 つ減らす" aria-disabled="true" x-on:click="decrease" x-bind:aria-disabled="minusOff"><svg class="ico" aria-hidden="true">
                                                 <use href="#i-minus" />
                                             </svg></button>
-                                        <input class="g-qty-in" type="number" name="qty[{{ $item['id'] }}]" form="g-order" inputmode="numeric" min="0" max="99" value="{{ is_string($typed) && $typed !== '' ? $typed : '0' }}" aria-label="数" @if ($qtyError !== '') aria-invalid="true" aria-describedby="g-item-{{ $item['id'] }}-err" @endif x-bind:value="countText" x-on:input="typed">
-                                        <button class="g-qty-btn" type="button" aria-label="1 つ増やす" x-on:click="increase" x-bind:aria-disabled="plusOff"><svg class="ico" aria-hidden="true">
+                                        <input class="g-qty-in" type="number" name="qty[{{ $item['id'] }}]" form="g-order" inputmode="numeric" min="0" max="{{ $item['max'] }}" value="{{ is_string($typed) && $typed !== '' ? $typed : '0' }}" aria-label="数" @if ($soldOut) disabled @endif @if ($qtyError !== '') aria-invalid="true" aria-describedby="g-item-{{ $item['id'] }}-err" @endif x-bind:value="countText" x-on:input="typed">
+                                        <button class="g-qty-btn" type="button" aria-label="1 つ増やす" @if ($soldOut) aria-disabled="true" @endif x-on:click="increase" x-bind:aria-disabled="plusOff"><svg class="ico" aria-hidden="true">
                                                 <use href="#i-plus" />
                                             </svg></button>
                                         <span class="g-unit">食</span>
