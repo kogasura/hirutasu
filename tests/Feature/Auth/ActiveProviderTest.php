@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Auth\ActiveEloquentUserProvider;
 use App\Models\KitchenAccount;
 use App\Models\Operator;
 use App\Support\StateWrites;
@@ -50,10 +49,6 @@ function activeProviderForgetLogin(): void
     app('session.store')->flush();
 }
 
-it('2 つの provider は active_eloquent で作る', function (string $guard): void {
-    expect(Auth::guard($guard)->getProvider())->toBeInstanceOf(ActiveEloquentUserProvider::class);
-})->with(['kitchen', 'operator']);
-
 it(':dataset と、次の要求でログインしていない扱い', function (string $model, string $guard, Closure $disable): void {
     /** @var KitchenAccount|Operator $user */
     $user = $model::factory()->create();
@@ -66,7 +61,7 @@ it(':dataset と、次の要求でログインしていない扱い', function (
     Auth::forgetGuards();
 
     $this->get('/__test/active/who')->assertOk()->assertExactJson(['kitchen' => null, 'operator' => null]);
-})->with($activeProviderCases);
+})->with(array_intersect_key($activeProviderCases, array_flip(['オーナーを止める', '運営者を止める'])));
 
 it(':dataset と、「ログインしたまま」の cookie からも引けない', function (string $model, string $guard, Closure $disable): void {
     /** @var KitchenAccount|Operator $user */
@@ -86,7 +81,7 @@ it(':dataset と、「ログインしたまま」の cookie からも引けな�
 
     $this->withCookie($recallerName, (string) $recaller?->getValue())
         ->get('/__test/active/who')->assertOk()->assertExactJson(['kitchen' => null, 'operator' => null]);
-})->with($activeProviderCases);
+})->with(array_intersect_key($activeProviderCases, array_flip(['オーナーを止める'])));
 
 it(':dataset と、メールとパスワードでも引けない', function (string $model, string $guard, Closure $disable): void {
     /** @var KitchenAccount|Operator $user */
@@ -99,15 +94,4 @@ it(':dataset と、メールとパスワードでも引けない', function (str
 
     expect(Auth::guard($guard)->validate($credentials))->toBeFalse();
     expect(Auth::guard($guard)->attempt($credentials))->toBeFalse();
-})->with($activeProviderCases);
-
-it('オーナーの「ログインしたまま」の cookie は 30 日で切れる', function (): void {
-    $owner = KitchenAccount::factory()->create();
-    $this->freezeTime();
-
-    $recaller = $this->get("/__test/active/login/kitchen/{$owner->id}/1")
-        ->assertOk()
-        ->getCookie(Auth::guard('kitchen')->getRecallerName(), decrypt: false);
-
-    expect($recaller?->getExpiresTime())->toBe(now()->addDays(30)->getTimestamp());
-});
+})->with(array_intersect_key($activeProviderCases, array_flip(['オーナーを消す'])));

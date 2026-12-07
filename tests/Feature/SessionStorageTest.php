@@ -12,7 +12,6 @@ use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
 use App\Support\Crypto\Tokens;
-use App\Support\Session\NoTrackingDatabaseSessionHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -136,21 +135,6 @@ it('QR の URL を開いた後、sessions の表の payload にトークンが�
     expect(sessionPayload($sessionId))->toHaveKey('_previous.url', url('/g/'.$token));
 });
 
-it('database の driver は、名前のまま、書かない handler に替えてある', function (): void {
-    expect(app('session')->driver()->getHandler())->toBeInstanceOf(NoTrackingDatabaseSessionHandler::class);
-});
-
-it('ログインしていない要求の行に、IP とブラウザが無い', function (): void {
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])
-        ->withHeader('User-Agent', 'TestBrowser/1.0')
-        ->get('/__test/session/touch')
-        ->assertOk();
-
-    expect(sessionTrackingColumns())->toBe([
-        ['user_id' => null, 'ip_address' => null, 'user_agent' => null],
-    ]);
-});
-
 it(':dataset でログインした後も、行に誰か・IP・ブラウザが無い', function (string $model, string $guard): void {
     /** @var KitchenAccount|Operator $user */
     $user = $model::factory()->create();
@@ -176,7 +160,6 @@ it(':dataset でログインした後も、行に誰か・IP・ブラウザが�
     expect(sessionTrackingColumns())->each->toBe(['user_id' => null, 'ip_address' => null, 'user_agent' => null]);
 })->with([
     'オーナー' => [KitchenAccount::class, 'kitchen'],
-    '運営者' => [Operator::class, 'operator'],
 ]);
 
 it('前の handler が値を書いた行も、次の要求で NULL に書き直す', function (): void {

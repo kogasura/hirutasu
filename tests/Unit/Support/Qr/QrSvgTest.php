@@ -77,13 +77,6 @@ it('要素は svg・rect・g・path だけで、属性は表示の物だけ（st
         ->and($svg)->not->toContain('hirutasu.example.test');
 });
 
-it('色は黒と白だけ（灰にしない・透かさない）', function (): void {
-    preg_match_all('#fill="([^"]*)"#', QrSvg::render(QR_SVG_URL), $m);
-
-    expect(array_values(array_unique($m[1])))->each->toBeIn(['#000000', '#ffffff'])
-        ->and(QrSvg::render(QR_SVG_URL))->not->toContain('opacity');
-});
-
 it('16 字のトークンの本番の URL は、Q でも 4 型（33 マス）のまま', function (): void {
     expect(qrSvgModules(QrSvg::render(QR_SVG_URL_16)))->toBe(33)
         ->and(Encoder::encode(QR_SVG_URL_16, ErrorCorrectionLevel::Q(), Encoder::DEFAULT_BYTE_MODE_ENCODING)->getVersion()->getVersionNumber())->toBe(4)

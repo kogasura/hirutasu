@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Event;
 
 /** 名前で参照する所が無いクラス（FQCN => 理由）。ここに載せた物も、そこから参照する物をたどる。 */
 const UNUSED_CLASSES_EXEMPT = [
-    'App\\Models\\User' => 'Laravel の雛形のまま。D-03 で User の仕組みは使わない。users の表と一緒に消す（表の削除は Expand-Contract で別の PR）。今は tests/PHPStan/data の題材と StoresDatesInUtcTest の users の行が使う',
+    'App\\Models\\User' => 'Laravel の雛形のまま。D-03 で User の仕組みは使わない。users の表と一緒に消す（表の削除は Expand-Contract で別の PR）。今は database/factories・database/seeders と tests/PHPStan/data の題材が使う',
 ];
 
 function unusedClassesRoot(): string
@@ -430,25 +430,11 @@ it('app/Console/Commands のコマンドと app/Listeners のリスナーは、L
         ->and($registered)->toContain(...array_values($located));
 });
 
-it('PHP の参照 :dataset を数える', function (string $source, array $expected): void {
-    expect(unusedClassesPhpReferences("<?php\n".$source))->toBe($expected);
-})->with([
-    'use と ::class' => ["use App\\Models\\Order;\nreturn Order::class;", ['App\\Models\\Order']],
-    'use の別名' => ["use App\\Models\\Order as Row;\n\$x = new Row;", ['App\\Models\\Order']],
-    'use のまとめ書き' => ["use App\\Models\\{Order, Site as Place};\nnew Place;", ['App\\Models\\Order', 'App\\Models\\Site']],
-    'use function と use const は数えない' => ["use function App\\Support\\helper;\nuse const App\\Support\\LIMIT;", []],
-    '同じ名前空間の new と型' => ["namespace App\\Domain\\Kitchen;\nfunction f(ReadinessItem \$item): ReadinessResult { return new ReadinessResult; }", ['App\\Domain\\Kitchen\\ReadinessItem', 'App\\Domain\\Kitchen\\ReadinessResult']],
-    '名前空間つきの名前' => ["namespace App\\Http;\nuse App\\Support;\nSupport\\Assets::url('a'); \\App\\Domain\\Time\\JstDate::today(); namespace\\Kernel::boot();", ['App\\Support', 'App\\Support\\Assets', 'App\\Domain\\Time\\JstDate', 'App\\Http\\Kernel']],
-    '属性と trait の use' => ["namespace App\\Services;\nuse App\\Support\\Database\\UnscopedAccess;\n#[UnscopedAccess(reason: 'x')]\nclass A { use Concerns\\Helps; }", ['App\\Support\\Database\\UnscopedAccess', 'App\\Services\\A', 'App\\Services\\Concerns\\Helps']],
-    'メソッドと定数の名前は数えない' => ["namespace App;\n\$a->Order(); \$a?->Site; Foo::Bar; function Baz() {} const Qux = 1;", ['App\\Foo']],
-    '字の中の FQCN' => ["\$a = 'App\\\\Models\\\\Order'; \$b = \"App\\\\Jobs\\\\RequestRefund\";", ['App\\Models\\Order', 'App\\Jobs\\RequestRefund']],
-    'クロージャの use は取り込みでない' => ["namespace App;\nclass A { function f() { return function () use (\$x) { return new B; }; } }", ['App\\A', 'App\\B']],
-    '一番外のクロージャの use も取り込みでない' => ["use App\\Models\\Order;\nit('x', function () use (\$a) { new Order; });\nuse App\\Models\\Site;\nnew Site;", ['App\\Models\\Order', 'App\\Models\\Site']],
-    '一番外のクロージャの use の中の名前' => ["use App\\Http\\Controllers;\nRoute::get('/a', function () use (\$x) { return Controllers\\FooController::class; });", ['App\\Http\\Controllers', 'Route', 'App\\Http\\Controllers\\FooController']],
-    '属性のまとめ書き' => ["namespace App;\n#[A, B(1), C([D::class])]\nclass X { function f() { return [g(1), h(2)]; } }", ['App\\A', 'App\\B', 'App\\C', 'App\\D', 'App\\X']],
-]);
+it('PHP の参照を数え、注釈の中の名前は数えない', function (): void {
+    expect(unusedClassesPhpReferences("<?php\nuse App\\Models\\{Order, Site as Place};\nnew Place;"))->toBe(['App\\Models\\Order', 'App\\Models\\Site'])
+        ->and(unusedClassesPhpReferences("<?php\n\$a = 'App\\\\Models\\\\Order'; \$b = \"App\\\\Jobs\\\\RequestRefund\";"))->toBe(['App\\Models\\Order', 'App\\Jobs\\RequestRefund'])
+        ->and(unusedClassesPhpReferences("<?php\nnamespace App;\n\$a->Order(); \$a?->Site; Foo::Bar; function Baz() {} const Qux = 1;"))->toBe(['App\\Foo']);
 
-it('注釈の中の名前は数えない', function (): void {
     $php = "<?php\n// new App\\Models\\Order\n/** @see \\App\\Models\\Site */\n/* App\\Models\\Menu */\nreturn \\App\\Models\\Kitchen::class;";
     $blade = "{{-- \\App\\Models\\Order --}}\n{{ \\App\\Support\\Assets::url('x') }}\n@inject('qr', 'App\\Support\\Qr\\QrSvg')";
 

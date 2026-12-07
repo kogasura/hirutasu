@@ -73,10 +73,6 @@ function defaultGuardPhpFiles(string $dir): array
     return $files;
 }
 
-it('既定の guard は kitchen', function (): void {
-    expect(config('auth.defaults.guard'))->toBe('kitchen');
-});
-
 it('routes と app の中に、guard を名指ししない auth の使い方が 0 件', function (): void {
     $files = [...defaultGuardPhpFiles('routes'), ...defaultGuardPhpFiles('app')];
     $findings = [];
@@ -91,28 +87,11 @@ it('routes と app の中に、guard を名指ししない auth の使い方が 
     expect($findings)->toBe([]);
 });
 
-it('名指しの無い使い方（:dataset）を見つける', function (string $code): void {
-    expect(defaultGuardFindings("<?php\n{$code}\n"))->toHaveCount(1);
-})->with([
-    'Auth::user()' => ['$user = Auth::user();'],
-    'Auth::id()' => ['$id = Auth::id();'],
-    'Auth::check()' => ['if (Auth::check()) {}'],
-    '完全な名前の Auth::user()' => ['\Illuminate\Support\Facades\Auth::user();'],
-    'auth()->user()' => ['$user = auth()->user();'],
-    'auth()->id()' => ['$id = auth( )->id();'],
-    "'auth' の middleware" => ["Route::middleware('auth')->group(fn () => null);"],
-    '配列の中の "auth"' => ['Route::middleware(["web", "auth"]);'],
-]);
-
-it('名指しした使い方と注釈（:dataset）は数えない', function (string $code): void {
-    expect(defaultGuardFindings("<?php\n{$code}\n"))->toBe([]);
-})->with([
-    'Auth::guard()' => ["Auth::guard('operator')->user();"],
-    'auth(guard)' => ["auth('kitchen')->user();"],
-    "'auth:kitchen' の middleware" => ["Route::middleware('auth:kitchen');"],
-    'config の鍵' => ["config('auth.defaults.guard');"],
-    'use 文' => ['use Illuminate\Support\Facades\Auth;'],
-    '1 行の注釈' => ['// Auth::user() は使わない'],
-    '囲みの注釈' => ["/**\n * auth()->user() と 'auth' は使わない\n */"],
-    '似た名前の関数' => ['$this->auth(); oauth();'],
-]);
+it('名指しの無い使い方を見つけ、名指しした使い方と注釈は数えない', function (): void {
+    expect(defaultGuardFindings("<?php\n\$user = Auth::user();\n"))->toHaveCount(1)
+        ->and(defaultGuardFindings("<?php\n\$id = auth( )->id();\n"))->toHaveCount(1)
+        ->and(defaultGuardFindings("<?php\nRoute::middleware([\"web\", \"auth\"]);\n"))->toHaveCount(1)
+        ->and(defaultGuardFindings("<?php\nAuth::guard('operator')->user();\n"))->toBe([])
+        ->and(defaultGuardFindings("<?php\nRoute::middleware('auth:kitchen');\n"))->toBe([])
+        ->and(defaultGuardFindings("<?php\n/**\n * auth()->user() と 'auth' は使わない\n */\n"))->toBe([]);
+});

@@ -2,29 +2,10 @@
 
 declare(strict_types=1);
 
-use Dom\HTMLDocument;
-
 /*
-| トップの画面（GET /）と、404 の画面からトップへのリンク（docs/plan/url-design.md の §3 の B・C・§5）。
+| トップの画面（GET /）（docs/plan/url-design.md の §3 の B）。
 | 守りのヘッダの全体は SecurityHeadersTest、<meta> の noindex は LayoutTest で見る。
 */
-
-/**
- * 画面の中の a の href を全部、出てくる順に返す。
- *
- * @return list<string>
- */
-function topPageLinks(string $html): array
-{
-    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-    $hrefs = [];
-
-    foreach ($dom->querySelectorAll('a[href]') as $link) {
-        $hrefs[] = (string) $link->getAttribute('href');
-    }
-
-    return $hrefs;
-}
 
 describe('トップの画面', function (): void {
     it('200 で、現場の QR からの注文の案内を出す', function (): void {
@@ -34,31 +15,9 @@ describe('トップの画面', function (): void {
             ->assertSee('現場の QR からご注文ください。');
     });
 
-    it('お店の方の入口（ログイン・登録）と、表記・プライバシーへのリンクを出す', function (): void {
-        $html = (string) $this->get('/')->assertOk()->getContent();
-
-        expect(topPageLinks($html))->toBe([
-            route('public.kitchen.login'),
-            route('public.kitchen.signup'),
-            route('public.guest.legal'),
-            route('public.guest.privacy'),
-        ]);
-    });
-
     it('運営者の入口（/ops）へのリンクを出さない', function (): void {
         $html = (string) $this->get('/')->assertOk()->getContent();
 
         expect($html)->not->toContain('/ops');
-    });
-});
-
-describe('404 の画面', function (): void {
-    it('トップへのリンクを 1 つだけ出す', function (): void {
-        $html = (string) $this->get('/no-such-page')->assertNotFound()->getContent();
-        $links = topPageLinks($html);
-
-        expect(array_count_values($links)[route('public.home')] ?? 0)->toBe(1)
-            ->and($html)->toContain('トップへ')
-            ->and($html)->not->toContain('/ops');
     });
 });

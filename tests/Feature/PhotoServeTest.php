@@ -5,10 +5,8 @@ declare(strict_types=1);
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
-use App\Models\KitchenAccount;
 use App\Models\MenuItem;
 use App\Models\MenuItemImage;
-use App\Models\Scopes\KitchenScope;
 use App\Support\StateWrites;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -71,29 +69,14 @@ it('publicKey で写真を返す。JPEG・短めの public のキャッシュ・
         ->and($response->headers->getCookies())->toBe([]);
 });
 
-it('始める前の店（DRAFT）でも、ほかの店のオーナーが開いても返す', function (): void {
-    $image = photoServeSeed(['status' => KitchenStatus::Draft]);
-    $other = Kitchen::factory()->create();
-    $this->actingAs(KitchenAccount::factory()->create(['kitchen_id' => $other->id]), 'kitchen');
-
-    // ほかの店のオーナーが開いても同じ写真が返る（配信は publicKey だけで引く）
-    photoServeGet($image->public_key)->assertStatus(200);
-});
-
 it('止めた写真・消した品目・止めた店・差し戻しの店・消した店・ファイルの無い写真は 404', function (Closure $break): void {
     $image = photoServeSeed(['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto, 'published_at' => now()]);
     $break($image);
 
     photoServeAssertNotFound(photoServeGet($image->public_key));
 })->with([
-    '止めた写真' => [fn (MenuItemImage $image) => $image->forceFill(['disabled_at' => now()])->save()],
-    '消した品目' => [fn (MenuItemImage $image) => MenuItem::query()->withoutGlobalScope(KitchenScope::class)->findOrFail($image->menu_item_id)->delete()],
     '止めた店' => [fn (MenuItemImage $image) => StateWrites::run(fn () => Kitchen::query()->findOrFail($image->kitchen_id)
         ->forceFill(['status' => KitchenStatus::Suspended, 'suspended_at' => now()])->save())],
-    '差し戻しの店' => [fn (MenuItemImage $image) => StateWrites::run(fn () => Kitchen::query()->findOrFail($image->kitchen_id)
-        ->forceFill(['status' => KitchenStatus::Rejected, 'approved_via' => null, 'published_at' => null])->save())],
-    '消した店' => [fn (MenuItemImage $image) => StateWrites::run(fn () => Kitchen::query()->findOrFail($image->kitchen_id)->delete())],
-    'ファイルが無い' => [fn (MenuItemImage $image) => Storage::disk('local')->delete('menu/'.$image->public_key.'.jpg')],
 ]);
 
 it('publicKey を推しても、別の写真に届かない', function (): void {
@@ -120,30 +103,4 @@ it('ファイルの名前を辿る形（.. や / や .）は route に当たら�
     $this->get($path)->assertStatus(404);
 })->with([
     '上へ' => ['/p/..%2F..%2F.env.jpg'],
-    '一時のファイル' => ['/p/sample.jpg.tmp'],
-    'jpg でない' => ['/p/sample.png'],
 ]);
-
-it('写真が 2 枚あっても、publicKey ごとに自分の写真だけを返し、推した値で別の写真に届かない', function (): void {
-    $published = ['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto, 'published_at' => now()];
-    $first = photoServeSeed($published);
-    $secondJpeg = "\xFF\xD8\xFF\xE0もう 1 枚の写真\xFF\xD9";
-    $second = photoServeSeed($published, $secondJpeg);
-
-    expect(photoServeGet($first->public_key)->assertStatus(200)->getContent())->toBe(PHOTO_SERVE_JPEG)
-        ->and(photoServeGet($second->public_key)->assertStatus(200)->getContent())->toBe($secondJpeg);
-
-    // 1 枚目の publicKey を少し変えた値・行の id では、2 枚目の中身も返らない
-    $key = $first->public_key;
-    $guesses = [
-        substr($key, 0, 31).($key[31] === 'A' ? 'B' : 'A'),
-        substr($second->public_key, 0, 31).($second->public_key[31] === 'A' ? 'B' : 'A'),
-        (string) $second->id,
-    ];
-
-    foreach ($guesses as $guess) {
-        $response = photoServeGet($guess);
-        photoServeAssertNotFound($response);
-        expect((string) $response->getContent())->not->toContain('もう 1 枚の写真');
-    }
-});

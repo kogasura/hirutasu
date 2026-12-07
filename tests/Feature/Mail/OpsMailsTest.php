@@ -2,22 +2,10 @@
 
 declare(strict_types=1);
 
-use App\Mail\Ops\InviteMail;
 use App\Mail\Ops\KitchenStartedNoticeMail;
-use App\Mail\Ops\PasswordResetMail;
 
 // 運営者へのメール（招待・再設定・店の登録の知らせ）。設計書 §11-5・§12-2・§6-1 O-8。
-// キュー・暗号・差出人と text の決まりは KitchenMailsTest で 6 つのメールまとめて確かめる。
-
-it('招待と再設定は、件名が短い日本語で、本文は決まった文になる', function (): void {
-    $invite = new InviteMail(OPS_INVITE_URL);
-    $invite->assertHasSubject('【昼タス】運営者の招待');
-    $invite->assertSeeInText('期限は 72 時間です。');
-
-    $reset = new PasswordResetMail(OPS_RESET_URL);
-    $reset->assertHasSubject('【昼タス】運営者のパスワードの再設定');
-    $reset->assertSeeInText('パスワードを決め直してください。');
-});
+// 差出人と text の決まりは KitchenMailsTest で 6 つのメールまとめて、キューと暗号は MailableQueueTest で確かめる。
 
 it('店の登録の知らせは、店の名前・日時・id を載せる', function (): void {
     $mail = new KitchenStartedNoticeMail('ひるたす弁当 & 惣菜', '2026-11-29 12:34', 42);

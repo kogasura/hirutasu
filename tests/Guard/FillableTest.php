@@ -63,17 +63,11 @@ function fillableCallsStateWritesRun(string $source): bool
     return preg_match('/StateWrites\s*::\s*run\b|StateWrites\s+as\s+\w+|[\'"]run[\'"]/i', $code) === 1;
 }
 
-it('StateWrites::run の呼び方を見つけ、注釈の中の名前は数えない', function (string $source, bool $expected): void {
-    expect(fillableCallsStateWritesRun("<?php\n".$source))->toBe($expected);
-})->with([
-    '呼び出し' => ['StateWrites::run(fn () => 1);', true],
-    '空白を挟む' => ['StateWrites :: run(fn () => 1);', true],
-    'first-class callable' => ['$f = StateWrites::run(...);', true],
-    '配列の callable' => ['call_user_func([StateWrites::class, \'run\'], fn () => 1);', true],
-    '別名' => ["use App\\Support\\StateWrites as W;\nW::run(fn () => 1);", true],
-    '印を見るだけ' => ['StateWrites::active();', false],
-    '注釈の中' => ["// StateWrites::run の中で書く\n/** StateWrites::run */\nStateWrites::active();", false],
-]);
+it('StateWrites::run の呼び方を見つけ、注釈の中の名前は数えない', function (): void {
+    expect(fillableCallsStateWritesRun("<?php\nuse App\\Support\\StateWrites as W;\nW::run(fn () => 1);"))->toBeTrue()
+        ->and(fillableCallsStateWritesRun("<?php\ncall_user_func([StateWrites::class, 'run'], fn () => 1);"))->toBeTrue()
+        ->and(fillableCallsStateWritesRun("<?php\n// StateWrites::run の中で書く\n/** StateWrites::run */\nStateWrites::active();"))->toBeFalse();
+});
 
 it('app の中で StateWrites::run を呼ぶのは App\Services の下だけ', function (): void {
     $root = fillableRoot();

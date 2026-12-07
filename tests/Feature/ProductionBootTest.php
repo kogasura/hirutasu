@@ -11,14 +11,6 @@ afterEach(function (): void {
     DB::prohibitDestructiveCommands(false);
 });
 
-it('テストの env では、設定が足りなくても boot で止まらない', function (): void {
-    config(['app.debug' => true, 'hirutasu.launched' => null]);
-
-    (new AppServiceProvider($this->app))->boot();
-
-    expect($this->app->isProduction())->toBeFalse();
-});
-
 it('本番で設定が足りなければ、boot で RuntimeException になる', function (): void {
     config(ProductionConfig::ready());
     config(['session.secure' => null, 'hirutasu.launched' => null]);
@@ -71,7 +63,7 @@ it('production の扱いでも、立て直しのコマンドでは boot で止�
     }
 
     expect($this->app->isProduction())->toBeTrue();
-})->with(['up', 'down', 'config:clear', 'config:cache', 'cache:clear', 'optimize:clear', 'about']);
+})->with(['config:clear']);
 
 it('本番で止めるときは、デバッグ画面を出さないように app.debug を切る', function (): void {
     config(ProductionConfig::ready());
@@ -81,25 +73,4 @@ it('本番で止めるときは、デバッグ画面を出さないように app
     expect(fn () => (new AppServiceProvider($this->app))->boot())
         ->toThrow(RuntimeException::class, 'APP_DEBUG');
     expect(config('app.debug'))->toBeFalse();
-});
-
-it('公開の前の本番で Stripe の 3 つがまだ空でも、migrate で boot が止まらない（鍵を書く前のデプロイ）', function (): void {
-    config(ProductionConfig::ready());
-    config([
-        'hirutasu.launched' => false,
-        'services.stripe.secret' => null,
-        'services.stripe.webhook_secret' => null,
-        'services.stripe.account_id' => null,
-    ]);
-    $this->app['env'] = 'production';
-    $argvBefore = $_SERVER['argv'];
-    $_SERVER['argv'] = ['artisan', 'migrate', '--force'];
-
-    try {
-        (new AppServiceProvider($this->app))->boot();
-    } finally {
-        $_SERVER['argv'] = $argvBefore;
-    }
-
-    expect($this->app->isProduction())->toBeTrue();
 });

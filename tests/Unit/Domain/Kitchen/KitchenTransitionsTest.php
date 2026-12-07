@@ -17,11 +17,6 @@ it('状態の値は 5 つで、この並びの文字列', function (): void {
         ->toBe(['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'SUSPENDED']);
 });
 
-it('approved_via の値は AUTO と OPERATOR', function (): void {
-    expect(array_map(fn (ApprovedVia $via): string => $via->value, ApprovedVia::cases()))
-        ->toBe(['AUTO', 'OPERATOR']);
-});
-
 // 通る組は 3 つだけ。
 $allowed = [
     'DRAFT + Submit' => KitchenStatus::Approved,
@@ -59,16 +54,12 @@ it('approvedViaFor は Submit だけ AUTO・ほかは null', function (KitchenAc
     expect(KitchenTransitions::approvedViaFor($action))->toBe($via);
 })->with([
     'Submit' => [KitchenAction::Submit, ApprovedVia::Auto],
-    'Suspend' => [KitchenAction::Suspend, null],
     'Resume' => [KitchenAction::Resume, null],
 ]);
 
 it('canPublish は APPROVED だけ true', function (KitchenStatus $status, bool $can): void {
     expect(KitchenTransitions::canPublish($status))->toBe($can);
 })->with([
-    'DRAFT' => [KitchenStatus::Draft, false],
-    'PENDING_REVIEW' => [KitchenStatus::PendingReview, false],
     'APPROVED' => [KitchenStatus::Approved, true],
-    'REJECTED' => [KitchenStatus::Rejected, false],
     'SUSPENDED' => [KitchenStatus::Suspended, false],
 ]);

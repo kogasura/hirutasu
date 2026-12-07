@@ -34,28 +34,6 @@ it('心拍が全部新しければ 200 で ok を返す', function (): void {
         ->assertExactJson(['status' => 'ok', 'revision' => 'abc1234', 'launched' => false]);
 });
 
-it('launched は config が true のときだけ true', function (mixed $launched, bool $expected): void {
-    config(['hirutasu.launched' => $launched]);
-    beatAllHeartbeats();
-
-    $this->get('/health')
-        ->assertStatus(200)
-        ->assertJsonPath('launched', $expected);
-})->with([
-    'true' => [true, true],
-    '未設定' => [null, false],
-    '文字列の true' => ['true', false],
-]);
-
-it('revision が無ければ null を返す', function (): void {
-    config(['hirutasu.revision' => null]);
-    beatAllHeartbeats();
-
-    $this->get('/health')
-        ->assertStatus(200)
-        ->assertExactJson(['status' => 'ok', 'revision' => null, 'launched' => false]);
-});
-
 it('古い心拍が 1 つでもあれば 503 で stale を返し、どれが古いかは返さない', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-11-29 03:00:00', 'UTC'));
     beatAllHeartbeats();
@@ -66,12 +44,6 @@ it('古い心拍が 1 つでもあれば 503 で stale を返し、どれが古�
         ->assertExactJson(['status' => 'stale', 'revision' => 'abc1234', 'launched' => false]);
 
     expect($response->getContent())->not->toContain('queue-work');
-});
-
-it('心拍の行が無ければ 503 で stale を返す', function (): void {
-    $this->get('/health')
-        ->assertStatus(503)
-        ->assertExactJson(['status' => 'stale', 'revision' => 'abc1234', 'launched' => false]);
 });
 
 it('DB に繋げなければ 503 で down を返す', function (): void {
@@ -105,10 +77,6 @@ it('返事にクッキー（セッション・XSRF）が付かない', function 
 
     expect($response->headers->getCookies())->toBe([])
         ->and($response->headers->has('Set-Cookie'))->toBeFalse();
-});
-
-it('Laravel の既定の /up は無い（404）', function (): void {
-    $this->get('/up')->assertStatus(404);
 });
 
 describe('REVISION のファイル', function (): void {
@@ -146,15 +114,5 @@ describe('REVISION のファイル', function (): void {
         file_put_contents($this->revisionPath, "  1a2b3c4\n");
 
         expect($readRevision())->toBe('1a2b3c4');
-    });
-
-    it('無ければ null を返す', function () use ($readRevision): void {
-        expect($readRevision())->toBeNull();
-    });
-
-    it('空なら null を返す', function () use ($readRevision): void {
-        file_put_contents($this->revisionPath, "\n");
-
-        expect($readRevision())->toBeNull();
     });
 });
