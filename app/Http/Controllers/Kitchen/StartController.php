@@ -15,7 +15,7 @@ use Illuminate\Http\RedirectResponse;
 
 /**
  * お店を始める（設計書 §6-2 K-2・Q-21・見本 g-shop.html の「お店の準備」）。
- * そろえるものを並べ、そろえば押せる。開けるのは DRAFT の店だけで、始めた店はお店の画面へ戻す。
+ * そろえるものを並べ、そろえば押せる。開けるのは DRAFT の店だけで、始めた店は今日の画面へ戻す。
  * 始めても、作業員が注文できるのは運営者が QR を出した後（D-38）。
  */
 final class StartController extends Controller
@@ -25,7 +25,7 @@ final class StartController extends Controller
         $kitchen = $context->kitchen();
 
         if ($kitchen->status !== KitchenStatus::Draft) {
-            return redirect()->route('kitchen.shop');
+            return redirect()->route('kitchen.home');
         }
 
         $missing = $lifecycle->readiness($kitchen)->missing;
@@ -44,27 +44,27 @@ final class StartController extends Controller
     }
 
     /**
-     * 始めたら、お店の画面の「いまのお店」に知らせと「取り消す」（公開を外す・Q-44）を出す。
-     * 押し直し（もう始めた店）はお店の画面へ「もう始めています」。そろわないときは、この画面へ戻す。
+     * 始めたら、今日の画面（始める帯のあった所）に知らせを出す。店の側で公開を外す口は無いので「取り消す」は出さない（D-62）。
+     * 押し直し（もう始めた店）も今日の画面へ「もう始めています」。そろわないときは、この画面へ戻す。
      */
     public function store(KitchenContext $context, KitchenLifecycle $lifecycle): RedirectResponse
     {
         return match ($lifecycle->submit($context->account(), $context->kitchen())) {
-            'started' => self::notice('kitchen.shop', PublishController::NOTICE, 'お店を始めました', route('kitchen.shop.unpublish'), 'ok'),
-            'already' => self::notice('kitchen.shop', PublishController::NOTICE, 'もう始めています', null, 'quiet'),
-            'not_ready' => self::notice('kitchen.start', 'start', 'そろっていないので、まだ始められません', null, 'alert'),
+            'started' => self::notice('kitchen.home', 'started', 'お店を始めました', 'ok'),
+            'already' => self::notice('kitchen.home', 'started', 'もう始めています', 'quiet'),
+            'not_ready' => self::notice('kitchen.start', 'start', 'そろっていないので、まだ始められません', 'alert'),
         };
     }
 
     /**
      * @param  'ok'|'quiet'|'alert'  $tone
      */
-    private static function notice(string $route, string $for, string $text, ?string $undo, string $tone): RedirectResponse
+    private static function notice(string $route, string $for, string $text, string $tone): RedirectResponse
     {
         return redirect()->route($route)->with('notice', [
             'for' => $for,
             'text' => $text,
-            'undo' => $undo,
+            'undo' => null,
             'tone' => $tone,
         ]);
     }

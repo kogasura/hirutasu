@@ -420,7 +420,7 @@ describe('掲載中でない店', function (): void {
 
         expect(dayCountsText(dayCountsDom('/kitchen/tomorrow'), '[data-next-state]'))->toBe('確定');
     })->with([
-        '公開していない' => [['published_at' => null], 'お店は休み中ですが、払い済みの注文があります'],
+        '公開していない' => [['published_at' => null], 'お店は掲載されていませんが、払い済みの注文があります'],
         '止められている' => [['status' => KitchenStatus::Suspended, 'suspended_at' => CarbonImmutable::parse('2026-12-02 00:00:00', 'UTC')], 'お店は止められていますが、払い済みの注文があります'],
     ]);
 
@@ -440,7 +440,7 @@ describe('掲載中でない店', function (): void {
             ->and(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/5（土）')
             ->and(dayCountsText($dom, '[data-next-total]'))->toBe('3食');
     })->with([
-        '公開していない' => [['published_at' => null], 'お店は休み中ですが、払い済みの注文があります'],
+        '公開していない' => [['published_at' => null], 'お店は掲載されていませんが、払い済みの注文があります'],
         '止められている' => [['status' => KitchenStatus::Suspended, 'suspended_at' => CarbonImmutable::parse('2026-12-02 00:00:00', 'UTC')], 'お店は止められていますが、払い済みの注文があります'],
     ]);
 
@@ -468,7 +468,7 @@ describe('掲載中でない店', function (): void {
                 ->and((string) $dom->body?->textContent)->not->toContain('12/4（金）');
         }
     })->with([
-        '公開していない' => [['published_at' => null], 'お店を出すと、ここに次のお弁当の日と数が出ます'],
+        '公開していない' => [['published_at' => null], 'お店は掲載されていません'],
         '止められている' => [['status' => KitchenStatus::Suspended, 'suspended_at' => CarbonImmutable::parse('2026-12-02 00:00:00', 'UTC')], 'お店は止められています'],
     ])->with([
         '注文なし' => [null],

@@ -41,7 +41,7 @@ final class DayCounts
 
         return match ($kitchen->status) {
             KitchenStatus::Suspended => 'お店は止められています',
-            KitchenStatus::Approved => 'お店を出すと、ここに次のお弁当の日と数が出ます',
+            KitchenStatus::Approved => 'お店は掲載されていません',
             default => 'お店を始めると、ここに次のお弁当の日と数が出ます',
         };
     }
@@ -57,7 +57,7 @@ final class DayCounts
 
         return match ($kitchen->status) {
             KitchenStatus::Suspended => 'お店は止められていますが、払い済みの注文があります',
-            KitchenStatus::Approved => 'お店は休み中ですが、払い済みの注文があります',
+            KitchenStatus::Approved => 'お店は掲載されていませんが、払い済みの注文があります',
             default => null,
         };
     }

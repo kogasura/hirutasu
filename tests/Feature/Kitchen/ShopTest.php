@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
-// お店（設計書 §13-2・§6-2 K-3・K-9）。お店の情報・営業する曜日・いまのお店・運営の連絡先。
+// お店（設計書 §13-2・§6-2 K-3・K-9）。お店の情報と営業する曜日（いまのお店と運営の連絡先は D-62 で外した）。
 
 beforeEach(function (): void {
     $this->kitchen = Kitchen::factory()->create([
@@ -92,7 +92,7 @@ it('ログインしていないと、画面も保存も /kitchen/login へ戻し
         ->and(AuditLog::query()->count())->toBe(0);
 });
 
-it('画面に今の値の入った form と、いまのお店を出す', function (): void {
+it('画面に今の値の入った form を出す', function (): void {
     $this->kitchen->forceFill([
         'prefecture' => 20,
         'address' => '木曽郡木曽町福島 1-2',
@@ -116,15 +116,11 @@ it('画面に今の値の入った form と、いまのお店を出す', functio
         ->assertSee('value="木曽郡木曽町福島 1-2"', false)
         ->assertSee('value="6:00〜14:00"', false)
         ->assertSee('value="日曜・祝日"', false)
-        ->assertSee('>木曽のお米で作ります</textarea>', false)
-        // いまのお店: 登録した直後は準備中で、公開していない
-        ->assertSee('いまのお店')
-        ->assertSee('準備中')
-        ->assertSee('公開していない')
-        // 始める前の店には、お店を始めるへの口を置く（公開を出す切り替えを置かないことは PublishTest で見る）
-        ->assertSee('href="'.route('kitchen.start').'"', false);
+        ->assertSee('>木曽のお米で作ります</textarea>', false);
 
     $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+    // 紹介文の欄は高さを固定する印のクラス（D-62・CSS の .input--intro）
+    expect($dom->getElementById('f-intro')?->getAttribute('class'))->toBe('input input--intro');
     foreach ([1 => true, 2 => false, 3 => true, 4 => false, 5 => true, 6 => false, 7 => false] as $day => $checked) {
         $box = $dom->getElementById('f-business_weekdays-'.$day);
         expect($box?->getAttribute('name'))->toBe('business_weekdays[]')
@@ -133,33 +129,34 @@ it('画面に今の値の入った form と、いまのお店を出す', functio
     }
 });
 
-it('公開している店は「公開中」、止められた店は「止められています」と出す', function (array $attributes, string $status, string $published): void {
-    $kitchen = Kitchen::factory()->create(['name' => '公開の弁当', ...$attributes]);
+it(':dataset の店の画面に、いまのお店・公開の切り替え・お店を始める口・運営の連絡先を出さない（D-62）', function (?string $state): void {
+    config(['hirutasu.operator_notify_email' => 'help@hirutasu.example.jp']);
+    $kitchen = Kitchen::factory()->create(['name' => '公開の弁当', ...($state === null ? [] : shopTestStarted($state))]);
     $owner = KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
 
     $this->actingAs($owner, 'kitchen')->get('/kitchen/shop')
         ->assertStatus(200)
-        ->assertSee($status)
-        ->assertSee($published);
+        ->assertSee('お店の情報')
+        ->assertDontSee('いまのお店')
+        ->assertDontSee('お店を出す')
+        ->assertDontSee('公開中')
+        ->assertDontSee('公開していない')
+        ->assertDontSee('お店を始める')
+        ->assertDontSee('href="'.route('kitchen.start').'"', false)
+        ->assertDontSee('運営の連絡先')
+        ->assertDontSee('help@hirutasu.example.jp');
 })->with([
-    '公開している' => fn (): array => [['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto, 'published_at' => CarbonImmutable::now('UTC')], '始めています', '公開中'],
-    '始めたが公開していない' => [['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto], '始めています', '公開していない'],
-    '止められている' => fn (): array => [['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => CarbonImmutable::now('UTC')], '止められています', '公開していない'],
+    '始める前' => [null],
+    '公開している' => ['published'],
+    '始めたが公開していない' => ['approved'],
+    '止められている' => ['suspended'],
 ]);
 
-it('運営のメールが config にあれば運営の連絡先を出し、無ければ出さない', function (): void {
-    config(['hirutasu.operator_notify_email' => 'help@hirutasu.example.jp']);
+it('店の側の公開を出す・外す口は無い（D-62）', function (string $path): void {
+    $this->actingAs($this->owner, 'kitchen')->post($path)->assertNotFound();
 
-    $this->actingAs($this->owner, 'kitchen')->get('/kitchen/shop')
-        ->assertSee('運営の連絡先')
-        ->assertSee('href="mailto:help@hirutasu.example.jp"', false);
-
-    config(['hirutasu.operator_notify_email' => null]);
-
-    $this->actingAs($this->owner, 'kitchen')->get('/kitchen/shop')
-        ->assertStatus(200)
-        ->assertDontSee('運営の連絡先');
-});
+    expect(AuditLog::query()->count())->toBe(0);
+})->with(['/kitchen/shop/publish', '/kitchen/shop/unpublish']);
 
 it('保存すると、店の行に書いてお店の画面へ戻し、知らせを出す', function (): void {
     $this->actingAs($this->owner, 'kitchen')
