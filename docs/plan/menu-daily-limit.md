@@ -22,12 +22,14 @@
 | # | 決め | 理由 |
 |---|---|---|
 | L-1 | 列は `menu_items.daily_limit`（`unsignedSmallInteger`・NULL 可・既定 NULL・CHECK `daily_limit IS NULL OR daily_limit >= 0`）。足すだけ（Expand）。`$fillable` に入れず、`MenuService` だけが書く | 前の版のコードは列を読まないので NULL のままで食い違わない |
-| L-2 | 数える問い合わせは 1 か所（新しいクラス・名前の案 `App\Services\Order\DailyLimitCounts`・`#[UnscopedAccess]`・店の id は QR から）。お弁当の日の id・品目の id の組・「今」を受け、品目ごとに `SUM(order_lines.quantity)` を返す。数えるのは `status = 'PAID'` と、`status = 'PENDING' AND hold_expires_at > :now`。`:now` は PHP で決めた時刻（SQL の `NOW()` を使わない）。作業員のメニューと tx1 が同じ物を使う | 2 か所で数え方がずれない |
-| L-3 | 残りの計算と、出し方（5 個以下で「残り N 個」・0 以下で「売り切れ」）は `App\Domain` の純粋なクラス（名前の案 `App\Domain\Menu\DailyLimit`）。上限を下げて数が上限を超えた日は、残り 0 として扱う | 純粋な関数は Unit で安く確かめられる |
-| L-4 | tx1 では、日の行を握り、`orderableItems` の後に数える（`createPending` の中・明細を作る前）。残りより多い品目が 1 つでもあれば、新しい理由（案 `OrderRefused::SOLD_OUT`・品名と残りを持つ）で全部断る。Stripe は呼ばない。`OrderPlacement` が 500 行に近づくので、数えは L-2 のクラスに出す | 作成は日の行で一列に並ぶので、数えた後に他の注文が割り込まない（§12-1） |
+| L-2 | 数える問い合わせは 1 か所（`App\Services\Order\DailyLimitCounts::of(店の id, お弁当の日の id, 品目の id の組, 今)`・`#[UnscopedAccess]`）。店の id は QR から決めた物を渡し、注文をそれで絞る（入力で受けない）。品目ごとに `SUM(order_lines.quantity)` を返す。数えるのは `status = 'PAID'` と、`status = 'PENDING' AND hold_expires_at > :now`。`:now` は PHP で決めた時刻（SQL の `NOW()` を使わない）。作業員のメニューと tx1 が同じ物を使う | 2 か所で数え方がずれない |
+| L-3 | 残りの計算と、出し方（5 個以下で「残り N 個」・0 以下で「売り切れ」）は `App\Domain` の純粋なクラス `App\Domain\Menu\DailyLimit`（PR-1 は残りの計算 `remaining()` だけ）。上限を下げて数が上限を超えた日は、残り 0 として扱う | 純粋な関数は Unit で安く確かめられる |
+| L-4 | tx1 では、日の行を握り、`orderableItems` の後に数える（`createPending` の中・明細を作る前）。tx の前の見積りでは数えない。上限のある品目が無ければ数えない。残りより多い品目が 1 つでもあれば、`OrderRefused::OVER_DAILY_LIMIT`（品名と残りを持つ・最初の品目は品目の並び順）で全部断る。Stripe は呼ばない。`OrderPlacement` が 500 行に近づくので、数えは L-2 のクラスに出す | 作成は日の行で一列に並ぶので、数えた後に他の注文が割り込まない（§12-1） |
 | L-5 | PAID にするとき・`EXPIRED → PAID` では上限を見ない（§5-3・§12-1 のまま）。`PaymentRecorder` は変えない | ユーザーの決定（D-65） |
 | L-6 | 店の保存は `POST /kitchen/tomorrow/limits`（案・名前 `kitchen.tomorrow.limits`）。入力は `limits[<品目の id>]`（空＝上限なし・整数）。店の id を受けない。品目は店の文脈（`BelongsToKitchen`）の `lockAll()` で引き、引けない id（ほかの店・消した物）は無視する（`reorder` と同じ）。保存の後は `/kitchen/tomorrow` へ戻す（PRG） | §8 の店の分け・PRG |
 | L-7 | 監査は 1 回の保存で店に 1 行（`reorder` と同じ形）。action の案 `menu_item.daily_limits_changed`・`detail` は変わった品目の `{id: 新しい値（null 可）}` だけ。どれも変わらなければ書かない | 監査の書き方をそろえる。品名と PII を書かない |
+| L-8 | 店が入れられる上限は 0〜300 の整数。定数 `DailyLimit::MAX = 300` は PR-3 で足す | ユーザーの決定（2026-12-07・「300 くらいまでで一旦いい」） |
+| L-9 | 注文の断りの文は「{品名}は残り N 個です。お金は動いていません」、残り 0 は「{品名}は売り切れです。お金は動いていません」。打った数を残してメニューへ戻す（`OrderController::KEEPS_INPUT` に入れる） | 主担当が決めた（PR-1）。数だけ直せば押し直せるため |
 
 ## 3. 共通の決まり
 
@@ -44,8 +46,8 @@
 **PR-1 `feat/menu-daily-limit-order`**（列・数え・注文の断り）
 - 新規: `database/migrations/2026_12_07_000003_add_daily_limit_to_menu_items.php`（番号は書くときの最後の続き）・`app/Domain/Menu/DailyLimit.php`（L-3）・`app/Services/Order/DailyLimitCounts.php`（L-2）。
 - 変更: `app/Models/MenuItem.php`（`@property int|null $daily_limit`・cast）・`app/Services/Order/OrderPlacement.php`（L-4）・`app/Services/Order/OrderRefused.php`（理由を 1 つ・品名と残り）・`app/Http/Controllers/Guest/OrderController.php`（断る文）。
-- テスト: `tests/Unit/Domain/Menu/DailyLimitTest.php`（null・0・残りちょうど・超えた日）・`tests/Feature/Guest/OrderDailyLimitTest.php`（残りちょうどは通る／残りより多いと全部断り Stripe を呼ばない・文／期限の切れた PENDING は数えない）・`tests/Concurrency/OrderDailyLimitLockTest.php`（2 本の接続で同時に頼み、上限を超えない）。
-- docs: 設計書 §6-5（理由の名前が決まったら）・`docs/progress.md`。
+- テスト: `tests/Unit/Domain/Menu/DailyLimitTest.php`（null・0・残りちょうど・超えた日）・`tests/Feature/Guest/OrderDailyLimitTest.php`（残りちょうどは通る／残りより多いと全部断り Stripe を呼ばない・文・打った数を残す／期限の切れた PENDING は数えない／別のお弁当の日は数えない）・`tests/Concurrency/OrderDailyLimitLockTest.php`（2 本の接続で同時に頼み、上限を超えない）。
+- docs: 設計書 §2 の D-65（入力の範囲）・§6-5・`docs/progress.md`。
 
 **PR-2 `feat/guest-menu-remaining`**（作業員の画面・PR-1 の後）
 - 変更: `app/Services/Guest/GuestMenu.php`（選んだ日の残りを品目に足す・日の行が無ければ 0 と数える）・`resources/views/g/menu.blade.php`（「残り N 個」・「売り切れ」で選べない・数の欄の `max` を `min(99, 残り)`）・`public/js/order.js`（今は `ORDER_QTY_MAX = 99` の 1 つ。品目ごとの最大を行の `data-` で渡す）・`public/css/components.css` か `screens.css`（要れば札の部品）。
@@ -53,8 +55,8 @@
 - docs: 設計書 §13-2 の G-01。
 
 **PR-3 `feat/kitchen-tomorrow-limits`**（店の「明日」の画面・PR-1 の後・PR-2 と並べてよい）
-- 新規: `app/Http/Requests/Kitchen/DailyLimitsRequest.php`。
-- 変更: `routes/kitchen/tomorrow.php`（POST・L-6）・`app/Http/Controllers/Kitchen/TomorrowController.php`（保存の口を足すか、別の Controller に分ける）・`app/Services/Kitchen/MenuService.php`（まとめての保存・L-6・L-7）・`resources/views/kitchen/tomorrow.blade.php`（品目ごとに「いまの数」と「上限」の欄・保存のボタン・保存の知らせ）・`public/css/screens.css`（要れば）。
+- 新規: `app/Http/Requests/Kitchen/DailyLimitsRequest.php`（0〜`DailyLimit::MAX`・L-8）。
+- 変更: `app/Domain/Menu/DailyLimit.php`（`MAX = 300`・L-8）・`routes/kitchen/tomorrow.php`（POST・L-6）・`app/Http/Controllers/Kitchen/TomorrowController.php`（保存の口を足すか、別の Controller に分ける）・`app/Services/Kitchen/MenuService.php`（まとめての保存・L-6・L-7）・`resources/views/kitchen/tomorrow.blade.php`（品目ごとに「いまの数」と「上限」の欄・保存のボタン・保存の知らせ）・`public/css/screens.css`（要れば）。
 - テスト: `tests/Feature/Kitchen/TomorrowLimitsTest.php`（保存して戻る・監査 1 行の中身／範囲の外を断る／ほかの店の品目の id を無視する）。
 - docs: 設計書 §13-2 の「明日」・K-10。
 
@@ -63,9 +65,7 @@
 - 「いまの数」の欄の数。【おすすめ（未決）】次のお弁当の日の PAID の数（今の「明日」の画面の品目ごとの数〔`DayCounts::next`〕と同じ）。PENDING は 10 分で消えるので出さない。
 - 欄に出す品目。【おすすめ（未決）】消していない品目を全部（休みも）、メニューの並び順で。
 - 次のお弁当の日が無いとき・掲載中でない店でも欄を出すか。【おすすめ（未決）】品目があれば出す（上限は受付中の全部の日に効くため）。
-- 上限の入力の範囲。【おすすめ（未決）】0〜999 の整数。断る文は D-45 の形で「{品名}の上限は 0〜999 の整数で入れてください」。
-- 残り 0 のときの断る文。【おすすめ（未決）】「{品名}は売り切れです」（「残り 0 個です」にしない）。
-- この断りで打った数を残して戻すか（今は `CHECKOUT_FAILED`・`UNAVAILABLE`・`BUSY` だけ残す）。【おすすめ（未決）】残す（選び直しやすいため）。
+- 上限の入力が範囲（L-8）の外のときの文。【おすすめ（未決）】D-45 の形で「{品名}の上限は 0〜300 の整数で入れてください」。
 - 全部の品目が売り切れの日を、日の選択肢に出すか。【おすすめ（未決）】出す（品目に「売り切れ」を見せる）。
 - 申込みの内容の「1 品目 1〜99 食」（`g/menu.blade.php`）と `/legal` の「数量の範囲（1〜99）」に、品目の上限を書く必要があるか。特商法の扱いは未確認。
 
