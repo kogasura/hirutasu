@@ -23,6 +23,7 @@ it('締切の決まりは範囲の外 :dataset を断る', function (int $daysBe
     new CutoffRule($daysBefore, $minute);
 })->throws(InvalidArgumentException::class)->with([
     '3 日前' => [3, 720],
+    '5:30' => [1, 330],
     '20:30' => [1, 1230],
     '30 分ごとでない' => [1, 735],
 ]);
