@@ -177,42 +177,6 @@ final class MenuService
     }
 
     /**
-     * 品目ごとの 1 日の上限をまとめて書く（D-65・計画の L-6・L-7。null は上限なし）。
-     * 引けない id（ほかの店の物・消した物・無い物）は無視する。変わった品目だけ書き、1 つでも変われば監査を店に 1 行書く
-     * （変わった品目の id → 新しい上限を、いまの順で書く。品名は書かない）。どれも変わらなければ何も書かない。
-     *
-     * @param  array<int, int|null>  $limits  品目の id → 上限
-     */
-    public function saveDailyLimits(KitchenAccount $actor, array $limits): void
-    {
-        DB::transaction(function () use ($actor, $limits): void {
-            $changed = [];
-
-            foreach (self::lockAll() as $id => $item) {
-                if (! array_key_exists($id, $limits) || $item->daily_limit === $limits[$id]) {
-                    continue;
-                }
-                $item->forceFill(['daily_limit' => $limits[$id]]);
-                $item->save();
-                $changed[$id] = $limits[$id];
-            }
-
-            if ($changed === []) {
-                return;
-            }
-
-            $this->audit->write(
-                ActorType::KitchenOwner,
-                $actor->id,
-                'menu_item.daily_limits_changed',
-                'kitchen',
-                $actor->kitchen_id,
-                ['detail' => $changed],
-            );
-        });
-    }
-
-    /**
      * 店の品目（文脈の店の物で、消していない物）を全部、行の鍵を取って、いまの順（並び順 → id）で引く。id が鍵。
      *
      * @return Collection<int, MenuItem>
