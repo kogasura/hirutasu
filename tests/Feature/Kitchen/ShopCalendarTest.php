@@ -118,22 +118,29 @@ describe('月の表', function (): void {
             ->and($dom->querySelectorAll('span.k-cal__day.is-past'))->toHaveCount(9);
     });
 
-    it('表の下にその月の祝日と印の説明を出し、毎週の休みへのリンクを出す', function (): void {
+    it('表の下にその月の祝日と、印のある月だけ印の説明を出し、毎週の休みへのリンクを出す', function (): void {
+        // 過ぎた日の例外には印を出さないので、説明も出さない
+        KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-11-05']);
         $dom = shopCalendarGet();
 
         expect(array_map(fn ($li): string => trim((string) $li->textContent), iterator_to_array($dom->querySelectorAll('.k-cal__holidays li'))))
             ->toBe(['11/3 文化の日', '11/23 勤労感謝の日'])
-            ->and(trim((string) $dom->querySelector('.k-cal__legend')?->textContent))->toBe('• 毎週の決まりと違う日')
+            ->and($dom->querySelector('.k-cal__legend'))->toBeNull()
             ->and(trim((string) $dom->querySelector('.k-cal a[href="'.route('kitchen.shop.weekdays').'"]')?->textContent))->toBe('毎週の休み');
+
+        KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-11-20']);
+        expect(trim((string) shopCalendarGet()->querySelector('.k-cal__legend')?->textContent))->toBe('• 毎週の決まりと違う日');
 
         // 祝日の無い月は祝日の一覧を出さない
         expect(shopCalendarGet('?month=2026-12')->querySelector('.k-cal__holidays'))->toBeNull();
     });
 
-    it('今月は前の月へのリンクを出さず、次の月へのリンクを出す', function (): void {
+    it('今月は前の月へのリンクを出さず、次の月へのリンクを出し、月の見出しを真ん中の列に置く', function (): void {
         $dom = shopCalendarGet();
 
-        expect($dom->querySelector('a[href="'.route('kitchen.shop', ['month' => '2026-10']).'"]'))->toBeNull()
+        // 前の月の側は空きの span（見出しを真ん中に置くため）
+        expect(array_map(fn ($child): string => $child->tagName, iterator_to_array($dom->querySelector('.k-cal__nav')?->children ?? [])))->toBe(['SPAN', 'H3', 'A'])
+            ->and($dom->querySelector('a[href="'.route('kitchen.shop', ['month' => '2026-10']).'"]'))->toBeNull()
             ->and(trim((string) $dom->querySelector('a[href="'.route('kitchen.shop', ['month' => '2026-12']).'"]')?->textContent))->toBe('次の月 ›');
     });
 

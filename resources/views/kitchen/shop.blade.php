@@ -33,7 +33,7 @@
 
     <x-action-form :action="route('kitchen.shop.update')" submit="保存する" notice="shop" class="content">
         @method('PUT')
-        <h2 class="section-label">お店の情報</h2>
+        <h2 class="section-label" id="shop-info">お店の情報</h2>
         <x-field name="name" label="店の名前" :value="$kitchen->name" required autocomplete="organization" maxlength="50" />
         <x-field name="notify_email" label="発注の知らせの宛先" type="email" :value="$kitchen->notify_email" required inputmode="email" autocomplete="email" spellcheck="false" maxlength="254" />
         <x-field name="phone" label="電話" type="tel" :value="$kitchen->phone" inputmode="tel" autocomplete="tel" maxlength="20" class="num" />

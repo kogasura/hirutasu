@@ -41,6 +41,7 @@ final class DayController extends Controller
      * 1 日を営業にする・休みにする。切り替えの下に知らせと「取り消す」（前の形に戻す）を出す。
      * もうその形だった（古いタブ・押し直し）ときは、前の形が分からないので「取り消す」を出さない。
      * PAID か PENDING の注文がある日は休みにせず、断る文を出す（D-45・A-17）。
+     * 毎週は休みの曜日で、注文が残るので受付を続けている日（例外の行は無い）も、休みにはできないので断る。
      */
     public function update(DayUpdateRequest $request, string $date, KitchenContext $context, ClosureCalendar $calendar): RedirectResponse
     {
@@ -49,18 +50,25 @@ final class DayController extends Controller
         $label = (new DateTimeImmutable($date))->format('n月j日');
         $back = redirect()->route('kitchen.shop.day', ['date' => $date]);
 
+        $refused = [
+            'for' => 'day',
+            'text' => $label.'は注文があるので休業日にできません',
+            'undo' => null,
+            'tone' => 'alert',
+        ];
+
         try {
             $changed = $calendar->setDay($context->account(), $date, $open);
         } catch (InvalidArgumentException) {
             // 確かめた後に 0:00（JST）を過ぎて、その日が今日より前になった
             abort(404);
         } catch (ClosureRefused) {
-            return $back->with('notice', [
-                'for' => 'day',
-                'text' => $label.'は注文があるので休業日にできません',
-                'undo' => null,
-                'tone' => 'alert',
-            ]);
+            return $back->with('notice', $refused);
+        }
+
+        // 毎週の決まりではもう休みでも、注文が残る日は受付を続けている（D-45）。「休みにしました」とは出さない
+        if (! $open && ! $changed && $calendar->day($context->kitchen(), $date)['open']) {
+            return $back->with('notice', $refused);
         }
 
         return $back->with('notice', [

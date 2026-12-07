@@ -212,6 +212,23 @@ describe('臨時営業の日を休みに戻す（D-63）', function (): void {
         'PENDING' => ['PENDING'],
     ]);
 
+    it('毎週は休みの曜日で、注文が残るので受付を続けている日を休みにしようとすると、断る文を出し、行も監査も書かない', function (): void {
+        // 12-05 は土曜（毎週は休み）。例外の行は無い
+        closuresWithOrdersAdd($this->kitchen, '2026-12-05', 'PAID');
+
+        $this->post('/kitchen/shop/days/2026-12-05', ['open' => '0'])
+            ->assertRedirect(route('kitchen.shop.day', ['date' => '2026-12-05']))
+            ->assertSessionHas('notice', [
+                'for' => 'day',
+                'text' => '12月5日は注文があるので休業日にできません',
+                'undo' => null,
+                'tone' => 'alert',
+            ]);
+
+        expect(closuresWithOrdersDates($this->kitchen))->toBe([])
+            ->and(closuresWithOrdersAudits())->toBe([]);
+    });
+
     it('注文がある日でも、毎週は休みの日を営業にはできる', function (): void {
         closuresWithOrdersAdd($this->kitchen, '2026-12-05', 'PAID');
 

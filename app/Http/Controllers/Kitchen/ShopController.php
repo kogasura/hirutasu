@@ -45,8 +45,9 @@ final class ShopController extends Controller
             )),
             // 祝日の表に無い年の月は、祝日が無いのか分からないことを出す
             'holidaysKnown' => ClosureCalendar::holidays($month) !== null,
-            // 口が無い月（入れ終えた・古いタブから送った）でも、まとめて休みにした知らせはカレンダーの下に出す
             'canAddHolidays' => $canAddHolidays,
+            // 印（•）の説明は、その月に印の付くマス（今日から先の例外の日）があるときだけ出す
+            'marked' => array_filter($days, static fn (array $day): bool => $day['exception'] && ! $day['past']) !== [],
             'prevMonth' => $month > ClosureCalendar::firstMonth() ? ClosureCalendar::shiftMonth($month, -1) : null,
             'nextMonth' => $month < ClosureCalendar::lastMonth() ? ClosureCalendar::shiftMonth($month, 1) : null,
         ]);

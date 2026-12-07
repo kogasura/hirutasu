@@ -14,19 +14,21 @@
     @section('shopname', $shopName)
 @endif
 
+{{-- 注文のあるお弁当の日は休めない（D-45）。切り替えを出さない --}}
+@php($locked = $day['open'] && $day['hasOrders'])
+
 @section('content')
     <ul class="list">
         @if ($day['holiday'] !== null)
             <li><span class="grow name">{{ $day['holiday'] }}</span></li>
         @endif
         <li><span class="grow name">毎週の決まり</span><span class="name">{{ $day['weeklyOpen'] ? '営業' : '休み' }}</span></li>
-        @if ($day['open'] && $day['hasOrders'])
+        @if ($locked)
             <li><span class="grow name">この日</span><span class="name">営業</span></li>
         @endif
     </ul>
 
-    @if ($day['open'] && $day['hasOrders'])
-        {{-- 注文のあるお弁当の日は休めない（D-45）。切り替えを出さない --}}
+    @if ($locked)
         <p class="lead" data-no-toggle>注文があるので休めません</p>
         @include('kitchen.partials.flash-notice', ['for' => 'day'])
     @else

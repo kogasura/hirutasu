@@ -142,6 +142,14 @@ final class ShopRequest extends FormRequest
         ];
     }
 
+    /**
+     * 誤りのときは、お店の情報の見出しへ戻す（上のカレンダーの下で、誤りの欄が見えない所に戻さない）。
+     */
+    protected function getRedirectUrl(): string
+    {
+        return route('kitchen.shop').'#shop-info';
+    }
+
     protected function prepareForValidation(): void
     {
         $merge = [];

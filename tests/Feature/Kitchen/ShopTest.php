@@ -290,7 +290,7 @@ it('お店を始めた後の店は、電話を空にすると断り、行を変�
     $this->actingAs($owner, 'kitchen')
         ->from('/kitchen/shop')
         ->put('/kitchen/shop', $input)
-        ->assertRedirect('/kitchen/shop')
+        ->assertRedirect('/kitchen/shop#shop-info')
         ->assertSessionHasErrors(['phone' => '電話を入れてください']);
 
     expect(shopTestRow($kitchen))->toBe($before)
@@ -373,7 +373,7 @@ it('正しくない UTF-8 は空にせずに断り、今の値を残す', functi
     $this->actingAs($this->owner, 'kitchen')
         ->from('/kitchen/shop')
         ->put('/kitchen/shop', shopTestInput([$field => "\xFF\xFE木曽"]))
-        ->assertRedirect('/kitchen/shop')
+        ->assertRedirect('/kitchen/shop#shop-info')
         ->assertSessionHasErrors($field);
 
     // 画面に出るのは欄の頭の字
@@ -416,7 +416,7 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
     $response = $this->actingAs($this->owner, 'kitchen')
         ->from('/kitchen/shop')
         ->put('/kitchen/shop', shopTestInput($over))
-        ->assertRedirect('/kitchen/shop')
+        ->assertRedirect('/kitchen/shop#shop-info')
         ->assertSessionHasErrors($field);
 
     if ($message !== null) {

@@ -28,9 +28,9 @@
         @method('PUT')
         <div class="field" role="group" aria-labelledby="f-closed_weekdays-label" @if ($weekdaysError !== '') aria-describedby="f-closed_weekdays-err" @endif>
             <span class="label" id="f-closed_weekdays-label">休む曜日</span>
-            <ul class="list">
+            <ul class="list k-weekdays">
                 @foreach ($weekdayNames as $isoDay => $dayName)
-                    <li><label class="grow" for="f-closed_weekdays-{{ $isoDay }}">{{ $dayName }}</label><input type="checkbox" id="f-closed_weekdays-{{ $isoDay }}" name="closed_weekdays[]" value="{{ $isoDay }}" @checked(in_array((string) $isoDay, $checkedDays, true))></li>
+                    <li><label for="f-closed_weekdays-{{ $isoDay }}"><span class="grow name">{{ $dayName }}</span><input type="checkbox" id="f-closed_weekdays-{{ $isoDay }}" name="closed_weekdays[]" value="{{ $isoDay }}" @checked(in_array((string) $isoDay, $checkedDays, true))></label></li>
                 @endforeach
             </ul>
             @if ($weekdaysError !== '')
