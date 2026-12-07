@@ -97,8 +97,9 @@ final class DayCounts
      * 次のお弁当の日（今日より後の最初のお弁当の日）と、その日の締切・受付終了・支払い済みの数と、添える字（notice・掲載中なら null）。無ければ null。
      * 掲載中でない店は、払い済みの注文がある日だけを候補にする（始める前の店はいつも null）。
      * confirmed は締切を過ぎたか（締切ちょうどは確定の側）。締切の前は受付中の数、後は確定の数。
+     * byItem は品目の id ごとの数（品名を直す前後の明細も 1 つに足す。上限の欄の「いまの数」・D-65）。
      *
-     * @return array{label: string, when: string|null, confirmed: bool, cutoff: string, orderingEnds: string, lines: list<array{name: string, quantity: int}>, total: int, notice: string|null}|null
+     * @return array{label: string, when: string|null, confirmed: bool, cutoff: string, orderingEnds: string, lines: list<array{name: string, quantity: int}>, byItem: array<int, int>, total: int, notice: string|null}|null
      */
     public function next(Kitchen $kitchen, CarbonImmutable $now): ?array
     {
@@ -127,15 +128,18 @@ final class DayCounts
         $cutoffAt = $days['created'][$date]->cutoffAt ?? CutoffPolicy::cutoffAt($date);
 
         // 品目（と注文の時の品名）ごとに足し、数の多い順 → 品目の id → 最初の明細の順に並べる
-        $lines = array_values(self::paidLines($date)
+        $rows = self::paidLines($date)
             ->groupBy('menu_item_id', 'name')
-            ->selectRaw('name, SUM(quantity) AS quantity')
+            ->selectRaw('menu_item_id, name, SUM(quantity) AS quantity')
             ->orderByRaw('SUM(quantity) DESC')
             ->orderBy('menu_item_id')
             ->orderByRaw('MIN(id)')
-            ->get()
-            ->map(static fn (OrderLine $line): array => ['name' => $line->name, 'quantity' => $line->quantity])
-            ->all());
+            ->get();
+        $lines = array_values($rows->map(static fn (OrderLine $line): array => ['name' => $line->name, 'quantity' => $line->quantity])->all());
+        $byItem = [];
+        foreach ($rows as $row) {
+            $byItem[$row->menu_item_id] = ($byItem[$row->menu_item_id] ?? 0) + $row->quantity;
+        }
 
         return [
             'label' => JstLabel::shortDate($date),
@@ -144,6 +148,7 @@ final class DayCounts
             'cutoff' => JstLabel::shortDateTime($cutoffAt),
             'orderingEnds' => JstLabel::shortDateTime(CutoffPolicy::orderingEndsAt($cutoffAt)),
             'lines' => $lines,
+            'byItem' => $byItem,
             'total' => array_sum(array_column($lines, 'quantity')),
             'notice' => $notice,
         ];

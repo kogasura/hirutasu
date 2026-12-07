@@ -942,3 +942,33 @@ a.k-cal__day.is-closed {
     margin: 0;
     accent-color: var(--key-900);
 }
+
+/* ==== 弁当屋の画面: 明日の 1 日の上限（K-10・D-65）。行は品名といまの数、右に上限の欄。断る文は行の下に回す ==== */
+.k-limits {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+}
+.k-limits__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+}
+.k-limits__head .section-label {
+    margin: 0;
+}
+.k-limit {
+    flex-wrap: wrap;
+}
+.k-limit__in {
+    flex: none;
+    width: 96px;
+    text-align: center;
+    font-weight: 700;
+    font-size: var(--fs-20);
+    font-variant-numeric: tabular-nums;
+}
+.k-limit .error {
+    flex-basis: 100%;
+}
