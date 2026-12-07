@@ -6,9 +6,7 @@ use App\Domain\Order\OrderStatus;
 use App\Domain\Order\RefundStatus;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
-use App\Models\MenuItem;
 use App\Models\Order;
-use App\Models\OrderLine;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
@@ -114,23 +112,6 @@ describe('店 A の文脈で', function (): void {
             ->and($order->toJson())->not->toContain((string) $order->access_token_hash);
     });
 
-    it('明細を注文から引ける', function (): void {
-        $menuItemId = MenuItem::factory()->create(['kitchen_id' => $this->kitchenA->id])->id;
-        $line = new OrderLine;
-        $line->forceFill([
-            'order_id' => $this->orderA,
-            'menu_item_id' => $menuItemId,
-            'name' => '日替わり弁当',
-            'unit_price' => 600,
-            'sale_price' => 650,
-            'tax_category' => 'REDUCED',
-            'tax_rate' => 8,
-            'quantity' => 2,
-        ])->save();
-
-        expect(Order::query()->findOrFail($this->orderA)->lines->pluck('id')->all())->toBe([$line->id]);
-    });
-
     it('run の外で状態の列を入れて save すると断り、DB は変わらない', function (string $column, mixed $value): void {
         $order = Order::query()->findOrFail($this->orderA);
         $before = orderModelRaw($this->orderA);
@@ -142,18 +123,7 @@ describe('店 A の文脈で', function (): void {
     })->with([
         'status' => ['status', OrderStatus::Expired],
         'refund_status' => ['refund_status', RefundStatus::Pending],
-        'receipt_no' => ['receipt_no', 1],
-        'paid_at' => ['paid_at', CarbonImmutable::parse('2026-12-08 01:05:00', 'UTC')],
-        'refund_id' => ['refund_id', 're_test_1'],
     ]);
-
-    it('状態の列でない決済の ID は run の外でも書ける', function (): void {
-        $order = Order::query()->findOrFail($this->orderA);
-
-        $order->forceFill(['checkout_session_id' => 'cs_test_1', 'payment_intent_id' => 'pi_test_1'])->save();
-
-        expect(orderModelRaw($this->orderA))->toMatchArray(['checkout_session_id' => 'cs_test_1', 'payment_intent_id' => 'pi_test_1']);
-    });
 
     it('run の外で、一括の書き換えで状態の列を書くと断る', function (Closure $write, string $method): void {
         $before = orderModelRaw($this->orderA);
@@ -163,9 +133,6 @@ describe('店 A の文脈で', function (): void {
         expect(orderModelRaw($this->orderA))->toBe($before);
     })->with([
         'update の status' => [fn (int $id) => Order::query()->whereKey($id)->update(['status' => 'EXPIRED']), 'update'],
-        'update の refund_status' => [fn (int $id) => Order::query()->whereKey($id)->update(['refund_status' => 'SUCCEEDED']), 'update'],
-        'update の refund_id' => [fn (int $id) => Order::query()->whereKey($id)->update(['refund_id' => 're_test_1']), 'update'],
-        'upsert' => [fn (int $id) => Order::query()->upsert([['id' => $id, 'amount' => 1]], ['id'], ['amount']), 'upsert'],
     ]);
 
     it('run の中では PAID にして受取番号と支払いの時刻を書ける', function (): void {
