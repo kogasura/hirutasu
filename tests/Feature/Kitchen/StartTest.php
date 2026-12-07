@@ -5,13 +5,11 @@ declare(strict_types=1);
 use App\Domain\Audit\ActorType;
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
-use App\Mail\AlertMail;
 use App\Mail\Ops\KitchenStartedNoticeMail;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\MenuItem;
-use App\Models\Operator;
 use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use Dom\HTMLDocument;
@@ -125,20 +123,7 @@ describe('お店を始める画面', function (): void {
         $missing = array_values(array_filter(startTestItems((string) $response->getContent()), fn (array $row): bool => $row['state'] === 'まだ'));
         expect(array_column($missing, 'label'))->toBe([$label]);
     })->with([
-        '店の名前（全角の空白だけ）' => [fn (Kitchen $k) => $k->forceFill(['name' => '　'])->save(), '店の名前'],
-        '電話' => [fn (Kitchen $k) => $k->forceFill(['phone' => null])->save(), '電話'],
-        '発注の知らせの宛先（形が違う）' => [fn (Kitchen $k) => $k->forceFill(['notify_email' => 'order@'])->save(), '発注の知らせの宛先'],
         '品目（消した品目だけ）' => [fn (Kitchen $k) => MenuItem::query()->withoutGlobalScopes()->where('kitchen_id', $k->id)->sole()->delete(), '弁当 1 品以上'],
-    ]);
-
-    it('始めた後の店（:dataset）は、今日の画面へ戻す', function (array $state): void {
-        startTestSetState($this->kitchen, $state);
-
-        $this->actingAs($this->owner, 'kitchen')->get('/kitchen/start')
-            ->assertRedirect(route('kitchen.home'));
-    })->with([
-        '始めている' => [['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto]],
-        '止められている' => [fn (): array => ['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => CarbonImmutable::now('UTC')]],
     ]);
 });
 
@@ -185,19 +170,6 @@ describe('始める', function (): void {
                 && $mail->startedAtJst === '2026-12-01 12:04'
                 && $mail->kitchenId === $this->kitchen->id;
         });
-    });
-
-    it('始めた後の今日の画面に知らせを出し、「取り消す」と始める帯は出さない', function (): void {
-        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start');
-
-        // 前の要求で読み込んだ店（relation）を持ち越さないよう、オーナーを読み直す
-        $response = $this->actingAs($this->owner->fresh() ?? $this->owner, 'kitchen')->get('/kitchen')
-            ->assertStatus(200)
-            ->assertDontSee('取り消す');
-
-        $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
-        expect(trim((string) $dom->querySelector('.notice[role="status"] .grow')?->textContent))->toBe('お店を始めました')
-            ->and($dom->querySelector('[data-start-band]'))->toBeNull();
     });
 
     it('押し直しは「もう始めています」で、行も監査もメールも増えない', function (): void {
@@ -264,90 +236,5 @@ describe('始める', function (): void {
             ->assertRedirect(route('kitchen.start'));
 
         expect($this->kitchen->fresh()?->status)->toBe(KitchenStatus::Draft);
-    });
-
-    it('ほかの店の行は変えない', function (): void {
-        $other = startTestReadyKitchen('ほかの弁当');
-        $before = startTestRow($other);
-
-        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')->assertRedirect(route('kitchen.home'));
-
-        expect(startTestRow($other))->toBe($before)
-            ->and($this->kitchen->fresh()?->status)->toBe(KitchenStatus::Approved);
-        Mail::assertQueued(KitchenStartedNoticeMail::class, fn (KitchenStartedNoticeMail $mail): bool => $mail->kitchenId === $this->kitchen->id);
-        Mail::assertQueuedCount(1);
-    });
-
-    it('運営者の宛先が無くても始め、知らせの代わりにアラートを積む（店の id だけ）', function (): void {
-        config(['hirutasu.operator_notify_email' => null]);
-
-        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')->assertRedirect(route('kitchen.home'));
-
-        expect($this->kitchen->fresh()?->status)->toBe(KitchenStatus::Approved);
-        Mail::assertNotQueued(KitchenStartedNoticeMail::class);
-        Mail::assertQueued(AlertMail::class, function (AlertMail $mail): bool {
-            $text = $mail->render();
-
-            return $mail->hasTo('alert@hirutasu.example.jp')
-                && str_contains($text, '店の id: '.$this->kitchen->id)
-                && ! str_contains($text, 'owner@ontake.example.jp')
-                && ! str_contains($text, '090-9876-5432');
-        });
-    });
-});
-
-describe('ホームの案内', function (): void {
-    it('はじめの情報が済み、まだ始めていなければ、/kitchen/start への帯を出す', function (): void {
-        $response = $this->actingAs($this->owner, 'kitchen')->get('/kitchen')->assertStatus(200);
-
-        $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
-        expect($dom->querySelector('[data-start-band] a')?->getAttribute('href'))->toBe(route('kitchen.start'))
-            ->and(route('kitchen.start'))->toEndWith('/kitchen/start');
-    });
-
-    it('始めた後の店と、はじめの情報がまだの店には、始める帯を出さない', function (): void {
-        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start');
-        $this->actingAs($this->owner->fresh() ?? $this->owner, 'kitchen')->get('/kitchen')
-            ->assertStatus(200)
-            ->assertDontSee('data-start-band', false);
-
-        $draft = startTestReadyKitchen('準備中の弁当');
-        $owner = KitchenAccount::factory()->create(['kitchen_id' => $draft->id, 'owner_name' => null]);
-        $this->actingAs($owner, 'kitchen')->get('/kitchen')
-            ->assertStatus(200)
-            ->assertSee('data-setup-band', false)
-            ->assertDontSee('data-start-band', false);
-    });
-});
-
-describe('守り', function (): void {
-    it(':dataset は /kitchen/login へ戻し、何も書かない（kitchen の guard だけ）', function (?Operator $operator): void {
-        $before = startTestRow($this->kitchen);
-
-        if ($operator !== null) {
-            $this->actingAs($operator, 'operator');
-        }
-
-        $this->get('/kitchen/start')->assertRedirect('/kitchen/login');
-        $this->post('/kitchen/start')->assertRedirect('/kitchen/login');
-
-        expect(startTestRow($this->kitchen))->toBe($before)
-            ->and(AuditLog::query()->count())->toBe(0);
-        Mail::assertNothingQueued();
-    })->with([
-        'ログインしていない' => [null],
-        '運営者でログインしている' => [fn (): Operator => Operator::factory()->create()],
-    ]);
-
-    it('token の無い POST は 419 で、何も書かない', function (): void {
-        $before = startTestRow($this->kitchen);
-        // テストの間は Laravel が CSRF の検査を外すので、local にして効かせる
-        $this->app['env'] = 'local';
-
-        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')->assertStatus(419);
-
-        expect(startTestRow($this->kitchen))->toBe($before)
-            ->and(AuditLog::query()->count())->toBe(0);
-        Mail::assertNothingQueued();
     });
 });

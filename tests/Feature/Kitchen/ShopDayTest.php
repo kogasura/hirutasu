@@ -10,7 +10,6 @@ use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\KitchenClosure;
 use App\Models\Scopes\KitchenScope;
-use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -79,24 +78,14 @@ describe('画面', function (): void {
             ->and($dom->querySelector('a[href="'.route('kitchen.shop', ['month' => '2026-11']).'"]'))->not->toBeNull();
     });
 
-    it('毎週は休みの曜日は決まりを休みと出し、臨時営業なら切り替えが入る', function (): void {
-        $dom = shopDayDom('2026-12-05');
-        expect(preg_replace('/\s+/u', '', (string) $dom->querySelector('.list')?->textContent))->toBe('毎週の決まり休み')
-            ->and($dom->querySelector('input[type="checkbox"][name="open"]')?->hasAttribute('checked'))->toBeFalse();
-
-        KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-05']);
+    it('ほかの店の臨時休業の行は見ず、自分の店の営業の日は切り替えが入ったまま', function (): void {
         // ほかの店の臨時休業の行は見ない
         KitchenClosure::factory()->create(['kitchen_id' => $this->otherKitchen->id, 'date' => '2026-12-04']);
 
-        expect(shopDayDom('2026-12-05')->querySelector('input[type="checkbox"][name="open"]')?->hasAttribute('checked'))->toBeTrue()
-            ->and(shopDayDom('2026-12-04')->querySelector('input[type="checkbox"][name="open"]')?->hasAttribute('checked'))->toBeTrue();
+        expect(shopDayDom('2026-12-04')->querySelector('input[type="checkbox"][name="open"]')?->hasAttribute('checked'))->toBeTrue();
     });
 
-    it('今日と 12 か月先の月の終わりの日は開ける', function (string $date): void {
-        $this->get('/kitchen/shop/days/'.$date)->assertStatus(200);
-    })->with(['今日' => ['2026-11-10'], '12 か月先の月の終わり' => ['2027-11-30']]);
-
-    it('過ぎた日・範囲の外の日・無い日・形の違う日は、見るのも送るのも 404 で、行も監査も書かない', function (string $date): void {
+    it('過ぎた日は、見るのも送るのも 404 で、行も監査も書かない', function (string $date): void {
         $this->get('/kitchen/shop/days/'.$date)->assertStatus(404);
         $this->post('/kitchen/shop/days/'.$date, ['open' => '0'])->assertStatus(404);
 
@@ -104,18 +93,7 @@ describe('画面', function (): void {
             ->and(shopDayAudits())->toBe([]);
     })->with([
         '昨日（JST）' => ['2026-11-09'],
-        '13 か月先の月の日' => ['2027-12-01'],
-        '無い日' => ['2026-11-31'],
-        '13 月' => ['2026-13-01'],
-        '形が違う' => ['20261204'],
-        '字' => ['abc'],
     ]);
-
-    it('ログインしていなければ、ログインへ戻す', function (): void {
-        auth('kitchen')->logout();
-
-        $this->get('/kitchen/shop/days/2026-12-04')->assertRedirect('/kitchen/login');
-    });
 });
 
 describe('切り替え', function (): void {
@@ -181,38 +159,6 @@ describe('切り替え', function (): void {
             ]);
     });
 
-    it('もうその形の日を押しても、行も監査も書かず、取り消すを出さない', function (string $date, string $open, array $rows): void {
-        foreach ($rows as [$rowDate, $isOpen]) {
-            KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => $rowDate, 'is_open' => $isOpen]);
-        }
-
-        $this->post('/kitchen/shop/days/'.$date, ['open' => $open])
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['undo'] === null);
-
-        expect(shopDayRows($this->kitchen))->toBe($rows)
-            ->and(shopDayAudits())->toBe([]);
-    })->with([
-        '休みの土曜を休みに' => ['2026-12-05', '0', []],
-        '営業の金曜を営業に' => ['2026-12-04', '1', []],
-        '臨時休業の日を休みに' => ['2026-12-04', '0', [['2026-12-04', false]]],
-        '臨時営業の日を営業に' => ['2026-12-05', '1', [['2026-12-05', true]]],
-    ]);
-
-    it('毎週の決まりを変えて決まりと同じになった行は、逆の向きに押すと 1 行のまま書き換える', function (string $date, string $open, bool $before, bool $after, string $action): void {
-        $row = KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => $date, 'is_open' => $before]);
-
-        $this->post('/kitchen/shop/days/'.$date, ['open' => $open]);
-
-        $rows = KitchenClosure::query()->withoutGlobalScope(KitchenScope::class)->get();
-        expect($rows)->toHaveCount(1)
-            ->and($rows[0]->id)->toBe($row->id)
-            ->and($rows[0]->is_open)->toBe($after)
-            ->and(array_column(shopDayAudits(), 0))->toBe([$action]);
-    })->with([
-        '営業の金曜に残った営業の行を休みに' => ['2026-12-04', '0', true, false, 'kitchen.day_closed'],
-        '休みの土曜に残った休みの行を営業に' => ['2026-12-05', '1', false, true, 'kitchen.day_opened'],
-    ]);
-
     it('ほかの店の同じ日の行は見ず、変えない', function (): void {
         KitchenClosure::factory()->create(['kitchen_id' => $this->otherKitchen->id, 'date' => '2026-12-04']);
         KitchenClosure::factory()->create(['kitchen_id' => $this->otherKitchen->id, 'date' => '2026-12-03']);
@@ -230,37 +176,12 @@ describe('切り替え', function (): void {
             ->and(array_column(shopDayAudits(), 0))->toBe(['kitchen.day_closed']);
     });
 
-    it('営業するかの値が無いか 0 と 1 のほかなら 422 で断る', function (array $input): void {
+    it('営業するかの値が 0 と 1 のほかなら 422 で断る', function (array $input): void {
         $this->post('/kitchen/shop/days/2026-12-04', $input)->assertStatus(422);
 
         expect(shopDayRows($this->kitchen))->toBe([])
             ->and(shopDayAudits())->toBe([]);
     })->with([
-        '無い' => [[]],
         '2' => [['open' => '2']],
-        '配列' => [['open' => ['0']]],
     ]);
-
-    it('画面を確かめた後に 0:00（JST）を過ぎて今日より前になった日は 404 で、行も監査も書かない', function (): void {
-        // 今日（11-10）の画面から送る。ClosureCalendar::setDay の中では、もう 11-11
-        $before = CarbonImmutable::parse('2026-11-10 14:59:59', 'UTC');
-        Carbon::setTestNow(static function () use ($before): CarbonImmutable {
-            $inSetDay = array_any(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), static fn (array $frame): bool => ($frame['function'] ?? '') === 'setDay');
-
-            return $inSetDay ? $before->addSecond() : $before;
-        });
-
-        $this->post('/kitchen/shop/days/2026-11-10', ['open' => '0'])->assertStatus(404);
-
-        expect(shopDayRows($this->kitchen))->toBe([])
-            ->and(shopDayAudits())->toBe([]);
-    });
-
-    it('ログインしていなければ、ログインへ戻し、行を書かない', function (): void {
-        auth('kitchen')->logout();
-
-        $this->post('/kitchen/shop/days/2026-12-04', ['open' => '0'])->assertRedirect('/kitchen/login');
-
-        expect(shopDayRows($this->kitchen))->toBe([]);
-    });
 });

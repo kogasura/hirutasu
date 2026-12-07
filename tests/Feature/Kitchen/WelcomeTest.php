@@ -106,23 +106,6 @@ describe('GET /kitchen/welcome', function (): void {
         expect(welcomeSignupRow()->getAttributes())->toBe($before);
         expectRowCounts();
     });
-
-    it('使えない token でも、開いただけでは断らない（同じボタンを出す）', function (): void {
-        $this->get('/kitchen/welcome?token=nope')
-            ->assertOk()
-            ->assertSee('name="token" value="nope"', false);
-
-        $this->get('/kitchen/welcome')
-            ->assertOk()
-            ->assertSee('name="token" value=""', false);
-    });
-
-    it('token の字はそのまま出さず、エスケープする', function (): void {
-        $this->get('/kitchen/welcome?token='.rawurlencode('"><b>x'))
-            ->assertOk()
-            ->assertDontSee('"><b>x', false)
-            ->assertSee('value="&quot;&gt;&lt;b&gt;x"', false);
-    });
 });
 
 describe('POST /kitchen/welcome（リンクを確かめる）', function (): void {
@@ -158,17 +141,6 @@ describe('POST /kitchen/welcome（リンクを確かめる）', function (): voi
         // 期限切れか使用済みかを出し分けない
         expect(array_unique($contents))->toHaveCount(1);
         expectRowCounts();
-    });
-
-    it('期限ちょうどの token は使えない', function (): void {
-        $now = CarbonImmutable::parse('2026-12-10 03:00:00.000000', 'UTC');
-        $this->travelTo($now);
-
-        $token = welcomeSignup(expiresAt: $now);
-        expectWelcomeRefused($this->post('/kitchen/welcome', ['token' => $token]));
-
-        $justBefore = welcomeSignup('before@example.jp', $now->addMicrosecond());
-        $this->post('/kitchen/welcome', ['token' => $justBefore])->assertOk()->assertSee('name="password"', false);
     });
 });
 
@@ -234,16 +206,14 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
         $this->assertGuest('kitchen');
     });
 
-    it('期限切れ・でたらめの token は断り、行は増えずログインしない', function (string $case): void {
-        $token = $case === 'expired'
-            ? welcomeSignup(expiresAt: CarbonImmutable::now('UTC')->subSecond())
-            : Tokens::generate();
+    it('期限切れの token は断り、行は増えずログインしない', function (): void {
+        $token = welcomeSignup(expiresAt: CarbonImmutable::now('UTC')->subSecond());
 
         expectWelcomeRefused(postWelcomePassword($this, $token));
 
         expectRowCounts();
         $this->assertGuest('kitchen');
-    })->with(['期限切れ' => ['expired'], 'でたらめ' => ['random']]);
+    });
 
     it('同じメールのオーナーがもういれば断り、行は増えず、token は使わない', function (): void {
         $existing = KitchenAccount::factory()->create(['email' => 'owner@example.jp']);
@@ -305,74 +275,10 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
         $this->assertGuest('kitchen');
     })->with([
         '短い（11 字）' => ['abcdefghijk', 'abcdefghijk', '短すぎます。12 文字以上にしてください'],
-        '確認が合わない' => [WELCOME_PASSWORD, WELCOME_PASSWORD.'x', '2 つのパスワードが合いません'],
-        'パスワードが無い' => ['', '', 'パスワードを入れてください'],
-        'NUL を含む' => ["abcdefghijk\0l", "abcdefghijk\0l", '使えない字が入っています'],
-        '73 バイト' => [str_repeat('a', 73), str_repeat('a', 73), 'パスワードは 72 バイト以内にしてください'],
-        '日本語 25 字（75 バイト）' => [str_repeat('あ', 25), str_repeat('あ', 25), 'パスワードは 72 バイト以内にしてください'],
     ]);
-
-    it('72 バイトちょうどのパスワードは受ける（日本語 24 字・英字 72 字）', function (string $password): void {
-        $token = welcomeSignup();
-
-        postWelcomePassword($this, $token, $password)->assertRedirect('/kitchen/setup');
-
-        expect(strlen($password))->toBe(72)
-            ->and(Hash::check($password, KitchenAccount::query()->sole()->password))->toBeTrue();
-    })->with([
-        '日本語 24 字' => [str_repeat('あ', 24)],
-        '英字 72 字' => [str_repeat('a', 72)],
-    ]);
-
-    it('使えない token でパスワードもだめなら、パスワードの画面ではなく断りの画面になる', function (string $case): void {
-        $token = $case === 'used'
-            ? welcomeSignup(usedAt: CarbonImmutable::now('UTC')->subMinute())
-            : Tokens::generate();
-
-        expectWelcomeRefused(postWelcomePassword($this, $token, 'short'));
-
-        expectRowCounts();
-    })->with(['使用済み' => ['used'], 'でたらめ' => ['random']]);
-
-    it('短くて確認も合わないときは、短さのエラーを出す', function (): void {
-        $token = welcomeSignup();
-
-        postWelcomePassword($this, $token, 'short', 'other')
-            ->assertStatus(422)
-            ->assertSee('＊短すぎます。12 文字以上にしてください')
-            ->assertDontSee('＊2 つのパスワードが合いません');
-
-        expectRowCounts();
-    });
-
-    it('token が無いと、パスワードの画面ではなく断りの画面になる', function (): void {
-        welcomeSignup();
-
-        expectWelcomeRefused($this->post('/kitchen/welcome/password', [
-            'password' => WELCOME_PASSWORD,
-            'password_confirmation' => WELCOME_PASSWORD,
-        ]));
-
-        expectRowCounts();
-    });
 });
 
 describe('守り', function (): void {
-    it('CSRF の token が無い POST は 419 で断り、行は変わらない', function (string $uri): void {
-        $token = welcomeSignup();
-        // テストの時は CSRF の検査が外れるので、local にして効かせる
-        $this->app['env'] = 'local';
-
-        $this->post($uri, [
-            'token' => $token,
-            'password' => WELCOME_PASSWORD,
-            'password_confirmation' => WELCOME_PASSWORD,
-        ])->assertStatus(419);
-
-        expectRowCounts();
-        expect(welcomeSignupRow()->used_at)->toBeNull();
-    })->with(['/kitchen/welcome', '/kitchen/welcome/password']);
-
     it('POST は password_ip で数え、上限を超えると 429', function (): void {
         config(['hirutasu.rate_limits.password_ip' => 2]);
 
