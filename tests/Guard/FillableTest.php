@@ -64,7 +64,8 @@ function fillableCallsStateWritesRun(string $source): bool
 }
 
 it('StateWrites::run の呼び方を見つけ、注釈の中の名前は数えない', function (): void {
-    expect(fillableCallsStateWritesRun("<?php\nuse App\\Support\\StateWrites as W;\nW::run(fn () => 1);"))->toBeTrue()
+    expect(fillableCallsStateWritesRun("<?php\nStateWrites::run(fn () => 1);"))->toBeTrue()
+        ->and(fillableCallsStateWritesRun("<?php\nuse App\\Support\\StateWrites as W;\nW::run(fn () => 1);"))->toBeTrue()
         ->and(fillableCallsStateWritesRun("<?php\ncall_user_func([StateWrites::class, 'run'], fn () => 1);"))->toBeTrue()
         ->and(fillableCallsStateWritesRun("<?php\n// StateWrites::run の中で書く\n/** StateWrites::run */\nStateWrites::active();"))->toBeFalse();
 });

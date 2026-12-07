@@ -116,9 +116,16 @@ it('どの深さでも PII・IP のキーがあれば InvalidArgumentException',
 
     expect(DB::table('audit_logs')->count())->toBe(0);
 })->with([
+    'ip' => [['detail' => ['ip' => '192.0.2.1']]],
     'IP_ADDRESS' => [['detail' => ['IP_ADDRESS' => '192.0.2.1']]],
+    'mail' => [['detail' => ['mail' => 'a@example.com']]],
     'phone' => [['detail' => ['Phone' => '0312345678']]],
+    'tel' => [['detail' => ['TEL' => '0312345678']]],
+    'name' => [['detail' => ['Name' => 'たろう']]],
+    'address' => [['detail' => ['address' => '東京都']]],
     'リストの中' => [['detail' => ['changes' => [['field' => 'price'], ['email' => 'a@example.com']]]]],
+    // 物の中のキーも、JSON にして書かれるので見る
+    'stdClass の中' => [['detail' => (object) ['email' => 'a@example.com', 'ip' => '192.0.2.1']]],
 ]);
 
 it('監査の行は書き換えられない', function (): void {
@@ -144,7 +151,7 @@ it('よくある組み合わせの PII と IP のキー（:dataset）も断る',
         expect(fn () => app(AuditLogger::class)->write(ActorType::Cron, null, 'test', metadata: ['detail' => [$key => 'x']]))
             ->toThrow(InvalidArgumentException::class);
     });
-})->with(['clientIp', 'userEmail']);
+})->with(['clientIp', 'userEmail', 'remote_addr', 'owner_name', 'phone_no', 'x-forwarded-for']);
 
 it('業務のキー（:dataset）は通す', function (string $key): void {
     DB::transaction(function () use ($key): void {

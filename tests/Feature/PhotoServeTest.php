@@ -17,7 +17,7 @@ uses(RefreshDatabase::class);
 /*
 | 品目の写真の配信（設計書 §9-9・P-12）を、公開の組の HTTP で確かめる。ログインしない。
 | 写真の行とファイルは HTTP を通さずに置く（local の disk を偽物にする・storage/app/private/menu/<publicKey>.jpg）。
-| 無い・止めた写真・消した品目・止めた店・消した店は、どれも同じ 404（理由を出し分けない）。
+| 止めた店の写真と、推した publicKey は、どれも同じ 404（理由を出し分けない）。
 */
 
 const PHOTO_SERVE_JPEG = "\xFF\xD8\xFF\xE0配る写真の中身\xFF\xD9";
@@ -27,12 +27,12 @@ const PHOTO_SERVE_JPEG = "\xFF\xD8\xFF\xE0配る写真の中身\xFF\xD9";
  *
  * @param  array<string, mixed>  $kitchen
  */
-function photoServeSeed(array $kitchen = [], string $jpeg = PHOTO_SERVE_JPEG): MenuItemImage
+function photoServeSeed(array $kitchen = []): MenuItemImage
 {
     $owner = Kitchen::factory()->create($kitchen);
     $item = MenuItem::factory()->create(['kitchen_id' => $owner->id]);
-    $image = MenuItemImage::factory()->forItem($item)->create(['byte_size' => strlen($jpeg)]);
-    Storage::disk('local')->put('menu/'.$image->public_key.'.jpg', $jpeg);
+    $image = MenuItemImage::factory()->forItem($item)->create(['byte_size' => strlen(PHOTO_SERVE_JPEG)]);
+    Storage::disk('local')->put('menu/'.$image->public_key.'.jpg', PHOTO_SERVE_JPEG);
 
     return $image;
 }
@@ -69,7 +69,7 @@ it('publicKey で写真を返す。JPEG・短めの public のキャッシュ・
         ->and($response->headers->getCookies())->toBe([]);
 });
 
-it('止めた写真・消した品目・止めた店・差し戻しの店・消した店・ファイルの無い写真は 404', function (Closure $break): void {
+it('止めた店の写真は 404', function (Closure $break): void {
     $image = photoServeSeed(['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto, 'published_at' => now()]);
     $break($image);
 

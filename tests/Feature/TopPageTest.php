@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /*
 | トップの画面（GET /）（docs/plan/url-design.md の §3 の B）。
-| 守りのヘッダの全体は SecurityHeadersTest、<meta> の noindex は LayoutTest で見る。
+| 守りのヘッダの全体は SecurityHeadersTest、<meta> の noindex は UiFoundationTest で見る。
 */
 
 describe('トップの画面', function (): void {

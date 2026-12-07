@@ -425,12 +425,15 @@ describe('見分けの関数', function (): void {
 
     it('(2) fetch( に当たり、似た名前と注釈には当たらない', function (): void {
         expect(viewRulesFetch("const r = await fetch('/x');"))->toHaveCount(1)
+            ->and(viewRulesFetch('window.fetch (url)'))->toHaveCount(1)
             ->and(viewRulesFetch('prefetch(url); refetch(); this.fetchNow()'))->toHaveCount(0)
             ->and(viewRulesFetch('/* fetch( は使わない */'))->toHaveCount(0);
     });
 
     it('(3) x-data の値が名前でなければ当たり、名前だけなら当たらない', function (): void {
         expect(viewRulesXData('<div x-data="{ open: false }">'))->toHaveCount(1)
+            ->and(viewRulesXData('<div x-data="actionForm()">'))->toHaveCount(1)
+            ->and(viewRulesXData('<div x-data>'))->toHaveCount(1)
             ->and(viewRulesXData('<form x-data="actionForm" x-on:submit="submit"><div x-data=\'confirmTwice\'>'))->toBe([]);
     });
 
@@ -440,8 +443,9 @@ describe('見分けの関数', function (): void {
             ->and(viewRulesInlineScript('<script src="{{ \App\Support\Assets::url(\'js/app.js\') }}" defer></script>'))->toBe([]);
     });
 
-    it('(5) style 属性と @style に当たり、クラスや x-bind には当たらない', function (): void {
-        expect(viewRulesStyleAttribute("<p @style(['color: red'])>"))->toHaveCount(1)
+    it('(5) style 属性と @style に当たり、クラスには当たらない', function (): void {
+        expect(viewRulesStyleAttribute('<p style="color:red">'))->toHaveCount(1)
+            ->and(viewRulesStyleAttribute("<p @style(['color: red'])>"))->toHaveCount(1)
             ->and(viewRulesStyleAttribute('<p class="style">'))->toHaveCount(0);
     });
 
@@ -460,32 +464,41 @@ describe('見分けの関数', function (): void {
 
         expect(viewRulesGrayText(':root { --text-2: var(--gray-536); } .a { color: var(--text-2); }'))->toHaveCount(1)
             ->and(viewRulesGrayText('.a { color: rgba(0, 0, 0, .6); }'))->toHaveCount(1)
+            ->and(viewRulesGrayText('.a { color: #666; }'))->toHaveCount(1)
+            ->and(viewRulesGrayText('.a { color: Gray; }'))->toHaveCount(1)
+            ->and(viewRulesGrayText('.a { color: rgb(102, 102, 102); }'))->toHaveCount(1)
             ->and(viewRulesGrayText($css))->toBe([])
             ->and(viewRulesGrayText(':root { --a: var(--b); --b: var(--a); } .x { color: var(--a); }'))->toBe([]);
     });
 
-    it('(8) <style> の要素に当たり、style の名の付く物と注釈には当たらない', function (): void {
+    it('(8) <style> の要素に当たり、style の名の付く物には当たらない', function (): void {
         expect(viewRulesStyleElement('<STYLE media="print">'))->toHaveCount(1)
             ->and(viewRulesStyleElement('<styled-box>'))->toHaveCount(0);
     });
 
     it('(9) x-bind:style・:style の字の値に当たり、名前には当たらない', function (): void {
-        expect(viewRulesBoundStyle('<p :style="{ color: \'red\' }">'))->toHaveCount(1)
+        expect(viewRulesBoundStyle('<p x-bind:style="\'color: red\'">'))->toHaveCount(1)
+            ->and(viewRulesBoundStyle('<p :style="{ color: \'red\' }">'))->toHaveCount(1)
             ->and(viewRulesBoundStyle('<p x-bind:style="barStyle">'))->toHaveCount(0);
     });
 
     it('(10) on…= に当たり、x-on: と似た名前には当たらない', function (): void {
         expect(viewRulesInlineHandler('<a onmouseover="a()" onfocus="b()">'))->toHaveCount(2)
-            ->and(viewRulesInlineHandler('<button x-on:click="press" @click="press">'))->toHaveCount(0);
+            ->and(viewRulesInlineHandler('<button x-on:click="press" @click="press">'))->toHaveCount(0)
+            ->and(viewRulesInlineHandler('<p class="button" content="x" lang="ja">'))->toHaveCount(0);
     });
 
     it('(11) javascript: の URL に当たり、普通の URL には当たらない', function (): void {
         expect(viewRulesJavascriptUrl('<a HREF = " JavaScript:go()">'))->toHaveCount(1)
+            ->and(viewRulesJavascriptUrl('<form action="javascript:x">'))->toHaveCount(1)
+            ->and(viewRulesJavascriptUrl('<button formaction=\'javascript:x\'>'))->toHaveCount(1)
+            ->and(viewRulesJavascriptUrl('<img src="javascript:x">'))->toHaveCount(1)
             ->and(viewRulesJavascriptUrl('<a href="/kitchen/javascript">'))->toHaveCount(0);
     });
 
     it('(12) :x-data と x-bind:x-data に当たり、書いた名前の x-data には当たらない', function (): void {
         expect(viewRulesBoundXData('<x-action-form :x-data="$name">'))->toHaveCount(1)
+            ->and(viewRulesBoundXData('<div x-bind:x-data="name">'))->toHaveCount(1)
             ->and(viewRulesBoundXData('<div x-data="actionForm">'))->toHaveCount(0);
     });
 

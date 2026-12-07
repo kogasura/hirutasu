@@ -63,7 +63,7 @@ it('production の扱いでも、立て直しのコマンドでは boot で止�
     }
 
     expect($this->app->isProduction())->toBeTrue();
-})->with(['config:clear']);
+})->with(['up', 'down', 'config:clear', 'config:cache']);
 
 it('本番で止めるときは、デバッグ画面を出さないように app.debug を切る', function (): void {
     config(ProductionConfig::ready());

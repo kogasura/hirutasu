@@ -105,6 +105,7 @@ it(':dataset は上限までは通り、次の 1 回が 429', function (string $
     'menu_image_key' => ['menu_image_key', false],
     'menu_image_global' => ['menu_image_global', false],
     'signup_email' => ['signup_email', false],
+    'password_email' => ['password_email', false],
     'password_ip' => ['password_ip', false],
 ]);
 
@@ -132,7 +133,7 @@ it(':dataset は 1 時間で数え、1 分では戻らず、1 時間たてば、
 
     $this->travel(1)->hours();
     $this->get("/__test/rl/{$name}/token-1")->assertOk();
-})->with(['signup_ip']);
+})->with(['signup_ip', 'signup_global', 'password_ip']);
 
 it(':dataset は IP ごとに数える', function (string $name): void {
     config(["hirutasu.rate_limits.{$name}" => 1]);
@@ -145,6 +146,18 @@ it(':dataset は IP ごとに数える', function (string $name): void {
     $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2']);
     $this->get("/__test/rl/{$name}/token-1")->assertOk();
 })->with(['anon_ip']);
+
+it('user はユーザーごとに数える', function (): void {
+    config(['hirutasu.rate_limits.user' => 1]);
+    rateLimitTestRoute('user');
+
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->get('/__test/rl/user/token-1')->assertOk();
+    $this->get('/__test/rl/user/token-1')->assertStatus(429);
+
+    $this->actingAs(new GenericUser(['id' => 2]));
+    $this->get('/__test/rl/user/token-1')->assertOk();
+});
 
 it('user は、オーナーと運営者で id が同じでも別に数える', function (): void {
     config(['hirutasu.rate_limits.user' => 1]);
@@ -258,7 +271,7 @@ it(':dataset のキーはトークンの HMAC で、cache に生のトークン�
     // Laravel は名前とキーを md5 にして数える。キーが HMAC なら、この名前の行がある
     $expected = config('cache.prefix').md5($name.app(Tokens::class)->hash($token));
     expect($rows->pluck('key')->all())->toContain($expected);
-})->with(['guest_qr']);
+})->with(['guest_qr', 'menu_image_key']);
 
 it(':dataset は cache に書けないとき 503 で、中の処理を通さない', function (string $name, bool $login): void {
     Exceptions::fake();
