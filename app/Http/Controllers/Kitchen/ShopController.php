@@ -18,7 +18,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
- * お店（設計書 §13-2・§6-2 K-3・K-9・D-63）。いちばん上に営業日のカレンダー、その下にお店の情報。
+ * お店（設計書 §13-2・§6-2 K-3・K-9・D-63）。いちばん上に営業日のカレンダー、その下にお店の情報（見せるだけ）。
+ * お店の情報は「編集する」から開く画面（edit）で直し、保存（update）でお店の画面へ戻る。
  * カレンダーの日は日の画面（DayController）へ、毎週の休みは WeekdayController へ移る。
  * いまのお店（状態・公開・公開の切り替え）と運営の連絡先は D-62 で外した。始める入口は今日の画面の帯（/kitchen/start）。
  */
@@ -50,6 +51,16 @@ final class ShopController extends Controller
             'marked' => array_filter($days, static fn (array $day): bool => $day['exception'] && ! $day['past']) !== [],
             'prevMonth' => $month > ClosureCalendar::firstMonth() ? ClosureCalendar::shiftMonth($month, -1) : null,
             'nextMonth' => $month < ClosureCalendar::lastMonth() ? ClosureCalendar::shiftMonth($month, 1) : null,
+        ]);
+    }
+
+    public function edit(KitchenContext $context): View
+    {
+        $kitchen = $context->kitchen();
+
+        return view('kitchen.shop-edit', [
+            'kitchen' => $kitchen,
+            'shopName' => JpText::isBlank($kitchen->name) ? null : $kitchen->name,
         ]);
     }
 

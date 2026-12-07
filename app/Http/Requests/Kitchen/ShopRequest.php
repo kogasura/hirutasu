@@ -143,11 +143,11 @@ final class ShopRequest extends FormRequest
     }
 
     /**
-     * 誤りのときは、お店の情報の見出しへ戻す（上のカレンダーの下で、誤りの欄が見えない所に戻さない）。
+     * 誤りのときは、お店の情報を直す画面へ戻す（お店の画面は見せるだけで、欄が無い）。
      */
     protected function getRedirectUrl(): string
     {
-        return route('kitchen.shop').'#shop-info';
+        return route('kitchen.shop.edit');
     }
 
     protected function prepareForValidation(): void

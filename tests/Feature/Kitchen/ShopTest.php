@@ -85,13 +85,14 @@ it('ログインしていないと、画面も保存も /kitchen/login へ戻し
     $before = shopTestRow($this->kitchen);
 
     $this->get('/kitchen/shop')->assertRedirect('/kitchen/login');
+    $this->get('/kitchen/shop/edit')->assertRedirect('/kitchen/login');
     $this->put('/kitchen/shop', shopTestInput())->assertRedirect('/kitchen/login');
 
     expect(shopTestRow($this->kitchen))->toBe($before)
         ->and(AuditLog::query()->count())->toBe(0);
 });
 
-it('画面に今の値の入った form を出す', function (): void {
+it('お店の情報の画面（編集する）に、今の値の入った form を出す', function (): void {
     $this->kitchen->forceFill([
         'prefecture' => 20,
         'address' => '木曽郡木曽町福島 1-2',
@@ -100,9 +101,9 @@ it('画面に今の値の入った form を出す', function (): void {
         'intro' => '木曽のお米で作ります',
     ])->save();
 
-    $response = $this->actingAs($this->owner, 'kitchen')->get('/kitchen/shop')
+    $response = $this->actingAs($this->owner, 'kitchen')->get('/kitchen/shop/edit')
         ->assertStatus(200)
-        ->assertSee('<h1>お店</h1>', false)
+        ->assertSee('<h1>お店の情報</h1>', false)
         ->assertSee('action="'.route('kitchen.shop.update').'"', false)
         ->assertSee('name="_method" value="PUT"', false)
         ->assertSee('value="おんたけ弁当"', false)
@@ -168,7 +169,7 @@ it('店の側の公開を出す・外す口は無い（D-62）', function (strin
 
 it('保存すると、店の行に書いてお店の画面へ戻し、知らせを出す', function (): void {
     $this->actingAs($this->owner, 'kitchen')
-        ->from('/kitchen/shop')
+        ->from('/kitchen/shop/edit')
         ->put('/kitchen/shop', shopTestInput())
         ->assertRedirect(route('kitchen.shop'))
         ->assertSessionHasNoErrors();
@@ -288,9 +289,9 @@ it('お店を始めた後の店は、電話を空にすると断り、行を変�
     }
 
     $this->actingAs($owner, 'kitchen')
-        ->from('/kitchen/shop')
+        ->from('/kitchen/shop/edit')
         ->put('/kitchen/shop', $input)
-        ->assertRedirect('/kitchen/shop#shop-info')
+        ->assertRedirect('/kitchen/shop/edit')
         ->assertSessionHasErrors(['phone' => '電話を入れてください']);
 
     expect(shopTestRow($kitchen))->toBe($before)
@@ -371,9 +372,9 @@ it('正しくない UTF-8 は空にせずに断り、今の値を残す', functi
     $before = shopTestRow($this->kitchen);
 
     $this->actingAs($this->owner, 'kitchen')
-        ->from('/kitchen/shop')
+        ->from('/kitchen/shop/edit')
         ->put('/kitchen/shop', shopTestInput([$field => "\xFF\xFE木曽"]))
-        ->assertRedirect('/kitchen/shop#shop-info')
+        ->assertRedirect('/kitchen/shop/edit')
         ->assertSessionHasErrors($field);
 
     // 画面に出るのは欄の頭の字
@@ -414,9 +415,9 @@ it('形の違う入力は断り、何も書かない', function (array $over, st
     $before = shopTestRow($this->kitchen);
 
     $response = $this->actingAs($this->owner, 'kitchen')
-        ->from('/kitchen/shop')
+        ->from('/kitchen/shop/edit')
         ->put('/kitchen/shop', shopTestInput($over))
-        ->assertRedirect('/kitchen/shop#shop-info')
+        ->assertRedirect('/kitchen/shop/edit')
         ->assertSessionHasErrors($field);
 
     if ($message !== null) {

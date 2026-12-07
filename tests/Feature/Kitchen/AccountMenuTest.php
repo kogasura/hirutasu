@@ -46,6 +46,7 @@ describe('弁当屋がログインしている画面', function (): void {
         '今日' => ['/kitchen'],
         'お店' => ['/kitchen/shop'],
         '戻るのある画面（毎週の休み）' => ['/kitchen/shop/weekdays'],
+        'お店の情報の編集' => ['/kitchen/shop/edit'],
     ]);
 
     it('戻るのある画面では、戻るの右に置く', function (): void {
