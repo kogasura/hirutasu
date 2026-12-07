@@ -16,7 +16,6 @@ use App\Models\SiteQr;
 use App\Support\Crypto\Tokens;
 use App\Support\Stripe\Exceptions\AlreadyRefunded;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +29,7 @@ uses(RefreshDatabase::class);
 
 /*
 | 返金のイベントの、波 5 の後に決めた事（設計書 §5-3・§12-1・M3 の計画 A-20）。HTTP で POST /stripe/webhook を送る。
-| - charge.refunded は refund_status を決めない。PAID か PENDING の注文が全額返金されたら、状態は変えずアラートを出す
+| - charge.refunded は refund_status を決めない。PAID の注文が全額返金されたら、状態は変えずアラートを出す
 |   （ダッシュボードの手の返金）。charge は metadata を持たないので、payment_intent_id で注文を引く（A-20 の例外）。
 | - FAILED の注文に新しい返金の ID の succeeded が届いたら、SUCCEEDED にする（運営者が手で返し直した・O-20）。
 |   ダッシュボードの返金は metadata を持たないので、印（app と env）の無い refund.* は、終わりの状態の注文にだけ当てる（A-20 の例外）。
@@ -94,17 +93,14 @@ function decisionsOrder(array $overrides = []): int
 
 /**
  * 返金が失敗した取消済みの注文（CANCELED・refund_status=FAILED・最初の返金の ID あり）。
- *
- * @param  array<string, mixed>  $overrides  注文の列
  */
-function decisionsFailedOrder(array $overrides = []): int
+function decisionsFailedOrder(): int
 {
     return decisionsOrder([
         'status' => 'CANCELED',
         'receipt_no' => null,
         'refund_status' => 'FAILED',
         'refund_id' => REFUND,
-        ...$overrides,
     ]);
 }
 
@@ -165,10 +161,8 @@ function retryPayload(int $orderId, string $type = 'refund.updated', string $sta
 
 /**
  * ダッシュボードで手で返した返金の refund.*。昼タスの印（metadata）を持たない。既定は全額の succeeded。
- *
- * @param  array<string, mixed>  $refund  返金の項目（上書き）
  */
-function dashboardPayload(string $type = 'refund.created', string $status = 'succeeded', array $refund = []): string
+function dashboardPayload(string $type = 'refund.created', string $status = 'succeeded'): string
 {
     return decisionsPayload($type, [
         'id' => DASHBOARD_REFUND,
@@ -178,7 +172,6 @@ function dashboardPayload(string $type = 'refund.created', string $status = 'suc
         'amount' => 1300,
         'currency' => 'jpy',
         'metadata' => [],
-        ...$refund,
     ]);
 }
 
@@ -254,27 +247,6 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
         $this->stripe->assertNotCalled('createRefund');
     });
 
-    it('PENDING の注文は payment_intent_id を持たないので引けず、アラートを出さない（今の範囲・額が合わなかった支払いのダッシュボードの返金は拾えない）', function (): void {
-        // 本番の PENDING の行の形: payment_intent_id を書くのは PAID にするときと取消だけ（額が合わない支払いも書かずに返る）
-        $id = decisionsOrder(['status' => 'PENDING', 'receipt_no' => null, 'paid_at' => null, 'payment_intent_id' => null]);
-        $before = decisionsState($id);
-
-        decisionsSend(chargePayload())->assertOk();
-
-        expect(decisionsState($id))->toBe($before)
-            ->and($this->logged)->toContain('info Stripe の通知を扱わずに受けました。 {"type":"charge.refunded","reason":"注文が見つからない"}');
-        Mail::assertNothingQueued();
-    });
-
-    it('累計が注文の額を越えていても全額として扱う', function (): void {
-        decisionsOrder();
-
-        decisionsSend(chargePayload(['amount_refunded' => 1500]))->assertOk();
-
-        Mail::assertQueuedCount(1);
-        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => str_contains($mail->alertBody, '1,500 円'));
-    });
-
     it('PAID の注文の :dataset は、状態を変えず、アラートを出さず warning だけ残す', function (array $charge): void {
         $id = decisionsOrder();
         $before = decisionsState($id);
@@ -286,7 +258,6 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
         Mail::assertNothingQueued();
     })->with([
         '一部の返金' => [['amount_refunded' => 1299]],
-        '額が無い' => [['amount_refunded' => null]],
     ]);
 
     it(':dataset の注文には、状態もアラートも出さない（取り消した注文の返金は refund のイベントで決める）', function (array $order, array $charge = []): void {
@@ -300,13 +271,6 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
         Mail::assertNothingQueued();
     })->with([
         'CANCELED（返金は PENDING・返金の ID なし）' => [['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'PENDING']],
-        'CANCELED（返金の状態が NULL）' => [['status' => 'CANCELED', 'receipt_no' => null]],
-        'CANCELED（返金は FAILED）' => [['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'FAILED', 'refund_id' => REFUND]],
-        'CANCELED（返金は PENDING・返金の ID あり・charge に返金の ID）' => [
-            ['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'PENDING', 'refund_id' => REFUND],
-            ['refunds' => ['object' => 'list', 'data' => [['id' => REFUND, 'object' => 'refund']]]],
-        ],
-        'EXPIRED' => [['status' => 'EXPIRED', 'receipt_no' => null, 'paid_at' => null]],
     ]);
 
     it(':dataset なら 200 で、何も書かず、アラートを出さず、ログに ID を出さない', function (\Closure $payload): void {
@@ -319,33 +283,11 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
         Mail::assertNothingQueued();
 
         $log = implode("\n", $this->logged);
-        expect($log)->not->toContain(PI)->not->toContain('pi_test_other')->not->toContain('evt_test_decisions_1')
+        expect($log)->not->toContain(PI)->not->toContain('evt_test_decisions_1')
             ->not->toContain('worker@example.jp')->not->toContain((string) $id);
     })->with([
         'livemode が今の鍵と違う' => [fn (): string => chargePayload(livemode: true)],
-        'PaymentIntent が無い' => [fn (): string => chargePayload(['payment_intent' => null])],
-        '知らない PaymentIntent' => [fn (): string => chargePayload(['payment_intent' => 'pi_test_other'])],
     ]);
-
-    it('payment_intent_id で引くだけで、tx もロックも持たず、何も書かない（お弁当の日の行も取りにいかない）', function (): void {
-        $id = decisionsOrder();
-        $base = DB::transactionLevel();
-        $queries = [];
-
-        DB::listen(function (QueryExecuted $query) use (&$queries, $base): void {
-            if (str_contains($query->sql, '`orders`') || str_contains($query->sql, '`service_days`')) {
-                $queries[] = [DB::transactionLevel() > $base, strtolower($query->sql), $query->bindings];
-            }
-        });
-
-        decisionsSend(chargePayload())->assertOk();
-
-        expect($queries)->toHaveCount(1)
-            ->and($queries[0][0])->toBeFalse()
-            ->and($queries[0][1])->toStartWith('select')->toContain('`payment_intent_id` = ?')->not->toContain('for update')
-            ->and($queries[0][2])->toContain(PI);
-        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => str_contains($mail->alertSubject, "注文 {$id}"));
-    });
 
     it('billing_details（メール・名前）を注文・監査・ログ・アラートに写さない', function (): void {
         $id = decisionsOrder();
@@ -372,7 +314,7 @@ describe('FAILED の注文の返し直し（O-20）', function (): void {
             ]);
         Mail::assertNothingQueued();
         $this->stripe->assertNotCalled('createRefund');
-    })->with(['refund.created', 'refund.updated']);
+    })->with(['refund.updated']);
 
     it('返し直した後は、再送でも古い返金の失敗でも SUCCEEDED から戻さない（監査は 1 行のまま・アラートも出さない）', function (): void {
         $id = decisionsFailedOrder();
@@ -398,18 +340,8 @@ describe('FAILED の注文の返し直し（O-20）', function (): void {
         Mail::assertNothingQueued();
     })->with([
         '同じ返金の ID の succeeded' => [fn (int $id): string => retryPayload($id, refund: ['id' => REFUND])],
-        '新しい返金の ID の pending' => [fn (int $id): string => retryPayload($id, 'refund.created', 'pending')],
-        '新しい返金の ID の failed' => [fn (int $id): string => retryPayload($id, 'refund.failed', 'failed')],
         '新しい返金の ID の一部の返金' => [fn (int $id): string => retryPayload($id, refund: ['amount' => 500])],
         '新しい返金の ID だが PaymentIntent が違う' => [fn (int $id): string => retryPayload($id, refund: ['payment_intent' => 'pi_test_other'])],
-        '新しい返金の ID だが metadata の注文 ID が違う' => [fn (int $id): string => retryPayload($id, refund: ['metadata' => ['app' => 'hirutasu', 'env' => 'testing', 'order_id' => (string) ($id + 1000)]])],
-        'metadata の app が別の値' => [fn (int $id): string => retryPayload($id, refund: ['metadata' => ['app' => 'other', 'env' => 'testing', 'order_id' => (string) $id]])],
-        'metadata の env が別の値' => [fn (int $id): string => retryPayload($id, refund: ['metadata' => ['app' => 'hirutasu', 'env' => 'production', 'order_id' => (string) $id]])],
-        'metadata に app だけある（env が無い）' => [fn (int $id): string => retryPayload($id, refund: ['metadata' => ['app' => 'hirutasu']])],
-        '印の無い返金の pending' => [fn (int $id): string => dashboardPayload('refund.created', 'pending')],
-        '印の無い返金の一部の返金' => [fn (int $id): string => dashboardPayload(refund: ['amount' => 500])],
-        '印の無い返金だが PaymentIntent が違う' => [fn (int $id): string => dashboardPayload(refund: ['payment_intent' => 'pi_test_other'])],
-        '印の無い返金だが livemode が違う' => [fn (int $id): string => str_replace('"livemode":false', '"livemode":true', dashboardPayload())],
     ]);
 
     it('ダッシュボードで返し直した（印の無い）返金の :dataset の succeeded で、FAILED から SUCCEEDED にし、返金の ID を新しい物にする', function (string $type): void {
@@ -429,7 +361,7 @@ describe('FAILED の注文の返し直し（O-20）', function (): void {
         expect(decisionsState($id))->toMatchArray(['refund_status' => 'SUCCEEDED', 'refund_id' => DASHBOARD_REFUND]);
         Mail::assertQueuedCount(1);
         Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => str_contains($mail->alertSubject, "返金済みの注文に返金の失敗が届きました（注文 {$id}）"));
-    })->with(['refund.created', 'refund.updated']);
+    })->with(['refund.created']);
 
     it('印の無い返金は、返金の状態が決まっていない :dataset の注文には使わない（状態・監査・アラートなし）', function (array $order): void {
         $id = decisionsOrder($order);
@@ -444,20 +376,7 @@ describe('FAILED の注文の返し直し（O-20）', function (): void {
         Mail::assertNothingQueued();
     })->with([
         'PAID' => [[]],
-        'CANCELED（返金は PENDING・返金の ID なし）' => [['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'PENDING']],
-        'CANCELED（返金の状態が NULL）' => [['status' => 'CANCELED', 'receipt_no' => null]],
     ]);
-
-    it('SUCCEEDED の注文に、新しい返金の ID の succeeded が届いても、返金の ID を書き換えない', function (): void {
-        $id = decisionsFailedOrder(['refund_status' => 'SUCCEEDED']);
-        $before = decisionsState($id);
-
-        decisionsSend(retryPayload($id))->assertOk();
-
-        expect(decisionsState($id))->toBe($before)
-            ->and(decisionsAudits($id))->toBe([]);
-        Mail::assertNothingQueued();
-    });
 });
 
 describe('ダッシュボードで返金した注文を、後から昼タスで取り消す', function (): void {

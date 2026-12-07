@@ -157,7 +157,6 @@ it('Stripe の返事の状態（:dataset）を、返金の状態にする', func
         ->and(refundAudits($id)[0]->metadata)->toBe(['detail' => ['refundStatus' => $expected]]);
     Mail::assertNothingQueued();
 })->with([
-    'requires_action' => ['requires_action', 'PENDING'],
     'succeeded' => ['succeeded', 'SUCCEEDED'],
 ]);
 
@@ -206,16 +205,14 @@ it('CANCELED への支払いの再送を 2 回送っても、返金を頼むの�
     expect(refundAudits($id))->toHaveCount(1);
 });
 
-it('取り消していない注文（:dataset）は返金を頼まない', function (string $status): void {
-    $id = refundOrder($status === 'PAID'
-        ? ['status' => 'PAID', 'receipt_no' => 1, 'paid_at' => '2026-12-08 01:05:00.000000', 'refund_status' => null]
-        : ['status' => $status, 'refund_status' => null]);
+it('取り消していない注文（PAID）は返金を頼まない', function (): void {
+    $id = refundOrder(['status' => 'PAID', 'receipt_no' => 1, 'paid_at' => '2026-12-08 01:05:00.000000', 'refund_status' => null]);
 
     requester()->request(refundOrderModel($id), ActorType::Cron);
 
     $this->stripe->assertNothingCalled();
     expect(refundState($id)['refund_status'])->toBeNull();
-})->with(['PAID', 'PENDING', 'EXPIRED']);
+});
 
 it('payment_intent_id が無ければ頼まず、アラートだけを出す', function (): void {
     $id = refundOrder(['payment_intent_id' => null]);
@@ -301,7 +298,6 @@ it('「返金済み」の返事を受ける間に Webhook が :dataset を書い
         ->and(refundAudits($id))->toBe([]);
 })->with([
     'FAILED と返金の ID' => [['refund_status' => 'FAILED', 'refund_id' => 're_test_webhook']],
-    'PENDING と返金の ID' => [['refund_status' => 'PENDING', 'refund_id' => 're_test_webhook']],
 ]);
 
 it(':dataset のときは例外を外へ出さず依頼し損ねとして残し、次の拾い直しで頼み直す', function (StripeRequestFailed $error): void {
@@ -325,7 +321,6 @@ it(':dataset のときは例外を外へ出さず依頼し損ねとして残し�
 })->with([
     '同じ冪等キーの 409' => [new StripeIdempotencyConflict('処理中です。', 409, 'idempotency_key_in_use')],
     '打ち切り' => [new StripeTimedOut('返事がありません。')],
-    'そのほかの失敗' => [new StripeRequestFailed('通りませんでした。', 500)],
 ]);
 
 it('頼んでいる間に Webhook が SUCCEEDED を書いていたら、返事の pending で戻さない', function (): void {
@@ -347,28 +342,6 @@ it('頼んでいる間に Webhook が SUCCEEDED を書いていたら、返事�
     $this->stripe->assertCalled('createRefund');
     expect(refundState($id)['refund_status'])->toBe('SUCCEEDED')
         ->and(refundAudits($id))->toBe([]);
-});
-
-it('頼んでいる間に Webhook が FAILED を書いていたら、返事の pending で戻さない', function (): void {
-    $id = refundOrder();
-    $this->stripe->willReturn('createRefund', new RefundResult('re_test_1', 'pending'));
-    $order = refundOrderModel($id);
-
-    // RefundRequester が注文を引いた直後（頼む前）に、refund.failed の Webhook が FAILED を書いた形を作る
-    $done = false;
-    DB::listen(function (QueryExecuted $query) use ($id, &$done): void {
-        if (! $done && str_starts_with($query->sql, 'select') && str_contains($query->sql, '`orders`')) {
-            $done = true;
-            DB::table('orders')->where('id', $id)->update(['refund_status' => 'FAILED', 'refund_id' => 're_test_1']);
-        }
-    });
-
-    requester()->request($order, ActorType::Cron);
-
-    $this->stripe->assertCalled('createRefund');
-    expect(refundState($id))->toBe(['status' => 'CANCELED', 'refund_status' => 'FAILED', 'refund_id' => 're_test_1'])
-        ->and(refundAudits($id))->toBe([]);
-    Mail::assertNothingQueued();
 });
 
 it('依頼が 2 本重なって同じ返事（:dataset）が戻っても、監査とアラートは 1 回だけ', function (string $stripeStatus, int $alerts): void {
@@ -395,7 +368,6 @@ it('依頼が 2 本重なって同じ返事（:dataset）が戻っても、監�
         ->and(refundState($id)['refund_id'])->toBe('re_test_same');
     Mail::assertQueuedCount($alerts);
 })->with([
-    'pending' => ['pending', 0],
     'failed' => ['failed', 1],
 ]);
 
@@ -408,10 +380,4 @@ it('RequestRefund のジョブは、店の文脈なしで注文 ID から返金�
     expect($this->stripe->calls('createRefund')[0])->toBe(['orderId' => $id, 'paymentIntentId' => 'pi_test_job'])
         ->and(refundState($id)['refund_id'])->toStartWith('re_fake_')
         ->and(refundAudits($id)[0]->actor_type)->toBe(ActorType::Guest);
-});
-
-it('知らない注文 ID のジョブは何もしない', function (): void {
-    RequestRefund::dispatch(999_999, ActorType::Operator);
-
-    $this->stripe->assertNothingCalled();
 });

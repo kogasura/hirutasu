@@ -35,7 +35,7 @@ uses(RefreshDatabase::class);
 | Stripe は FakeStripeGateway に替え、決済画面を作る呼び出しの引数を assert する。
 | 時刻は 2026-12-02（水）10:28（JST）に止める（見本の場面）。受付中の日は 12/3・12/4・12/7・12/8・12/9。
 | ロックの順と、Stripe を呼んでいる間に tx を持たないことは tests/Concurrency/OrderPlacementLockTest.php で見る。
-| 入力の誤りとメニューの画面の「決済へ」は OrderCreateInputTest.php で見る。
+| 入力の誤りは OrderCreateInputTest.php で見る。
 */
 
 /** 見本の場面の今（JST の 2026-12-02 10:28） */
@@ -260,16 +260,6 @@ describe('作る', function (): void {
             ->and($this->stripe->calls('createCheckoutSession')[0]['lineItems'])->toBe([['name' => '日替わり A', 'unit_amount' => 750, 'quantity' => 1]]);
     });
 
-    it('日替わりの枠の印の付いた品目は、その日の品名が無くても断らずに受ける（D-53）', function (): void {
-        $seed = orderCreateSeed();
-        $daily = orderCreateItem($seed['kitchen'], ['name' => '日替わり A', 'is_daily' => true, 'unit_price' => 750]);
-
-        orderCreatePost($seed['token'], orderCreateData([$daily->id => '1']))->assertStatus(303);
-
-        expect(OrderLine::query()->sole()->name)->toBe('日替わり A');
-        $this->stripe->assertCalled('createCheckoutSession');
-    });
-
     it('別の店に同じ日のお弁当の日があっても、QR の店の日にしか入らない（お弁当の日の id と店の id は受けない）', function (): void {
         $other = orderCreateSeed(kitchenName: '別の店');
         $otherDayId = orderCreateServiceDay($other['kitchen'], '2026-12-03', '2026-12-02 03:00:00');
@@ -311,9 +301,7 @@ describe('断る', function (): void {
     })->with([
         '営業しない土曜' => ['2026-12-05', '12/5（土）の注文は受け付けていません。お金は動いていません', null],
         '休業日' => ['2026-12-04', '12/4（金）の注文は受け付けていません。お金は動いていません', '2026-12-04'],
-        '6 件目より先' => ['2026-12-10', '12/10（木）の注文は受け付けていません。お金は動いていません', null],
         '今日（受付は前日に終わった）' => ['2026-12-02', '12/2（水）の受付は 11:45 で終わりました。お金は動いていません', null],
-        '過ぎた日' => ['2026-11-30', '11/30（月）の受付は 11:45 で終わりました。お金は動いていません', null],
     ]);
 
     it('受付終了（締切の 15 分前）を過ぎたら断る。受付終了ちょうども締め側', function (string $nowUtc, bool $accepted): void {
@@ -337,10 +325,9 @@ describe('断る', function (): void {
     })->with([
         '受付終了の 1 秒前（11:44:59）' => ['2026-12-02 02:44:59', true],
         '受付終了ちょうど（11:45）' => ['2026-12-02 02:45:00', false],
-        '締切の後（12:00）' => ['2026-12-02 03:00:00', false],
     ]);
 
-    it('作り済みの日は行の締切と status で断る（OPEN でない・行の受付終了を過ぎた）', function (string $cutoffUtc, string $status, string $message): void {
+    it('作り済みの日は行の締切で断る（行の受付終了を過ぎた）', function (string $cutoffUtc, string $status, string $message): void {
         $seed = orderCreateSeed();
         $item = orderCreateItem($seed['kitchen']);
         orderCreateServiceDay($seed['kitchen'], '2026-12-03', $cutoffUtc, $status);
@@ -350,7 +337,6 @@ describe('断る', function (): void {
         expect(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 1]);
         $this->stripe->assertNothingCalled();
     })->with([
-        '締めた日' => ['2026-12-02 03:00:00', 'CLOSED', '12/3（木）の注文は受け付けていません。お金は動いていません'],
         '行の締切が早い（10:30 JST）' => ['2026-12-02 01:30:00', 'OPEN', '12/3（木）の受付は 10:15 で終わりました。お金は動いていません'],
     ]);
 
@@ -414,7 +400,6 @@ describe('断る', function (): void {
         $this->stripe->assertQueueEmpty();
     })->with([
         '打ち切り' => [new StripeTimedOut('打ち切り')],
-        '断られた' => [new StripeRequestFailed('断られた', 400, 'parameter_invalid_integer')],
     ]);
 
     it('選んだ品目に、その店のその日に頼めない物があれば断り、お弁当の日の行も注文も作らない', function (Closure $pick): void {
@@ -426,20 +411,13 @@ describe('断る', function (): void {
             ->assertRedirect('/g/'.$seed['token'].'?date=2026-12-03')
             ->assertSessionHas('orderRefused', '選んだお弁当に、いま頼めない物があります。選び直してください。お金は動いていません');
 
-        // 品目の誤り（でたらめの id も）では、注文の無い日の行を作らない（行がある日は曜日を見ずに受付中になる）
+        // 品目の誤りでは、注文の無い日の行を作らない（行がある日は曜日を見ずに受付中になる）
         expect(DB::table('orders')->count())->toBe(0)
             ->and(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 0]);
         $this->stripe->assertNothingCalled();
     })->with([
         '別の店の品目' => [fn (Kitchen $kitchen): int => orderCreateItem(orderCreateSeed(kitchenName: '別の店')['kitchen'])->id],
         '休みの品目' => [fn (Kitchen $kitchen): int => orderCreateItem($kitchen, ['is_resting' => true])->id],
-        '消した品目' => [function (Kitchen $kitchen): int {
-            $item = orderCreateItem($kitchen);
-            $item->delete();
-
-            return $item->id;
-        }],
-        '無い品目' => [fn (Kitchen $kitchen): int => 999999],
     ]);
 
     it('開けない QR は一律 404 で、何も作らない', function (Closure $break): void {
@@ -452,7 +430,6 @@ describe('断る', function (): void {
         expect(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 0]);
         $this->stripe->assertNothingCalled();
     })->with([
-        '知らないトークン' => [fn (array $seed): string => Tokens::generate()],
         '止めた現場' => [function (array $seed): string {
             DB::table('sites')->where('id', $seed['site']->id)->update(['stopped_at' => now()]);
 

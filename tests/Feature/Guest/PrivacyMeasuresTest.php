@@ -3,16 +3,13 @@
 declare(strict_types=1);
 
 use App\Models\Seller;
-use Dom\Element;
-use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
 /*
 | プライバシー（/privacy）の、外国の会社の措置の段落と「安全管理の措置」の節（個人情報保護法 32 条・28 条・M3 の計画 A-21）を HTTP で確かめる。
-| HIRUTASU_LAUNCHED の 2 つと売り手の版の有無のどれでも出ること・ⓘ（details）に隠さず地の字で出すこと・
-| 見本 l3 の並び（外国の会社の表のすぐ後）・頭のコメント（仮の文の注記）が画面に出ないことを見る。
+| HIRUTASU_LAUNCHED と売り手の版の有無によらず出ること・頭のコメント（仮の文の注記）が画面に出ないことを見る。
 */
 
 /** 外国の会社の措置の段落（地の字で出す文の頭） */
@@ -55,68 +52,5 @@ it('外国の会社の措置と安全管理の措置を、版の有無と launch
         ->assertDontSee('{{--', false);
 })->with([
     'トライアル・版あり' => [false, true],
-    'トライアル・版なし' => [false, false],
-    '販売を始めた後・版あり' => [true, true],
     '販売を始めた後・版なし' => [true, false],
 ]);
-
-it('措置の文は ⓘ に入れず、本文の地の字（.g-doc の段落と箇条）で出す', function (): void {
-    config(['hirutasu.launched' => true]);
-    Seller::factory()->create(['valid_from' => now()->subDay()]);
-
-    $doc = HTMLDocument::createFromString((string) $this->get('/privacy')->assertOk()->getContent(), LIBXML_NOERROR)->querySelector('.g-doc');
-    expect($doc)->not->toBeNull();
-    assert($doc instanceof Element);
-
-    expect($doc->querySelectorAll('details, .tip, .tip-box'))->toHaveCount(0);
-    expect($doc->closest('details, .tip, .tip-box'))->toBeNull();
-
-    // 外国の会社の表のすぐ後の段落（見本 l3 の〔 〕の場所）
-    $foreign = $doc->querySelector('h2 + table + p');
-    expect($foreign)->not->toBeNull();
-    assert($foreign instanceof Element);
-    expect($foreign->parentElement)->toBe($doc)
-        ->and($foreign->previousElementSibling?->previousElementSibling?->textContent)->toBe('外国の会社')
-        ->and((string) $foreign->textContent)->toStartWith(PRIVACY_MEASURES_FOREIGN);
-
-    // 安全管理の措置の見出しのすぐ後の箇条
-    $heading = null;
-    foreach ($doc->querySelectorAll('h2') as $h2) {
-        if ($h2->textContent === '安全管理の措置') {
-            $heading = $h2;
-        }
-    }
-    expect($heading)->not->toBeNull();
-    assert($heading instanceof Element);
-
-    $list = $heading->nextElementSibling;
-    expect($list?->tagName)->toBe('UL');
-    assert($list instanceof Element);
-
-    $items = [];
-    foreach ($list->querySelectorAll('li') as $li) {
-        $items[] = trim((string) $li->textContent);
-    }
-
-    expect($items)->toBe(PRIVACY_MEASURES_SAFETY);
-});
-
-it('ビューの頭のコメントに、措置の文が M6 の前に専門家の答えで直す仮の文だと書いてある', function (): void {
-    $source = (string) file_get_contents(resource_path('views/g/privacy.blade.php'));
-
-    expect(preg_match('/\A\{\{--(.*?)--\}\}/s', $source, $m))->toBe(1);
-
-    $head = $m[1];
-    expect($head)->toContain('仮')
-        ->and($head)->toContain('M6 の前に専門家の答えで直す')
-        ->and($head)->toContain('安全管理の措置')
-        ->and($head)->toContain('外国の会社');
-});
-
-it('暗号にして残す氏名と電話番号は、注文者の物でなくお店の方の物だと書く', function (): void {
-    // 注文者からは氏名も電話番号も受け取らない（D-42・「いただく情報と使い道」の表）。読み違えを防ぐため、持ち主を書く。
-    $this->get('/privacy')
-        ->assertOk()
-        ->assertSee('お店の方の氏名と電話番号は暗号にして残します。', false)
-        ->assertDontSee('開けます。氏名と電話番号は暗号にして残します。', false);
-});

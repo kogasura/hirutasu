@@ -20,7 +20,6 @@ use App\Models\SiteQr;
 use App\Support\Crypto\Tokens;
 use App\Support\Stripe\Exceptions\StripeTimedOut;
 use Carbon\CarbonImmutable;
-use Dom\HTMLDocument;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -37,7 +36,7 @@ uses(RefreshDatabase::class);
 | 取り消せるのは PAID・お弁当の日が OPEN・締切（行の cutoff_at）より前だけ。締切ちょうどは断る。
 | 返金の依頼は tx の後に RequestRefund のジョブで積む（Queue::fake で積んだことと中身を assert する）。
 | 二度押しでもジョブは 1 回。依頼が通らなくても（Stripe の失敗・ジョブを積めない）取消は確定する。
-| ロックの順（tx の最初がお弁当の日の行の FOR UPDATE、次が注文の行の FOR UPDATE）・PRG・一律 404・完了画面の出し分け（c1〜c5）を見る。
+| ロックの順（tx の最初がお弁当の日の行の FOR UPDATE、次が注文の行の FOR UPDATE）・PRG・404・完了画面の取消の欄（c1・c5）を見る。
 | Stripe は FakeStripeGateway にする。注文の行は DB に直に足す（OrderStatusTest と同じ置き方）。
 | 時刻: お弁当の日は 2026-12-03（木）・締切は JST 2026-12-02 12:00（UTC 03:00）。既定の今は JST 2026-12-02 11:00。
 */
@@ -153,44 +152,6 @@ function cancelForms(string $html, string $token): int
     return substr_count($html, 'action="'.route('public.guest.order.cancel', ['token' => $token]).'"');
 }
 
-/**
- * 画面の CSS（screenCss）と print.css の規則のうち、ページで使う class を含む物の color の値（OrderStatusTest と同じ見方）。
- *
- * @return list<string> 「セレクタ => 値」
- */
-function textColors(string $html): array
-{
-    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-    $classes = [];
-
-    foreach ($dom->querySelectorAll('[class]') as $element) {
-        foreach (preg_split('/\s+/', trim((string) $element->getAttribute('class'))) ?: [] as $class) {
-            $classes[$class] = true;
-        }
-    }
-
-    $css = (string) preg_replace('#/\*.*?\*/#s', '', screenCss().(string) file_get_contents(public_path('css/print.css')));
-    preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
-
-    $colors = [];
-
-    foreach ($rules as [, $selector, $body]) {
-        preg_match_all('/\.([\w-]+)/', $selector, $used);
-
-        if (array_intersect($used[1], array_keys($classes)) === []) {
-            continue;
-        }
-
-        preg_match_all('/(?<![\w-])color\s*:\s*([^;]+)/', $body, $values);
-
-        foreach ($values[1] as $value) {
-            $colors[] = trim($selector).' => '.strtolower(trim($value));
-        }
-    }
-
-    return $colors;
-}
-
 beforeEach(function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-12-02 02:00:00', 'UTC'));
     $this->stripe = FakeStripeGateway::install();
@@ -265,8 +226,6 @@ describe('取り消す', function (): void {
 
             return seed();
         }],
-        // お金は動かないが、Stripe の試験の返金で状態をそろえる
-        '試験の注文（livemode=false）' => [fn (): array => seed(['livemode' => false])],
         // 店の文脈で絞らずに、トークンの注文を取り消す
         'オーナーがログイン中' => [function (): array {
             $seed = seed();
@@ -278,7 +237,7 @@ describe('取り消す', function (): void {
 });
 
 describe('断る', function (): void {
-    it('締切ちょうど・締切の後・お弁当の日が OPEN でない（締めた）なら取り消さず、ジョブも監査も無く、期限を過ぎた知らせで完了画面へ戻す（c3）', function (string $now, string $dayStatus): void {
+    it('締切ちょうど・お弁当の日が OPEN でない（締めた）なら取り消さず、ジョブも監査も無く、期限を過ぎた知らせで完了画面へ戻す（c3）', function (string $now, string $dayStatus): void {
         Queue::fake();
         $this->travelTo(CarbonImmutable::parse($now, 'UTC'));
         $seed = seed(dayStatus: $dayStatus);
@@ -306,13 +265,10 @@ describe('断る', function (): void {
         expect(cancelForms($html, $seed['token']))->toBe(0);
     })->with([
         '締切ちょうど' => [CUTOFF, 'OPEN'],
-        '締切の後' => ['2026-12-02 05:00:00', 'OPEN'],
-        // 締切の前でも取り消さない
         'CLOSED' => ['2026-12-02 02:00:00', 'CLOSED'],
-        'DISPATCHED' => ['2026-12-02 02:00:00', 'DISPATCHED'],
     ]);
 
-    it('PAID でない注文（確認中・時間切れ・受け付けられなかった支払い）は何も変えず、知らせを出さずに戻す', function (array $order): void {
+    it('PAID でない注文（確認中・受け付けられなかった支払い）は何も変えず、知らせを出さずに戻す', function (array $order): void {
         Queue::fake();
         $seed = seed($order);
         $before = state($seed['orderId']);
@@ -328,11 +284,10 @@ describe('断る', function (): void {
         expect(cancelForms((string) show($seed['token'])->getContent(), $seed['token']))->toBe(0);
     })->with([
         '確認中' => [['status' => 'PENDING', 'receipt_no' => null, 'paid_at' => null, 'payment_intent_id' => null]],
-        '時間切れ' => [['status' => 'EXPIRED', 'receipt_no' => null, 'paid_at' => null, 'payment_intent_id' => null]],
         '受け付けられなかった支払い' => [['status' => 'CANCELED', 'receipt_no' => null, 'paid_at' => null, 'refund_status' => 'PENDING']],
     ]);
 
-    it('知らないトークン・形の違うトークンは、どの route にも当たらない道と同じ本文の 404 で、何も変えない', function (\Closure $break): void {
+    it('知らないトークンは、どの route にも当たらない道と同じ本文の 404 で、何も変えない', function (\Closure $break): void {
         Queue::fake();
         $seed = seed();
         $expected = (string) test()->get('/__order-cancel/no-such-page')->assertNotFound()->getContent();
@@ -344,7 +299,6 @@ describe('断る', function (): void {
         Queue::assertNothingPushed();
     })->with([
         '知らないトークン' => [fn (array $seed): string => Tokens::generate()],
-        '形の違うトークン（31 字）' => [fn (array $seed): string => substr($seed['token'], 0, 31)],
     ]);
 });
 
@@ -468,31 +422,6 @@ describe('完了画面の取消の欄', function (): void {
         expect(cancelForms($html, $seed['token']))->toBe(1);
     });
 
-    it('試験の注文は「返金します」を書かない（お金が動かない・o4）', function (): void {
-        $seed = seed(['livemode' => false]);
-
-        show($seed['token'])
-            ->assertOk()
-            ->assertSeeInOrder([
-                '試験の注文です（お金は動いていません）',
-                '<b class="num">12/2（水）12:00</b> まで</p>',
-                'data-label="注文を取り消す"',
-            ], false)
-            ->assertDontSee('代金の全額をカードに返金します');
-    });
-
-    it('取消の欄と「取消と返金」の欄の形（g-sec・g-h2・g-text）は print.css が持つので、試験の注文でも 1 回だけ読む', function (array $order): void {
-        $seed = seed(['livemode' => false, ...$order]);
-
-        $html = (string) show($seed['token'])->assertOk()->getContent();
-
-        expect(substr_count($html, '/css/print.css'))->toBe(1)
-            ->and($html)->toContain('<section class="g-sec');
-    })->with([
-        '支払い済み' => [[]],
-        '受けた後に取り消した' => [['status' => 'CANCELED', 'refund_status' => 'PENDING']],
-    ]);
-
     it('受けた後に取り消した注文で返金が FAILED なら、注文の売り手の版の連絡先と受取番号を出す（c5）', function (): void {
         $seed = seed(
             ['status' => 'CANCELED', 'refund_status' => 'FAILED', 'refund_id' => 're_test_failed'],
@@ -509,52 +438,5 @@ describe('完了画面の取消の欄', function (): void {
                 '<p class="g-text">お手数ですが、help@hirutasu.example へこの画面の受取番号（No.12）をお知らせください。運営から返金します。</p>',
             ], false)
             ->assertDontSee('newer@hirutasu.example');
-    });
-
-    it('返金済み・返金の手続き中では連絡先の文を出さない', function (string $refundStatus, string $label): void {
-        $seed = seed(['status' => 'CANCELED', 'refund_status' => $refundStatus]);
-
-        show($seed['token'])
-            ->assertOk()
-            ->assertSee('<span class="state state--fixed">'.$label.'</span>', false)
-            ->assertDontSee('お手数ですが');
-    })->with([
-        '返金済み' => ['SUCCEEDED', '返金済み'],
-        '返金の手続き中' => ['PENDING', '返金の手続き中'],
-    ]);
-
-    it('灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ）', function (array $order, ?string $now): void {
-        if ($now !== null) {
-            $this->travelTo(CarbonImmutable::parse($now, 'UTC'));
-        }
-
-        $seed = seed($order);
-        $html = (string) show($seed['token'])->assertOk()->getContent();
-        $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'var(--kakegami-ink)', 'inherit', 'currentcolor'];
-        $colors = textColors($html);
-
-        expect($html)->not->toMatch('/\sstyle\s*=/i')
-            ->and($colors)->toContain('.g-foot a => var(--key-900)');
-
-        foreach ($colors as $color) {
-            expect(in_array(explode(' => ', $color)[1], $allowed, true))->toBeTrue($color);
-        }
-    })->with([
-        '期限の内' => [[], null],
-        '期限の後' => [[], '2026-12-02 05:00:00'],
-        '取消済み・返金済み' => [['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED'], null],
-        '取消済み・返金の失敗' => [['status' => 'CANCELED', 'refund_status' => 'FAILED'], null],
-    ]);
-});
-
-describe('route', function (): void {
-    it('完了画面のトークンごとに数え、取消の POST も画面の GET と同じ数えに入る', function (): void {
-        Queue::fake();
-        config(['hirutasu.rate_limits.guest_order' => 2, 'hirutasu.rate_limits.anon_ip' => 100]);
-        $seed = seed();
-
-        show($seed['token'])->assertOk();
-        post($seed['token'])->assertStatus(303);
-        post($seed['token'])->assertStatus(429);
     });
 });

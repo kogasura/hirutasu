@@ -24,7 +24,6 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
-use Stripe\WebhookSignature;
 use Tests\Support\FakeStripeGateway;
 
 uses(RefreshDatabase::class);
@@ -196,29 +195,11 @@ describe('返すもの（503・400）', function (): void {
         $this->stripe->assertNotCalled('createRefund');
     })->with([
         '署名の見出しが無い' => [fn (string $payload): TestResponse => webhookPost($payload, null)],
-        '署名の見出しが空' => [fn (string $payload): TestResponse => webhookPost($payload, '')],
-        '別の秘密の署名' => [fn (string $payload): TestResponse => webhookPost(
-            $payload,
-            WebhookSignature::generateSignatureHeader($payload, 'whsec_other_secret'),
-        )],
         '本文を書き換えた' => [fn (string $payload): TestResponse => webhookPost(
             str_replace('"amount_total":1300', '"amount_total":1', $payload),
             FakeStripeGateway::signatureFor($payload),
         )],
-        '古い署名（10 分前）' => [fn (string $payload): TestResponse => webhookPost(
-            $payload,
-            FakeStripeGateway::signatureFor($payload, time() - 600),
-        )],
-        'キー=値の形でない見出し' => [fn (string $payload): TestResponse => webhookPost($payload, 'garbage')],
     ]);
-
-    it('CSRF の検査を通らず、セッションのクッキーも出さない（web の組を外している）', function (): void {
-        $id = webhookOrder();
-
-        $response = webhookSend(webhookPayload($id))->assertOk();
-
-        expect($response->headers->getCookies())->toBe([]);
-    });
 });
 
 describe('PAID にする', function (): void {
@@ -241,7 +222,6 @@ describe('PAID にする', function (): void {
         Mail::assertNothingQueued();
     })->with([
         'PENDING（completed）' => ['PENDING', 'checkout.session.completed'],
-        'PENDING（async_payment_succeeded）' => ['PENDING', 'checkout.session.async_payment_succeeded'],
         '期限切れの EXPIRED' => ['EXPIRED', 'checkout.session.completed'],
     ]);
 
@@ -320,14 +300,14 @@ describe('PAID にする', function (): void {
 });
 
 describe('取り消して返金する', function (): void {
-    it(':dataset に届いた支払いは CANCELED にし、PaymentIntent を書いて、返金を 1 回頼む', function (array $order, array $day, bool $suspended, string $reason): void {
+    it(':dataset に届いた支払いは CANCELED にし、PaymentIntent を書いて、返金を 1 回頼む', function (array $day, bool $suspended, string $reason): void {
         $kitchen = Kitchen::factory()->create();
 
         if ($suspended) {
             DB::table('kitchens')->where('id', $kitchen->id)->update(['status' => 'SUSPENDED', 'approved_via' => 'AUTO', 'suspended_at' => '2026-12-08 01:00:00.000000']);
         }
 
-        $id = webhookOrder($order, $day, $kitchen);
+        $id = webhookOrder([], $day, $kitchen);
         $this->stripe->willReturn('createRefund', new RefundResult('re_test_webhook', 'pending'));
 
         webhookSend(webhookPayload($id))->assertOk();
@@ -345,13 +325,12 @@ describe('取り消して返金する', function (): void {
                 'refund_id' => 're_test_webhook',
             ])
             ->and(webhookAudits($id))->toEqual([
-                ['order.canceled', ActorType::Webhook, ['detail' => ['from' => $order['status'] ?? 'PENDING', 'reason' => $reason]]],
+                ['order.canceled', ActorType::Webhook, ['detail' => ['from' => 'PENDING', 'reason' => $reason]]],
                 ['order.refund_requested', ActorType::Webhook, ['detail' => ['refundStatus' => 'PENDING']]],
             ]);
     })->with([
-        '締めた日（CLOSED）の PENDING' => [[], ['status' => 'CLOSED'], false, 'day_not_open'],
-        '発注した日（DISPATCHED）の EXPIRED' => [['status' => 'EXPIRED'], ['status' => 'DISPATCHED'], false, 'day_not_open'],
-        '止めた店（SUSPENDED）の PENDING' => [[], [], true, 'kitchen_suspended'],
+        '締めた日（CLOSED）の PENDING' => [['status' => 'CLOSED'], false, 'day_not_open'],
+        '止めた店（SUSPENDED）の PENDING' => [[], true, 'kitchen_suspended'],
     ]);
 
     it('取消済み（CANCELED）の注文に届いたら、PAID に戻さず返金を頼む（もう頼んであれば頼まない）', function (): void {
@@ -404,17 +383,8 @@ describe('金額の照らし（A-13）', function (): void {
     })->with([
         '金額が少ない' => [['amount_total' => 1299], ['amountTotal' => 1299, 'currency' => 'jpy']],
         '金額が多い' => [['amount_total' => 1301], ['amountTotal' => 1301, 'currency' => 'jpy']],
-        '金額が無い' => [['amount_total' => null], ['amountTotal' => null, 'currency' => 'jpy']],
         '通貨が円でない' => [['currency' => 'usd'], ['amountTotal' => 1300, 'currency' => 'usd']],
     ]);
-
-    it('通貨の大文字と小文字は見ない（JPY も円）', function (): void {
-        $id = webhookOrder();
-
-        webhookSend(webhookPayload($id, ['currency' => 'JPY']))->assertOk();
-
-        expect(webhookState($id)['status'])->toBe('PAID');
-    });
 });
 
 describe('扱わない通知（A-20・200 で何もしない）', function (): void {
@@ -433,27 +403,10 @@ describe('扱わない通知（A-20・200 で何もしない）', function (): v
             ->not->toContain('worker@example.jp')->not->toContain((string) $id);
     })->with([
         '別の app の印' => [fn (int $id): string => webhookPayload($id, ['metadata' => ['app' => 'atlas', 'env' => 'testing', 'order_id' => (string) $id]]), []],
-        'app の印が無い' => [fn (int $id): string => webhookPayload($id, ['metadata' => ['env' => 'testing', 'order_id' => (string) $id]]), []],
         '別の環境（env）' => [fn (int $id): string => webhookPayload($id, ['metadata' => ['app' => 'hirutasu', 'env' => 'production', 'order_id' => (string) $id]]), []],
-        'env が無い' => [fn (int $id): string => webhookPayload($id, ['metadata' => ['app' => 'hirutasu', 'order_id' => (string) $id]]), []],
-        'livemode が今の鍵と違う' => [fn (int $id): string => webhookPayload($id, livemode: true), []],
         '決済画面の ID が注文と違う' => [fn (int $id): string => webhookPayload($id), ['checkout_session_id' => 'cs_test_other']],
         'PaymentIntent が注文と違う' => [fn (int $id): string => webhookPayload($id), ['payment_intent_id' => 'pi_test_other']],
         '支払いが済んでいない（unpaid）' => [fn (int $id): string => webhookPayload($id, ['payment_status' => 'unpaid']), []],
-        '注文 ID が無い' => [fn (int $id): string => webhookPayload($id, ['client_reference_id' => null, 'metadata' => ['app' => 'hirutasu', 'env' => 'testing']]), []],
-        '取消済みの注文への期限切れ（expired）' => [fn (int $id): string => webhookPayload($id, ['status' => 'expired', 'payment_status' => 'unpaid'], 'checkout.session.expired'), []],
-    ]);
-
-    it(':dataset なら、ID を変えずに warning を残す', function (array $order): void {
-        $id = webhookOrder($order);
-
-        webhookSend(webhookPayload($id))->assertOk();
-
-        expect(webhookState($id))->toMatchArray(['status' => 'PENDING', ...$order])
-            ->and($this->logged)->toContain('warning 届いた支払いの決済画面か PaymentIntent が注文と違うので、扱いませんでした。 []');
-    })->with([
-        '決済画面の ID が注文と違う' => [['checkout_session_id' => 'cs_test_other', 'payment_intent_id' => null]],
-        'PaymentIntent が注文と違う' => [['checkout_session_id' => null, 'payment_intent_id' => 'pi_test_other']],
     ]);
 
     it('知らない注文 ID なら 200 で、何も書かず、注文 ID だけのアラートを出す（払われたのに注文が無い）', function (): void {

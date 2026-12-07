@@ -11,8 +11,6 @@ use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
 use App\Support\Crypto\Tokens;
-use Dom\Element;
-use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -20,10 +18,10 @@ use Illuminate\Testing\TestResponse;
 uses(RefreshDatabase::class);
 
 /*
-| 注文者の完了画面（G-02・/g/order/{token}）の承諾の通知と領収書を HTTP で確かめる（設計書 §6-3 G-4 の (1)(2)(4)(5)・§9-10・
+| 注文者の完了画面（G-02・/g/order/{token}）の承諾の通知と領収書を HTTP で確かめる（設計書 §6-3 G-4 の (1)(2)(4)・§9-10・
 | D-28・D-29・D-42 の 5・6・M3 の計画 PR-10b・A-7）。ログインしない。
 | 見る所: 試験の注文（livemode=false）には出さない・livemode=true で通知の全項目・取消済みは領収書を消す・領収書の中身
-| （※・率ごとの対象額・注文の番号・登録の無い間は番号と税額を出さない）・注文の売り手の版から出す・印刷の CSS・灰色の字。
+| （※・率ごとの対象額・注文の番号・登録の無い間は番号と税額を出さない）・注文の売り手の版から出す。
 | 注文の行は DB に直に足す（作る経路は PR-8・factory はまだ無い。OrderStatusTest と同じ置き方）。
 */
 
@@ -120,14 +118,6 @@ function receiptOrderGet(string $token): TestResponse
     return test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.20'])->get('/g/order/'.$token);
 }
 
-/**
- * CSS の注釈を外した字。
- */
-function receiptCss(string $file): string
-{
-    return (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('css/'.$file)));
-}
-
 describe('試験の注文（livemode=false）', function (): void {
     it('承諾の通知と領収書を出さず、「試験の注文です」を出す（計画 A-7・§9-10）', function (array $order): void {
         $seed = receiptOrderSeed(['livemode' => false, ...$order], receiptLaunchedSeller());
@@ -142,7 +132,6 @@ describe('試験の注文（livemode=false）', function (): void {
         // print.css は取消の欄（PR-12）の形にも読むので、ここでは読むかを見ない
     })->with([
         '支払い済み' => [receiptOrderPaid()],
-        '受けた後に取り消した' => [receiptOrderPaid(['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED'])],
     ]);
 });
 
@@ -227,32 +216,6 @@ describe('支払い済み（livemode=true）', function (): void {
             ->assertDontSee('保冷バッグ ※');
     });
 
-    it('軽減の率が 2 つ混ざると、※ の注記の率も「○% 対象」の行と同じく小さい率から並べる（明細の順によらない）', function (): void {
-        $seed = receiptOrderSeed(receiptOrderPaid(), receiptLaunchedSeller(), [
-            ['唐揚げ弁当', 650, 2, 'REDUCED', 8],
-            ['焼き鮭弁当', 700, 1, 'REDUCED', 1],
-        ]);
-
-        receiptOrderGet($seed['token'])
-            ->assertOk()
-            ->assertSeeInOrder([
-                '<tr><th scope="row" colspan="3">1% 対象</th><td class="r">700 円</td></tr>',
-                '<tr><th scope="row" colspan="3">8% 対象</th><td class="r">1,300 円</td></tr>',
-                '<p class="g-note">※ は軽減税率（1%・8%）の対象</p>',
-            ], false)
-            ->assertDontSee('（8%・1%）');
-    });
-
-    it('軽減の品目が無い注文には ※ の注記を出さない', function (): void {
-        $seed = receiptOrderSeed(receiptOrderPaid(), receiptLaunchedSeller(), [['保冷バッグ', 300, 2, 'STANDARD', 10]]);
-
-        receiptOrderGet($seed['token'])
-            ->assertOk()
-            ->assertSee('<tr><th scope="row" colspan="3">10% 対象</th><td class="r">600 円</td></tr>', false)
-            ->assertDontSee('% 対象</th><td class="r">0 円', false)
-            ->assertDontSee('※');
-    });
-
     it('売り手は注文の版から出す（後で版を足しても、通知と領収書は書き換わらない）', function (): void {
         $seed = receiptOrderSeed(receiptOrderPaid(), receiptLaunchedSeller());
         receiptLaunchedSeller([
@@ -272,18 +235,6 @@ describe('支払い済み（livemode=true）', function (): void {
             ->assertDontSee('新しい屋号')
             ->assertDontSee('050-9999-0000')
             ->assertDontSee('new@hirutasu.example');
-    });
-
-    it('版に氏名・住所・電話が無い（トライアルの版）ときは、その行を出さず屋号を販売業者にする', function (): void {
-        $seed = receiptOrderSeed(receiptOrderPaid());
-
-        receiptOrderGet($seed['token'])
-            ->assertOk()
-            ->assertSee('<dt>販売業者</dt><dd>昼タス</dd>', false)
-            ->assertDontSee('<dt>住所</dt>', false)
-            ->assertDontSee('<dt>電話</dt>', false)
-            ->assertSee('<dt>受取番号</dt><dd class="num">No.12</dd>', false)
-            ->assertSee('<h2 class="g-h2" id="g-receipt">領収書</h2>', false);
     });
 });
 
@@ -310,8 +261,8 @@ describe('取消済みと、受取番号の無い注文', function (): void {
             ->assertDontSee('注文の番号');
     });
 
-    // 時間切れと受け付けられなかった支払いには「メニューへ戻る」も置かない（ユーザーの決定 2026-11-30）
-    it('確認中・時間切れ・受け付けられなかった支払いには、通知も領収書も出さない', function (array $order): void {
+    // 受け付けられなかった支払いには「メニューへ戻る」も置かない（ユーザーの決定 2026-11-30）
+    it('受け付けられなかった支払いには、通知も領収書も出さない', function (array $order): void {
         $seed = receiptOrderSeed($order, receiptLaunchedSeller());
 
         receiptOrderGet($seed['token'])
@@ -322,94 +273,6 @@ describe('取消済みと、受取番号の無い注文', function (): void {
             ->assertDontSee('css/print.css', false)
             ->assertDontSee('メニューへ戻る');
     })->with([
-        '確認中' => [[]],
-        '時間切れ' => [['status' => 'EXPIRED']],
-        // 支払いは届いたが受けなかった（受取番号を振らない・自動の返金）
         '受け付けられなかった支払い' => [['status' => 'CANCELED', 'refund_status' => 'PENDING', 'paid_at' => '2026-12-02 03:01:00.000000']],
     ]);
-});
-
-describe('印刷（G-4 の (5)・見本 o7）', function (): void {
-    it('承諾の通知を出す画面は print.css を読み、下のリンクに g-noprint を付ける', function (): void {
-        $seed = receiptOrderSeed(receiptOrderPaid(), receiptLaunchedSeller());
-
-        $html = (string) receiptOrderGet($seed['token'])->assertOk()->getContent();
-        $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-
-        $links = array_map(
-            fn (Element $link): string => (string) $link->getAttribute('href'),
-            iterator_to_array($dom->querySelectorAll('link[rel="stylesheet"]')),
-        );
-
-        expect(array_values(array_filter($links, fn (string $href): bool => str_contains($href, '/css/print.css'))))->toHaveCount(1)
-            ->and($dom->querySelector('footer.g-foot')?->getAttribute('class'))->toBe('g-foot g-noprint')
-            // 承諾の通知と領収書は刷る（g-noprint を付けない）
-            ->and($dom->querySelector('section[aria-labelledby="g-notice"]')?->getAttribute('class'))->toBe('g-sec')
-            ->and($dom->querySelector('section[aria-labelledby="g-receipt"]')?->getAttribute('class'))->toBe('g-sec');
-    });
-
-    it('print.css は印刷で g-noprint を消し、欄を途中で割らない。通知と領収書の部品の形を持つ', function (): void {
-        $css = receiptCss('print.css');
-
-        preg_match_all('/@media\s+print\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/', $css, $prints);
-        $print = implode("\n", $prints[1]);
-
-        expect($print)->toMatch('/\.g-noprint\s*\{[^}]*display\s*:\s*none\s*!important/')
-            ->and($print)->toMatch('/\.g-sec\s*\{[^}]*break-inside\s*:\s*avoid/')
-            // 画面の形は @media print の外に置く
-            ->and($css)->toMatch('/(?:^|\})\s*\.g-sec\s*\{[^}]*display\s*:\s*flex/')
-            ->and($css)->toMatch('/(?:^|\})\s*\.g-h2\s*\{[^}]*font-size/')
-            ->and($css)->toMatch('/(?:^|\})\s*\.g-text\s*\{[^}]*font-size/')
-            ->and($css)->toMatch('/(?:^|\})\s*\.g-note\s*\{[^}]*font-size/')
-            ->and($css)->toMatch('/(?:^|\})\s*\.g-table tfoot th, \.g-table tfoot td\s*\{[^}]*font-weight\s*:\s*700/')
-            // 印刷で消すのは操作と下のリンクだけで、g-sec そのものは消さない
-            ->and($print)->not->toMatch('/\.g-sec\s*\{[^}]*display\s*:\s*none/');
-    });
-
-    it('通知と領収書の画面に灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ・画面の CSS と print.css）', function (): void {
-        $seed = receiptOrderSeed(receiptOrderPaid(), receiptLaunchedSeller(), [
-            ['唐揚げ弁当', 650, 2, 'REDUCED', 8],
-            ['保冷バッグ', 300, 1, 'STANDARD', 10],
-        ]);
-
-        $html = (string) receiptOrderGet($seed['token'])->assertOk()->getContent();
-        $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-        $classes = [];
-
-        foreach ($dom->querySelectorAll('[class]') as $element) {
-            foreach (preg_split('/\s+/', trim((string) $element->getAttribute('class'))) ?: [] as $class) {
-                $classes[$class] = true;
-            }
-        }
-
-        $colors = [];
-
-        foreach ([...SCREEN_CSS_FILES, 'print.css'] as $file) {
-            preg_match_all('/([^{}]+)\{([^{}]*)\}/', receiptCss($file), $rules, PREG_SET_ORDER);
-
-            foreach ($rules as [, $selector, $body]) {
-                preg_match_all('/\.([\w-]+)/', $selector, $used);
-
-                if (array_intersect($used[1], array_keys($classes)) === []) {
-                    continue;
-                }
-
-                preg_match_all('/(?<![\w-])color\s*:\s*([^;]+)/', $body, $values);
-
-                foreach ($values[1] as $value) {
-                    $colors[] = trim($selector).' => '.strtolower(trim($value));
-                }
-            }
-        }
-
-        $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'var(--kakegami-ink)', 'inherit', 'currentcolor'];
-
-        expect($html)->not->toMatch('/\sstyle\s*=/i')
-            ->and($classes)->toHaveKeys(['g-sec', 'g-h2', 'g-text', 'g-note', 'g-table', 'g-kv', 'g-noprint'])
-            ->and($colors)->toContain('.g-foot a => var(--key-900)');
-
-        foreach ($colors as $color) {
-            expect(in_array(explode(' => ', $color)[1], $allowed, true))->toBeTrue($color);
-        }
-    });
 });

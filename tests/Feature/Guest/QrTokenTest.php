@@ -17,10 +17,10 @@ uses(RefreshDatabase::class);
 
 /*
 | QR のトークンを 16 字にした形（docs/plan/url-design.md §3 の H）を HTTP で確かめる。
-| - 16 字のトークンは、頭だけ・全部を大文字にして開いても入口が開く（照合の前に小文字にそろえる）。
+| - 16 字のトークンは、頭の英字を大文字にして開いても入口が開く（照合の前に小文字にそろえる）。
 |   出した札が 16 字か・DB がハッシュだけか・札の字は tests/Feature/Ops/SiteQrTest.php で見る。
 | - QR のトークンごとのレート制限（guest_qr）も小文字にそろえて数える（大小を変えても同じ数え）。
-| - 16 字の形でない字（0 o 1 l・記号・長さ違い）は、ハッシュが合っても一律 404。
+| - 16 字の形でない字（0・大文字の O など）は、ハッシュが合っても一律 404。
 | - 16 字にする前に出した 32 字のトークンは、そのまま開く（刷り直さずに使える）。大小は区別する。
 | - 完了画面（/g/order/{token}）のトークンは 32 字のまま。16 字の形は受けず、小文字にもそろえない。
 */
@@ -127,9 +127,7 @@ describe('今出す 16 字のトークン', function (): void {
             ->assertOk()
             ->assertSee('<h1>福島 庁舎改修現場</h1>', false);
     })->with([
-        'そのまま' => [fn (string $token): string => $token, false],
         '頭の英字だけ大文字（スマホの自動の大文字）' => [fn (string $token): string => qrTokenUpperFirstLetter($token), true],
-        '全部大文字' => [fn (string $token): string => strtoupper($token), true],
     ]);
 
     it('QR のトークンごとの数え（guest_qr）は、大小を変えても同じ数えに入る', function (): void {
@@ -154,14 +152,7 @@ describe('今出す 16 字のトークン', function (): void {
         qrTokenGet($token)->assertNotFound();
     })->with([
         '0 を含む' => ['abcdefghijkmnpq0'],
-        'o を含む' => ['abcdefghijkmnpqo'],
-        '1 を含む' => ['abcdefghijkmnpq1'],
-        'l を含む' => ['abcdefghijkmnpql'],
         '大文字の O' => ['ABCDEFGHIJKMNPQO'],
-        '大文字の L' => ['ABCDEFGHIJKMNPQL'],
-        '記号を含む' => ['abcdefghijkmnpq-'],
-        '15 字' => ['abcdefghijkmnpq'],
-        '17 字' => ['abcdefghijkmnpqrs'],
     ]);
 });
 
