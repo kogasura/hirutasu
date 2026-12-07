@@ -67,19 +67,19 @@ it('JST の日付 :dataset の曜日を ISO の番号で返す', function (strin
     '金' => ['2026-12-04', 5],
 ]);
 
-it('前の日の 12:00（JST）を UTC の時刻で返す（:dataset）', function (string $date, string $utc, string $jst): void {
-    $noon = JstDate::noonOfPreviousDay($date);
+it('n 日前の m 分（JST）を UTC の時刻で返す（:dataset）', function (string $date, string $utc, string $jst): void {
+    $noon = JstDate::minuteOfDaysBefore($date, 1, 720);
 
     expect($noon->format('Y-m-d H:i:s.u'))->toBe($utc)
         ->and($noon->getTimezone()->getName())->toBe('UTC')
         ->and(JstDate::dateTimeOf($noon))->toBe($jst);
 })->with([
-    '年をまたぐ' => ['2027-01-01', '2026-12-31 03:00:00.000000', '2026-12-31 12:00'],
+    '年をまたぐ前日 12:00' => ['2027-01-01', '2026-12-31 03:00:00.000000', '2026-12-31 12:00'],
 ]);
 
-it('曜日と前の日の 12:00 は形の違う日付 :dataset を断る', function (string $date): void {
+it('曜日と n 日前の m 分は形の違う日付 :dataset を断る', function (string $date): void {
     expect(fn () => JstDate::isoWeekdayOf($date))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => JstDate::noonOfPreviousDay($date))->toThrow(InvalidArgumentException::class);
+        ->and(fn () => JstDate::minuteOfDaysBefore($date, 1, 720))->toThrow(InvalidArgumentException::class);
 })->with([
     '空' => [''],
 ]);

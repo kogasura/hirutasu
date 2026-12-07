@@ -24,7 +24,7 @@ use Tests\Support\FakeStripeGateway;
 uses(RefreshDatabase::class);
 
 /*
-| 注文者の注文の作成（POST /g/{token}・M3 の計画 PR-8）のうち、受付中の日の判定がメニューと同じか（D-45）・
+| 注文者の注文の作成（POST /g/{token}・M3 の計画 PR-8）のうち、受付中の日の判定がメニューと同じか（D-45）・店の締切の決まり（D-67）・
 | 合計の金額の範囲（50〜99,999,999 円・設計書 §6-3 G-2）を HTTP で確かめる。
 | 作る・断るの基本は OrderCreateTest.php、入力の誤りは OrderCreateInputTest.php で見る。
 | 時刻は同じく 2026-12-02（水）10:28（JST）に止める。店は月〜金に営業する。受付中の日は 12/3・12/4・12/7・12/8・12/9。
@@ -189,6 +189,42 @@ describe('受付中の日の判定（メニューと同じ）', function (): voi
         'PAID' => ['PAID', true],
         '注文が無い' => [null, false],
     ]);
+});
+
+describe('店の締切（D-67）', function (): void {
+    it('当日 9:00 の店は、行の無い日の受付終了が当日 8:45 でメニューに出て、行を作るときにその締切を焼き込む', function (): void {
+        $seed = orderRulesSeed();
+        $seed['kitchen']->forceFill(['cutoff_days_before' => 0, 'cutoff_minute' => 540])->save();
+        $item = orderRulesItem($seed['kitchen']);
+
+        $content = (string) test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])->get('/g/'.$seed['token'])->assertOk()->getContent();
+        $terms = [];
+        foreach (HTMLDocument::createFromString($content, LIBXML_NOERROR)->querySelectorAll('.g-terms > div') as $term) {
+            $terms[] = trim((string) preg_replace('/\s+/u', ' ', (string) $term->textContent));
+        }
+
+        expect($terms)->toBe(['受付終了12/3（木）08:45', '取消の期限12/3（木）09:00']);
+
+        orderRulesPost($seed['token'], [$item->id => '1'])->assertStatus(303);
+
+        expect(DB::table('service_days')->where('kitchen_id', $seed['kitchen']->id)->sole()->cutoff_at)->toBe('2026-12-03 00:00:00.000000');
+        $this->stripe->assertCalled('createCheckoutSession');
+    });
+
+    it('当日 9:00 の店は、当日 8:45 を過ぎたら断り、行も注文も作らない', function (): void {
+        // JST の 2026-12-03 08:45（受付終了ちょうど・締め側）
+        $this->travelTo(CarbonImmutable::parse('2026-12-02 23:45:00', 'UTC'));
+        $seed = orderRulesSeed();
+        $seed['kitchen']->forceFill(['cutoff_days_before' => 0, 'cutoff_minute' => 540])->save();
+        $item = orderRulesItem($seed['kitchen']);
+
+        orderRulesPost($seed['token'], [$item->id => '1'])
+            ->assertRedirect('/g/'.$seed['token'].'?date=2026-12-03')
+            ->assertSessionHas('orderRefused', '12/3（木）の受付は 08:45 で終わりました。お金は動いていません');
+
+        expect(orderRulesCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 0]);
+        $this->stripe->assertNothingCalled();
+    });
 });
 
 describe('合計の金額の範囲（50〜99,999,999 円）', function (): void {

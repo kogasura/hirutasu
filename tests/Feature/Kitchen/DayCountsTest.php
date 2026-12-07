@@ -204,6 +204,15 @@ describe('明日', function (): void {
             ->and(dayCountsTomorrowLines($dom))->toBe([['唐揚げ弁当', '2食'], ['焼き鮭弁当', '1食']]);
     });
 
+    it('行の無い日の締切は店の決まり（当日 9:00）で出し、その前は「受付中」（D-67）', function (): void {
+        $this->kitchen->forceFill(['cutoff_days_before' => 0, 'cutoff_minute' => 540])->save();
+
+        $dom = dayCountsDom('/kitchen/tomorrow');
+
+        expect(dayCountsText($dom, '[data-next-cutoff]'))->toBe('12/4（金）09:00')
+            ->and(dayCountsText($dom, '[data-next-state]'))->toBe('受付中');
+    });
+
     it('営業しない曜日でも PAID の注文がある日（D-45）は、締切の後に「確定」で出す', function (): void {
         // 金曜 12/4 の 13:00（JST）。土曜 12/5 は営業しない曜日だが、PAID の注文がある
         dayCountsAddOrder($this->kitchen, '2026-12-05', 'PAID', [[$this->sake, 3]]);
