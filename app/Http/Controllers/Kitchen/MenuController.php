@@ -77,7 +77,7 @@ final class MenuController extends Controller
     }
 
     /**
-     * 出す／休みを切り替え、一覧の品目の下に知らせと「取り消す」（前の形に戻す）を出す。
+     * 出す／休みを切り替え、弁当を直す画面に戻って、切り替えの下に知らせと「取り消す」（前の形に戻す）を出す（D-60）。
      * もうその形だった（古いタブ・押し直し）ときは、前の形が分からないので「取り消す」を出さない。
      */
     public function rest(MenuItemRestRequest $request, MenuItem $menuItem, KitchenContext $context, MenuService $menu): RedirectResponse
@@ -85,9 +85,9 @@ final class MenuController extends Controller
         $resting = $request->resting();
         $changed = $menu->setResting($context->account(), $menuItem, $resting);
 
-        return redirect()->route('kitchen.menu')->with('notice', [
-            // 一覧の <x-toggle-form> の notice と同じ名前
-            'for' => 'menu-item-'.$menuItem->id,
+        return redirect()->route('kitchen.menu.edit', ['menuItem' => $menuItem->id])->with('notice', [
+            // 弁当を直す画面の <x-toggle-form> の notice と同じ名前
+            'for' => 'menu-serve',
             'text' => $menuItem->name.($resting ? 'を休みにしました' : 'を出しました'),
             'undo' => $changed ? route('kitchen.menu.rest', ['menuItem' => $menuItem->id, 'serve' => $resting ? 1 : 0]) : null,
             'tone' => $resting ? 'quiet' : 'ok',
