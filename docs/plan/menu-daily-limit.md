@@ -26,8 +26,8 @@
 | L-3 | 残りの計算と、出し方（5 個以下で「残り N 個」・0 以下で「売り切れ」）は `App\Domain` の純粋なクラス `App\Domain\Menu\DailyLimit`（PR-1 は残りの計算 `remaining()` だけ）。上限を下げて数が上限を超えた日は、残り 0 として扱う | 純粋な関数は Unit で安く確かめられる |
 | L-4 | tx1 では、日の行を握り、`orderableItems` の後に数える（`createPending` の中・明細を作る前）。tx の前の見積りでは数えない。上限のある品目が無ければ数えない。残りより多い品目が 1 つでもあれば、`OrderRefused::OVER_DAILY_LIMIT`（品名と残りを持つ・最初の品目は品目の並び順）で全部断る。Stripe は呼ばない。`OrderPlacement` が 500 行に近づくので、数えは L-2 のクラスに出す | 作成は日の行で一列に並ぶので、数えた後に他の注文が割り込まない（§12-1） |
 | L-5 | PAID にするとき・`EXPIRED → PAID` では上限を見ない（§5-3・§12-1 のまま）。`PaymentRecorder` は変えない | ユーザーの決定（D-65） |
-| L-6 | 店の保存は `POST /kitchen/tomorrow/limits`（名前 `kitchen.tomorrow.limits`・`TomorrowLimitsController`）。入力は `limits[<品目の id>]`（空＝上限なし・整数・前後の空白を落とし全角を半角に）。一度に 200 品目まで（並び順の口 `MenuOrderRequest` と同じ）。店の id を受けない。品目は店の文脈（`BelongsToKitchen`）の `lockAll()` で引き、引けない id（ほかの店・消した物）は無視する（`reorder` と同じ）。保存の後は `/kitchen/tomorrow` へ戻す（PRG） | §8 の店の分け・PRG |
-| L-7 | 監査は 1 回の保存で店に 1 行（`reorder` と同じ形）。action は `menu_item.daily_limits_changed`・`detail` は変わった品目の `{id: 新しい値（null 可）}` だけ。どれも変わらなければ書かない | 監査の書き方をそろえる。品名と PII を書かない |
+| L-6 | （D-66 で消した・`docs/plan/menu-limit-edit.md` の E-11）店の保存は `POST /kitchen/tomorrow/limits`（名前 `kitchen.tomorrow.limits`・`TomorrowLimitsController`）。入力は `limits[<品目の id>]`（空＝上限なし・整数・前後の空白を落とし全角を半角に）。一度に 200 品目まで（並び順の口 `MenuOrderRequest` と同じ）。店の id を受けない。品目は店の文脈（`BelongsToKitchen`）の `lockAll()` で引き、引けない id（ほかの店・消した物）は無視する（`reorder` と同じ）。保存の後は `/kitchen/tomorrow` へ戻す（PRG） | §8 の店の分け・PRG |
+| L-7 | （D-66 で消した・`docs/plan/menu-limit-edit.md` の E-11）監査は 1 回の保存で店に 1 行（`reorder` と同じ形）。action は `menu_item.daily_limits_changed`・`detail` は変わった品目の `{id: 新しい値（null 可）}` だけ。どれも変わらなければ書かない | 監査の書き方をそろえる。品名と PII を書かない |
 | L-8 | 店が入れられる上限は 0〜300 の整数。定数 `DailyLimit::MAX = 300` は PR-3 で足す（D-66 で 100 にした・`docs/plan/menu-limit-edit.md` の E-6） | ユーザーの決定（2026-12-07・「300 くらいまでで一旦いい」） |
 | L-9 | 注文の断りの文は「{品名}は残り N 個です。お金は動いていません」、残り 0 は「{品名}は売り切れです。お金は動いていません」。打った数を残してメニューへ戻す（`OrderController::KEEPS_INPUT` に入れる） | 主担当が決めた（PR-1）。数だけ直せば押し直せるため |
 

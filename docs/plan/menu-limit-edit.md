@@ -52,4 +52,6 @@
 - 変更: `MenuItemRequest`・`MenuService`（create／update）・`DailyLimit::MAX = 100`・編集する画面と足す画面の上限の欄・見る画面と一覧の上限の字・`public/js/` のスクロール・CSS。
 
 **PR-3 `refactor/tomorrow-limits-readonly`**（「明日」を見るだけに・E-10・E-11・PR-2 の後にマージ）
-- 変更: `routes/kitchen/tomorrow.php`・`TomorrowController`・`resources/views/kitchen/tomorrow.blade.php`・`MenuService`（`saveDailyLimits` を消す）・`TomorrowLimitsController` と `DailyLimitsRequest` を消す・CSS。
+- 新規: `app/Services/Kitchen/TomorrowItems.php`（品目ごとの行の組み立て・E-10）。
+- 変更: `routes/kitchen/tomorrow.php`・`TomorrowController`・`DayCounts::next`（`date` と明細の `menuItemId` を足す）・`resources/views/kitchen/tomorrow.blade.php`・`MenuService`（`saveDailyLimits` を消す）・`TomorrowLimitsController` と `DailyLimitsRequest` を消す・CSS。
+- テスト: `tests/Feature/Kitchen/TomorrowItemsTest.php`（`TomorrowLimitsTest.php` を消す）。
