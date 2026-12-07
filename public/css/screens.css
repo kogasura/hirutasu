@@ -694,3 +694,12 @@
 .menu-more[open] > summary {
     margin-bottom: var(--s3);
 }
+
+/* お店（K-3・D-62）: 紹介文の欄。8 行（16px × 行間 1.5 × 8 ＋ 上下の余白 24px ＋ 枠 2px）で高さを固定し、
+   大きさを変えさせない。字が多いときは欄の中でスクロールする */
+.input--intro {
+    height: 218px;
+    line-height: 1.5;
+    resize: none;
+    overflow-y: auto;
+}

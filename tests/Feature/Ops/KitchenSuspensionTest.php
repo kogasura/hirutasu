@@ -259,7 +259,7 @@ describe('詳細の画面', function (): void {
 });
 
 describe('止めた店のオーナー', function (): void {
-    it('オーナーはログインしたまま入れ、お店の画面に「止められています」と出る', function (): void {
+    it('オーナーはログインしたまま入れ、今日の画面に「お店は止められています」と出る', function (): void {
         $kitchen = ksusKitchen(KitchenStatus::Approved);
         $owner = KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
 
@@ -269,10 +269,11 @@ describe('止めた店のオーナー', function (): void {
 
         $this->actingAs($owner, 'kitchen');
 
-        $this->get('/kitchen')->assertOk();
-        $this->get('/kitchen/shop')
+        // お店の画面のいまのお店は D-62 で外したので、止められていることは今日の画面で出す
+        $this->get('/kitchen')
             ->assertOk()
-            ->assertSee('止められています');
+            ->assertSee('お店は止められています');
+        $this->get('/kitchen/shop')->assertOk();
 
         // 店を止めても、オーナーのログインは止めない（O-7 は別の操作）
         expect($owner->refresh()->disabled_at)->toBeNull();

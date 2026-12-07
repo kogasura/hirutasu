@@ -131,11 +131,11 @@ describe('お店を始める画面', function (): void {
         '品目（消した品目だけ）' => [fn (Kitchen $k) => MenuItem::query()->withoutGlobalScopes()->where('kitchen_id', $k->id)->sole()->delete(), '弁当 1 品以上'],
     ]);
 
-    it('始めた後の店（:dataset）は、お店の画面へ戻す', function (array $state): void {
+    it('始めた後の店（:dataset）は、今日の画面へ戻す', function (array $state): void {
         startTestSetState($this->kitchen, $state);
 
         $this->actingAs($this->owner, 'kitchen')->get('/kitchen/start')
-            ->assertRedirect(route('kitchen.shop'));
+            ->assertRedirect(route('kitchen.home'));
     })->with([
         '始めている' => [['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto]],
         '止められている' => [fn (): array => ['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => CarbonImmutable::now('UTC')]],
@@ -148,11 +148,11 @@ describe('始める', function (): void {
         $this->travelTo($now);
 
         $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')
-            ->assertRedirect(route('kitchen.shop'))
+            ->assertRedirect(route('kitchen.home'))
             ->assertSessionHas('notice', [
-                'for' => 'shop-publish',
+                'for' => 'started',
                 'text' => 'お店を始めました',
-                'undo' => route('kitchen.shop.unpublish'),
+                'undo' => null,
                 'tone' => 'ok',
             ]);
 
@@ -187,26 +187,28 @@ describe('始める', function (): void {
         });
     });
 
-    it('始めた後のお店の画面に、知らせと「取り消す」（公開を外す）を出す', function (): void {
+    it('始めた後の今日の画面に知らせを出し、「取り消す」と始める帯は出さない', function (): void {
         $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start');
 
         // 前の要求で読み込んだ店（relation）を持ち越さないよう、オーナーを読み直す
-        $this->actingAs($this->owner->fresh() ?? $this->owner, 'kitchen')->get('/kitchen/shop')
+        $response = $this->actingAs($this->owner->fresh() ?? $this->owner, 'kitchen')->get('/kitchen')
             ->assertStatus(200)
-            ->assertSee('お店を始めました')
-            ->assertSee('action="'.route('kitchen.shop.unpublish').'"', false)
-            ->assertSee('取り消す');
+            ->assertDontSee('取り消す');
+
+        $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+        expect(trim((string) $dom->querySelector('.notice[role="status"] .grow')?->textContent))->toBe('お店を始めました')
+            ->and($dom->querySelector('[data-start-band]'))->toBeNull();
     });
 
     it('押し直しは「もう始めています」で、行も監査もメールも増えない', function (): void {
-        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')->assertRedirect(route('kitchen.shop'));
+        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')->assertRedirect(route('kitchen.home'));
         $before = startTestRow($this->kitchen);
 
         $this->travel(5)->minutes();
         $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')
-            ->assertRedirect(route('kitchen.shop'))
+            ->assertRedirect(route('kitchen.home'))
             ->assertSessionHas('notice', [
-                'for' => 'shop-publish',
+                'for' => 'started',
                 'text' => 'もう始めています',
                 'undo' => null,
                 'tone' => 'quiet',
@@ -217,18 +219,24 @@ describe('始める', function (): void {
         Mail::assertQueuedCount(1);
     });
 
-    it('止められた店が押しても、状態も公開も変えない', function (): void {
+    it('止められた店が押しても、状態も公開も変えず、知らせを出さずに今日の画面へ戻す', function (): void {
         $suspendedAt = CarbonImmutable::parse('2026-12-01 00:00:00', 'UTC');
         startTestSetState($this->kitchen, ['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => $suspendedAt]);
         $before = startTestRow($this->kitchen);
 
         $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')
-            ->assertRedirect(route('kitchen.shop'))
-            ->assertSessionHas('notice.text', 'もう始めています');
+            ->assertRedirect(route('kitchen.home'))
+            ->assertSessionMissing('notice');
 
         expect(startTestRow($this->kitchen))->toBe($before)
             ->and(AuditLog::query()->count())->toBe(0);
         Mail::assertNothingQueued();
+
+        // 今日の画面には「お店は止められています」だけを出し、「もう始めています」と食い違わせない
+        $this->actingAs($this->owner->fresh() ?? $this->owner, 'kitchen')->get('/kitchen')
+            ->assertOk()
+            ->assertSee('お店は止められています')
+            ->assertDontSee('もう始めています');
     });
 
     it('そろっていないと始めず、この画面へ戻して訳を出す（行も監査もメールも無い）', function (): void {
@@ -262,7 +270,7 @@ describe('始める', function (): void {
         $other = startTestReadyKitchen('ほかの弁当');
         $before = startTestRow($other);
 
-        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')->assertRedirect(route('kitchen.shop'));
+        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')->assertRedirect(route('kitchen.home'));
 
         expect(startTestRow($other))->toBe($before)
             ->and($this->kitchen->fresh()?->status)->toBe(KitchenStatus::Approved);
@@ -273,7 +281,7 @@ describe('始める', function (): void {
     it('運営者の宛先が無くても始め、知らせの代わりにアラートを積む（店の id だけ）', function (): void {
         config(['hirutasu.operator_notify_email' => null]);
 
-        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')->assertRedirect(route('kitchen.shop'));
+        $this->actingAs($this->owner, 'kitchen')->post('/kitchen/start')->assertRedirect(route('kitchen.home'));
 
         expect($this->kitchen->fresh()?->status)->toBe(KitchenStatus::Approved);
         Mail::assertNotQueued(KitchenStartedNoticeMail::class);

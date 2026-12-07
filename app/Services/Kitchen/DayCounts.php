@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Builder;
  * 次のお弁当の日は、今日（JST）より後の最初のお弁当の日（ServiceCalendar::nextServiceDate）。締切の後の日も出す（締切の後は確定の数）。
  * 数えるのは PAID の注文の明細の数だけ（PENDING・EXPIRED・CANCELED は数えない）。
  * 掲載中でない店でも、公開していない店と止められている店は、払い済みの注文がある日だけを出し（作り忘れを防ぐ）、paidNotice の字を添える。
+ * 始めた店は published_at をいつも持つ（D-62 の migration でそろえた）ので、公開していない APPROVED の店の分岐は今は守りのため。
  * 払い済みの注文が無いときと始める前の店は、お弁当の日と数を出さず、unlistedNotice の字を出す（today・next は null）。
  */
 final class DayCounts
@@ -41,7 +42,7 @@ final class DayCounts
 
         return match ($kitchen->status) {
             KitchenStatus::Suspended => 'お店は止められています',
-            KitchenStatus::Approved => 'お店を出すと、ここに次のお弁当の日と数が出ます',
+            KitchenStatus::Approved => 'お店は掲載されていません',
             default => 'お店を始めると、ここに次のお弁当の日と数が出ます',
         };
     }
@@ -57,7 +58,7 @@ final class DayCounts
 
         return match ($kitchen->status) {
             KitchenStatus::Suspended => 'お店は止められていますが、払い済みの注文があります',
-            KitchenStatus::Approved => 'お店は休み中ですが、払い済みの注文があります',
+            KitchenStatus::Approved => 'お店は掲載されていませんが、払い済みの注文があります',
             default => null,
         };
     }

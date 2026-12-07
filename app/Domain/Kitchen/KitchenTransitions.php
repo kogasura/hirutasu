@@ -42,7 +42,7 @@ final class KitchenTransitions
     }
 
     /**
-     * 店が published_at を立て直せるか（K-16）。APPROVED の店だけ。
+     * その状態で published_at を立てられるか。APPROVED の店だけ。始めたときに使う（店の側の出す・外すは D-62 で廃止）。
      */
     public static function canPublish(KitchenStatus $status): bool
     {

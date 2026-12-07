@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
- * オーナーが店の状態と公開を変える（設計書 §6-2 K-2・K-16・§6-1 O-8・§5-3・§11-2 の 9）。
+ * オーナーが店を始める（設計書 §6-2 K-2・§6-1 O-8・§5-3・§11-2 の 9）。店の側の公開を出す・外す（K-16）は D-62 で廃止した。
  * 状態の遷移は KitchenTransitions の表で決める。状態の列は StateWrites::run の中だけで書く。
  * 止める・再開（O-6）は運営者の組の物で、ここには置かない。
  */
@@ -102,61 +102,6 @@ final class KitchenLifecycle
         self::notifyOperator($started, $now);
 
         return 'started';
-    }
-
-    /**
-     * 公開を出す（K-16）。始めた後で止められていない店（KitchenTransitions::canPublish）だけ。状態は変えない。
-     *
-     * @return 'changed'|'unchanged'|'not_started'|'suspended'
-     */
-    public function publish(KitchenAccount $actor, Kitchen $kitchen): string
-    {
-        return $this->setPublished($actor, $kitchen, true);
-    }
-
-    /**
-     * 公開を外す（K-16・Q-44 の「取り消す」）。出せる店と同じ条件のときだけ。状態は変えない。
-     *
-     * @return 'changed'|'unchanged'|'not_started'|'suspended'
-     */
-    public function unpublish(KitchenAccount $actor, Kitchen $kitchen): string
-    {
-        return $this->setPublished($actor, $kitchen, false);
-    }
-
-    /**
-     * もうその形なら、行も監査も書かない。出せない店は、ロックした行の状態で断る訳を返す
-     * （始める前なら 'not_started'、それ以外は 'suspended'）。
-     *
-     * @return 'changed'|'unchanged'|'not_started'|'suspended'
-     */
-    private function setPublished(KitchenAccount $actor, Kitchen $kitchen, bool $published): string
-    {
-        return DB::transaction(function () use ($actor, $kitchen, $published): string {
-            $locked = Kitchen::query()->lockForUpdate()->findOrFail($kitchen->id);
-
-            if (! KitchenTransitions::canPublish($locked->status)) {
-                return $locked->status === KitchenStatus::Draft ? 'not_started' : 'suspended';
-            }
-
-            if (($locked->published_at !== null) === $published) {
-                return 'unchanged';
-            }
-
-            StateWrites::run(fn (): bool => $locked->forceFill([
-                'published_at' => $published ? CarbonImmutable::now('UTC') : null,
-            ])->save());
-
-            $this->audit->write(
-                ActorType::KitchenOwner,
-                $actor->id,
-                $published ? 'kitchen.published' : 'kitchen.unpublished',
-                'kitchen',
-                $locked->id,
-            );
-
-            return 'changed';
-        });
     }
 
     /**
