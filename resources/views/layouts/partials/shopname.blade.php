@@ -11,7 +11,8 @@
     $accountMenu = auth('kitchen')->check() && request()->routeIs('kitchen.*') && !\Illuminate\Support\Facades\View::hasSection('shopname_plain');
     $accountLabel = '';
     if ($accountMenu) {
-        $accountLabel = trim(\Illuminate\Support\Facades\View::yieldContent('shopname'));
+        // section の中身はエスケープ済みなので、字に戻してから {{ }} で出す（二重にエスケープしない）
+        $accountLabel = trim(html_entity_decode(\Illuminate\Support\Facades\View::yieldContent('shopname'), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         if (\App\Domain\Text\JpText::isBlank($accountLabel)) {
             $accountLabel = trim((string) auth('kitchen')->user()?->kitchen?->name);
         }

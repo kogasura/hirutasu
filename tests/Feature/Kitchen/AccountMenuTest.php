@@ -89,6 +89,17 @@ it('名前が空の店でも、お店の画面の右上から「アカウント�
         ->and($dom->querySelectorAll('form[action="'.route('kitchen.logout').'"]'))->toHaveCount(1);
 });
 
+it('店の名前の & や < は、右上で二重にエスケープせず、そのままの字で出す', function (): void {
+    $kitchen = Kitchen::factory()->create(['name' => "A&B's <b>弁当"]);
+    $this->actingAs(KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]), 'kitchen');
+    $html = (string) $this->get('/kitchen/shop')->assertOk()->getContent();
+    $dom = accountMenuDom($html);
+
+    expect($dom->querySelector('header details.account summary .shopname')?->textContent)->toBe("A&B's <b>弁当")
+        ->and($dom->querySelector('header details.account summary b'))->toBeNull()
+        ->and($html)->not->toContain('&amp;amp;');
+});
+
 describe('ログインしていない画面と運営の画面', function (): void {
     it('ログインの画面の添え字は字だけで、details もログアウトも無い', function (): void {
         $dom = accountMenuDom((string) $this->get('/kitchen/login')->assertOk()->getContent());
