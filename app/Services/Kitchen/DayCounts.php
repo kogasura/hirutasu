@@ -97,9 +97,10 @@ final class DayCounts
      * 次のお弁当の日（今日より後の最初のお弁当の日）と、その日の締切・受付終了・支払い済みの数と、添える字（notice・掲載中なら null）。無ければ null。
      * 掲載中でない店は、払い済みの注文がある日だけを候補にする（始める前の店はいつも null）。
      * confirmed は締切を過ぎたか（締切ちょうどは確定の側）。締切の前は受付中の数、後は確定の数。
-     * byItem は品目の id ごとの数（品名を直す前後の明細も 1 つに足す。上限の欄の「いまの数」・D-65）。
+     * date はその日（JST の 'Y-m-d'）。lines は品目（と注文の時の品名）ごとの明細で、消した品目の明細も入る。
+     * byItem は品目の id ごとの数（品名を直す前後の明細も 1 つに足す。品目ごとの行の「いまの数」・D-65）。
      *
-     * @return array{label: string, when: string|null, confirmed: bool, cutoff: string, orderingEnds: string, lines: list<array{name: string, quantity: int}>, byItem: array<int, int>, total: int, notice: string|null}|null
+     * @return array{date: string, label: string, when: string|null, confirmed: bool, cutoff: string, orderingEnds: string, lines: list<array{menuItemId: int, name: string, quantity: int}>, byItem: array<int, int>, total: int, notice: string|null}|null
      */
     public function next(Kitchen $kitchen, CarbonImmutable $now): ?array
     {
@@ -135,13 +136,14 @@ final class DayCounts
             ->orderBy('menu_item_id')
             ->orderByRaw('MIN(id)')
             ->get();
-        $lines = array_values($rows->map(static fn (OrderLine $line): array => ['name' => $line->name, 'quantity' => $line->quantity])->all());
+        $lines = array_values($rows->map(static fn (OrderLine $line): array => ['menuItemId' => $line->menu_item_id, 'name' => $line->name, 'quantity' => $line->quantity])->all());
         $byItem = [];
         foreach ($rows as $row) {
             $byItem[$row->menu_item_id] = ($byItem[$row->menu_item_id] ?? 0) + $row->quantity;
         }
 
         return [
+            'date' => $date,
             'label' => JstLabel::shortDate($date),
             'when' => JstLabel::when($today, $date),
             'confirmed' => $now >= $cutoffAt,

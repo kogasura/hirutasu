@@ -110,7 +110,7 @@ function dayCountsText(HTMLDocument $dom, string $selector): string
 }
 
 /**
- * 明日の画面の品目ごとの [品名, 数] の一覧（上から）。
+ * 明日の画面の品目ごとの [品名, 数] の一覧（上から・メニューの並び順）。
  *
  * @return list<array{0: string, 1: string}>
  */
@@ -118,7 +118,7 @@ function dayCountsTomorrowLines(HTMLDocument $dom): array
 {
     $lines = [];
 
-    foreach ($dom->querySelectorAll('[data-next-lines] li') as $li) {
+    foreach ($dom->querySelectorAll('[data-items] [data-item-row]') as $li) {
         $lines[] = [trim((string) $li->querySelector('.name')?->textContent), trim((string) $li->querySelector('.count')?->textContent)];
     }
 
@@ -169,7 +169,7 @@ describe('今日', function (): void {
 });
 
 describe('明日', function (): void {
-    it('支払い済みの数は、文脈の店の PAID の明細だけを品目ごとに足し、多い順に出す', function (): void {
+    it('支払い済みの数は、文脈の店の PAID の明細だけを品目ごとに足す', function (): void {
         // ほかの店の同じ日の注文は数えない。お弁当の日の行を先に作り、店の絞りが抜けたら落ちる並びにする
         dayCountsAddOrder($this->otherKitchen, '2026-12-04', 'PAID', [[$this->otherItem, 9]]);
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->sake, 1], [$this->karaage, 2]]);
@@ -252,7 +252,7 @@ describe('掲載中でない店', function (): void {
             ->and(dayCountsText($tomorrow, '[data-next-state]'))->toBe('受付中')
             ->and(dayCountsText($tomorrow, '[data-next-cutoff]'))->toBe('12/3（木）12:00')
             ->and(dayCountsText($tomorrow, '[data-next-total]'))->toBe('5食')
-            ->and(dayCountsTomorrowLines($tomorrow))->toBe([['焼き鮭弁当', '3食'], ['唐揚げ弁当', '2食']]);
+            ->and(dayCountsTomorrowLines($tomorrow))->toBe([['唐揚げ弁当', '2食'], ['焼き鮭弁当', '3食']]);
 
         // 締切（12:00）からは同じ日を「確定」で出す
         $this->travelTo(CarbonImmutable::parse('2026-12-03 03:00:00', 'UTC'));
