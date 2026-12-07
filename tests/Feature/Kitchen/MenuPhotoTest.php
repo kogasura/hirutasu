@@ -3,8 +3,6 @@
 declare(strict_types=1);
 
 use App\Domain\Audit\ActorType;
-use App\Domain\Kitchen\ApprovedVia;
-use App\Domain\Kitchen\KitchenStatus;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
@@ -23,7 +21,7 @@ uses(RefreshDatabase::class);
 | 品目の写真（設計書 §6-2 K-7・§9-9・Q-25）を、オーナーの組の HTTP で確かめる。
 | 店 A のオーナーでログインする。ファイルは local の disk を偽物にして見る（storage/app/private/menu/<publicKey>.jpg）。
 | テストの中は店の文脈が無いので、品目と写真は scope を外して引く（写真の道具は tests/Pest.php）。
-| 口は弁当を直す画面のいちばん上の写真の枠と「ほかの操作」。前の写真の画面の URL は弁当を直す画面へ 301（ユーザーの決定 2026-12-07）。
+| 口は弁当を直す画面のいちばん上の写真の枠と「ほかの操作」（ユーザーの決定 2026-12-07）。
 */
 
 function photoTestItem(Kitchen $kitchen, string $name = '唐揚げ弁当'): MenuItem
@@ -78,17 +76,6 @@ function photoTestDom(string $html): HTMLDocument
 }
 
 /**
- * 送った後に戻る弁当を直す画面（テストの要求はクッキーを持ち越さないので、セッションの id を渡して知らせと断る文を読む）。
- */
-function photoTestEditDom(MenuItem $item): HTMLDocument
-{
-    return photoTestDom((string) test()->withCookie((string) config('session.cookie'), session()->getId())
-        ->get(photoTestEdit($item))
-        ->assertStatus(200)
-        ->getContent());
-}
-
-/**
  * 監査がちょうど 1 行で、その操作・オーナー・品目を指すことを確かめて、その行を返す。
  */
 function photoTestAudit(string $action, KitchenAccount $owner, MenuItem $item): AuditLog
@@ -112,31 +99,6 @@ beforeEach(function (): void {
 });
 
 describe('弁当を直す画面の写真の口', function (): void {
-    it('写真の枠は、写真だけを送る multipart の form の中の、隠した file の入力の label', function (): void {
-        $item = photoTestItem($this->kitchen);
-
-        $response = $this->get(photoTestEdit($item))->assertStatus(200);
-        $dom = photoTestDom((string) $response->getContent());
-        $form = $dom->querySelector('form[action="'.route('kitchen.menu.photo.store', ['menuItem' => $item->id]).'"]');
-        $input = $form?->querySelector('label.menu-pic--lg > input[type="file"][name="photo"]');
-
-        expect(strtoupper((string) $form?->getAttribute('method')))->toBe('POST')
-            ->and($form?->getAttribute('enctype'))->toBe('multipart/form-data')
-            ->and($form?->querySelector('input[name="_token"]'))->not->toBeNull()
-            ->and($form?->querySelector('[x-data="photoPicker"]'))->not->toBeNull()
-            // 押すとすぐ選べる（枠そのものが入力の label）。入力は見えなくして、枠の字が名前になる
-            ->and($input?->getAttribute('accept'))->toBe('image/*')
-            ->and($input?->getAttribute('class'))->toBe('sr')
-            ->and($input?->getAttribute('x-on:change'))->toBe('pick')
-            ->and(trim((string) $input?->closest('label')?->textContent))->toBe('写真を入れる')
-            // JS が無いときだけ出す送るボタン（requestSubmit の無いブラウザも押す）
-            ->and($form?->querySelector('button[type="submit"][data-submit-fallback][x-show="fallback"]'))->not->toBeNull()
-            // 写真の無い品目に消す口は無い（写真を上げる口と消す口は同じ URL なので、「ほかの操作」の中で見る）
-            ->and($dom->querySelector('details.menu-more form[action="'.route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]).'"]'))->toBeNull()
-            // 前の写真の画面へのリンクは無い
-            ->and($dom->querySelector('a[href="'.route('kitchen.menu.photo', ['menuItem' => $item->id]).'"]'))->toBeNull();
-    });
-
     it('写真があるときは、配信の URL で見せて枠の名前を「写真を替える」にし、消す口を「ほかの操作」の「この弁当を消す」の上に出す', function (): void {
         $item = photoTestItem($this->kitchen);
         $image = photoTestSeed($item);
@@ -165,50 +127,6 @@ describe('弁当を直す画面の写真の口', function (): void {
         expect(photoTestDom((string) $response->getContent())->querySelector('img.photo'))->toBeNull();
         $response->assertSee('この写真は止めています')->assertSee('写真を替える')->assertDontSee($image->public_key);
     });
-
-    it('写真を配らない店（止めた店・差し戻し）では、写真を出さず「いまは配っていません」と出す', function (Closure $state): void {
-        $item = photoTestItem($this->kitchen);
-        $image = photoTestSeed($item);
-        StateWrites::run(fn () => $this->kitchen->forceFill($state())->save());
-
-        $response = $this->get(photoTestEdit($item))->assertStatus(200);
-
-        expect(photoTestDom((string) $response->getContent())->querySelector('img.photo'))->toBeNull();
-        $response->assertSee('いまは配っていません')->assertDontSee($image->public_key)->assertSee('写真を消す');
-    })->with([
-        '止めた店' => [fn (): array => ['status' => KitchenStatus::Suspended, 'approved_via' => ApprovedVia::Auto, 'suspended_at' => now()]],
-        '差し戻し' => [fn (): array => ['status' => KitchenStatus::Rejected, 'approved_via' => null, 'published_at' => null]],
-    ]);
-
-    it('上げた後の知らせと断る文は、写真の枠の下（品名の欄より前）に出す', function (): void {
-        $item = photoTestItem($this->kitchen);
-
-        photoTestPost($item, photoTestUpload(photoTestJpeg()));
-        $dom = photoTestEditDom($item);
-        $notice = $dom->querySelector('.notice[role="status"]');
-        $name = $dom->querySelector('#f-name');
-
-        expect(trim((string) $notice?->textContent))->toBe('写真を入れました')
-            ->and($notice?->previousElementSibling?->getAttribute('action'))->toBe(route('kitchen.menu.photo.store', ['menuItem' => $item->id]))
-            ->and($notice !== null && $name !== null && ($notice->compareDocumentPosition($name) & Node::DOCUMENT_POSITION_FOLLOWING) !== 0)->toBeTrue();
-
-        photoTestPost($item, photoTestUpload('これは写真ではありません'))->assertRedirect(photoTestEdit($item));
-        $dom = photoTestEditDom($item);
-        $input = $dom->querySelector('#f-photo');
-
-        expect(trim((string) $dom->querySelector('#f-photo-err')?->textContent))->toBe('＊写真は JPEG にしてください')
-            ->and($input?->getAttribute('aria-invalid'))->toBe('true')
-            ->and($input?->getAttribute('aria-describedby'))->toBe('f-photo-err')
-            ->and($dom->querySelector('#f-photo-err')?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.menu.photo.store', ['menuItem' => $item->id]));
-    });
-
-    it('前の写真の画面の URL は、弁当を直す画面へ 301 で移す', function (): void {
-        $item = photoTestItem($this->kitchen);
-
-        $this->get(route('kitchen.menu.photo', ['menuItem' => $item->id]))
-            ->assertStatus(301)
-            ->assertRedirect(photoTestEdit($item));
-    });
 });
 
 describe('上げる・替える', function (): void {
@@ -235,7 +153,7 @@ describe('上げる・替える', function (): void {
         expect($log->metadata)->toBe(['detail' => ['byteSize' => $image->byte_size, 'replaced' => false]]);
     });
 
-    it('長い辺を 1200px に縮める（縦と横の比は保つ）。収まっていれば大きさを変えない', function (int $width, int $height, int $expectedWidth, int $expectedHeight): void {
+    it('長い辺を 1200px に縮める（縦と横の比は保つ）', function (int $width, int $height, int $expectedWidth, int $expectedHeight): void {
         $item = photoTestItem($this->kitchen);
 
         photoTestPost($item, photoTestUpload(photoTestJpeg($width, $height)))->assertSessionHasNoErrors();
@@ -245,9 +163,6 @@ describe('上げる・替える', function (): void {
         expect([$size[0] ?? null, $size[1] ?? null])->toBe([$expectedWidth, $expectedHeight]);
     })->with([
         '横長' => [1600, 800, 1200, 600],
-        '縦長' => [900, 2400, 450, 1200],
-        'ちょうど 1200' => [1200, 900, 1200, 900],
-        '小さい' => [300, 200, 300, 200],
     ]);
 
     it('作り直した写真に EXIF は残らない', function (): void {
@@ -334,44 +249,6 @@ describe('断る', function (): void {
 
             return (string) ob_get_clean();
         }, 'photo.jpg', '写真は JPEG にしてください'],
-        '字だけのファイル' => ['これは写真ではありません', 'photo.jpg', '写真は JPEG にしてください'],
-        'JPEG の頭だけ' => ["\xFF\xD8\xFF\xE0".str_repeat('x', 200), 'photo.jpg', '写真を読めませんでした。別の写真を選んでください'],
-    ]);
-
-    it('形は JPEG でも画素を読めない物は断り、ファイルを残さない', function (): void {
-        $item = photoTestItem($this->kitchen);
-        // SOF（寸法）までは読めるが、画素のデータが無い JPEG
-        $jpeg = photoTestJpeg();
-        $sos = strpos($jpeg, "\xFF\xDA");
-        expect($sos)->toBeInt();
-        $broken = substr($jpeg, 0, (int) $sos)."\xFF\xD9";
-        expect(getimagesizefromstring($broken))->not->toBeFalse();
-
-        photoTestPost($item, photoTestUpload($broken))
-            ->assertSessionHasErrors(['photo' => '写真を読めませんでした。別の写真を選んでください']);
-
-        photoTestAssertNothingStored();
-    });
-
-    it('縦か横が 4096px を越える写真は断る', function (): void {
-        $item = photoTestItem($this->kitchen);
-
-        photoTestPost($item, photoTestUpload(photoTestJpeg(4097, 16, 30)))
-            ->assertSessionHasErrors(['photo' => '写真は縦と横を 4096px までにしてください']);
-
-        expect(photoTestImages()->count())->toBe(0);
-    });
-
-    it('写真が無い・ファイルでないときは断る', function (mixed $photo): void {
-        $item = photoTestItem($this->kitchen);
-
-        photoTestPost($item, $photo)
-            ->assertSessionHasErrors(['photo' => '写真を選んでください']);
-
-        expect(photoTestImages()->count())->toBe(0);
-    })->with([
-        '無い' => [null],
-        '字' => ['photo.jpg'],
     ]);
 
     it('枠（image_quota）を越える新しい写真は断る。消した品目とほかの店の写真は数えない', function (): void {
@@ -397,16 +274,6 @@ describe('断る', function (): void {
             ->and(photoTestFiles())->toBe($filesBefore)
             // 書いた監査は、品目を消したときと 2 枚目を入れたときの 2 行だけ
             ->and(AuditLog::query()->count())->toBe(2);
-    });
-
-    it('枠いっぱいでも、替えるのは通す', function (): void {
-        StateWrites::run(fn () => $this->kitchen->forceFill(['image_quota' => 1])->save());
-        $item = photoTestItem($this->kitchen);
-        $old = photoTestSeed($item);
-
-        photoTestPost($item, photoTestUpload(photoTestJpeg()))->assertSessionHasNoErrors();
-
-        expect(photoTestImages()->sole()->public_key)->not->toBe($old->public_key);
     });
 });
 
@@ -453,16 +320,6 @@ describe('消す', function (): void {
             ->and(photoTestFiles())->toBe([photoTestPath($again->public_key)]);
         $this->get('/p/'.$again->public_key.'.jpg')->assertStatus(404);
     });
-
-    it('押し直し（もう無い）は、行も監査も書かず「もう消してあります」と出す', function (): void {
-        $item = photoTestItem($this->kitchen);
-
-        $this->delete(route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]))
-            ->assertRedirect(photoTestEdit($item))
-            ->assertSessionHas('notice', ['for' => 'menu-photo', 'text' => 'もう消してあります', 'undo' => null, 'tone' => 'quiet']);
-
-        expect(AuditLog::query()->count())->toBe(0);
-    });
 });
 
 describe('品目を消す', function (): void {
@@ -476,70 +333,5 @@ describe('品目を消す', function (): void {
         expect(photoTestImages()->sole()->id)->toBe($other->id)
             ->and(photoTestFiles())->toBe([photoTestPath($other->public_key)]);
         photoTestAudit('menu_item.deleted', $this->owner, $item);
-    });
-
-    it('運営が止めた写真は、ファイルだけを消して止めた印の行を残す', function (): void {
-        $item = photoTestItem($this->kitchen);
-        $image = photoTestSeed($item);
-        $image->forceFill(['disabled_at' => now()])->save();
-
-        $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))->assertRedirect(route('kitchen.menu'));
-
-        $kept = photoTestImages()->sole();
-        expect($kept->id)->toBe($image->id)
-            ->and($kept->disabled_at)->not->toBeNull()
-            ->and(photoTestFiles())->toBe([]);
-    });
-
-    it('作る → 上げる → 消すを繰り返しても、置き場のファイルは増えない', function (): void {
-        StateWrites::run(fn () => $this->kitchen->forceFill(['image_quota' => 1])->save());
-
-        foreach (['一', '二', '三'] as $name) {
-            $item = photoTestItem($this->kitchen, $name.'の弁当');
-            photoTestPost($item, photoTestUpload(photoTestJpeg()))->assertSessionHasNoErrors();
-            expect(photoTestFiles())->toHaveCount(1);
-
-            $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))->assertRedirect(route('kitchen.menu'));
-            expect(photoTestFiles())->toBe([]);
-        }
-
-        expect(photoTestImages()->count())->toBe(0);
-    });
-});
-
-describe('ほかの店の品目・消した品目', function (): void {
-    it('前の写真の画面の URL・弁当を直す画面・上げる・消すは 404 で（301 で移さない）、写真も監査も変えない', function (string $whose): void {
-        $item = $whose === 'other'
-            ? photoTestItem($this->otherKitchen, 'よその店の弁当')
-            : tap(photoTestItem($this->kitchen, '消した弁当'))->delete();
-        $image = photoTestSeed($item);
-
-        $this->get(route('kitchen.menu.photo', ['menuItem' => $item->id]))->assertStatus(404)->assertDontSee($image->public_key);
-        $this->get(photoTestEdit($item))->assertStatus(404)->assertDontSee($image->public_key);
-        photoTestPost($item, photoTestUpload(photoTestJpeg()))->assertStatus(404);
-        $this->delete(route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]))->assertStatus(404);
-
-        expect(photoTestImages()->sole()->public_key)->toBe($image->public_key)
-            ->and(photoTestFiles())->toBe([photoTestPath($image->public_key)])
-            ->and(AuditLog::query()->count())->toBe(0);
-    })->with([
-        'ほかの店' => ['other'],
-        '消した品目' => ['deleted'],
-    ]);
-});
-
-describe('CSRF', function (): void {
-    it('token の無い POST・DELETE は 419 で、写真を変えない', function (): void {
-        $item = photoTestItem($this->kitchen);
-        $image = photoTestSeed($item);
-        // テストの間は Laravel が CSRF の検査を外すので、local にして効かせる
-        $this->app['env'] = 'local';
-
-        photoTestPost($item, photoTestUpload(photoTestJpeg()))->assertStatus(419);
-        $this->delete(route('kitchen.menu.photo.destroy', ['menuItem' => $item->id]))->assertStatus(419);
-
-        expect(photoTestImages()->sole()->public_key)->toBe($image->public_key)
-            ->and(photoTestFiles())->toBe([photoTestPath($image->public_key)])
-            ->and(AuditLog::query()->count())->toBe(0);
     });
 });

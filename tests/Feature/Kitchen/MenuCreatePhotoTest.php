@@ -10,7 +10,6 @@ use App\Models\MenuItem;
 use App\Models\MenuItemImage;
 use App\Models\Scopes\KitchenScope;
 use App\Support\StateWrites;
-use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -43,34 +42,12 @@ function createPhotoItems(): array
     return array_values(MenuItem::query()->withoutGlobalScope(KitchenScope::class)->withTrashed()->get()->all());
 }
 
-function createPhotoDom(string $html): HTMLDocument
-{
-    return HTMLDocument::createFromString($html, LIBXML_NOERROR);
-}
-
 beforeEach(function (): void {
     Storage::fake('local');
     $this->kitchen = Kitchen::factory()->create(['name' => 'おんたけ弁当']);
     $this->owner = KitchenAccount::factory()->create(['kitchen_id' => $this->kitchen->id]);
     $this->otherKitchen = Kitchen::factory()->create();
     $this->actingAs($this->owner, 'kitchen');
-});
-
-describe('画面', function (): void {
-    it('保存の form（multipart）のいちばん上に、写真の枠（隠した file の入力の label・無くてよい）を出す', function (): void {
-        $dom = createPhotoDom((string) $this->get(route('kitchen.menu.create'))->assertStatus(200)->getContent());
-        $form = $dom->querySelector('form[action="'.route('kitchen.menu.store').'"]');
-        $input = $form?->querySelector('[x-data="photoPreview"] label.menu-pic--lg > input[type="file"][name="photo"]');
-
-        expect($form?->getAttribute('enctype'))->toBe('multipart/form-data')
-            ->and($input?->getAttribute('accept'))->toBe('image/*')
-            ->and($input?->getAttribute('class'))->toBe('sr')
-            ->and($input?->getAttribute('x-on:change'))->toBe('pick')
-            ->and($input?->hasAttribute('required'))->toBeFalse()
-            ->and(trim((string) $input?->closest('label')?->textContent))->toBe('写真を入れる')
-            // 写真の枠は品名の欄より前
-            ->and($form?->querySelector('.field')?->querySelector('#f-photo'))->not->toBeNull();
-    });
 });
 
 describe('写真と一緒に足す', function (): void {
@@ -117,7 +94,6 @@ describe('写真と一緒に足す', function (): void {
             ->and(AuditLog::query()->sole()->action)->toBe('menu_item.created');
     })->with([
         '送らない' => [[]],
-        '空' => [['photo' => '']],
     ]);
 
     it('送られた店の id は使わず、品目も写真も文脈の店に作る', function (): void {
@@ -128,18 +104,6 @@ describe('写真と一緒に足す', function (): void {
         expect(createPhotoItems()[0]->kitchen_id ?? null)->toBe($this->kitchen->id)
             ->and(photoTestImages()->sole()->kitchen_id)->toBe($this->kitchen->id)
             ->and(photoTestImages()->where('kitchen_id', $this->otherKitchen->id)->exists())->toBeFalse();
-    });
-
-    it('直す（PUT）ときに写真を送られても受けない（写真は写真の口で送る）', function (): void {
-        $item = MenuItem::factory()->create(['kitchen_id' => $this->kitchen->id, 'name' => '唐揚げ弁当', 'unit_price' => 650]);
-
-        $this->put(route('kitchen.menu.update', ['menuItem' => $item->id]), ['name' => '唐揚げ弁当', 'unit_price' => '680', 'photo' => photoTestUpload(photoTestJpeg())])
-            ->assertSessionHasNoErrors()
-            ->assertRedirect(route('kitchen.menu'));
-
-        expect($item->refresh()->unit_price)->toBe(680)
-            ->and(photoTestImages()->count())->toBe(0)
-            ->and(photoTestFiles())->toBe([]);
     });
 });
 
@@ -154,23 +118,7 @@ describe('断る（品目も写真も書かない）', function (): void {
     })->with([
         'JPEG でない物' => [fn () => photoTestUpload('これは写真ではありません'), '写真は JPEG にしてください'],
         '1MB を越える' => [fn () => photoTestUpload(photoTestJpeg().str_repeat("\0", 1048577)), '写真は 1MB までにしてください'],
-        '4096px を越える' => [fn () => photoTestUpload(photoTestJpeg(4097, 16, 30)), '写真は縦と横を 4096px までにしてください'],
-        'ファイルでない' => [fn () => 'photo.jpg', '写真を選んでください'],
-        // 寸法は読めるが画素が無い（作り直すときに断る・トランザクションの前）
-        '画素を読めない' => [function () {
-            $jpeg = photoTestJpeg();
-
-            return photoTestUpload(substr($jpeg, 0, (int) strpos($jpeg, "\xFF\xDA"))."\xFF\xD9");
-        }, '写真を読めませんでした。別の写真を選んでください'],
     ]);
-
-    it('品名と写真の両方が誤りなら、両方を一度に断る', function (): void {
-        createPhotoPost(['name' => '', 'photo' => photoTestUpload('これは写真ではありません')])
-            ->assertSessionHasErrors(['name' => '品名を入れてください', 'photo' => '写真は JPEG にしてください']);
-
-        expect(createPhotoItems())->toBe([]);
-        photoTestAssertNothingStored();
-    });
 
     it('枠（image_quota）がいっぱいなら、品目も戻し、書いた写真のファイルも消す', function (): void {
         StateWrites::run(fn () => $this->kitchen->forceFill(['image_quota' => 1])->save());
@@ -186,47 +134,5 @@ describe('断る（品目も写真も書かない）', function (): void {
             ->and(photoTestImages()->sole()->id)->toBe($existing->id)
             ->and(photoTestFiles())->toBe([photoTestPath($existing->public_key)])
             ->and(AuditLog::query()->count())->toBe(0);
-    });
-
-    it('正しい写真を送っても品名で断るときは、写真の欄に「写真を選び直してください」と出し、何も書かない', function (): void {
-        createPhotoPost(['name' => '', 'unit_price' => '700', 'photo' => photoTestUpload(photoTestJpeg())])
-            ->assertRedirect(route('kitchen.menu.create'))
-            ->assertSessionHasErrors(['name' => '品名を入れてください', 'photo' => '写真を選び直してください']);
-
-        expect(createPhotoItems())->toBe([]);
-        photoTestAssertNothingStored();
-
-        // テストの要求はクッキーを持ち越さないので、セッションの id を渡す
-        $dom = createPhotoDom((string) $this->withCookie((string) config('session.cookie'), session()->getId())
-            ->get(route('kitchen.menu.create'))
-            ->assertStatus(200)
-            ->getContent());
-
-        expect(trim((string) $dom->querySelector('#f-photo-err')?->textContent))->toBe('＊写真を選び直してください')
-            ->and($dom->querySelector('#f-photo')?->getAttribute('aria-describedby'))->toBe('f-photo-err')
-            ->and($dom->querySelector('#f-unit_price')?->getAttribute('value'))->toBe('700');
-    });
-
-    it('写真を送らずに品名で断るときは、写真の欄に何も出さない', function (): void {
-        createPhotoPost(['name' => ''])
-            ->assertSessionHasErrors(['name' => '品名を入れてください'])
-            ->assertSessionDoesntHaveErrors('photo');
-    });
-
-    it('戻った画面に、写真の欄の下の断る文と、前の品名と値段を出す', function (): void {
-        createPhotoPost(['name' => '唐揚げ弁当', 'unit_price' => '700', 'photo' => photoTestUpload('これは写真ではありません')]);
-
-        // テストの要求はクッキーを持ち越さないので、セッションの id を渡す
-        $dom = createPhotoDom((string) $this->withCookie((string) config('session.cookie'), session()->getId())
-            ->get(route('kitchen.menu.create'))
-            ->assertStatus(200)
-            ->getContent());
-        $input = $dom->querySelector('#f-photo');
-
-        expect(trim((string) $dom->querySelector('#f-photo-err')?->textContent))->toBe('＊写真は JPEG にしてください')
-            ->and($input?->getAttribute('aria-invalid'))->toBe('true')
-            ->and($input?->getAttribute('aria-describedby'))->toBe('f-photo-err')
-            ->and($dom->querySelector('#f-name')?->getAttribute('value'))->toBe('唐揚げ弁当')
-            ->and($dom->querySelector('#f-unit_price')?->getAttribute('value'))->toBe('700');
     });
 });

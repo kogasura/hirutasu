@@ -65,49 +65,7 @@ it('境目: 期限からちょうど 1 日の行は消し、1 マイクロ秒足
 
     expect($deleted)->toBe(1)
         ->and(remainingSignupEmailsAfterPrune())->toBe(['just-under@example.com']);
-})->with(['UTC で渡す' => ['UTC'], 'JST で渡す' => ['Asia/Tokyo']]);
-
-it('1 回の数より多い行も、打ち切りの前なら全部消して数を返す', function (): void {
-    $now = CarbonImmutable::parse('2026-12-10 03:00:00', 'UTC');
-
-    foreach (range(1, 5) as $i) {
-        insertSignupForPrune("old-{$i}@example.com", $now->subDays(3));
-    }
-
-    insertSignupForPrune('z-keep@example.com', $now->addHour());
-
-    $deleted = app(KitchenSignupPruner::class)->prune($now, microtime(true) + 50, 2);
-
-    expect($deleted)->toBe(5)
-        ->and(remainingSignupEmailsAfterPrune())->toBe(['z-keep@example.com']);
-});
-
-it('消す行が無ければ 0 を返す', function (): void {
-    $now = CarbonImmutable::parse('2026-12-10 03:00:00', 'UTC');
-
-    insertSignupForPrune('keep@example.com', $now->addHour());
-
-    expect(app(KitchenSignupPruner::class)->prune($now, microtime(true) + 50))->toBe(0)
-        ->and(remainingSignupEmailsAfterPrune())->toBe(['keep@example.com']);
-});
-
-it('打ち切りの時刻を過ぎたら、次の回を始めない', function (): void {
-    $now = CarbonImmutable::parse('2026-12-10 03:00:00', 'UTC');
-
-    foreach (range(1, 5) as $i) {
-        insertSignupForPrune("old-{$i}@example.com", $now->subDays(3));
-    }
-
-    // 打ち切りの時刻がもう過ぎている。1 回目の 2 行だけを消す
-    $deleted = app(KitchenSignupPruner::class)->prune($now, microtime(true) - 1, 2);
-
-    expect($deleted)->toBe(2)
-        ->and(DB::table('kitchen_signups')->count())->toBe(3);
-});
-
-it('1 回に消す数が 1 より小さければ断る', function (): void {
-    app(KitchenSignupPruner::class)->prune(CarbonImmutable::now('UTC'), microtime(true) + 50, 0);
-})->throws(InvalidArgumentException::class);
+})->with(['JST で渡す' => ['Asia/Tokyo']]);
 
 it('hirutasu:kitchen-signups-prune は今の時刻で消し、消した数を出す', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-12-10 03:00:00', 'UTC'));

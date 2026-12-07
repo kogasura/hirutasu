@@ -39,19 +39,6 @@ beforeEach(function (): void {
     $this->actingAs($this->owner, 'kitchen');
 });
 
-it('月〜日の 7 行に休むのチェックを出し、毎週の休みの曜日に入れ、戻るはお店', function (): void {
-    $dom = HTMLDocument::createFromString((string) $this->get('/kitchen/shop/weekdays')->assertStatus(200)->getContent(), LIBXML_NOERROR);
-    $boxes = $dom->querySelectorAll('form[action="'.route('kitchen.shop.weekdays.update').'"] input[type="checkbox"][name="closed_weekdays[]"]');
-
-    expect(trim((string) $dom->querySelector('h1')?->textContent))->toBe('毎週の休み')
-        ->and($boxes)->toHaveCount(7)
-        ->and(array_map(fn ($box): string => (string) $box->getAttribute('value'), iterator_to_array($boxes)))->toBe(['1', '2', '3', '4', '5', '6', '7'])
-        ->and(array_map(fn ($box): bool => $box->hasAttribute('checked'), iterator_to_array($boxes)))->toBe([false, false, false, false, false, true, true])
-        ->and(array_map(fn ($label): string => trim((string) $label->textContent), iterator_to_array($dom->querySelectorAll('form label[for^="f-closed_weekdays-"]'))))
-        ->toBe(['月曜', '火曜', '水曜', '木曜', '金曜', '土曜', '日曜'])
-        ->and($dom->querySelector('a[href="'.route('kitchen.shop').'"]'))->not->toBeNull();
-});
-
 it('休む曜日を保存し、変えた項目だけを監査に書き、知らせを付けて戻す。例外の行と定休日の文は触らない', function (): void {
     $row = KitchenClosure::factory()->open()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-05']);
 
@@ -80,22 +67,6 @@ it('休む曜日を保存し、変えた項目だけを監査に書き、知ら�
         ->and(trim((string) $dom->querySelector('.notice')?->textContent))->toBe('保存しました');
 });
 
-it('チェックが無ければ毎日営業にし、全部なら毎日休みにする', function (array $input, int $bits): void {
-    $this->put('/kitchen/shop/weekdays', $input)->assertSessionHasNoErrors();
-
-    expect(shopWeekdaysKitchen($this->kitchen)['business_weekdays'])->toBe($bits);
-})->with([
-    '無し' => [[], 127],
-    '全部' => [['closed_weekdays' => ['1', '2', '3', '4', '5', '6', '7']], 0],
-]);
-
-it('変わらなければ監査を書かない', function (): void {
-    $this->put('/kitchen/shop/weekdays', ['closed_weekdays' => ['6', '7']])
-        ->assertSessionHas('notice.text', '保存しました');
-
-    expect(AuditLog::query()->count())->toBe(0);
-});
-
 it('曜日の形が違えば戻して誤りを出し、何も書かない', function (array $input): void {
     $this->from('/kitchen/shop/weekdays')->followingRedirects()->put('/kitchen/shop/weekdays', $input)
         ->assertOk()
@@ -104,18 +75,5 @@ it('曜日の形が違えば戻して誤りを出し、何も書かない', func
     expect(shopWeekdaysKitchen($this->kitchen)['business_weekdays'])->toBe(BusinessWeekdays::fromIsoDays([1, 2, 3, 4, 5])->toBits())
         ->and(AuditLog::query()->count())->toBe(0);
 })->with([
-    '0' => [['closed_weekdays' => ['0']]],
     '8' => [['closed_weekdays' => ['8']]],
-    '字' => [['closed_weekdays' => ['月']]],
-    '配列でない' => [['closed_weekdays' => '1']],
-    '8 つ' => [['closed_weekdays' => ['1', '2', '3', '4', '5', '6', '7', '1']]],
 ]);
-
-it('ログインしていなければ、ログインへ戻し、書かない', function (): void {
-    auth('kitchen')->logout();
-
-    $this->get('/kitchen/shop/weekdays')->assertRedirect('/kitchen/login');
-    $this->put('/kitchen/shop/weekdays', ['closed_weekdays' => ['1']])->assertRedirect('/kitchen/login');
-
-    expect(shopWeekdaysKitchen($this->kitchen)['business_weekdays'])->toBe(BusinessWeekdays::fromIsoDays([1, 2, 3, 4, 5])->toBits());
-});

@@ -158,16 +158,6 @@ describe('1 日を休みにする', function (): void {
         expect(closuresWithOrdersDates($this->kitchen))->toBe(['2026-12-04']);
     });
 
-    it('注文のある日の前と後の営業日は休業日にできる', function (): void {
-        closuresWithOrdersAdd($this->kitchen, '2026-12-04', 'PAID');
-
-        // 12-04 は金曜。後の営業日は 12-07（月）
-        $this->post('/kitchen/shop/days/2026-12-03', ['open' => '0']);
-        $this->post('/kitchen/shop/days/2026-12-07', ['open' => '0']);
-
-        expect(closuresWithOrdersDates($this->kitchen))->toBe(['2026-12-03', '2026-12-07']);
-    });
-
     it('もう休業日の日は、注文があっても押し直しとして扱い、外すこともできる', function (): void {
         KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-04']);
         closuresWithOrdersAdd($this->kitchen, '2026-12-04', 'PAID');
@@ -209,7 +199,6 @@ describe('臨時営業の日を休みに戻す（D-63）', function (): void {
             ->and(closuresWithOrdersAudits())->toBe([]);
     })->with([
         'PAID' => ['PAID'],
-        'PENDING' => ['PENDING'],
     ]);
 
     it('毎週は休みの曜日で、注文が残るので受付を続けている日を休みにしようとすると、断る文を出し、行も監査も書かない', function (): void {

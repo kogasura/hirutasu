@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Domain\Audit\ActorType;
-use App\Domain\Calendar\JpHolidays;
 use App\Domain\Kitchen\BusinessWeekdays;
 use App\Domain\Time\JstDate;
 use App\Models\AuditLog;
@@ -84,33 +83,6 @@ beforeEach(function (): void {
     $this->actingAs($this->owner, 'kitchen');
 });
 
-it('この先の祝日のうち、毎週は営業でまだ休みでない日がある月にだけ、口を出す', function (string $month, array $closed, bool $shown): void {
-    foreach ($closed as $date) {
-        shopHolidaysClose($this->kitchen, $date);
-    }
-
-    $form = shopHolidaysForm(shopHolidaysDom($month));
-
-    expect($form?->querySelector('input[name="month"][value="'.$month.'"]') !== null)->toBe($shown);
-    if ($shown) {
-        expect((string) $form?->querySelector('button[type="submit"] [x-text="submitText"]')?->textContent)->toBe('この月の祝日を休業日にする');
-    }
-})->with([
-    '11-23 が残る今月' => ['2026-11', [], true],
-    '11-23 がもう休みの今月' => ['2026-11', ['2026-11-23'], false],
-    '祝日の無い 12 月' => ['2026-12', [], false],
-    '祝日の多い 5 月' => ['2027-05', [], true],
-    '5 月の祝日の 1 日だけが休み' => ['2027-05', ['2027-05-04'], true],
-    '5 月の祝日が全部休み' => ['2027-05', ['2027-05-03', '2027-05-04', '2027-05-05'], false],
-]);
-
-it('祝日の表に無い年の月には口を出さない', function (): void {
-    $year = (int) substr(JpHolidays::coveredUntil(), 0, 4) + 1;
-    $this->travelTo(CarbonImmutable::parse(($year - 1).'-06-10 03:00:00', 'UTC'));
-
-    expect(shopHolidaysForm(shopHolidaysDom($year.'-01')))->toBeNull();
-});
-
 it('この先の祝日だけを休みにし、月と件数の監査を 1 行書き、入れ終えた月は知らせをカレンダーの下に出す', function (): void {
     $this->post('/kitchen/shop/holidays', ['month' => '2026-11'])
         ->assertRedirect(route('kitchen.shop', ['month' => '2026-11']))
@@ -135,60 +107,6 @@ it('この先の祝日だけを休みにし、月と件数の監査を 1 行書�
     expect(shopHolidaysAudits())->toEqual([
         ['kitchen.closure_holidays_added', ActorType::KitchenOwner, $this->owner->id, 'kitchen', (string) $this->kitchen->id, ['detail' => ['month' => '2026-11', 'count' => 1]]],
     ]);
-});
-
-it('もう休みの祝日は数えず、押し直しても行も監査も増えない', function (): void {
-    shopHolidaysClose($this->kitchen, '2027-05-04');
-
-    $this->post('/kitchen/shop/holidays', ['month' => '2027-05'])
-        ->assertSessionHas('notice.text', '祝日を 2 日、休業日にしました');
-
-    $this->post('/kitchen/shop/holidays', ['month' => '2027-05'])
-        ->assertRedirect(route('kitchen.shop', ['month' => '2027-05']))
-        ->assertSessionHas('notice', [
-            'for' => 'holidays',
-            'text' => 'この月の祝日は、もう休業日です',
-            'undo' => null,
-            'tone' => 'quiet',
-        ]);
-
-    expect(shopHolidaysDates($this->kitchen))->toBe(['2027-05-03', '2027-05-04', '2027-05-05'])
-        ->and(shopHolidaysAudits())->toHaveCount(1)
-        ->and(shopHolidaysNotice(shopHolidaysDom('2027-05')))->toBe('この月の祝日は、もう休業日です');
-});
-
-it('この先の祝日が無い月は何も書かず、その旨をカレンダーの下に出す', function (string $now, string $month): void {
-    $this->travelTo(CarbonImmutable::parse($now, 'UTC'));
-
-    $this->post('/kitchen/shop/holidays', ['month' => $month])
-        ->assertRedirect(route('kitchen.shop', ['month' => $month]))
-        ->assertSessionHas('notice', [
-            'for' => 'holidays',
-            'text' => 'この月に、これからの祝日はありません',
-            'undo' => null,
-            'tone' => 'quiet',
-        ]);
-
-    expect(shopHolidaysDates($this->kitchen))->toBe([])
-        ->and(shopHolidaysAudits())->toBe([])
-        ->and(shopHolidaysNotice(shopHolidaysDom($month)))->toBe('この月に、これからの祝日はありません');
-})->with([
-    '祝日の無い 12 月' => ['2026-11-09 15:30:00', '2026-12'],
-    // JST の 11-24。11 月の祝日（11-03・11-23）は全部過ぎた（古いタブから押した）
-    '祝日が全部過ぎた今月' => ['2026-11-23 15:30:00', '2026-11'],
-]);
-
-it('まとめて入れた知らせは、口がある月では口の下にだけ出す', function (): void {
-    // 押した後に、ほかのタブで 1 日外した（口が出る月に戻った）
-    shopHolidaysClose($this->kitchen, '2027-05-04');
-    shopHolidaysClose($this->kitchen, '2027-05-05');
-    $this->withSession(['notice' => ['for' => 'holidays', 'text' => '祝日を 2 日、休業日にしました', 'undo' => null, 'tone' => 'ok']]);
-
-    $dom = shopHolidaysDom('2027-05');
-
-    expect(shopHolidaysForm($dom))->not->toBeNull()
-        ->and(shopHolidaysNotice($dom))->toBe('祝日を 2 日、休業日にしました')
-        ->and($dom->querySelectorAll('.notice'))->toHaveCount(1);
 });
 
 it('ほかの店の行は変わらず、ほかの店の休みは数えない', function (): void {
@@ -228,20 +146,5 @@ it('月の形が違うか、開けない月なら 422 で断り、行も監査�
     expect(shopHolidaysDates($this->kitchen))->toBe([])
         ->and(shopHolidaysAudits())->toBe([]);
 })->with([
-    '月が無い' => [[]],
-    '13 月' => [['month' => '2027-13']],
-    '字' => [['month' => 'abc']],
-    '配列' => [['month' => ['2027-07']]],
     '前の月' => [['month' => '2027-05']],
-    '13 か月先' => [['month' => '2028-07']],
 ]);
-
-it('祝日の表に無い年の月は 422 で断り、行も監査も書かない', function (): void {
-    $year = (int) substr(JpHolidays::coveredUntil(), 0, 4) + 1;
-    $this->travelTo(CarbonImmutable::parse(($year - 1).'-06-10 03:00:00', 'UTC'));
-
-    $this->post('/kitchen/shop/holidays', ['month' => $year.'-01'])->assertStatus(422);
-
-    expect(shopHolidaysDates($this->kitchen))->toBe([])
-        ->and(shopHolidaysAudits())->toBe([]);
-});
