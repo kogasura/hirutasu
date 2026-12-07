@@ -35,7 +35,7 @@ uses(RefreshDatabase::class);
 | Stripe は FakeStripeGateway に替え、決済画面を作る呼び出しの引数を assert する。
 | 時刻は 2026-12-02（水）10:28（JST）に止める（見本の場面）。受付中の日は 12/3・12/4・12/7・12/8・12/9。
 | ロックの順と、Stripe を呼んでいる間に tx を持たないことは tests/Concurrency/OrderPlacementLockTest.php で見る。
-| 入力の誤りとメニューの画面の「決済へ」は OrderCreateInputTest.php で見る。
+| 入力の誤りは OrderCreateInputTest.php で見る。
 */
 
 /** 見本の場面の今（JST の 2026-12-02 10:28） */
@@ -300,6 +300,7 @@ describe('断る', function (): void {
         $this->stripe->assertNothingCalled();
     })->with([
         '営業しない土曜' => ['2026-12-05', '12/5（土）の注文は受け付けていません。お金は動いていません', null],
+        '休業日' => ['2026-12-04', '12/4（金）の注文は受け付けていません。お金は動いていません', '2026-12-04'],
         '今日（受付は前日に終わった）' => ['2026-12-02', '12/2（水）の受付は 11:45 で終わりました。お金は動いていません', null],
     ]);
 
@@ -353,6 +354,13 @@ describe('断る', function (): void {
         '締めた' => [function (array $seed): void {
             DB::table('service_days')->where('kitchen_id', $seed['kitchen']->id)->update(['status' => 'CLOSED']);
         }],
+        '休業日' => [function (array $seed): void {
+            DB::table('kitchen_closures')->insert([
+                'kitchen_id' => $seed['kitchen']->id,
+                'date' => '2026-12-03',
+                'created_at' => '2026-12-02 01:28:00.000000',
+            ]);
+        }],
     ]);
 
     it('Stripe の env が欠けていたら「ただいま受け付けていません」で断り、何も作らない（A-10）', function (): void {
@@ -403,7 +411,7 @@ describe('断る', function (): void {
             ->assertRedirect('/g/'.$seed['token'].'?date=2026-12-03')
             ->assertSessionHas('orderRefused', '選んだお弁当に、いま頼めない物があります。選び直してください。お金は動いていません');
 
-        // 品目の誤り（でたらめの id も）では、注文の無い日の行を作らない（行がある日は曜日を見ずに受付中になる）
+        // 品目の誤りでは、注文の無い日の行を作らない（行がある日は曜日を見ずに受付中になる）
         expect(DB::table('orders')->count())->toBe(0)
             ->and(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 0]);
         $this->stripe->assertNothingCalled();
@@ -424,6 +432,11 @@ describe('断る', function (): void {
     })->with([
         '止めた現場' => [function (array $seed): string {
             DB::table('sites')->where('id', $seed['site']->id)->update(['stopped_at' => now()]);
+
+            return $seed['token'];
+        }],
+        '公開を下ろした店' => [function (array $seed): string {
+            DB::table('kitchens')->where('id', $seed['kitchen']->id)->update(['published_at' => null]);
 
             return $seed['token'];
         }],

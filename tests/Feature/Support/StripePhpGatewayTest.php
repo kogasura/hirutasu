@@ -232,13 +232,14 @@ describe('設定', function (): void {
         expect(app(StripeGateway::class)->isConfigured())->toBeFalse();
         config([$key => null]);
         expect(app(StripeGateway::class)->isConfigured())->toBeFalse();
-    })->with(['services.stripe.webhook_secret']);
+    })->with(['services.stripe.secret', 'services.stripe.webhook_secret', 'services.stripe.account_id']);
 
     it('livemode は鍵の頭で決まる（:dataset）', function (?string $secret, bool $live): void {
         expect((new StripePhpGateway($secret))->livemode())->toBe($live);
     })->with([
         'rk_test_' => ['rk_test_abc', false],
         'rk_live_' => ['rk_live_abc', true],
+        'sk_live_' => ['sk_live_abc', true],
     ]);
 
     it('コンテナから引くと、冪等キーと metadata の env は config の app.env になる', function (): void {

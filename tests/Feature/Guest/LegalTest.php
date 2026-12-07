@@ -132,13 +132,11 @@ describe('売り手の版が無いとき', function (): void {
     it('表記も 200 で、版から出す行を出さない', function (bool $launched): void {
         config(['hirutasu.launched' => $launched]);
 
-        $response = $this->get('/legal')->assertOk()->assertDontSee('販売業者')->assertDontSee('上のメールへ');
-
-        if ($launched) {
-            $response->assertSee('商品の価格に含みます（別にいただく費用はありません）');
-        } else {
-            $response->assertSee('試験中のため、販売はしていません。');
-        }
+        $this->get('/legal')
+            ->assertOk()
+            ->assertDontSee('販売業者')
+            ->assertDontSee('上のメールへ')
+            ->assertSee('商品の価格に含みます（別にいただく費用はありません）');
     })->with(['販売を始めた後' => true]);
 });
 

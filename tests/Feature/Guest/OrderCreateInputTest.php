@@ -72,15 +72,15 @@ function orderInputConsent(): string
 }
 
 /**
- * 送る中身（日付・品目の数・承諾の版）。
+ * 送る中身（12/3・品目の数・承諾の版）。
  *
  * @param  array<int|string, mixed>  $qty
  * @param  array<string, mixed>  $extra
  * @return array<string, mixed>
  */
-function orderInputData(array $qty, string $date = '2026-12-03', array $extra = []): array
+function orderInputData(array $qty, array $extra = []): array
 {
-    return ['service_date' => $date, 'qty' => $qty, 'consent_version' => orderInputConsent(), ...$extra];
+    return ['service_date' => '2026-12-03', 'qty' => $qty, 'consent_version' => orderInputConsent(), ...$extra];
 }
 
 /**

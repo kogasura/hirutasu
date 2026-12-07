@@ -175,7 +175,7 @@ it('Stripe が :dataset にしたら FAILED にしてアラートを出す（PII
         && str_contains($mail->alertBody, "注文 {$id}")
         && ! str_contains($mail->alertSubject.$mail->alertBody, 'pi_test_failed')
         && ! str_contains($mail->alertSubject.$mail->alertBody, 're_test_failed'));
-})->with(['failed']);
+})->with(['failed', 'canceled']);
 
 it('返金が :dataset なら Stripe を呼ばず、何も書かない', function (array $state): void {
     $id = refundOrder($state);
@@ -188,6 +188,7 @@ it('返金が :dataset なら Stripe を呼ばず、何も書かない', functio
         ->and(refundAudits($id))->toBe([]);
     Mail::assertNothingQueued();
 })->with([
+    '済んでいる（SUCCEEDED）' => [['refund_status' => 'SUCCEEDED', 'refund_id' => null]],
     'もう頼んである（refund_id あり・PENDING）' => [['refund_status' => 'PENDING', 'refund_id' => 're_test_asked']],
     '失敗した（FAILED・自動でやり直さない）' => [['refund_status' => 'FAILED', 'refund_id' => 're_test_failed']],
 ]);
@@ -204,16 +205,28 @@ it('CANCELED への支払いの再送を 2 回送っても、返金を頼むの�
     expect(refundAudits($id))->toHaveCount(1);
 });
 
-it('取り消していない注文（:dataset）は返金を頼まない', function (string $status): void {
-    $id = refundOrder($status === 'PAID'
-        ? ['status' => 'PAID', 'receipt_no' => 1, 'paid_at' => '2026-12-08 01:05:00.000000', 'refund_status' => null]
-        : ['status' => $status, 'refund_status' => null]);
+it('取り消していない注文（PAID）は返金を頼まない', function (): void {
+    $id = refundOrder(['status' => 'PAID', 'receipt_no' => 1, 'paid_at' => '2026-12-08 01:05:00.000000', 'refund_status' => null]);
 
     requester()->request(refundOrderModel($id), ActorType::Cron);
 
     $this->stripe->assertNothingCalled();
     expect(refundState($id)['refund_status'])->toBeNull();
-})->with(['PAID']);
+});
+
+it('payment_intent_id が無ければ頼まず、アラートだけを出す', function (): void {
+    $id = refundOrder(['payment_intent_id' => null]);
+    $before = refundState($id);
+
+    requester()->request(refundOrderModel($id), ActorType::Webhook);
+
+    $this->stripe->assertNotCalled('createRefund');
+    expect(refundState($id))->toBe($before)
+        ->and(refundAudits($id))->toBe([]);
+    Mail::assertQueuedCount(1);
+    Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => str_contains($mail->alertSubject, '返金を頼めません')
+        && str_contains($mail->alertBody, 'payment_intent_id'));
+});
 
 it('注文の Stripe のアカウントが今のアカウントと違えば頼まず、アラートを出す', function (): void {
     $id = refundOrder(['stripe_account_id' => 'acct_old_account', 'payment_intent_id' => 'pi_test_other']);

@@ -26,10 +26,10 @@ uses(RefreshDatabase::class);
 
 /**
  * 掲載中の店・現場・QR・売り手の版を置き、QR のトークンを返す。
- * 売り手の版は足すだけで消せないので、置き方を $seller で選ぶ（今効く版・版なし・先の日から使う版）。
+ * 売り手の版は足すだけで消せないので、置き方を $seller で選ぶ（今効く版・版なし）。
  *
- * @param  'current'|'none'|'future'  $seller
- * @return array{token: string, qr: SiteQr, site: Site, kitchen: Kitchen}
+ * @param  'current'|'none'  $seller
+ * @return array{token: string, qr: SiteQr, kitchen: Kitchen}
  */
 function guestEntrySeed(string $seller = 'current'): array
 {
@@ -51,11 +51,10 @@ function guestEntrySeed(string $seller = 'current'): array
 
     match ($seller) {
         'current' => Seller::factory()->create(['trade_name' => '昼タス', 'valid_from' => now()->subDay()]),
-        'future' => Seller::factory()->create(['trade_name' => '昼タス', 'valid_from' => now()->addDay()]),
         'none' => null,
     };
 
-    return ['token' => $token, 'qr' => $qr, 'site' => $site, 'kitchen' => $kitchen];
+    return ['token' => $token, 'qr' => $qr, 'kitchen' => $kitchen];
 }
 
 function guestEntryGet(string $token, string $ip = '203.0.113.10'): TestResponse

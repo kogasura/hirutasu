@@ -118,3 +118,40 @@ it('臨時営業と見た後、行を握った時に臨時営業の行が消え�
     expect(DB::table('orders')->count())->toBe(0);
     $this->stripe->assertNothingCalled();
 });
+
+it('臨時営業の行が消えていても、その日に PAID の注文があれば受け付ける（D-45）', function (): void {
+    $seed = orderDayExceptionSeed();
+    $dayId = DB::table('service_days')->insertGetId([
+        'kitchen_id' => $seed['kitchen']->id,
+        'service_date' => '2026-12-05',
+        'cutoff_at' => '2026-12-04 03:00:00.000000',
+        'created_at' => '2026-12-01 00:00:00.000000',
+        'updated_at' => '2026-12-01 00:00:00.000000',
+    ]);
+    DB::table('orders')->insert([
+        'service_day_id' => $dayId,
+        'site_id' => $seed['site']->id,
+        'kitchen_id' => $seed['kitchen']->id,
+        'status' => 'PAID',
+        'receipt_no' => 1,
+        'paid_at' => '2026-12-01 01:00:00.000000',
+        'hold_expires_at' => '2026-12-01 01:10:00.000000',
+        'livemode' => false,
+        'amount' => 600,
+        'site_name_snapshot' => $seed['site']->name,
+        'site_prefecture_snapshot' => $seed['site']->prefecture,
+        'site_address_snapshot' => $seed['site']->address,
+        'seller_id' => Seller::query()->firstOrFail()->id,
+        'stripe_account_id' => 'acct_1TestAccount',
+        'access_token_hash' => hash('sha256', 'order-day-exception-paid'),
+        'notice_consent_version' => '2026-11-01',
+        'created_at' => '2026-12-01 01:00:00.000000',
+        'updated_at' => '2026-12-01 01:00:00.000000',
+    ]);
+    orderDayExceptionRemoveInTx1($seed);
+
+    orderDayExceptionPost($seed)->assertStatus(303);
+
+    expect(DB::table('orders')->where('service_day_id', $dayId)->where('status', 'PENDING')->count())->toBe(1);
+    $this->stripe->assertCalled('createCheckoutSession');
+});

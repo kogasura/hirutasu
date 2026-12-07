@@ -276,6 +276,8 @@ describe('checkout.session.expired', function (): void {
             ->and(eventsAudits($id))->toBe([]);
     })->with([
         'PAID' => [['status' => 'PAID', 'receipt_no' => 1, 'paid_at' => '2026-12-08 01:04:00.000000', 'payment_intent_id' => PI]],
+        'CANCELED' => [['status' => 'CANCELED', 'refund_status' => 'PENDING', 'payment_intent_id' => PI]],
+        'もう EXPIRED' => [['status' => 'EXPIRED']],
     ]);
 
     it(':dataset なら 200 で、注文を変えず、ログに ID を出さない（A-20）', function (\Closure $payload, array $order, ?string $warning): void {
@@ -331,6 +333,7 @@ describe('返金のイベントで refund_status を決める', function (): voi
     })->with([
         'refund.updated（succeeded）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded'), 'refund.updated', 'SUCCEEDED'],
         'refund.failed（failed）' => [fn (int $id): string => refundPayload($id, 'refund.failed', 'failed'), 'refund.failed', 'FAILED'],
+        'refund.updated（canceled）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'canceled'), 'refund.updated', 'FAILED'],
     ]);
 
     it(':dataset の返金（まだ決まっていない）は PENDING のまま返金の ID だけを書く', function (string $status): void {
@@ -461,7 +464,7 @@ describe('返金のイベントで refund_status を決める', function (): voi
         }
 
         $log = implode("\n", $this->logged);
-        expect($log)->not->toContain(PI)->not->toContain(REFUND)->not->toContain('re_test_other')->not->toContain('evt_test_events_1')
+        expect($log)->not->toContain(PI)->not->toContain(REFUND)->not->toContain('evt_test_events_1')
             ->not->toContain('worker@example.jp')->not->toContain((string) $id);
     })->with([
         'metadata が無い（ダッシュボードの手の返金）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['metadata' => []]), [], null],

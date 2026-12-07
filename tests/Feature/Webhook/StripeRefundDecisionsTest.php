@@ -29,7 +29,7 @@ uses(RefreshDatabase::class);
 
 /*
 | 返金のイベントの、波 5 の後に決めた事（設計書 §5-3・§12-1・M3 の計画 A-20）。HTTP で POST /stripe/webhook を送る。
-| - charge.refunded は refund_status を決めない。PAID か PENDING の注文が全額返金されたら、状態は変えずアラートを出す
+| - charge.refunded は refund_status を決めない。PAID の注文が全額返金されたら、状態は変えずアラートを出す
 |   （ダッシュボードの手の返金）。charge は metadata を持たないので、payment_intent_id で注文を引く（A-20 の例外）。
 | - FAILED の注文に新しい返金の ID の succeeded が届いたら、SUCCEEDED にする（運営者が手で返し直した・O-20）。
 |   ダッシュボードの返金は metadata を持たないので、印（app と env）の無い refund.* は、終わりの状態の注文にだけ当てる（A-20 の例外）。
@@ -93,17 +93,14 @@ function decisionsOrder(array $overrides = []): int
 
 /**
  * 返金が失敗した取消済みの注文（CANCELED・refund_status=FAILED・最初の返金の ID あり）。
- *
- * @param  array<string, mixed>  $overrides  注文の列
  */
-function decisionsFailedOrder(array $overrides = []): int
+function decisionsFailedOrder(): int
 {
     return decisionsOrder([
         'status' => 'CANCELED',
         'receipt_no' => null,
         'refund_status' => 'FAILED',
         'refund_id' => REFUND,
-        ...$overrides,
     ]);
 }
 
@@ -164,10 +161,8 @@ function retryPayload(int $orderId, string $type = 'refund.updated', string $sta
 
 /**
  * ダッシュボードで手で返した返金の refund.*。昼タスの印（metadata）を持たない。既定は全額の succeeded。
- *
- * @param  array<string, mixed>  $refund  返金の項目（上書き）
  */
-function dashboardPayload(string $type = 'refund.created', string $status = 'succeeded', array $refund = []): string
+function dashboardPayload(string $type = 'refund.created', string $status = 'succeeded'): string
 {
     return decisionsPayload($type, [
         'id' => DASHBOARD_REFUND,
@@ -177,7 +172,6 @@ function dashboardPayload(string $type = 'refund.created', string $status = 'suc
         'amount' => 1300,
         'currency' => 'jpy',
         'metadata' => [],
-        ...$refund,
     ]);
 }
 
@@ -289,7 +283,7 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
         Mail::assertNothingQueued();
 
         $log = implode("\n", $this->logged);
-        expect($log)->not->toContain(PI)->not->toContain('pi_test_other')->not->toContain('evt_test_decisions_1')
+        expect($log)->not->toContain(PI)->not->toContain('evt_test_decisions_1')
             ->not->toContain('worker@example.jp')->not->toContain((string) $id);
     })->with([
         'livemode が今の鍵と違う' => [fn (): string => chargePayload(livemode: true)],

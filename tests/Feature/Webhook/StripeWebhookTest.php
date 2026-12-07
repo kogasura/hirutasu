@@ -225,6 +225,19 @@ describe('PAID にする', function (): void {
         '期限切れの EXPIRED' => ['EXPIRED', 'checkout.session.completed'],
     ]);
 
+    it('決済画面の ID をまだ持っていない注文（作成の tx2 の前に届いた）は、PAID にするときに届いた ID も書く', function (): void {
+        $id = webhookOrder();
+
+        webhookSend(webhookPayload($id))->assertOk();
+
+        expect(webhookState($id))->toMatchArray([
+            'status' => 'PAID',
+            'receipt_no' => 1,
+            'checkout_session_id' => SESSION,
+            'payment_intent_id' => PI,
+        ]);
+    });
+
     it('同じ日の受取番号は 1 から順に振り、別の日・別の店は 1 から振る', function (): void {
         $kitchen = Kitchen::factory()->create();
         $first = webhookOrder(['checkout_session_id' => 'cs_test_a'], kitchen: $kitchen);
@@ -287,14 +300,14 @@ describe('PAID にする', function (): void {
 });
 
 describe('取り消して返金する', function (): void {
-    it(':dataset に届いた支払いは CANCELED にし、PaymentIntent を書いて、返金を 1 回頼む', function (array $order, array $day, bool $suspended, string $reason): void {
+    it(':dataset に届いた支払いは CANCELED にし、PaymentIntent を書いて、返金を 1 回頼む', function (array $day, bool $suspended, string $reason): void {
         $kitchen = Kitchen::factory()->create();
 
         if ($suspended) {
             DB::table('kitchens')->where('id', $kitchen->id)->update(['status' => 'SUSPENDED', 'approved_via' => 'AUTO', 'suspended_at' => '2026-12-08 01:00:00.000000']);
         }
 
-        $id = webhookOrder($order, $day, $kitchen);
+        $id = webhookOrder([], $day, $kitchen);
         $this->stripe->willReturn('createRefund', new RefundResult('re_test_webhook', 'pending'));
 
         webhookSend(webhookPayload($id))->assertOk();
@@ -312,12 +325,12 @@ describe('取り消して返金する', function (): void {
                 'refund_id' => 're_test_webhook',
             ])
             ->and(webhookAudits($id))->toEqual([
-                ['order.canceled', ActorType::Webhook, ['detail' => ['from' => $order['status'] ?? 'PENDING', 'reason' => $reason]]],
+                ['order.canceled', ActorType::Webhook, ['detail' => ['from' => 'PENDING', 'reason' => $reason]]],
                 ['order.refund_requested', ActorType::Webhook, ['detail' => ['refundStatus' => 'PENDING']]],
             ]);
     })->with([
-        '締めた日（CLOSED）の PENDING' => [[], ['status' => 'CLOSED'], false, 'day_not_open'],
-        '止めた店（SUSPENDED）の PENDING' => [[], [], true, 'kitchen_suspended'],
+        '締めた日（CLOSED）の PENDING' => [['status' => 'CLOSED'], false, 'day_not_open'],
+        '止めた店（SUSPENDED）の PENDING' => [[], true, 'kitchen_suspended'],
     ]);
 
     it('取消済み（CANCELED）の注文に届いたら、PAID に戻さず返金を頼む（もう頼んであれば頼まない）', function (): void {
@@ -369,6 +382,7 @@ describe('金額の照らし（A-13）', function (): void {
             && ! str_contains($mail->alertSubject.$mail->alertBody, SESSION));
     })->with([
         '金額が少ない' => [['amount_total' => 1299], ['amountTotal' => 1299, 'currency' => 'jpy']],
+        '金額が多い' => [['amount_total' => 1301], ['amountTotal' => 1301, 'currency' => 'jpy']],
         '通貨が円でない' => [['currency' => 'usd'], ['amountTotal' => 1300, 'currency' => 'usd']],
     ]);
 });
@@ -388,8 +402,10 @@ describe('扱わない通知（A-20・200 で何もしない）', function (): v
         expect($log)->not->toContain(PI)->not->toContain(SESSION)->not->toContain('evt_test_webhook_1')
             ->not->toContain('worker@example.jp')->not->toContain((string) $id);
     })->with([
+        '別の app の印' => [fn (int $id): string => webhookPayload($id, ['metadata' => ['app' => 'atlas', 'env' => 'testing', 'order_id' => (string) $id]]), []],
         '別の環境（env）' => [fn (int $id): string => webhookPayload($id, ['metadata' => ['app' => 'hirutasu', 'env' => 'production', 'order_id' => (string) $id]]), []],
         '決済画面の ID が注文と違う' => [fn (int $id): string => webhookPayload($id), ['checkout_session_id' => 'cs_test_other']],
+        'PaymentIntent が注文と違う' => [fn (int $id): string => webhookPayload($id), ['payment_intent_id' => 'pi_test_other']],
         '支払いが済んでいない（unpaid）' => [fn (int $id): string => webhookPayload($id, ['payment_status' => 'unpaid']), []],
     ]);
 

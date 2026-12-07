@@ -185,7 +185,7 @@ describe('時間切れ（EXPIRED）', function (): void {
             ->assertDontSee('受取番号')
             ->assertDontSee('x-data="orderStatus"', false)
             ->assertDontSee('試験の注文です');
-    })->with(['本番の鍵' => true]);
+    })->with(['試験の鍵' => false]);
 });
 
 describe('受け付けられなかった支払い（受取番号の無い CANCELED）', function (): void {
