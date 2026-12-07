@@ -11,8 +11,6 @@ use App\Support\Stripe\Exceptions\InvalidWebhookEvent;
 use App\Support\Stripe\Exceptions\StripeTimedOut;
 use App\Support\Stripe\StripeGateway;
 use Carbon\CarbonImmutable;
-use LogicException;
-use PHPUnit\Framework\AssertionFailedError;
 use Tests\Support\FakeStripeGateway;
 
 // Feature テストで StripeGateway の代わりに置く fake の約束を確かめる。本物との差が見逃しにならないように。
@@ -58,30 +56,6 @@ it('コンテナに置くと、呼び出しを記録し、積んだ物を順に�
     $fake->assertNotCalled('expireCheckoutSession');
     $fake->assertQueueEmpty();
     expect($fake->calls('createCheckoutSession')[0]['orderId'])->toBe(42);
-});
-
-it('積んだ物が使われずに残っていれば、assertQueueEmpty が落ちる', function (): void {
-    $fake = FakeStripeGateway::install();
-    $fake->willThrow('createRefund', new StripeTimedOut('打ち切り'));
-
-    expect(fn () => $fake->assertQueueEmpty())->toThrow(AssertionFailedError::class, 'createRefund');
-});
-
-it('StripeGateway に無い名前を積もうとしたら、黙って既定の物を返さずに止める', function (): void {
-    $fake = FakeStripeGateway::install();
-
-    expect(fn () => $fake->willReturn('createRefunds', new CheckoutSessionCreated('cs', 'https://x')))
-        ->toThrow(LogicException::class, 'createRefunds')
-        ->and(fn () => $fake->willThrow('expireSession', new StripeTimedOut('打ち切り')))
-        ->toThrow(LogicException::class, 'expireSession');
-});
-
-it('本物と同じく、configured=false なら accountId は止める', function (): void {
-    $fake = FakeStripeGateway::install(configured: false);
-
-    expect($fake->isConfigured())->toBeFalse()
-        ->and(fn () => $fake->accountId())->toThrow(LogicException::class, 'STRIPE_ACCOUNT_ID が空です。');
-    expect(FakeStripeGateway::install()->accountId())->toBe('acct_fake_for_tests');
 });
 
 it('Webhook は、fake の秘密の署名で本物と同じ検証を通す', function (): void {

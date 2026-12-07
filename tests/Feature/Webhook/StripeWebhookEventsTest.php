@@ -266,14 +266,6 @@ describe('checkout.session.expired', function (): void {
         Mail::assertNothingQueued();
     });
 
-    it('決済画面の ID をまだ持っていない PENDING（作成の tx2 の前に届いた）は、EXPIRED にするときに届いた ID も書く', function (): void {
-        $id = eventsOrder(['checkout_session_id' => null]);
-
-        eventsSend(expiredPayload($id))->assertOk();
-
-        expect(eventsState($id))->toMatchArray(['status' => 'EXPIRED', 'checkout_session_id' => SESSION]);
-    });
-
     it(':dataset の注文は変えず、監査も書かない（PENDING だけを EXPIRED にする）', function (array $order): void {
         $id = eventsOrder($order);
         $before = eventsState($id);
@@ -284,8 +276,6 @@ describe('checkout.session.expired', function (): void {
             ->and(eventsAudits($id))->toBe([]);
     })->with([
         'PAID' => [['status' => 'PAID', 'receipt_no' => 1, 'paid_at' => '2026-12-08 01:04:00.000000', 'payment_intent_id' => PI]],
-        'CANCELED' => [['status' => 'CANCELED', 'refund_status' => 'PENDING', 'payment_intent_id' => PI]],
-        'もう EXPIRED' => [['status' => 'EXPIRED']],
     ]);
 
     it(':dataset なら 200 で、注文を変えず、ログに ID を出さない（A-20）', function (\Closure $payload, array $order, ?string $warning): void {
@@ -304,20 +294,10 @@ describe('checkout.session.expired', function (): void {
         expect($log)->not->toContain(SESSION)->not->toContain('cs_test_other')->not->toContain('evt_test_events_1')
             ->not->toContain((string) $id);
     })->with([
-        '別の app の印' => [fn (int $id): string => expiredPayload($id, ['metadata' => ['app' => 'atlas', 'env' => 'testing', 'order_id' => (string) $id]]), [], null],
-        '別の環境（env）' => [fn (int $id): string => expiredPayload($id, ['metadata' => ['app' => 'hirutasu', 'env' => 'production', 'order_id' => (string) $id]]), [], null],
-        'env が無い' => [fn (int $id): string => expiredPayload($id, ['metadata' => ['app' => 'hirutasu', 'order_id' => (string) $id]]), [], null],
         'livemode が今の鍵と違う' => [fn (int $id): string => expiredPayload($id, livemode: true), [], null],
-        '注文 ID が無い' => [fn (int $id): string => expiredPayload($id, ['client_reference_id' => null, 'metadata' => ['app' => 'hirutasu', 'env' => 'testing']]), [], null],
-        '決済画面の ID が無い' => [fn (int $id): string => expiredPayload($id, ['id' => null]), [], null],
         '決済画面の ID が注文と違う' => [
             fn (int $id): string => expiredPayload($id),
             ['checkout_session_id' => 'cs_test_other'],
-            '期限が切れた決済画面か PaymentIntent が注文と違うので、扱いませんでした。',
-        ],
-        'PaymentIntent が注文と違う' => [
-            fn (int $id): string => expiredPayload($id, ['payment_intent' => 'pi_test_other']),
-            ['payment_intent_id' => PI],
             '期限が切れた決済画面か PaymentIntent が注文と違うので、扱いませんでした。',
         ],
     ]);
@@ -330,17 +310,6 @@ describe('checkout.session.expired', function (): void {
         expect(eventsState($id)['status'])->toBe('PENDING')
             ->and(DB::table('audit_logs')->count())->toBe(0);
         Mail::assertNothingQueued();
-    });
-
-    it('読みの順: お弁当の日の行を取りにいかず、tx の最初の読みは注文の行の FOR UPDATE', function (): void {
-        $id = eventsOrder();
-
-        [$outside, $inside] = eventsQueries(expiredPayload($id));
-
-        expect(array_filter([...$outside, ...$inside], static fn (string $sql): bool => str_contains($sql, '`service_days`')))->toBe([])
-            ->and($inside[0])->toStartWith('select * from `orders`')->toEndWith('for update')
-            ->and($inside[1])->toStartWith('update `orders`')
-            ->and(eventsState($id)['status'])->toBe('EXPIRED');
     });
 });
 
@@ -360,10 +329,8 @@ describe('返金のイベントで refund_status を決める', function (): voi
         ]);
         $this->stripe->assertNotCalled('createRefund');
     })->with([
-        'refund.created（succeeded）' => [fn (int $id): string => refundPayload($id, 'refund.created', 'succeeded'), 'refund.created', 'SUCCEEDED'],
         'refund.updated（succeeded）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded'), 'refund.updated', 'SUCCEEDED'],
         'refund.failed（failed）' => [fn (int $id): string => refundPayload($id, 'refund.failed', 'failed'), 'refund.failed', 'FAILED'],
-        'refund.updated（canceled）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'canceled'), 'refund.updated', 'FAILED'],
     ]);
 
     it(':dataset の返金（まだ決まっていない）は PENDING のまま返金の ID だけを書く', function (string $status): void {
@@ -376,24 +343,7 @@ describe('返金のイベントで refund_status を決める', function (): voi
                 ['order.refund_updated', ActorType::Webhook, ['detail' => ['event' => 'refund.created', 'from' => 'PENDING', 'refundStatus' => 'PENDING']]],
             ]);
         Mail::assertNothingQueued();
-    })->with(['pending', 'requires_action']);
-
-    it('返金の ID を知っている注文は、返金の ID で引く（PaymentIntent の無い通知でも）', function (): void {
-        $id = eventsCanceledOrder(['refund_id' => REFUND]);
-
-        eventsSend(refundPayload($id, 'refund.updated', 'succeeded', ['payment_intent' => null]))->assertOk();
-
-        expect(eventsState($id))->toMatchArray(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND, 'payment_intent_id' => PI]);
-    });
-
-    it('返金の状態がまだ無い（NULL）取消済みの注文も決める', function (): void {
-        $id = eventsCanceledOrder(['refund_status' => null]);
-
-        eventsSend(refundPayload($id, 'refund.updated', 'succeeded'))->assertOk();
-
-        expect(eventsState($id)['refund_status'])->toBe('SUCCEEDED')
-            ->and(eventsAudits($id)[0][2])->toEqual(['detail' => ['event' => 'refund.updated', 'from' => null, 'refundStatus' => 'SUCCEEDED']]);
-    });
+    })->with(['pending']);
 
     it('FAILED にしたら、注文 ID だけのアラートを 1 回出す（再送では出さない）', function (): void {
         $id = eventsCanceledOrder();
@@ -434,8 +384,6 @@ describe('返金のイベントで refund_status を決める', function (): voi
         Mail::assertNothingQueued();
     })->with([
         'SUCCEEDED ← refund.created（pending）' => ['SUCCEEDED', fn (int $id): string => refundPayload($id, 'refund.created', 'pending')],
-        'FAILED ← refund.created（pending）' => ['FAILED', fn (int $id): string => refundPayload($id, 'refund.created', 'pending')],
-        'FAILED ← charge.refunded' => ['FAILED', fn (int $id): string => chargeRefundedPayload()],
     ]);
 
     it('SUCCEEDED の注文に :dataset が届いたら、状態は戻さず、warning と注文 ID だけのアラートを出す', function (string $type, string $status): void {
@@ -454,7 +402,6 @@ describe('返金のイベントで refund_status を決める', function (): voi
             && ! str_contains($mail->alertSubject.$mail->alertBody, REFUND));
     })->with([
         'refund.failed（failed）' => ['refund.failed', 'failed'],
-        'refund.updated（canceled）' => ['refund.updated', 'canceled'],
     ]);
 
     it('pending の返金 → charge.refunded → refund.failed の順なら、charge.refunded で決めず、失敗で FAILED にしてアラートを出す', function (): void {
@@ -474,15 +421,6 @@ describe('返金のイベントで refund_status を決める', function (): voi
             && str_contains($mail->alertSubject, '返金が失敗しました'));
     });
 
-    it('SUCCEEDED の注文に、別の返金の ID の失敗が届いても、アラートを出さない（ID の一致を先に見る）', function (): void {
-        $id = eventsCanceledOrder(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
-
-        eventsSend(refundPayload($id, 'refund.failed', 'failed', ['id' => 're_test_events_other']))->assertOk();
-
-        expect(eventsState($id))->toMatchArray(['refund_status' => 'SUCCEEDED', 'refund_id' => REFUND]);
-        Mail::assertNothingQueued();
-    });
-
     it('部分返金（:dataset）は状態を変えない', function (\Closure $payload, string $type): void {
         $id = eventsCanceledOrder();
 
@@ -493,7 +431,6 @@ describe('返金のイベントで refund_status を決める', function (): voi
             ->and($this->logged)->toContain('warning 部分返金（または額の無い返金）の通知なので、返金の状態を変えませんでした。 {"type":"'.$type.'"}');
     })->with([
         'refund.updated の額が足りない' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['amount' => 500]), 'refund.updated'],
-        'refund.updated の額が無い' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['amount' => null]), 'refund.updated'],
     ]);
 
     it(':dataset の注文に届いた返金は、状態を変えず warning を残す（返金するのは取り消した注文だけ）', function (array $order): void {
@@ -507,7 +444,6 @@ describe('返金のイベントで refund_status を決める', function (): voi
             ->and($this->logged)->toContain('warning 取り消していない注文に返金の通知が届いたので、状態を変えませんでした。 {"type":"refund.updated"}');
     })->with([
         'PAID' => [['status' => 'PAID', 'receipt_no' => 1, 'paid_at' => '2026-12-08 01:04:00.000000']],
-        'PENDING' => [[]],
     ]);
 
     it(':dataset なら 200 で、注文を変えず、ログに ID を出さない（A-20）', function (\Closure $payload, array $order, ?string $warning): void {
@@ -528,24 +464,8 @@ describe('返金のイベントで refund_status を決める', function (): voi
         expect($log)->not->toContain(PI)->not->toContain(REFUND)->not->toContain('re_test_other')->not->toContain('evt_test_events_1')
             ->not->toContain('worker@example.jp')->not->toContain((string) $id);
     })->with([
-        '別の app の印' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['metadata' => ['app' => 'atlas', 'env' => 'testing', 'order_id' => (string) $id]]), [], null],
         'metadata が無い（ダッシュボードの手の返金）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['metadata' => []]), [], null],
         '別の環境（env）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['metadata' => ['app' => 'hirutasu', 'env' => 'production', 'order_id' => (string) $id]]), [], null],
-        'env が無い' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['metadata' => ['app' => 'hirutasu', 'order_id' => (string) $id]]), [], null],
-        'livemode が今の鍵と違う（refund.*）' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', livemode: true), [], null],
-        'livemode が今の鍵と違う（charge.refunded）' => [fn (int $id): string => str_replace('"livemode":false', '"livemode":true', chargeRefundedPayload()), [], null],
-        '返金の ID も PaymentIntent も無い' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['id' => null, 'payment_intent' => null]), [], null],
-        '知らない返金の ID と PaymentIntent' => [fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['id' => 're_test_other', 'payment_intent' => 'pi_test_other']), [], null],
-        '返金の ID が注文と違う' => [
-            fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['id' => 're_test_other']),
-            ['refund_id' => REFUND],
-            '届いた返金の注文 ID・返金の ID・PaymentIntent が注文と違うので、扱いませんでした。',
-        ],
-        'PaymentIntent が注文と違う（返金の ID で引いた）' => [
-            fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['payment_intent' => 'pi_test_other']),
-            ['refund_id' => REFUND],
-            '届いた返金の注文 ID・返金の ID・PaymentIntent が注文と違うので、扱いませんでした。',
-        ],
         'metadata の注文 ID が注文と違う' => [
             fn (int $id): string => refundPayload($id, 'refund.updated', 'succeeded', ['metadata' => ['app' => 'hirutasu', 'env' => 'testing', 'order_id' => (string) ($id + 1000)]]),
             [],

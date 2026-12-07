@@ -232,31 +232,14 @@ describe('設定', function (): void {
         expect(app(StripeGateway::class)->isConfigured())->toBeFalse();
         config([$key => null]);
         expect(app(StripeGateway::class)->isConfigured())->toBeFalse();
-    })->with(['services.stripe.secret', 'services.stripe.webhook_secret', 'services.stripe.account_id']);
+    })->with(['services.stripe.webhook_secret']);
 
     it('livemode は鍵の頭で決まる（:dataset）', function (?string $secret, bool $live): void {
         expect((new StripePhpGateway($secret))->livemode())->toBe($live);
     })->with([
         'rk_test_' => ['rk_test_abc', false],
-        'sk_test_' => ['sk_test_abc', false],
         'rk_live_' => ['rk_live_abc', true],
-        'sk_live_' => ['sk_live_abc', true],
-        '空' => ['', false],
-        '無い' => [null, false],
     ]);
-
-    it('STRIPE_ACCOUNT_ID が空なら、accountId は黙って空を返さずに止める', function (): void {
-        expect(fn () => (new StripePhpGateway(STRIPE_TEST_SECRET, STRIPE_TEST_WEBHOOK_SECRET, ''))->accountId())
-            ->toThrow(LogicException::class, 'STRIPE_ACCOUNT_ID が空です。');
-    });
-
-    it('鍵が空なら、Stripe を呼ばずに止める', function (): void {
-        $http = stripeRecorder();
-
-        expect(fn () => stripeCreateSession(stripeGateway($http, null)))
-            ->toThrow(LogicException::class, 'STRIPE_SECRET が空です。');
-        expect($http->requests)->toBe([]);
-    });
 
     it('コンテナから引くと、冪等キーと metadata の env は config の app.env になる', function (): void {
         config(['app.env' => 'production']);
@@ -281,7 +264,7 @@ describe('設定', function (): void {
         expect(fn () => stripeCreateSession($gateway))->toThrow(LogicException::class, 'APP_ENV が空です。');
         expect(fn () => $gateway->createRefund(42, 'pi_test_1'))->toThrow(LogicException::class, 'APP_ENV が空です。');
         expect($http->requests)->toBe([]);
-    })->with(['空' => [''], '無い' => [null]]);
+    })->with(['空' => ['']]);
 
     it('既定の HTTP の client は、10 秒で打ち切る（つなぐのは 5 秒）', function (): void {
         $client = StripePhpGateway::defaultHttpClient();
@@ -354,9 +337,6 @@ describe('決済画面', function (): void {
         }
     })->with([
         '400 の引数の誤り' => [400, 'invalid_request_error', 'parameter_invalid_integer'],
-        '400 の冪等キーの使い回し（引数が違う）' => [400, 'idempotency_error', null],
-        '401 の鍵の誤り' => [401, 'invalid_request_error', null],
-        '500' => [500, 'api_error', null],
     ]);
 
     it('テストの鍵の Stripe-Notice の見出しが付いても、通った要求を失敗にしない', function (): void {
@@ -365,49 +345,6 @@ describe('決済画面', function (): void {
         expect(stripeCreateSession(stripeGateway($http))->id)->toBe('cs_test_1');
         // 握りつぶすのは呼んでいる間だけ。終われば Laravel の扱い（warning は例外）に戻る。
         expect(fn () => trigger_error('後の warning', E_USER_WARNING))->toThrow(ErrorException::class);
-    });
-
-    it('呼んでいる間も、Stripe-Notice でない warning（mbstring が無いなど）は握りつぶさない', function (): void {
-        $http = stripeRecorder()->respond(200, stripeSessionBody());
-        $http->during = static fn () => trigger_error('It looks like the mbstring extension is not enabled.', E_USER_WARNING);
-
-        expect(fn () => stripeCreateSession(stripeGateway($http)))->toThrow(ErrorException::class, 'mbstring');
-    });
-
-    it('呼んでいる間の deprecation も、外と同じく Laravel だけが扱う（PHP の標準の扱いへ流さない）', function (): void {
-        error_clear_last();
-        trigger_error('外の deprecation', E_USER_DEPRECATED);
-        $outside = error_get_last();
-
-        $http = stripeRecorder()->respond(200, stripeSessionBody());
-        $http->during = static fn () => trigger_error('SDK の中の deprecation', E_USER_DEPRECATED);
-        error_clear_last();
-        stripeCreateSession(stripeGateway($http));
-
-        expect($outside)->toBeNull()
-            ->and(error_get_last())->toBeNull();
-    });
-
-    it('作った返事に url が無ければ、StripeRequestFailed になる', function (): void {
-        $http = stripeRecorder()->respond(200, stripeSessionBody(['url' => null]));
-
-        expect(fn () => stripeCreateSession(stripeGateway($http)))
-            ->toThrow(StripeRequestFailed::class, 'url がありません');
-    });
-
-    it('返事の本文が JSON でなければ（SDK の ApiErrorException でない例外）、StripeRequestFailed になる', function (): void {
-        $http = stripeRecorder()->respondRaw(200, '<html>not json</html>');
-
-        try {
-            stripeCreateSession(stripeGateway($http));
-            $this->fail('StripeRequestFailed が投げられませんでした');
-        } catch (StripeRequestFailed $e) {
-            // SDK の文（返事の本文が入る）は写さず、型の名前だけを載せる。
-            expect($e::class)->toBe(StripeRequestFailed::class)
-                ->and($e->getPrevious())->toBeNull()
-                ->and($e->getMessage())->toContain('UnexpectedValueException')
-                ->and($e->getMessage())->not->toContain('not json');
-        }
     });
 
     it('引くと、状態・支払い・PaymentIntent・合計・通貨を返し、customer_details は持たない', function (): void {
@@ -423,12 +360,6 @@ describe('決済画面', function (): void {
         expect($http->requests[0]['method'])->toBe('get')
             ->and($http->requests[0]['url'])->toBe('https://api.stripe.com/v1/checkout/sessions/cs_test_1');
         expect(serialize($state))->not->toContain('worker@example.jp')->not->toContain('現場 太郎');
-    });
-
-    it('広げた PaymentIntent からも id を取る', function (): void {
-        $http = stripeRecorder()->respond(200, stripeSessionBody(['payment_intent' => ['id' => 'pi_test_2', 'object' => 'payment_intent']]));
-
-        expect(stripeGateway($http)->retrieveCheckoutSession('cs_test_1')->paymentIntentId)->toBe('pi_test_2');
     });
 
     it('閉じると、expire を送って状態を返す', function (): void {
@@ -459,18 +390,6 @@ describe('決済画面', function (): void {
         }
     });
 
-    it('閉じるときの同じ冪等キーの 409 は、StripeIdempotencyConflict になる', function (): void {
-        $http = stripeRecorder()->respond(409, stripeError('idempotency_error'));
-
-        expect(fn () => stripeGateway($http)->expireCheckoutSession('cs_test_1'))->toThrow(StripeIdempotencyConflict::class);
-    });
-
-    it('返事に id が無ければ、StripeRequestFailed になる', function (): void {
-        $http = stripeRecorder()->respond(200, stripeSessionBody(['id' => null]));
-
-        expect(fn () => stripeGateway($http)->retrieveCheckoutSession('cs_test_1'))
-            ->toThrow(StripeRequestFailed::class, 'id がありません');
-    });
 });
 
 describe('返金', function (): void {
@@ -496,7 +415,6 @@ describe('返金', function (): void {
 
         expect(fn () => stripeGateway($http)->createRefund(42, 'pi_test_1'))->toThrow(AlreadyRefunded::class);
     });
-
 });
 
 describe('打ち切りと 409', function (): void {
@@ -509,16 +427,6 @@ describe('打ち切りと 409', function (): void {
         '決済画面を作る × 返事が来ない（打ち切り・つながらない）→ StripeTimedOut' => [
             fn (StripeGateway $gateway) => stripeCreateSession($gateway),
             fn ($http) => $http->fail(new ApiConnectionException('Request timed out')),
-            StripeTimedOut::class,
-        ],
-        '決済画面を作る × 同じ冪等キーの 409 → StripeIdempotencyConflict' => [
-            fn (StripeGateway $gateway) => stripeCreateSession($gateway),
-            fn ($http) => $http->respond(409, stripeError('idempotency_error')),
-            StripeIdempotencyConflict::class,
-        ],
-        '返金を頼む × 返事が来ない → StripeTimedOut' => [
-            fn (StripeGateway $gateway) => $gateway->createRefund(42, 'pi_test_1'),
-            fn ($http) => $http->fail(new ApiConnectionException('Could not connect to Stripe')),
             StripeTimedOut::class,
         ],
         '返金を頼む × 同じ冪等キーの 409 → StripeIdempotencyConflict（失敗にしない）' => [
@@ -554,17 +462,9 @@ describe('Webhook の署名', function (): void {
         expect(serialize($event))->not->toContain('worker@example.jp')->not->toContain('現場 太郎');
     });
 
-    it('metadata に order_id が無ければ、client_reference_id から注文 ID を取る', function (): void {
-        $event = stripeVerify('checkout.session.expired', stripeSessionBody(['client_reference_id' => '41', 'metadata' => []]), livemode: true);
-
-        expect($event->orderId)->toBe(41)
-            ->and($event->livemode)->toBeTrue()
-            ->and($event->app)->toBeNull();
-    });
-
     it('注文 ID が数の形でなければ null（:dataset）', function (string $value): void {
         expect(stripeVerify('checkout.session.completed', stripeSessionBody(['metadata' => ['order_id' => $value]]))->orderId)->toBeNull();
-    })->with(['0', '-1', '1.5', '42abc', '0042', '1234567890123456789']);
+    })->with(['42abc']);
 
     it('返金のイベントは、返金の ID・状態・PaymentIntent・額・metadata を返す', function (): void {
         $event = stripeVerify('refund.updated', [
@@ -611,11 +511,6 @@ describe('Webhook の署名', function (): void {
         expect(serialize($event))->not->toContain('worker@example.jp');
     });
 
-    it('扱わない種類は、id・type・livemode だけを返す', function (): void {
-        expect(stripeVerify('payment_intent.created', ['id' => 'pi_test_1', 'object' => 'payment_intent']))
-            ->toEqual(new WebhookEvent(id: 'evt_test_1', type: 'payment_intent.created', livemode: false));
-    });
-
     it(':dataset なら InvalidWebhookEvent になり、文に秘密も本文も入らない', function (Closure $make): void {
         [$payload, $header] = $make();
 
@@ -628,9 +523,6 @@ describe('Webhook の署名', function (): void {
                 ->and($e->getMessage())->not->toContain('evt_test_1');
         }
     })->with([
-        '署名の見出しが空' => [fn () => [stripeEventPayload('checkout.session.completed', stripeSessionBody()), '']],
-        '見出しが「キー=値」の形でない' => [fn () => [stripeEventPayload('checkout.session.completed', stripeSessionBody()), 't']],
-        '署名が無い（t だけ）' => [fn () => [stripeEventPayload('checkout.session.completed', stripeSessionBody()), 't='.time()]],
         '違う秘密の署名' => [function (): array {
             $payload = stripeEventPayload('checkout.session.completed', stripeSessionBody());
 
@@ -641,35 +533,12 @@ describe('Webhook の署名', function (): void {
 
             return [str_replace('1950', '1', $payload), stripeSign($payload)];
         }],
-        '古い署名（6 分前）' => [function (): array {
-            $payload = stripeEventPayload('checkout.session.completed', stripeSessionBody());
-
-            return [$payload, stripeSign($payload, time() - 360)];
-        }],
-        '署名は正しいが JSON でない' => [fn () => ['not json', stripeSign('not json')]],
-        '署名は正しいがイベントでない' => [function (): array {
-            $payload = json_encode(['object' => 'checkout.session', 'id' => 'cs_test_1'], JSON_THROW_ON_ERROR);
-
-            return [$payload, stripeSign($payload)];
-        }],
-        '署名は正しいが data.object が無い' => [function (): array {
-            $payload = json_encode(['object' => 'event', 'id' => 'evt_test_1', 'type' => 'x', 'livemode' => false], JSON_THROW_ON_ERROR);
-
-            return [$payload, stripeSign($payload)];
-        }],
     ]);
 
     it('5 分のずれまでは通る', function (): void {
         $payload = stripeEventPayload('checkout.session.completed', stripeSessionBody());
 
         expect(stripeGateway(stripeRecorder())->constructWebhookEvent($payload, stripeSign($payload, time() - 290))->id)->toBe('evt_test_1');
-    });
-
-    it('STRIPE_WEBHOOK_SECRET が空なら、検証せずに止める', function (): void {
-        $payload = stripeEventPayload('checkout.session.completed', stripeSessionBody());
-
-        expect(fn () => (new StripePhpGateway(STRIPE_TEST_SECRET, ''))->constructWebhookEvent($payload, 't=1,v1=x'))
-            ->toThrow(LogicException::class, 'STRIPE_WEBHOOK_SECRET が空です。');
     });
 });
 

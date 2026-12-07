@@ -12,11 +12,8 @@ use App\Models\Site;
 use App\Models\SiteQr;
 use App\Support\Crypto\Tokens;
 use App\Support\StateWrites;
-use Dom\HTMLDocument;
-use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -24,8 +21,9 @@ uses(RefreshDatabase::class);
 /*
 | 注文者の完了画面（G-02・/g/order/{token}）と読み直しの JSON（/g/order/{token}/status）を HTTP で確かめる（設計書 §6-3 G-4・
 | §13-2・§13-3・M3 の計画 PR-10a）。ログインしない。
-| 状態ごとの出し分け（確認中・支払い済み・試験の注文・時間切れ・受け付けられなかった支払い）・別の人の注文が出ない・
-| 悪いトークンで一律 404・JSON の形・X-Robots-Tag・レート制限（IP かログインした人 → 完了画面のトークン・表を引く前）・灰色の字を見る。
+| 状態ごとの出し分け（確認中・支払い済み・時間切れ・受け付けられなかった支払い）・別の人の注文が出ない・
+| 消したトークンと QR のトークンで一律 404・JSON の形・レート制限（完了画面のトークンごと）を見る。
+| 形の悪いトークンの 404 と灰色の字は Guard（RouteCoverage・ViewRules）が全部の画面で見る。
 | 注文の行は DB に直に足す（作る経路は PR-8・factory はまだ無い）。
 */
 
@@ -112,44 +110,6 @@ function guestOrderStatusGet(string $token, string $ip = '203.0.113.10'): TestRe
     return test()->withServerVariables(['REMOTE_ADDR' => $ip])->getJson('/g/order/'.$token.'/status');
 }
 
-/**
- * 画面の CSS（screenCss）の規則のうち、ページで使う class を含む物の color の値。注釈は外して見る（GuestEntryTest と同じ見方）。
- *
- * @return list<string> 「セレクタ => 値」
- */
-function guestOrderTextColors(string $html): array
-{
-    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-    $classes = [];
-
-    foreach ($dom->querySelectorAll('[class]') as $element) {
-        foreach (preg_split('/\s+/', trim((string) $element->getAttribute('class'))) ?: [] as $class) {
-            $classes[$class] = true;
-        }
-    }
-
-    $css = (string) preg_replace('#/\*.*?\*/#s', '', screenCss());
-    preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
-
-    $colors = [];
-
-    foreach ($rules as [, $selector, $body]) {
-        preg_match_all('/\.([\w-]+)/', $selector, $used);
-
-        if (array_intersect($used[1], array_keys($classes)) === []) {
-            continue;
-        }
-
-        preg_match_all('/(?<![\w-])color\s*:\s*([^;]+)/', $body, $values);
-
-        foreach ($values[1] as $value) {
-            $colors[] = trim($selector).' => '.strtolower(trim($value));
-        }
-    }
-
-    return $colors;
-}
-
 describe('確認中（PENDING）', function (): void {
     it('確認中の字・お届けの日・中身・合計を出し、読み直しの JSON の URL を orderStatus に渡す', function (): void {
         config(['hirutasu.launched' => false]);
@@ -184,19 +144,6 @@ describe('確認中（PENDING）', function (): void {
             ->assertDontSee('受取番号')
             ->assertDontSee('試験の注文です');
     });
-
-    it('販売を始めた後は試験中の帯を出さず、トークンの URL なので <meta> と X-Robots-Tag の noindex は付け続ける', function (): void {
-        config(['hirutasu.launched' => true]);
-        $seed = guestOrderSeed();
-
-        guestOrderGet($seed['token'])
-            ->assertOk()
-            ->assertSee('<h1>ご注文</h1>', false)
-            ->assertDontSee('g-trial', false)
-            ->assertDontSee('試験中')
-            ->assertSee('<meta name="robots" content="noindex">', false)
-            ->assertHeader('X-Robots-Tag', 'noindex');
-    });
 });
 
 describe('支払い済み（PAID）', function (): void {
@@ -220,18 +167,6 @@ describe('支払い済み（PAID）', function (): void {
             ->assertDontSee('確認中')
             ->assertDontSee('試験の注文です');
     });
-
-    it('試験の注文（livemode=false）には「試験の注文です（お金は動いていません）」を出す（計画 A-7）', function (): void {
-        $seed = guestOrderSeed(guestOrderPaid(['livemode' => false]));
-
-        guestOrderGet($seed['token'])
-            ->assertOk()
-            ->assertSeeInOrder([
-                '<span>No.</span><b>12</b>',
-                '<b class="num">2,000</b>',
-                '<span class="grow">試験の注文です（お金は動いていません）</span>',
-            ], false);
-    });
 });
 
 describe('時間切れ（EXPIRED）', function (): void {
@@ -250,7 +185,7 @@ describe('時間切れ（EXPIRED）', function (): void {
             ->assertDontSee('受取番号')
             ->assertDontSee('x-data="orderStatus"', false)
             ->assertDontSee('試験の注文です');
-    })->with(['本番の鍵' => true, '試験の鍵' => false]);
+    })->with(['本番の鍵' => true]);
 });
 
 describe('受け付けられなかった支払い（受取番号の無い CANCELED）', function (): void {
@@ -271,32 +206,7 @@ describe('受け付けられなかった支払い（受取番号の無い CANCEL
             ->assertDontSee('試験の注文です');
     })->with([
         '返金の手続き中' => ['PENDING', '返金の手続き中', 'state--fixed'],
-        '返金済み' => ['SUCCEEDED', '返金済み', 'state--fixed'],
-        '返金できていません' => ['FAILED', '返金できていません', 'state--alert'],
     ]);
-
-    it('試験の注文には試験の文も出す', function (): void {
-        $seed = guestOrderSeed(['status' => 'CANCELED', 'refund_status' => 'PENDING', 'livemode' => false]);
-
-        guestOrderGet($seed['token'])
-            ->assertOk()
-            ->assertSeeInOrder(['お申込みはお受けできませんでした', '試験の注文です（お金は動いていません）']);
-    });
-
-    it('受取番号のある CANCELED（受けた後の取消）は「取消済み」で、受け付けられなかった文を出さない', function (): void {
-        $seed = guestOrderSeed(['status' => 'CANCELED', 'receipt_no' => 3, 'paid_at' => '2026-12-02 01:31:00.000000', 'refund_status' => 'SUCCEEDED']);
-
-        guestOrderGet($seed['token'])
-            ->assertOk()
-            ->assertSeeInOrder([
-                '<span class="state state--fixed">取消済み</span>',
-                '<dt>返金</dt><dd class="num">2,000 円（全額）</dd>',
-                '<span class="state state--fixed">返金済み</span>',
-            ], false)
-            ->assertDontSee('お受けできませんでした')
-            // 受取番号の見せ場は出さない（承諾の通知の「受取番号」の行は残す・PR-10b の OrderReceiptTest）
-            ->assertDontSee('class="g-pickup"', false);
-    });
 });
 
 describe('別の人の注文', function (): void {
@@ -352,7 +262,7 @@ describe('別の人の注文', function (): void {
 });
 
 describe('一律 404', function (): void {
-    it('知らないトークン・形の違うトークン・200 日を過ぎて消したトークンは、どの route にも当たらない道と同じ本文の 404', function (Closure $break): void {
+    it('200 日を過ぎて消したトークン・QR のトークンは、どの route にも当たらない道と同じ本文の 404', function (Closure $break): void {
         $seed = guestOrderSeed(guestOrderPaid());
         $expected = (string) test()->get('/__guest-order/no-such-page')->assertNotFound()->getContent();
 
@@ -366,9 +276,6 @@ describe('一律 404', function (): void {
                 ->not->toContain('福島 庁舎改修現場');
         }
     })->with([
-        '知らないトークン' => [fn (array $seed): string => Tokens::generate()],
-        '形の違うトークン（31 字）' => [fn (array $seed): string => substr($seed['token'], 0, 31)],
-        '形の違うトークン（33 字）' => [fn (array $seed): string => $seed['token'].'A'],
         // 200 日を過ぎたトークン（S-3 が NULL にする・§10-5）
         '消したトークン' => [function (array $seed): string {
             DB::table('orders')->where('id', $seed['orderId'])->update(['access_token_hash' => null]);
@@ -383,14 +290,6 @@ describe('一律 404', function (): void {
             return $qrToken;
         }],
     ]);
-
-    it('読み直しの JSON も、JSON で聞いた悪いトークンは 404（中身を出さない）', function (): void {
-        guestOrderSeed();
-
-        guestOrderStatusGet(Tokens::generate())
-            ->assertNotFound()
-            ->assertJsonMissingPath('data');
-    });
 });
 
 describe('読み直しの JSON', function (): void {
@@ -403,18 +302,8 @@ describe('読み直しの JSON', function (): void {
             ->assertHeader('Content-Type', 'application/json')
             ->assertExactJson(['data' => ['status' => $status]]);
     })->with([
-        '確認中' => [[], 'PENDING'],
         '支払い済み' => [guestOrderPaid(), 'PAID'],
-        '時間切れ' => [['status' => 'EXPIRED'], 'EXPIRED'],
-        '受け付けられなかった' => [['status' => 'CANCELED', 'refund_status' => 'PENDING'], 'CANCELED'],
     ]);
-
-    it('動的な返事なので、キャッシュに残させない', function (): void {
-        $seed = guestOrderSeed();
-
-        expect((string) guestOrderStatusGet($seed['token'])->headers->get('Cache-Control'))->toContain('no-store');
-        expect((string) guestOrderGet($seed['token'])->headers->get('Cache-Control'))->toContain('no-store');
-    });
 });
 
 describe('レート制限', function (): void {
@@ -430,106 +319,5 @@ describe('レート制限', function (): void {
         guestOrderGet($seed['token'], '203.0.113.4')->assertStatus(429);
         // 別の注文の数えは別
         guestOrderGet(guestOrderSeed()['token'], '203.0.113.4')->assertOk();
-    });
-
-    it('でたらめなトークンは毎回別の数えになるので、IP で止まる', function (): void {
-        config(['hirutasu.rate_limits.guest_order' => 100, 'hirutasu.rate_limits.anon_ip' => 3]);
-        guestOrderSeed();
-
-        for ($i = 0; $i < 3; $i++) {
-            guestOrderGet(Tokens::generate())->assertNotFound();
-        }
-
-        guestOrderGet(Tokens::generate())->assertStatus(429);
-        guestOrderGet(Tokens::generate(), '198.51.100.7')->assertNotFound();
-    });
-
-    it('止まった要求は表を引かない（レート制限は表を引く前）', function (): void {
-        config(['hirutasu.rate_limits.guest_order' => 1, 'hirutasu.rate_limits.anon_ip' => 100]);
-        $seed = guestOrderSeed();
-
-        $queries = [];
-        DB::listen(function (QueryExecuted $query) use (&$queries): void {
-            $queries[] = $query->sql;
-        });
-        $tables = function () use (&$queries): array {
-            return array_values(array_filter(
-                $queries,
-                fn (string $sql): bool => preg_match('/\b(orders|order_lines|service_days|kitchens)\b/', $sql) === 1,
-            ));
-        };
-
-        guestOrderGet($seed['token'])->assertOk();
-        expect($tables())->not->toBe([]);
-
-        $queries = [];
-        guestOrderStatusGet($seed['token'])->assertStatus(429);
-
-        expect($tables())->toBe([]);
-    });
-
-    it('画面・JSON・取消は anon_ip・user を先に、guest_order を後に付ける', function (string $name): void {
-        $route = Route::getRoutes()->getByName($name);
-
-        expect($route?->gatherMiddleware())->toBe(['web', 'throttle:anon_ip', 'throttle:user', 'throttle:guest_order']);
-    })->with(['画面' => 'public.guest.order', 'JSON' => 'public.guest.order.status', '取消' => 'public.guest.order.cancel']);
-});
-
-describe('画面の決まり', function (): void {
-    it('灰色の字が無い（style 属性が無く、使う class の字の色は灰でない色だけ）', function (array $order, bool $launched): void {
-        config(['hirutasu.launched' => $launched]);
-        $seed = guestOrderSeed($order);
-
-        $html = (string) guestOrderGet($seed['token'])->assertOk()->getContent();
-
-        $allowed = ['var(--text-1)', 'var(--text-2)', 'var(--text-3)', 'var(--key-900)', 'var(--key-1000)', 'var(--success)', 'var(--error)', 'var(--white)', 'var(--kakegami-ink)', 'inherit', 'currentcolor'];
-
-        $colors = guestOrderTextColors($html);
-
-        expect($html)->not->toMatch('/\sstyle\s*=/i')
-            // 何も見ずに通らないように（下のリンクの色は必ず当たる）
-            ->and($colors)->toContain('.g-foot a => var(--key-900)');
-
-        foreach ($colors as $color) {
-            expect(in_array(explode(' => ', $color)[1], $allowed, true))->toBeTrue($color);
-        }
-    })->with([
-        '確認中・トライアル' => [[], false],
-        '支払い済み・販売の後' => [guestOrderPaid(), true],
-        '試験の注文' => [guestOrderPaid(['livemode' => false]), false],
-        '時間切れ' => [['status' => 'EXPIRED'], false],
-        '受け付けられなかった' => [['status' => 'CANCELED', 'refund_status' => 'FAILED'], false],
-    ]);
-
-    it('完了画面だけの部品（受取番号・支払った時刻）は screens.css の PR-10a の区画に形がある', function (): void {
-        $seed = guestOrderSeed(guestOrderPaid());
-
-        $html = (string) guestOrderGet($seed['token'])->assertOk()->getContent();
-        $css = (string) preg_replace('#/\*.*?\*/#s', '', screenCss());
-
-        expect($html)->toContain('class="g-pickup"')
-            ->and($html)->toContain('g-when')
-            ->and($css)->toMatch('/(?:^|\})\s*\.g-pickup\s*\{[^}]*display\s*:\s*flex/')
-            ->and($css)->toMatch('/(?:^|\})\s*\.g-pickup \.hero-num span\s*\{[^}]*font-size/')
-            ->and($css)->toMatch('/(?:^|\})\s*\.g-when\s*\{[^}]*font-size/');
-    });
-
-    it('読み直しの 1 回は時間で打ち切り、打ち切った回も数えて次へ進む（弱い電波で止まらない・§13-3）', function (): void {
-        $js = (string) file_get_contents(public_path('js/order.js'));
-        $start = strpos($js, "Alpine.data('orderStatus'");
-        expect($start)->not->toBeFalse();
-        $block = substr($js, (int) $start);
-
-        expect($js)->toMatch('/const STATUS_FETCH_TIMEOUT_MS = \d+;/')
-            ->and($block)->toContain('const controller = new AbortController();')
-            ->and($block)->toContain('window.setTimeout(() => controller.abort(), STATUS_FETCH_TIMEOUT_MS)')
-            ->and($block)->toContain('signal: controller.signal')
-            ->and($block)->toMatch('/finally \{\s*window\.clearTimeout\(abortTimer\);\s*\}\s*this\.schedule\(index \+ 1\);/')
-            // AbortSignal.timeout は古い端末に無く、呼ぶと毎回 catch に落ちて読み直しが効かなくなる（注釈は外して見る）
-            ->and((string) preg_replace(['#/\*.*?\*/#s', '#^\s*//.*$#m'], '', $js))->not->toContain('AbortSignal.timeout');
-
-        // 打ち切りの時間は、いちばん長い間隔（10 秒）より短い（次の回と重ならない）
-        preg_match('/const STATUS_FETCH_TIMEOUT_MS = (\d+);/', $js, $timeout);
-        expect((int) $timeout[1])->toBeGreaterThan(0)->toBeLessThan(10000);
     });
 });

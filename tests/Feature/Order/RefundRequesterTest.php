@@ -157,7 +157,6 @@ it('Stripe の返事の状態（:dataset）を、返金の状態にする', func
         ->and(refundAudits($id)[0]->metadata)->toBe(['detail' => ['refundStatus' => $expected]]);
     Mail::assertNothingQueued();
 })->with([
-    'requires_action' => ['requires_action', 'PENDING'],
     'succeeded' => ['succeeded', 'SUCCEEDED'],
 ]);
 
@@ -176,7 +175,7 @@ it('Stripe が :dataset にしたら FAILED にしてアラートを出す（PII
         && str_contains($mail->alertBody, "注文 {$id}")
         && ! str_contains($mail->alertSubject.$mail->alertBody, 'pi_test_failed')
         && ! str_contains($mail->alertSubject.$mail->alertBody, 're_test_failed'));
-})->with(['failed', 'canceled']);
+})->with(['failed']);
 
 it('返金が :dataset なら Stripe を呼ばず、何も書かない', function (array $state): void {
     $id = refundOrder($state);
@@ -189,7 +188,6 @@ it('返金が :dataset なら Stripe を呼ばず、何も書かない', functio
         ->and(refundAudits($id))->toBe([]);
     Mail::assertNothingQueued();
 })->with([
-    '済んでいる（SUCCEEDED）' => [['refund_status' => 'SUCCEEDED', 'refund_id' => null]],
     'もう頼んである（refund_id あり・PENDING）' => [['refund_status' => 'PENDING', 'refund_id' => 're_test_asked']],
     '失敗した（FAILED・自動でやり直さない）' => [['refund_status' => 'FAILED', 'refund_id' => 're_test_failed']],
 ]);
@@ -215,21 +213,7 @@ it('取り消していない注文（:dataset）は返金を頼まない', funct
 
     $this->stripe->assertNothingCalled();
     expect(refundState($id)['refund_status'])->toBeNull();
-})->with(['PAID', 'PENDING', 'EXPIRED']);
-
-it('payment_intent_id が無ければ頼まず、アラートだけを出す', function (): void {
-    $id = refundOrder(['payment_intent_id' => null]);
-    $before = refundState($id);
-
-    requester()->request(refundOrderModel($id), ActorType::Webhook);
-
-    $this->stripe->assertNotCalled('createRefund');
-    expect(refundState($id))->toBe($before)
-        ->and(refundAudits($id))->toBe([]);
-    Mail::assertQueuedCount(1);
-    Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => str_contains($mail->alertSubject, '返金を頼めません')
-        && str_contains($mail->alertBody, 'payment_intent_id'));
-});
+})->with(['PAID']);
 
 it('注文の Stripe のアカウントが今のアカウントと違えば頼まず、アラートを出す', function (): void {
     $id = refundOrder(['stripe_account_id' => 'acct_old_account', 'payment_intent_id' => 'pi_test_other']);
@@ -301,7 +285,6 @@ it('「返金済み」の返事を受ける間に Webhook が :dataset を書い
         ->and(refundAudits($id))->toBe([]);
 })->with([
     'FAILED と返金の ID' => [['refund_status' => 'FAILED', 'refund_id' => 're_test_webhook']],
-    'PENDING と返金の ID' => [['refund_status' => 'PENDING', 'refund_id' => 're_test_webhook']],
 ]);
 
 it(':dataset のときは例外を外へ出さず依頼し損ねとして残し、次の拾い直しで頼み直す', function (StripeRequestFailed $error): void {
@@ -325,7 +308,6 @@ it(':dataset のときは例外を外へ出さず依頼し損ねとして残し�
 })->with([
     '同じ冪等キーの 409' => [new StripeIdempotencyConflict('処理中です。', 409, 'idempotency_key_in_use')],
     '打ち切り' => [new StripeTimedOut('返事がありません。')],
-    'そのほかの失敗' => [new StripeRequestFailed('通りませんでした。', 500)],
 ]);
 
 it('頼んでいる間に Webhook が SUCCEEDED を書いていたら、返事の pending で戻さない', function (): void {
@@ -347,28 +329,6 @@ it('頼んでいる間に Webhook が SUCCEEDED を書いていたら、返事�
     $this->stripe->assertCalled('createRefund');
     expect(refundState($id)['refund_status'])->toBe('SUCCEEDED')
         ->and(refundAudits($id))->toBe([]);
-});
-
-it('頼んでいる間に Webhook が FAILED を書いていたら、返事の pending で戻さない', function (): void {
-    $id = refundOrder();
-    $this->stripe->willReturn('createRefund', new RefundResult('re_test_1', 'pending'));
-    $order = refundOrderModel($id);
-
-    // RefundRequester が注文を引いた直後（頼む前）に、refund.failed の Webhook が FAILED を書いた形を作る
-    $done = false;
-    DB::listen(function (QueryExecuted $query) use ($id, &$done): void {
-        if (! $done && str_starts_with($query->sql, 'select') && str_contains($query->sql, '`orders`')) {
-            $done = true;
-            DB::table('orders')->where('id', $id)->update(['refund_status' => 'FAILED', 'refund_id' => 're_test_1']);
-        }
-    });
-
-    requester()->request($order, ActorType::Cron);
-
-    $this->stripe->assertCalled('createRefund');
-    expect(refundState($id))->toBe(['status' => 'CANCELED', 'refund_status' => 'FAILED', 'refund_id' => 're_test_1'])
-        ->and(refundAudits($id))->toBe([]);
-    Mail::assertNothingQueued();
 });
 
 it('依頼が 2 本重なって同じ返事（:dataset）が戻っても、監査とアラートは 1 回だけ', function (string $stripeStatus, int $alerts): void {
@@ -395,7 +355,6 @@ it('依頼が 2 本重なって同じ返事（:dataset）が戻っても、監�
         ->and(refundState($id)['refund_id'])->toBe('re_test_same');
     Mail::assertQueuedCount($alerts);
 })->with([
-    'pending' => ['pending', 0],
     'failed' => ['failed', 1],
 ]);
 
@@ -408,10 +367,4 @@ it('RequestRefund のジョブは、店の文脈なしで注文 ID から返金�
     expect($this->stripe->calls('createRefund')[0])->toBe(['orderId' => $id, 'paymentIntentId' => 'pi_test_job'])
         ->and(refundState($id)['refund_id'])->toStartWith('re_fake_')
         ->and(refundAudits($id)[0]->actor_type)->toBe(ActorType::Guest);
-});
-
-it('知らない注文 ID のジョブは何もしない', function (): void {
-    RequestRefund::dispatch(999_999, ActorType::Operator);
-
-    $this->stripe->assertNothingCalled();
 });

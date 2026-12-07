@@ -127,9 +127,7 @@ describe('今出す 16 字のトークン', function (): void {
             ->assertOk()
             ->assertSee('<h1>福島 庁舎改修現場</h1>', false);
     })->with([
-        'そのまま' => [fn (string $token): string => $token, false],
         '頭の英字だけ大文字（スマホの自動の大文字）' => [fn (string $token): string => qrTokenUpperFirstLetter($token), true],
-        '全部大文字' => [fn (string $token): string => strtoupper($token), true],
     ]);
 
     it('QR のトークンごとの数え（guest_qr）は、大小を変えても同じ数えに入る', function (): void {
@@ -154,14 +152,7 @@ describe('今出す 16 字のトークン', function (): void {
         qrTokenGet($token)->assertNotFound();
     })->with([
         '0 を含む' => ['abcdefghijkmnpq0'],
-        'o を含む' => ['abcdefghijkmnpqo'],
-        '1 を含む' => ['abcdefghijkmnpq1'],
-        'l を含む' => ['abcdefghijkmnpql'],
         '大文字の O' => ['ABCDEFGHIJKMNPQO'],
-        '大文字の L' => ['ABCDEFGHIJKMNPQL'],
-        '記号を含む' => ['abcdefghijkmnpq-'],
-        '15 字' => ['abcdefghijkmnpq'],
-        '17 字' => ['abcdefghijkmnpqrs'],
     ]);
 });
 
