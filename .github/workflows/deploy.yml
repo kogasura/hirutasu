@@ -1,6 +1,6 @@
 # 本番へ出す（設計書 §9-4）。main へのマージ（push）で出す。手でも起こせる（ユーザーの決定 2026-11-30）。
 # 出せるのは main だけ。ほかのブランチやタグから手で起こしたら、理由を出して止まる（戻すときは docs/ops/deploy.md）。
-# 1. 出すかを決める（docs だけの変更は飛ばす）→ 2. CI と同じ検査（ci.yml を呼ぶ）
+# 1. 出すかを決める（docs だけの変更は飛ばす）→ 2. CI と同じ検査（ci.yml を呼ぶ。PR の CI を通った中身と同じなら飛ばす）
 # → 3. 出さない窓（締切の前後 30 分・D-43）を待つ → 成果物を作って送る（scripts/deploy/）→ /health の版を確かめる。
 # 落ちたら、GitHub が起こした人にメールで知らせる（既定の通知・docs/ops/deploy.md）。
 # Actions から SSH で入れないときは、手元の PC から同じスクリプトを流す（docs/ops/deploy.md）。
@@ -72,16 +72,51 @@ jobs:
             scripts/deploy/should-deploy.sh "$BEFORE" "$SHA" >>"$GITHUB_OUTPUT"
           fi
 
-  # 検査を 2 か所に書かない。ci.yml をそのまま呼ぶ
-  check:
+  # push のとき、出すコミットが PR の CI をもう通っているかを決める（ユーザーの決定 2026-12-07）。
+  # 通っていれば skip=true で、下の check を飛ばす。手で起こしたときはこの job が飛び、check を回す
+  tested:
     needs: changes
-    if: needs.changes.outputs.deploy == 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # PR と CI の実行を読むため。この job だけに渡す（上の contents: read はこの job では置き換わるので、ここにも書く）
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      skip: ${{ steps.decide.outputs.skip }}
+    steps:
+      - name: コードを取る
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 決め方は scripts/deploy/already-tested.sh（試験は tests/deploy/test-already-tested.sh）。
+      # 迷ったら skip=false（検査を回す）。この job が落ちても、check は回す
+      - name: 検査済みかを決める
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: scripts/deploy/already-tested.sh "$EVENT_NAME" "$REPO" "$SHA" >>"$GITHUB_OUTPUT"
+
+  # 検査を 2 か所に書かない。ci.yml をそのまま呼ぶ。
+  # tested が飛んだ・落ちたときも回す（!cancelled() が無いと、needs の飛んだ・落ちたにつられて飛ぶ）。
+  # 飛ばすのは tested が通って skip=true を出したときだけ
+  check:
+    needs: [changes, tested]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.deploy == 'true' && !(needs.tested.result == 'success' && needs.tested.outputs.skip == 'true') }}
     uses: ./.github/workflows/ci.yml
 
   deploy:
-    # main からだけ出す（changes が main のほかで飛ぶ）。docs だけの変更と、検査が通らないときは動かない
-    needs: [changes, check]
-    if: needs.changes.outputs.deploy == 'true'
+    # main からだけ出す（changes が main のほかで飛ぶ）。docs だけの変更と、検査が通らないときは動かない。
+    # check が通ったとき、または tested が skip=true を出して check を飛ばしたときだけ出す。
+    # check が落ちた・取り消されたときは出さない（!cancelled() が無いと、check が飛んだときにつられて飛ぶ）
+    needs: [changes, tested, check]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.deploy == 'true' && (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.tested.result == 'success' && needs.tested.outputs.skip == 'true')) }}
     # ubuntu-latest は版が勝手に替わるので使わない
     runs-on: ubuntu-24.04
     # 成果物を作る数分＋出さない窓の待ち（最大 90 分）＋処理の待ち（最大 3 分）＋上書きと migrate
