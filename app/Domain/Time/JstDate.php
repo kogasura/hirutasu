@@ -36,6 +36,14 @@ final class JstDate
     }
 
     /**
+     * その時刻の JST の時刻を 'H:i' で返す（デプロイの出さない窓・D-67）。
+     */
+    public static function timeOf(DateTimeInterface $instant): string
+    {
+        return self::inJst($instant)->format('H:i');
+    }
+
+    /**
      * JST の日付（'Y-m-d'）の 00:00 の時刻を UTC で返す。形が違えば例外を投げる。
      * 例: '2026-11-30' は UTC の 2026-11-29 15:00:00。
      */

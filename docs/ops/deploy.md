@@ -1,6 +1,6 @@
 # デプロイ（本番に出す）
 
-- 設計書 §9-4。スクリプトは `scripts/deploy/should-deploy.sh`（出すかを決める）・`scripts/deploy/already-tested.sh`（検査を飛ばすかを決める）・`scripts/deploy/build.sh`（成果物を作る）・`scripts/deploy/deploy-window.sh`（出さない窓を待つ）・`scripts/deploy/deploy.sh`（送って当てる）。Actions は `.github/workflows/deploy.yml`。
+- 設計書 §9-4。スクリプトは `scripts/deploy/should-deploy.sh`（出すかを決める）・`scripts/deploy/already-tested.sh`（検査を飛ばすかを決める）・`scripts/deploy/build.sh`（成果物を作る）・`scripts/deploy/cutoff-times.sh`（店の締切の時刻を読む）・`scripts/deploy/deploy-window.sh`（出さない窓を待つ）・`scripts/deploy/deploy.sh`（送って当てる）。Actions は `.github/workflows/deploy.yml`。
 - 本番は 1 台だけ。ステージングは無い（D-24）。
 - **main へのマージで出る（CD）。** 出すのに承認は使わない（ユーザーの決定 2026-11-30・D-43）。手でも起こせる（最初の 1 回と出し直し）。
 - 成果物の一時フォルダは、サーバーのホームの `.hirutasu-release-<版>`（公開の根 `~/web` の外）。送り終わったら、同じ SSH で中に送り終わりの印（`.uploaded`・中身は版）を書く（上書きでは写さない）。送った後と上書きの直前に、新しい SSH で中身（送り終わりの印と `REVISION` が版か・`composer.json` があるか）を確かめる。上書きの `rsync` の SSH でも、`rsync` の前に同じものを見る。通っても落ちても、最後に消す（開けた後に消せなかったときは、下の「止まったとき」）。
@@ -9,10 +9,13 @@
 ## いつ出すか
 
 - 締切の前後 30 分は出さない（D-43）。この「出さない窓」の中なら、`deploy-window.sh` が窓の終わりまで待ってから出す。
-  - 締切はお弁当の日ごとの値（既定は前日 12:00 JST・§6-5）。今はお弁当の日の表が無いので、窓は既定の締切の前後の JST 11:30〜12:30 の 1 つだけ。
-  - 窓の一覧は `deploy-window.sh` の `WINDOWS` の 1 か所にある。足すときはそこに足す。
-  - 窓の始まりの 10 分前からも待つ（余白・今は JST 11:20 から 12:30 まで待つ）。待たずに出た後の、送る・migrate・`/health` の確かめが窓の中に入らないようにするため。余白は `deploy-window.sh` の `MARGIN_SECONDS` の 1 か所にある。
-  - 待ちの上限は 90 分（余白も数える）。続く窓で 90 分を越えるときは、待たずに落ちる（窓の後に手で出し直す）。
+  - 窓は店の締切から作る（D-67・C-9）。締切は店ごと（`kitchens.cutoff_days_before`・`cutoff_minute`）と、お弁当の日の行の `cutoff_at`（§6-5）。
+  - 待つ前に、`cutoff-times.sh` が本番の `php artisan hirutasu:cutoff-times` を SSH で読む（鍵・known_hosts・宛先は `deploy.sh` と同じ）。出すのは JST の `HH:MM` だけ（削除していない全部の店の決まりの時刻と、今の 30 分前から 48 時間先までの OPEN の行の締切・重ねない）。
+    - 読めない（SSH が通らない・artisan が落ちた・`HH:MM` の形でない行がある）ときは、10 秒あけて 3 回まで読み直し、それでも読めなければ止める（出さない）。
+    - 初めて置く（`artisan` が無い）ときと、今の版にこのコマンドがまだ無い（入れた後の最初の 1 回）ときは、理由を出して既定の窓だけで進む。
+  - 各時刻の前後 30 分を窓にする（例: 17:00 なら 16:30〜17:30）。既定の締切（前日 12:00）の窓 JST 11:30〜12:30 はいつも入れる（`deploy-window.sh` の `WINDOWS`）。時刻は `DEPLOY_CUTOFF_TIMES` で渡す。形の違う値があれば、待つ前に止める。
+  - 窓の始まりの 10 分前からも待つ（余白・既定の窓なら JST 11:20 から 12:30 まで待つ）。待たずに出た後の、送る・migrate・`/health` の確かめが窓の中に入らないようにするため。余白は `deploy-window.sh` の `MARGIN_SECONDS` の 1 か所にある。
+  - 窓が重なれば、続けて待つ。待ちの上限は 90 分（余白も数える）。続く窓で 90 分を越えるときは、待たずに落ちる（窓の後に手で出し直す）。例: 締切が 12:00 と 12:30 の店があると、11:20〜13:00 が続くので、11:20〜11:29 に起きた実行は落ちる。
 - 止まるのは数分（`down` から `up` まで）。その間は画面も Webhook も cron も止まる。
 - 待ちの上限（`deploy.sh` の頭のコメント）。コマンドそのものの時間と送る時間は数えない。SSH の待ちは、1 本ごとに ConnectTimeout 20 秒＋切れたのに気づくまで（ServerAlive 15 秒 × 4）60 秒の 80 秒と見る。かっこの中は SSH の待ちも入れた数。
   - SSH を切られた（255）ときの流し直し: 1 回の呼び出しで寝るのは 30 秒（約 6 分）。
@@ -30,7 +33,7 @@
 2. 1 つ目の job（`changes`）で、出すかを決める（`should-deploy.sh`）。前のコミット（`github.event.before`）から今のコミットまでに変わったファイルを見る。判定が落ちたら、その job が落ちて出さない。
 3. 2 つ目の job（`tested`）で、出すコミットが PR の CI をもう通っているかを決める（`already-tested.sh`・下の「検査を飛ばすとき」）。
 4. 3 つ目の job（`check`）で CI と同じ検査を回す（`ci.yml` を呼ぶ）。`tested` が「通っている」と決めたときだけ飛ばす（job は「skipped」になる）。
-5. 4 つ目の job（`deploy`）で成果物を作る → 出さない窓を待つ → 送って当てる。
+5. 4 つ目の job（`deploy`）で成果物を作る → SSH の鍵を置く → 店の締切の時刻を読む → 出さない窓を待つ → 送って当てる。
 6. 最後に `deploy.sh` が `/health` の `revision` が出したコミットと同じかを見る。緑なら終わり。
    `/health` は `{"status":"ok|stale|down","revision":"<コミットの短い id>","launched":true|false}` を返す。`revision` は成果物の `REVISION` のファイル（`build.sh` が書く）。`status` が `ok` でないと 503（心拍が古い・DB に繋げない）。版が合えば、503 でも警告だけで緑にする。
 7. 変えた画面を本番で 1 回見る（§9-10）。
@@ -96,7 +99,7 @@ GitHub は、workflow が落ちると、起こした人にメールを送る（�
 ## 止め方
 
 - CD を止める: Actions → 「Deploy」→ 右上の「…」→「Disable workflow」。マージしても出なくなる（手でも起こせなくなる）。戻すときは同じ所の「Enable workflow」。`gh workflow disable Deploy`・`gh workflow enable Deploy` でもよい。
-- 待っている実行を取り消す: 実行の画面の「Cancel workflow」。取り消してよいのは「送って当てる」の step より前（検査・成果物・出さない窓の待ち）だけ。上書きの途中で切ると、半端な形で残る（下の「止まったとき」）。
+- 待っている実行を取り消す: 実行の画面の「Cancel workflow」。取り消してよいのは「送って当てる」の step より前（検査・成果物・締切の時刻を読む・出さない窓の待ち）だけ。上書きの途中で切ると、半端な形で残る（下の「止まったとき」）。
 
 ## 手元から出す（Actions から SSH で入れないとき・C-3）
 
