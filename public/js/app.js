@@ -329,15 +329,18 @@ document.addEventListener('alpine:init', () => {
      * 指やホイールで動かして止まったら、まん中の数を選ぶ。止まったかは scrollend で見る（無いブラウザは、動きが 150ms 止まったら）。
      * 人が動かす前（開いたとき・ページの戻りでブラウザが動かしたとき）は選び直さない（上限なしを黙って数にしない）。
      * 上の大きな字（選んでいる値）は fieldset の data-none・data-zero・data-unit から作る。
+     * どの radio も選ばれていない（前の上限 101〜300 が残る品目）ときは、サーバーが書いた字のまま（value は null）。
      */
     Alpine.data('limitPicker', () => ({
-        value: '',
+        value: null,
+        serverText: '',
         touched: false,
 
         init() {
             const wheel = this.$refs.wheel;
-            this.value = this.$root.querySelector('input[name="daily_limit"]:checked')?.value ?? '';
-            if (this.value !== '') {
+            this.serverText = this.$root.querySelector('.limit__value')?.textContent ?? '';
+            this.value = this.$root.querySelector('input[name="daily_limit"]:checked')?.value ?? null;
+            if (this.value !== null && this.value !== '') {
                 wheel.scrollTop = this.offsetOf(Number(this.value));
             }
             const touch = () => {
@@ -363,6 +366,9 @@ document.addEventListener('alpine:init', () => {
 
         get text() {
             const { none, zero, unit } = this.$root.dataset;
+            if (this.value === null) {
+                return this.serverText;
+            }
             if (this.value === '') {
                 return none;
             }

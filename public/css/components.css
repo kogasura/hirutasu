@@ -631,7 +631,7 @@ img.photo {
    0〜DailyLimit::MAX の radio を縦に並べ、scroll-snap で 1 行（48px）ずつ止める。枠は高さ 240px で、まん中の 1 行（緑の帯）に止まった数を選ぶ
    （public/js/app.js の limitPicker）。上と下に 96px の空きを置き、0 と MAX もまん中に来られるようにする。radio の丸は見せず（.sr）、数の字だけを見せる。
    下の 2 つは「上限なし」（値が空の radio の label）と「売り切れ（0）」（0 の radio の 2 つ目の label）。選んでいる方を塗る。
-   上限なしのときは数の並びを薄くする（押せば選べる）。フォーカスは radio のものを行とボタンに出す。JS が無くても数を押せば選べる。 */
+   上限なしのときはまん中の帯を消す（字は薄くしない・押せば選べる）。フォーカスは radio のものを行とボタンに出す。JS が無くても数を押せば選べる。 */
 .limit {
     position: relative;
     min-width: 0;
@@ -720,7 +720,9 @@ img.photo {
     box-shadow: var(--focus-ring);
 }
 /* 上限なしのときは、まん中の帯を消して「数を選んでいない」と見せる（字は薄くしない・4.5:1 を保つ） */
-.limit:has(.limit__btn input[value=""]:checked) .limit__frame::before {
+/* どれも選ばれていない（前の上限 101〜300 が残る品目）ときも帯を消す（まん中の数を選んだと見せない） */
+.limit:has(.limit__btn input[value=""]:checked) .limit__frame::before,
+.limit:not(:has(input[name="daily_limit"]:checked)) .limit__frame::before {
     display: none;
 }
 .limit__btns {
