@@ -109,6 +109,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 - `@phpstan-ignore` には理由を書く。「既存のエラー」と言うなら、自分の変更を外して同じエラーが出ることを示す。
 - テストは全部 MySQL 8.4 で走らせる。SQLite を使わない。テストの DB 名が `_test` で終わらなければ止める。
 - 振る舞いは HTTP の Feature テストで確かめる（middleware・FormRequest・CSRF が走る形）。Services を直に呼ぶのは Domain の単体テストだけ。
+- テストは本当に要る物だけ（D-64）。1 つの振る舞いに本筋＋大事な断り 1〜2 本・dataset は代表だけ。Guard（RouteCoverage・CrossKitchen・ViewRules）が見る事を画面ごとに繰り返さない。migration・DDL を流すテスト（2 回流す・やり直し・backfill）と、列・索引・照合の形を並べるテストは書かない。お金・注文・認可・店の分け・Concurrency は削りすぎない。
 - mock は最小限。副作用（決済・返金・メール・状態の遷移）は呼び出しを assert する。「行ができた」だけの assert にしない。
 - 置き場: `tests/Unit/`・`tests/Feature/`・`tests/Concurrency/`・`tests/Guard/`。
 
