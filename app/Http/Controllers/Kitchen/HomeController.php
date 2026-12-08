@@ -17,8 +17,9 @@ use Illuminate\Contracts\View\View;
  * 弁当屋の「今日」（設計書 §13-2・D-52）。下のナビの 1 番目で、ログインの後に開く画面。route は kitchen.home・/kitchen のまま。
  * 今日（JST）がお弁当の日かと、今日の締切・支払い済みの数（合計と品目ごと）を読むだけで出す（作る作業の画面への入口は M4）。
  * 品目ごとは明日と同じ TomorrowItems で組み、注文のある品目だけに絞る。お休みの日は数と品目ごとを出さない（画面の側）。
+ * ただし払い済みの注文があれば、お休みの日でも出す。
  * 掲載中でない店は、今日に払い済みの注文があれば日と数に字を添えて出し、無ければ DayCounts::unlistedNotice の字だけを出す。
- * 始める前の店（DRAFT）は、帯（お店をまだ始めていません）と同じ事なので unlistedNotice の字を出さない。
+ * 始める前の店（DRAFT）は、上の帯で足りるので unlistedNotice の字を出さない。
  */
 final class HomeController extends Controller
 {
@@ -42,10 +43,10 @@ final class HomeController extends Controller
             'startable' => $draft,
             'unlisted' => $today === null && ! $draft ? DayCounts::unlistedNotice($kitchen) : null,
             'today' => $today,
-            // 注文のある品目だけ（消した品目も、注文があれば末尾に出る）
-            'items' => $today === null ? [] : array_values(array_filter(
+            // 注文のある品目だけ（消した品目も、注文があれば末尾に出る）。注文が無ければ引かない
+            'items' => $today === null || $today['total'] === 0 ? [] : array_values(array_filter(
                 TomorrowItems::of($kitchen, $today, $now),
-                static fn (array $item): bool => ($item['count'] ?? 0) >= 1,
+                static fn (array $item): bool => $item['count'] >= 1,
             )),
         ]);
     }

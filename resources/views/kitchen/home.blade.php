@@ -60,7 +60,8 @@
             @endif
         </section>
 
-        @if ($today['isServiceDay'])
+        {{-- お休みの日は出さない。ただし払い済みの注文があれば出す（休みの後に支払いが届いた時など） --}}
+        @if ($today['isServiceDay'] || $today['total'] > 0)
             <section class="k-block" aria-labelledby="today-paid-label">
                 <div class="k-block__head">
                     <h2 class="section-label k-block__title" id="today-paid-label">{{ $today['confirmed'] ? '今日の注文の数（確定）' : '今日の注文予定の数' }}</h2>

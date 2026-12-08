@@ -208,6 +208,12 @@ describe('今日', function (): void {
             'created_at' => '2026-12-01 00:00:00.000000',
             'updated_at' => '2026-12-01 00:00:00.000000',
         ]);
+
+        // 注文が無くても 0 食を出し、品目ごとは出さない
+        $empty = dayCountsDom('/kitchen');
+        expect(dayCountsText($empty, '[data-today-paid]'))->toBe('0食')
+            ->and($empty->querySelector('[data-today-items]'))->toBeNull();
+
         dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 3], [$this->sake, 1]]);
 
         $dom = dayCountsDom('/kitchen');
@@ -221,7 +227,7 @@ describe('今日', function (): void {
             ->and(dayCountsTodayLines($dom))->toBe([['唐揚げ弁当', '3食', '上限 5 食・残り 2 食'], ['焼き鮭弁当', '1食', '上限 1 食・売り切れ']]);
     });
 
-    it('休業日の今日は「お休み」で、数と品目ごとを出さない', function (): void {
+    it('休業日の今日は「お休み」で数と品目ごとを出さず、払い済みの注文があれば数を出す', function (): void {
         KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-03']);
 
         $dom = dayCountsDom('/kitchen');
@@ -231,6 +237,15 @@ describe('今日', function (): void {
             ->and($dom->querySelector('[data-today] .k-day__cutoff'))->toBeNull()
             ->and($dom->querySelector('[data-today-paid]'))->toBeNull()
             ->and($dom->querySelector('[data-today-items]'))->toBeNull();
+
+        // 休みにした後に支払いが届いた日。数が見える所はここだけなので出す
+        dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 2]]);
+
+        $paid = dayCountsDom('/kitchen');
+
+        expect(dayCountsText($paid, '[data-today-service]'))->toBe('お休み')
+            ->and(dayCountsText($paid, '[data-today-paid]'))->toBe('2食')
+            ->and(dayCountsTodayLines($paid))->toBe([['唐揚げ弁当', '2食', null]]);
     });
 });
 
