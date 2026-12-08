@@ -1,0 +1,320 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Database\Seeders;
+
+use App\Domain\Menu\TaxCategory;
+use App\Domain\Order\CheckoutWindow;
+use App\Domain\Order\OrderStatus;
+use App\Domain\Order\SalePrice;
+use App\Domain\Order\TaxRates;
+use App\Domain\ServiceDay\CutoffPolicy;
+use App\Domain\ServiceDay\ServiceCalendar;
+use App\Domain\Time\JstDate;
+use App\Models\Kitchen;
+use App\Models\KitchenAccount;
+use App\Models\MenuItem;
+use App\Models\Order;
+use App\Models\OrderLine;
+use App\Models\Seller;
+use App\Models\ServiceDay;
+use App\Models\Site;
+use App\Models\SiteQr;
+use App\Services\Order\AcceptingDays;
+use App\Support\Kitchen\KitchenContext;
+use App\Support\StateWrites;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+/*
+| 本番の見せるための店（三村商店・kitchens.id=2）の「今日」（/kitchen）と「明日」（/kitchen/tomorrow）に数を出す見本の注文（ユーザーの決定 2026-12-08）。
+| 実行: php artisan db:seed --class=KitchenShowcaseOrdersSeeder --force。本番で流すので APP_ENV では止めない。入れるのは 1 回だけで、入れた見本は消さない
+| （試験の注文は消さず livemode=false で外す・D-24 付近）。
+| 店・アカウント・品目・売り手の版は作らない。店の id と名前が合わない・消した店・アカウントが無い・売り手の版が無い・注文に使える品目が 0 なら、何も書かずに止める。
+| 書く物: 止めた見本の現場 1 つと、その現場 × 店の QR（トークンは無い・お客さんは開けない）。今日（お弁当の日なら）と次のお弁当の日（/kitchen/tomorrow と同じ決め方）の
+| お弁当の日（無ければ作る）と、PAID の注文だけ。Stripe の ID・完了画面のトークンは持たない（片付け・Stripe・メールは PAID だけの行に触らない）。
+| その日に注文がもう 1 件でもあれば（見本でも本物でも）、その日は足さない（2 回流しても増えない・本物と混ぜない）。
+| 品目・お弁当の日・注文は店の持ち物なので、店の文脈を張って引く（BelongsToKitchen）。終わったら前の文脈に戻す。
+| factory（Faker）は dev の依存なので使わない（seeder は本番の autoload にある）。
+*/
+final class KitchenShowcaseOrdersSeeder extends Seeder
+{
+    private const int KITCHEN_ID = 2;
+
+    private const string KITCHEN_NAME = '三村商店';
+
+    /** Stripe のアカウントの控え（見本の印。Stripe は呼ばない） */
+    private const string STRIPE_ACCOUNT = 'acct_hirutasu_sample';
+
+    /**
+     * 見本の現場（[名前, 都道府県, 住所, 加算額]）。止めた状態で作る。
+     *
+     * @var array{0: string, 1: int, 2: string, 3: int}
+     */
+    private const array SITE = ['見本の現場（試験）', 20, '木曽郡木曽町（見本）', 0];
+
+    /**
+     * 1 日分の注文（品目の位置 => 数）。位置は店の品目の並び順（sort_order）で 0 から。品目が少なければ数で割った余りの位置に寄せる。
+     * 品目が 5 つなら 7・5・4・3・2 の 21 食。
+     *
+     * @var list<array<int, int>>
+     */
+    private const array ORDERS = [
+        [0 => 2, 1 => 1],
+        [2 => 2],
+        [1 => 2, 3 => 1],
+        [0 => 3],
+        [4 => 1, 2 => 1],
+        [1 => 2, 0 => 1],
+        [3 => 2, 2 => 1],
+        [0 => 1, 4 => 1],
+    ];
+
+    /** 注文と注文の間の分（頼まれた時刻を並べる） */
+    private const int MINUTES_BETWEEN_ORDERS = 5;
+
+    public function run(): void
+    {
+        $now = CarbonImmutable::now('UTC');
+        $account = $this->account();
+        $seller = Seller::current($now) ?? throw new RuntimeException('売り手の版がありません。見本の注文は入れません。');
+
+        $previous = app(KitchenContext::class);
+        app()->forgetInstance(KitchenContext::class);
+
+        try {
+            app(KitchenContext::class)->set($account);
+            $kitchen = app(KitchenContext::class)->kitchen();
+            $items = $this->items();
+            $dates = $this->dates($kitchen, $now);
+
+            $added = DB::transaction(function () use ($kitchen, $items, $dates, $seller, $now): array {
+                $site = $this->site($kitchen, $now);
+                $added = [];
+
+                foreach ($dates as $date) {
+                    $added[$date] = $this->orders($kitchen, $date, $items, $site, $seller, $now);
+                }
+
+                return ['site' => $site->id, 'days' => $added];
+            });
+        } finally {
+            app()->instance(KitchenContext::class, $previous);
+        }
+
+        if (isset($this->command)) {
+            foreach ($added['days'] as $date => [$orders, $meals]) {
+                $this->command->info("{$date}: {$orders} 件・{$meals} 食を足しました。");
+            }
+
+            $this->command->info("見本の現場の id: {$added['site']}");
+        }
+    }
+
+    /**
+     * 店 2（名前が合う・消していない）のオーナー。合わなければ止める。
+     */
+    private function account(): KitchenAccount
+    {
+        $kitchen = Kitchen::query()->find(self::KITCHEN_ID);
+
+        if ($kitchen === null || $kitchen->name !== self::KITCHEN_NAME) {
+            throw new RuntimeException('店 '.self::KITCHEN_ID.'（'.self::KITCHEN_NAME.'）が見つかりません。見本の注文は入れません。');
+        }
+
+        return KitchenAccount::query()->where('kitchen_id', $kitchen->id)->orderBy('id')->first()
+            ?? throw new RuntimeException('店 '.self::KITCHEN_ID.' のアカウントがありません。見本の注文は入れません。');
+    }
+
+    /**
+     * 注文に使える品目（消していない・休み中でない）を並び順で。0 なら止める。
+     *
+     * @return list<MenuItem>
+     */
+    private function items(): array
+    {
+        $items = array_values(MenuItem::query()->where('is_resting', false)->orderBy('sort_order')->orderBy('id')->get()->all());
+
+        if ($items === []) {
+            throw new RuntimeException('注文に使える品目がありません。見本の注文は入れません。');
+        }
+
+        return $items;
+    }
+
+    /**
+     * 見本を入れる日（JST の 'Y-m-d'）。今日がお弁当の日なら今日と、次のお弁当の日（弁当屋の画面と同じ決め方・DayCounts）。
+     *
+     * @return list<string>
+     */
+    private function dates(Kitchen $kitchen, CarbonImmutable $now): array
+    {
+        $today = JstDate::dateOf($now);
+        $days = AcceptingDays::of($kitchen, $now);
+        $dates = [];
+
+        if (ServiceCalendar::isServiceDate($today, $kitchen->business_weekdays, $days['exceptions'][$today] ?? null, $days['created'][$today] ?? null)) {
+            $dates[] = $today;
+        }
+
+        $next = ServiceCalendar::nextServiceDate($today, $kitchen->business_weekdays, $days['exceptions'], array_values($days['created']));
+
+        if ($next !== null) {
+            $dates[] = $next;
+        }
+
+        return $dates;
+    }
+
+    /**
+     * 見本の現場（止めた状態）と、その現場 × 店の QR（トークンを持たない）。名前で引き、無ければ作る。
+     */
+    private function site(Kitchen $kitchen, CarbonImmutable $now): Site
+    {
+        [$name, $prefecture, $address, $markup] = self::SITE;
+        $site = Site::query()->where('name', $name)->first();
+
+        if ($site === null) {
+            $site = new Site;
+            $site->forceFill(['name' => $name, 'prefecture' => $prefecture, 'address' => $address, 'markup' => $markup, 'stopped_at' => $now]);
+            $site->save();
+        }
+
+        if (! SiteQr::query()->where('site_id', $site->id)->where('kitchen_id', $kitchen->id)->exists()) {
+            $qr = new SiteQr;
+            // token_hash が NULL は止めた QR（お客さんが開けない）。注文の複合 FK の相手にだけ使う
+            $qr->forceFill(['site_id' => $site->id, 'kitchen_id' => $kitchen->id, 'token_hash' => null, 'issued_at' => null]);
+            $qr->save();
+        }
+
+        return $site;
+    }
+
+    /**
+     * その日（JST の 'Y-m-d'）のお弁当の日（無ければ作る）に PAID の注文を足し、[件数, 食数] を返す。その日に注文がもうあれば何もしない。
+     * 上限のある品目は残りを超えない（その日の注文は 0 件なので、残りは上限）。受取番号は 1 から。頼んだ時刻は締切の 1 時間前か今の早い方から前に並べる。
+     *
+     * @param  list<MenuItem>  $items
+     * @return array{0: int, 1: int}
+     */
+    private function orders(Kitchen $kitchen, string $date, array $items, Site $site, Seller $seller, CarbonImmutable $now): array
+    {
+        $day = ServiceDay::query()->where('service_date', $date)->first();
+
+        if ($day !== null && Order::query()->where('service_day_id', $day->id)->exists()) {
+            return [0, 0];
+        }
+
+        $day ??= $this->serviceDay($kitchen, $date);
+        $base = $now->min($day->cutoff_at->subHour());
+        $left = [];
+        foreach ($items as $item) {
+            $left[$item->id] = $item->daily_limit;
+        }
+
+        $receiptNo = 0;
+        $meals = 0;
+
+        foreach (self::ORDERS as $index => $pattern) {
+            $lines = $this->lines($pattern, $items, $left, $site, $date);
+
+            if ($lines === []) {
+                continue;
+            }
+
+            $placedAt = $base->subMinutes(self::MINUTES_BETWEEN_ORDERS * (count(self::ORDERS) - $index));
+            $order = new Order;
+            $order->forceFill([
+                'service_day_id' => $day->id,
+                'site_id' => $site->id,
+                'kitchen_id' => $kitchen->id,
+                'status' => OrderStatus::Paid,
+                'hold_expires_at' => CheckoutWindow::holdExpiresAt($placedAt),
+                'livemode' => false,
+                'receipt_no' => ++$receiptNo,
+                'amount' => array_sum(array_map(static fn (array $line): int => $line['sale_price'] * $line['quantity'], $lines)),
+                'site_name_snapshot' => $site->name,
+                'site_prefecture_snapshot' => $site->prefecture,
+                'site_address_snapshot' => $site->address,
+                'seller_id' => $seller->id,
+                'stripe_account_id' => self::STRIPE_ACCOUNT,
+                'paid_at' => $placedAt,
+                'notice_consent_version' => config()->string('hirutasu.consent.guest_notice_version'),
+                'created_at' => $placedAt,
+                'updated_at' => $placedAt,
+            ]);
+            StateWrites::run(fn (): bool => $order->save());
+
+            foreach ($lines as $line) {
+                $orderLine = new OrderLine;
+                $orderLine->forceFill(['order_id' => $order->id, ...$line, 'created_at' => $placedAt]);
+                $orderLine->save();
+                $meals += $line['quantity'];
+            }
+        }
+
+        return [$receiptNo, $meals];
+    }
+
+    /**
+     * 1 件の注文の明細。品目の位置を品目に当て（同じ品目は足す）、上限のある品目は残り（$left）で切り詰めて減らす。
+     *
+     * @param  array<int, int>  $pattern
+     * @param  list<MenuItem>  $items
+     * @param  array<int, int|null>  $left  品目の id => 残り（上限なしは null）
+     * @return list<array{menu_item_id: int, name: string, unit_price: int, sale_price: int, tax_category: TaxCategory, tax_rate: int, quantity: int}>
+     */
+    private function lines(array $pattern, array $items, array &$left, Site $site, string $date): array
+    {
+        $quantities = [];
+        foreach ($pattern as $position => $quantity) {
+            $item = $items[$position % count($items)];
+            $quantities[$item->id] = ($quantities[$item->id] ?? 0) + $quantity;
+        }
+
+        $lines = [];
+        foreach ($items as $item) {
+            $quantity = $quantities[$item->id] ?? 0;
+
+            if ($left[$item->id] !== null) {
+                $quantity = min($quantity, $left[$item->id]);
+                $left[$item->id] -= $quantity;
+            }
+
+            if ($quantity === 0) {
+                continue;
+            }
+
+            $lines[] = [
+                'menu_item_id' => $item->id,
+                'name' => $item->name,
+                'unit_price' => $item->unit_price,
+                'sale_price' => SalePrice::of($item->unit_price, $site->markup),
+                'tax_category' => $item->tax_category,
+                'tax_rate' => TaxRates::rateFor($item->tax_category, $date),
+                'quantity' => $quantity,
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * その日のお弁当の日を作る。締切は店の決まりで焼き込む（OrderPlacement と同じ）。
+     */
+    private function serviceDay(Kitchen $kitchen, string $date): ServiceDay
+    {
+        $day = new ServiceDay;
+        $day->forceFill([
+            'kitchen_id' => $kitchen->id,
+            'service_date' => $date,
+            'cutoff_at' => CutoffPolicy::cutoffAt($date, $kitchen->cutoffRule()),
+        ]);
+        $day->save();
+
+        return $day;
+    }
+}
