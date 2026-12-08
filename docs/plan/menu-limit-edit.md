@@ -31,7 +31,7 @@
 | E-7 | 上限のスクロールは、0〜100 の radio（同じ name）を縦に並べ、CSS の scroll-snap で 1 つずつ止める。「上限なし」は値が空の radio を押せる形に見せた物。「売り切れ（0）」は 0 の radio の 2 つ目の label。Alpine（`public/js/` の `Alpine.data()`）は、止まった数の radio を選ぶ・選んだ radio をまん中へ動かす、だけをする。上限なしのときは CSS でまん中の帯を消す（数の字は薄くしない・4.5:1 を保つ）。JS が無くても数を押せば選べる。fetch は使わない | 読み上げとキーボードは radio のまま動く・JS なしでも送れる |
 | E-8 | メニューの一覧の行に「上限 N 食」か「上限なし」を出す | 見本のとおり |
 | E-9 | 見る画面と編集する画面の上限の横に「明日 M/D はいま N 食」（次のお弁当の日の PAID の数・`DayCounts::next()` の `byItem`）。次のお弁当の日が無ければ出さない | 「明日」の画面と同じ数 |
-| E-10 | 「明日」の品目ごとの行は、品名（休みの札）・いまの数（PAID）・「上限 N 食・残り M 食」／「上限 N 食・売り切れ」／「上限なし」。残りは作業員の画面と同じ数え（`DailyLimitCounts`・PAID と期限の中の PENDING）と `DailyLimit::remaining()`。見出し「品目ごと」の横に「上限を直す ›」（メニューの一覧へ） | 作業員が見る残りとそろえる |
+| E-10 | 「明日」の品目ごとの行は、品名（休みの札）・注文の数（PAID・表の頭の字は D-68）・「上限 N 食・残り M 食」／「上限 N 食・売り切れ」／「上限なし」。残りは作業員の画面と同じ数え（`DailyLimitCounts`・PAID と期限の中の PENDING）と `DailyLimit::remaining()`。見出し「品目ごと」の横に「上限を直す ›」（メニューの一覧へ） | 作業員が見る残りとそろえる |
 | E-11 | 「明日」のまとめての保存（`POST /kitchen/tomorrow/limits`・`TomorrowLimitsController`・`DailyLimitsRequest`・`MenuService::saveDailyLimits`）は消す。監査 `menu_item.daily_limits_changed` はもう書かない（前の行は残る）。上限の直しは `menu_item.updated` の `changed` に `daily_limit` が入る。足したときは `menu_item.created` に `dailyLimit` を足す | 直す口を 1 つにする |
 
 ## 3. 共通の決まり

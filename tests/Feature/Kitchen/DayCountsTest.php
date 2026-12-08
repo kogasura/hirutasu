@@ -183,22 +183,27 @@ describe('明日', function (): void {
         $dom = dayCountsDom('/kitchen/tomorrow');
 
         expect(dayCountsText($dom, '[data-next-total]'))->toBe('4食')
+            // 締切の前は「注文予定」（後は「確定」の字。下の試験）
+            ->and(dayCountsText($dom, '#next-paid'))->toBe('明日の注文予定の数')
+            ->and(dayCountsText($dom, '[data-items-cols] .grow'))->toBe('品目・上限')
+            ->and(dayCountsText($dom, '[data-items-cols] > span:last-child'))->toBe('注文予定')
             ->and((string) $dom->body?->textContent)->not->toContain('よその幕の内弁当')
             ->and(dayCountsTomorrowLines($dom))->toBe([['唐揚げ弁当', '3食'], ['焼き鮭弁当', '1食']]);
     });
 
-    it('締切（12:00）ちょうどからは、同じ日を「確定」の「合計」で出す（受付終了を過ぎた日も飛ばさない）', function (): void {
+    it('締切（12:00）ちょうどからは、同じ日を「確定」と「注文の数（確定）」で出す（受付終了を過ぎた日も飛ばさない）', function (): void {
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->karaage, 2], [$this->sake, 1]]);
         dayCountsAddOrder($this->kitchen, '2026-12-04', 'PENDING', [[$this->sake, 5]]);
         $this->travelTo(CarbonImmutable::parse('2026-12-03 03:00:00', 'UTC'));
 
         $dom = dayCountsDom('/kitchen/tomorrow');
 
-        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/4（金）')
-            ->and(dayCountsText($dom, '[data-next] .kakegami .when'))->toBe('明日')
+        expect(dayCountsText($dom, '[data-next] .k-day__date'))->toBe('12/4（金）')
+            ->and(dayCountsText($dom, '[data-next] .k-day__when'))->toBe('明日のお弁当')
             ->and(dayCountsText($dom, '[data-next-state]'))->toBe('確定')
             ->and($dom->querySelector('[data-next-state]')?->getAttribute('class'))->toBe('state state--fixed')
-            ->and(dayCountsText($dom, '#next-paid'))->toBe('合計')
+            ->and(dayCountsText($dom, '#next-paid'))->toBe('明日の注文の数（確定）')
+            ->and(dayCountsText($dom, '[data-items-cols] > span:last-child'))->toBe('注文')
             ->and(dayCountsText($dom, '[data-next-cutoff]'))->toBe('12/3（木）12:00')
             // 言葉は「締切」の 1 つだけ。受付終了は ⓘ に書く（D-67）
             ->and((string) $dom->querySelector('[data-next]')?->textContent)->not->toContain('受付終了')
@@ -223,8 +228,8 @@ describe('明日', function (): void {
 
         $dom = dayCountsDom('/kitchen/tomorrow');
 
-        expect(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/5（土）')
-            ->and(dayCountsText($dom, '[data-next] .kakegami .when'))->toBe('明日')
+        expect(dayCountsText($dom, '[data-next] .k-day__date'))->toBe('12/5（土）')
+            ->and(dayCountsText($dom, '[data-next] .k-day__when'))->toBe('明日のお弁当')
             ->and(dayCountsText($dom, '[data-next-state]'))->toBe('確定')
             ->and(dayCountsText($dom, '[data-next-total]'))->toBe('3食');
     });
@@ -251,7 +256,7 @@ describe('掲載中でない店', function (): void {
 
         expect(dayCountsText($tomorrow, '[data-paid-notice]'))->toBe($paidNotice)
             ->and($tomorrow->querySelector('[data-unlisted]'))->toBeNull()
-            ->and(dayCountsText($tomorrow, '[data-next] .kakegami .day'))->toBe('12/4（金）')
+            ->and(dayCountsText($tomorrow, '[data-next] .k-day__date'))->toBe('12/4（金）')
             ->and(dayCountsText($tomorrow, '[data-next-state]'))->toBe('受付中')
             ->and(dayCountsText($tomorrow, '[data-next-cutoff]'))->toBe('12/3（木）12:00')
             ->and(dayCountsText($tomorrow, '[data-next-total]'))->toBe('5食')
@@ -278,7 +283,7 @@ describe('掲載中でない店', function (): void {
         $dom = dayCountsDom('/kitchen/tomorrow');
 
         expect(dayCountsText($dom, '[data-paid-notice]'))->toBe('お店は止められていますが、払い済みの注文があります')
-            ->and(dayCountsText($dom, '[data-next] .kakegami .day'))->toBe('12/5（土）')
+            ->and(dayCountsText($dom, '[data-next] .k-day__date'))->toBe('12/5（土）')
             ->and(dayCountsText($dom, '[data-next-total]'))->toBe('3食');
     });
 
