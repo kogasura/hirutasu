@@ -7,6 +7,7 @@ namespace App\Domain\ServiceDay;
 use App\Domain\Time\JstDate;
 use App\Domain\Time\JstLabel;
 use DateInterval;
+use DateTimeInterface;
 
 /**
  * 店の締切の決まり（CutoffRule）を、お店の画面と締切を編集する画面に出す字にする（D-67・計画 docs/plan/shop-cutoff.md の C-6・C-8）。
@@ -61,10 +62,14 @@ final class CutoffLabel
     }
 
     /**
-     * 次のお弁当の日の締切の字（「あした 12/9（水）のお弁当は 12/8（火）12:00 まで」）。
+     * 次のお弁当の日の締切の字（「あした 12/9（水）のお弁当は 12/8（火）12:00 まで」）。締切は行の値か、店の決まりで計算した時刻（C-3）。
      */
-    public static function until(string $today, string $serviceDate, CutoffRule $rule): string
+    public static function until(string $today, string $serviceDate, DateTimeInterface $cutoffAt): string
     {
-        return self::lead($today, $serviceDate).self::cutoffDate($serviceDate, $rule->daysBefore).self::time($rule->minute).' まで';
+        // JstDate::dateTimeOf は 'Y-m-d H:i'。空白の前が日付、後ろが時刻
+        [$date, $time] = explode(' ', JstDate::dateTimeOf($cutoffAt));
+        [$hour, $minute] = explode(':', $time);
+
+        return self::lead($today, $serviceDate).JstLabel::shortDate($date).self::time((int) $hour * 60 + (int) $minute).' まで';
     }
 }

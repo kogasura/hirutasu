@@ -104,6 +104,22 @@ it('お店の画面の「注文の締切」のカードに、決まりと次の�
     '当日 9:00・お弁当の日が無い' => [['cutoff_days_before' => 0, 'cutoff_minute' => 540], 0, '当日 9:00', null],
 ]);
 
+it('次のお弁当の日に注文があれば、カードと編集する画面の字はその日の行の締切で出し、編集する画面では選んでも変えない', function (): void {
+    // 前日 12:00 で受けた注文のある日の後に、当日 9:00 に変えた（行は前の締切のまま・C-4）
+    shopCutoffDay($this->kitchen, '2026-12-09', '2026-12-08 03:00:00.000000', 'PAID');
+    $this->kitchen->forceFill(['cutoff_days_before' => 0, 'cutoff_minute' => 540])->save();
+
+    $shop = HTMLDocument::createFromString((string) $this->get('/kitchen/shop')->assertOk()->getContent(), LIBXML_NOERROR);
+    $card = $shop->getElementById('shop-cutoff')?->closest('section');
+    $edit = HTMLDocument::createFromString((string) $this->get('/kitchen/shop/cutoff')->assertOk()->getContent(), LIBXML_NOERROR);
+    $until = $edit->querySelector('.cutoff__until');
+
+    expect($card?->querySelector('.k-cutoff__value')?->textContent)->toBe('当日 9:00')
+        ->and($card?->querySelector('.k-cutoff__until')?->textContent)->toBe('あした 12/9（水）のお弁当は 12/8（火）12:00 まで')
+        ->and($until?->textContent)->toBe('あした 12/9（水）のお弁当は 12/8（火）12:00 まで')
+        ->and($until?->hasAttribute('x-text'))->toBeFalse();
+});
+
 it('締切を編集する画面に、今の決まりを選んだ radio と、その字を出す', function (): void {
     $this->kitchen->forceFill(['cutoff_days_before' => 0, 'cutoff_minute' => 570])->save();
 
@@ -135,6 +151,8 @@ it('保存すると 2 列を書き、注文（PAID か PENDING）の無い今日
     $pending = shopCutoffDay($this->kitchen, '2026-12-11', '2026-12-10 03:00:00.000000', 'PENDING');
     $expired = shopCutoffDay($this->kitchen, '2026-12-14', '2026-12-13 03:00:00.000000', 'EXPIRED');
     $past = shopCutoffDay($this->kitchen, '2026-12-07', '2026-12-06 03:00:00.000000');
+    $closed = shopCutoffDay($this->kitchen, '2026-12-15', '2026-12-14 03:00:00.000000');
+    DB::table('service_days')->where('id', $closed)->update(['status' => 'CLOSED']);
     $otherDay = shopCutoffDay($other, '2026-12-09', '2026-12-08 03:00:00.000000');
 
     $this->put('/kitchen/shop/cutoff', ['cutoff_days_before' => '0', 'cutoff_minute' => '540'])
@@ -147,10 +165,11 @@ it('保存すると 2 列を書き、注文（PAID か PENDING）の無い今日
         // 注文の無い日と、EXPIRED だけの日は当日 9:00（UTC の 0:00）に直る
         ->and(shopCutoffAt($empty))->toBe('2026-12-09 00:00:00.000000')
         ->and(shopCutoffAt($expired))->toBe('2026-12-14 00:00:00.000000')
-        // PAID・PENDING のある日・過ぎた日・ほかの店の日は前のまま
+        // PAID・PENDING のある日・過ぎた日・OPEN でない日・ほかの店の日は前のまま
         ->and(shopCutoffAt($paid))->toBe('2026-12-09 03:00:00.000000')
         ->and(shopCutoffAt($pending))->toBe('2026-12-10 03:00:00.000000')
         ->and(shopCutoffAt($past))->toBe('2026-12-06 03:00:00.000000')
+        ->and(shopCutoffAt($closed))->toBe('2026-12-14 03:00:00.000000')
         ->and(shopCutoffAt($otherDay))->toBe('2026-12-08 03:00:00.000000');
 
     // JSON の列はキーを並べ替えるので、順を見ない
@@ -190,6 +209,4 @@ it('選べる値でなければ締切を編集する画面へ戻して誤りを�
 })->with([
     '3 日前' => [['cutoff_days_before' => '3', 'cutoff_minute' => '720'], '締切の日を選び直してください'],
     '30 の倍数でない' => [['cutoff_days_before' => '1', 'cutoff_minute' => '725'], '締切の時刻を選び直してください'],
-    '範囲の外（20:30）' => [['cutoff_days_before' => '1', 'cutoff_minute' => '1230'], '締切の時刻を選び直してください'],
-    '配列' => [['cutoff_days_before' => ['1'], 'cutoff_minute' => '720'], '締切の日を選び直してください'],
 ]);

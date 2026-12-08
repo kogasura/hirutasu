@@ -217,15 +217,23 @@ final class OrderPlacement
         // 同じ日の最初の注文が重なっても、行は 1 つ（一意 (kitchen_id, service_date)）。status は表の既定の OPEN
         // 締切は、店の行を FOR SHARE で読み直した決まりで焼き込む（D-67・C-4）。締切の保存（KitchenCutoff::save）は店の行 → お弁当の日の行の順に握るので、
         // 保存が先なら確定を待って新しい決まりで作り、こちらが先なら保存がこの行も焼き直す（要求の頭で読んだ前の決まりの行を、保存の後に残さない）
+        // ロックの取り合い（1213・1205）は tx1 と同じく BUSY で断る（行は戻り、お金は動いていない）
         $stamp = $now->format('Y-m-d H:i:s.u');
-        DB::transaction(function () use ($kitchenId, $serviceDate, $cutoffRule, $stamp): void {
-            $rule = Kitchen::query()->whereKey($kitchenId)->lock('for share')->first()?->cutoffRule() ?? $cutoffRule;
-            DB::statement(
-                'INSERT INTO service_days (kitchen_id, service_date, cutoff_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?) '
-                .'ON DUPLICATE KEY UPDATE id = id',
-                [$kitchenId, $serviceDate, CutoffPolicy::cutoffAt($serviceDate, $rule)->format('Y-m-d H:i:s.u'), $stamp, $stamp],
-            );
-        });
+        try {
+            DB::transaction(function () use ($kitchenId, $serviceDate, $cutoffRule, $stamp): void {
+                $rule = Kitchen::query()->whereKey($kitchenId)->lock('for share')->first()?->cutoffRule() ?? $cutoffRule;
+                DB::statement(
+                    'INSERT INTO service_days (kitchen_id, service_date, cutoff_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?) '
+                    .'ON DUPLICATE KEY UPDATE id = id',
+                    [$kitchenId, $serviceDate, CutoffPolicy::cutoffAt($serviceDate, $rule)->format('Y-m-d H:i:s.u'), $stamp, $stamp],
+                );
+            });
+        } catch (PDOException $e) {
+            $code = self::lockConflictCode($e) ?? throw $e;
+            Log::warning('ロックの取り合いで、お弁当の日の行を作れませんでした。', ['error_code' => $code]);
+
+            throw OrderRefused::because(OrderRefused::BUSY, $serviceDate);
+        }
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Kitchen;
 
 use App\Domain\Audit\ActorType;
+use App\Domain\ServiceDay\CreatedServiceDay;
 use App\Domain\ServiceDay\CutoffPolicy;
 use App\Domain\ServiceDay\CutoffRule;
 use App\Domain\ServiceDay\ServiceCalendar;
@@ -30,13 +31,25 @@ final class KitchenCutoff
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * 次のお弁当の日（今日〔JST〕より後の最初のお弁当の日・'Y-m-d'・C-8）。無ければ null。締切を過ぎた日も入る（ServiceCalendar::nextServiceDate）。
+     * 次のお弁当の日（今日〔JST〕より後の最初のお弁当の日・'Y-m-d'・C-8）と、その日の作り済みの行（無ければ null）。無ければ null。
+     * 締切を過ぎた日も入る（ServiceCalendar::nextServiceDate）。行がある日は行の締切が正（C-3）。
+     *
+     * @return array{date: string, row: CreatedServiceDay|null}|null
      */
-    public static function nextServiceDate(Kitchen $kitchen, CarbonImmutable $now): ?string
+    public static function nextServiceDay(Kitchen $kitchen, CarbonImmutable $now): ?array
     {
         $days = AcceptingDays::of($kitchen, $now);
+        $date = ServiceCalendar::nextServiceDate(JstDate::dateOf($now), $kitchen->business_weekdays, $days['exceptions'], array_values($days['created']));
 
-        return ServiceCalendar::nextServiceDate(JstDate::dateOf($now), $kitchen->business_weekdays, $days['exceptions'], array_values($days['created']));
+        return $date === null ? null : ['date' => $date, 'row' => $days['created'][$date] ?? null];
+    }
+
+    /**
+     * 保存しても締切を焼き直さない行か（OPEN でない行と、PAID か PENDING の注文がある行・save と同じ決まり）。
+     */
+    public static function keepsCutoff(CreatedServiceDay $day): bool
+    {
+        return $day->status !== ServiceDayStatus::Open->value || $day->hasPaidOrPendingOrders;
     }
 
     /**
@@ -47,6 +60,8 @@ final class KitchenCutoff
      * - 注文の前にお弁当の日の行を作る所（OrderPlacement::prepareServiceDay）は、店の行を FOR SHARE で読んでから行を作る。
      *   保存が先なら確定を待って新しい決まりで作り、作るのが先ならこの tx が待った後にその行も焼き直す（前の決まりの行を残さない）。
      * - 注文があるかは、行を握った後に数える（握る前の数えは、その後に tx1 が作る PENDING を見落とす）。
+     * - 休みにする口（ClosureCalendar::setDay・addHolidays）とは向きが逆になりうる（あちらは日の行を、始めにある行と書いた後に増えた行の 2 回に分けて握るので、日付の順が崩れる）ので 1213 が出うる。
+     *   外への副作用が無いので、1213 で戻ったら tx を 1 回だけやり直す（DB::transaction の 2 回目。Laravel は 1205 もやり直しに数える）。
      */
     public function save(Kitchen $kitchen, KitchenAccount $actor, CutoffRule $rule): void
     {
@@ -100,6 +115,6 @@ final class KitchenCutoff
                     'updatedDays' => $updated,
                 ]],
             );
-        });
+        }, 2);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Kitchen;
 
 use App\Domain\ServiceDay\CutoffLabel;
+use App\Domain\ServiceDay\CutoffPolicy;
 use App\Domain\Text\JpText;
 use App\Domain\Time\JstDate;
 use App\Http\Controllers\Controller;
@@ -37,7 +38,7 @@ final class ShopController extends Controller
         // まとめて休みにする口は、この先の祝日のうち、毎週の決まりで営業で、まだ臨時休業でない日がある月だけに出す（ClosureCalendar::addHolidays と同じ日）
         $canAddHolidays = array_filter($days, static fn (array $day): bool => $day['holiday'] !== null && ! $day['past'] && $day['weeklyOpen'] && ! $day['exception']) !== [];
         $now = CarbonImmutable::now('UTC');
-        $next = KitchenCutoff::nextServiceDate($kitchen, $now);
+        $next = KitchenCutoff::nextServiceDay($kitchen, $now);
 
         return view('kitchen.shop', [
             'kitchen' => $kitchen,
@@ -57,9 +58,13 @@ final class ShopController extends Controller
             'marked' => array_filter($days, static fn (array $day): bool => $day['exception'] && ! $day['past']) !== [],
             'prevMonth' => $month > ClosureCalendar::firstMonth() ? ClosureCalendar::shiftMonth($month, -1) : null,
             'nextMonth' => $month < ClosureCalendar::lastMonth() ? ClosureCalendar::shiftMonth($month, 1) : null,
-            // 注文の締切のカード（C-8）。決まりの字と、次のお弁当の日の締切の字（お弁当の日が無ければ null）
+            // 注文の締切のカード（C-8）。決まりの字と、次のお弁当の日の締切の字（お弁当の日が無ければ null）。行がある日は行の締切（C-3）
             'cutoffRule' => CutoffLabel::rule($kitchen->cutoffRule()),
-            'cutoffUntil' => $next === null ? null : CutoffLabel::until(JstDate::dateOf($now), $next, $kitchen->cutoffRule()),
+            'cutoffUntil' => $next === null ? null : CutoffLabel::until(
+                JstDate::dateOf($now),
+                $next['date'],
+                $next['row']->cutoffAt ?? CutoffPolicy::cutoffAt($next['date'], $kitchen->cutoffRule()),
+            ),
         ]);
     }
 

@@ -4,6 +4,7 @@
     まん中の緑の帯に止まった時刻を選ぶ（1 日の上限と同じ部品・.limit__*・public/js/app.js の cutoffPicker）。JS が無くても押せば選べる。
     上に選んでいる決まり（「前日 12:00」）を大きく出し、下に次のお弁当の日の締切（「あした 12/9（水）のお弁当は 12/8（火）12:00 まで」）を出す。
     どちらも選んだ値に合わせて Alpine で変える（JS が無ければ今の値の字）。次のお弁当の日が無ければ下の字は出さない。
+    下の字の初めはその日の今の締切（行がある日は行の値・C-3）。その日に注文（PAID か PENDING）があるなど、保存しても締切が変わらない日（$untilFixed）は、選んでも変えない（C-4）。
     保存する（PUT /kitchen/shop/cutoff・PRG）とお店の画面へ戻り、「注文の締切」のカードに「保存しました」を出す。誤りのときはこの画面へ戻す（CutoffRequest）。
     初めの選択は今の決まり。断って戻ったときは、選べる値なら送った値（old）。
 --}}
@@ -50,8 +51,8 @@
                     </div>
                 </div>
             </div>
-            @if ($lead !== null)
-                <p class="cutoff__until" x-text="until">{{ $lead }}{{ $dayOptions[$days]['date'] }}{{ $timeOptions[$minute] }} まで</p>
+            @if ($until !== null)
+                <p class="cutoff__until" @if (!$untilFixed) x-text="until" @endif>{{ $until }}</p>
             @endif
             @if ($cutoffError !== '')
                 <p class="error" id="f-cutoff-err">＊{{ $cutoffError }}</p>
