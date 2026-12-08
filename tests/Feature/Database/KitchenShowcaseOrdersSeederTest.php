@@ -9,6 +9,7 @@ use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\MenuItem;
 use App\Models\Seller;
+use App\Models\Site;
 use Carbon\CarbonImmutable;
 use Database\Seeders\KitchenShowcaseOrdersSeeder;
 use Dom\HTMLDocument;
@@ -19,7 +20,8 @@ uses(RefreshDatabase::class);
 
 /*
 | 本番の見せる店（三村商店・id 2）の見本の注文（database/seeders/KitchenShowcaseOrdersSeeder.php）。
-| 今は JST の 2026-12-08（火）10:00（UTC 01:00）。店は月〜土に営業し、締切は前日 12:00。今日（12/8）は締切の後、明日（12/9）は受付中。
+| 流すのは JST の 2026-12-08（火）10:00（UTC 01:00）。店は月〜土に営業し、締切は前日 12:00。見本は 12/8・12/9・12/10 の 3 日分。
+| 画面は翌日（12/9 10:00）に開く。今日（12/9）は締切の後、明日（12/10）は受付中。
 | 品目は並び順に 5 つ（1 番目は上限 5）と、休み中の 1 つ。見本の 1 日分は 7・5・4・3・2 食で、1 番目は上限で 5 食に切り詰める。
 */
 
@@ -84,19 +86,22 @@ beforeEach(function (): void {
     }
 });
 
-it('流すと、店の今日と明日に PAID の見本の数が品目ごとに出て、2 回流しても増えない', function (): void {
+it('流すと 3 日分の PAID の見本が入り、翌日に流し直しても増えず、翌日の今日と明日に数が品目ごとに出る', function (): void {
     $this->seed(KitchenShowcaseOrdersSeeder::class);
     $first = showcaseCounts();
+    // 翌日には新しい「その次のお弁当の日」（12/11）があるが、見本の印の注文があるので何も足さない
+    $this->travelTo(CarbonImmutable::parse('2026-12-09 01:00:00', 'UTC'));
     $this->seed(KitchenShowcaseOrdersSeeder::class);
 
     expect(showcaseCounts())->toBe($first)
-        ->and($first)->toBe(['sites' => 1, 'site_qrs' => 1, 'service_days' => 2, 'orders' => 16, 'order_lines' => 24]);
+        ->and($first)->toBe(['sites' => 1, 'site_qrs' => 1, 'service_days' => 3, 'orders' => 24, 'order_lines' => 36])
+        ->and(DB::table('service_days')->orderBy('service_date')->pluck('service_date')->all())->toBe(['2026-12-08', '2026-12-09', '2026-12-10']);
 
     // 現場は止め、QR はトークンを持たない（お客さんが開けない）。注文は試験の印で、Stripe の ID と完了画面のトークンを持たない
     expect(DB::table('sites')->whereNull('stopped_at')->count())->toBe(0)
         ->and(DB::table('site_qrs')->whereNotNull('token_hash')->count())->toBe(0)
         ->and(DB::table('orders')->where('status', 'PAID')->where('livemode', false)->where('stripe_account_id', 'acct_hirutasu_sample')
-            ->whereNull('payment_intent_id')->whereNull('checkout_session_id')->whereNull('access_token_hash')->count())->toBe(16)
+            ->whereNull('payment_intent_id')->whereNull('checkout_session_id')->whereNull('access_token_hash')->count())->toBe(24)
         ->and(DB::table('orders')->join('service_days', 'service_days.id', '=', 'orders.service_day_id')->whereColumn('orders.paid_at', '>=', 'service_days.cutoff_at')->count())->toBe(0)
         ->and(DB::table('orders')->where('service_day_id', DB::table('service_days')->where('service_date', '2026-12-09')->value('id'))->orderBy('receipt_no')->pluck('receipt_no')->all())->toBe([1, 2, 3, 4, 5, 6, 7, 8]);
 
@@ -129,10 +134,12 @@ it('流すと、店の今日と明日に PAID の見本の数が品目ごとに�
 
 it(':dataset と、断って何も書かない', function (Closure $breaks, string $message): void {
     $breaks($this->kitchen);
+    $before = showcaseCounts();
 
     expect(fn () => (new KitchenShowcaseOrdersSeeder)->run())->toThrow(RuntimeException::class, $message)
-        ->and(array_sum(showcaseCounts()))->toBe(0);
+        ->and(showcaseCounts())->toBe($before);
 })->with([
     '店の名前が合わない' => [fn (Kitchen $kitchen) => $kitchen->forceFill(['name' => '別の店'])->save(), '店 2（三村商店）が見つかりません。'],
     '売り手の版が無い' => [fn () => DB::table('sellers')->delete(), '売り手の版がありません。'],
+    '同じ名前の現場が止まっていない' => [fn () => Site::factory()->create(['name' => '見本の現場（試験）', 'stopped_at' => null]), '現場「見本の現場（試験）」が止まっていません。'],
 ]);

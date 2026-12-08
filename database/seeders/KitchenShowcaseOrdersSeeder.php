@@ -30,13 +30,21 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /*
-| 本番の見せるための店（三村商店・kitchens.id=2）の「今日」（/kitchen）と「明日」（/kitchen/tomorrow）に数を出す見本の注文（ユーザーの決定 2026-12-08）。
-| 実行: php artisan db:seed --class=KitchenShowcaseOrdersSeeder --force。本番で流すので APP_ENV では止めない。入れるのは 1 回だけで、入れた見本は消さない
-| （試験の注文は消さず livemode=false で外す・D-24 付近）。
-| 店・アカウント・品目・売り手の版は作らない。店の id と名前が合わない・消した店・アカウントが無い・売り手の版が無い・注文に使える品目が 0 なら、何も書かずに止める。
-| 書く物: 止めた見本の現場 1 つと、その現場 × 店の QR（トークンは無い・お客さんは開けない）。今日（お弁当の日なら）と次のお弁当の日（/kitchen/tomorrow と同じ決め方）の
-| お弁当の日（無ければ作る）と、PAID の注文だけ。Stripe の ID・完了画面のトークンは持たない（片付け・Stripe・メールは PAID だけの行に触らない）。
-| その日に注文がもう 1 件でもあれば（見本でも本物でも）、その日は足さない（2 回流しても増えない・本物と混ぜない）。
+| 本番の見せるための店（三村商店・kitchens.id=2）の「今日」（/kitchen）と「明日」（/kitchen/tomorrow）に数を出す見本の注文（設計書 §9-10・D-70）。
+| 実行: php artisan db:seed --class=KitchenShowcaseOrdersSeeder --force。本番で流すので APP_ENV では止めない。
+|
+| 入れた見本は消さない（試験の注文は消さず livemode=false で外す）。見本の印は stripe_account_id = 'acct_hirutasu_sample'。
+| 店にこの印の注文が 1 件でもあれば、何も書かずに終える（日をまたいで流し直しても増えない）。
+|
+| 止める（何も書かない）とき: 店の id と名前が合わない・消した店（SoftDeletes の scope で外れる）・アカウントが無い・売り手の版が無い・
+| 注文に使える品目が 0・名前で見つけた見本の現場が止まっていない・足せる注文が 0 件。店・アカウント・品目・売り手の版は作らない。
+|
+| 書く物:
+| - 止めた見本の現場 1 つと、その現場 × 店の QR（トークンは無い・お客さんは開けない）。
+| - 今日（お弁当の日なら）・次のお弁当の日・その次のお弁当の日（/kitchen/tomorrow と同じ ServiceCalendar の決め方）のお弁当の日（無ければ作る）。
+| - PAID の注文だけ。Stripe の ID・完了画面のトークンは持たない（片付け・Stripe・メールは PAID だけの行に触らない）。
+|   その日に注文がもう 1 件でもあれば（本物でも）、その日は足さない（本物と混ぜない）。
+|
 | 品目・お弁当の日・注文は店の持ち物なので、店の文脈を張って引く（BelongsToKitchen）。終わったら前の文脈に戻す。
 | factory（Faker）は dev の依存なので使わない（seeder は本番の autoload にある）。
 */
@@ -73,6 +81,9 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
         [0 => 1, 4 => 1],
     ];
 
+    /** 今日より後に入れるお弁当の日の数（次とその次） */
+    private const int NEXT_DAYS = 2;
+
     /** 注文と注文の間の分（頼まれた時刻を並べる） */
     private const int MINUTES_BETWEEN_ORDERS = 5;
 
@@ -88,34 +99,60 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
         try {
             app(KitchenContext::class)->set($account);
             $kitchen = app(KitchenContext::class)->kitchen();
-            $items = $this->items();
-            $dates = $this->dates($kitchen, $now);
 
-            $added = DB::transaction(function () use ($kitchen, $items, $dates, $seller, $now): array {
-                $site = $this->site($kitchen, $now);
-                $added = [];
-
-                foreach ($dates as $date) {
-                    $added[$date] = $this->orders($kitchen, $date, $items, $site, $seller, $now);
-                }
-
-                return ['site' => $site->id, 'days' => $added];
-            });
+            // 印の注文は店の文脈で引く（BelongsToKitchen）
+            $added = Order::query()->where('stripe_account_id', self::STRIPE_ACCOUNT)->exists()
+                ? null
+                : $this->seed($kitchen, $seller, $now);
         } finally {
             app()->instance(KitchenContext::class, $previous);
         }
 
-        if (isset($this->command)) {
-            foreach ($added['days'] as $date => [$orders, $meals]) {
-                $this->command->info("{$date}: {$orders} 件・{$meals} 食を足しました。");
-            }
-
-            $this->command->info("見本の現場の id: {$added['site']}");
+        if (! isset($this->command)) {
+            return;
         }
+
+        if ($added === null) {
+            $this->command->info('見本の注文はもう入れてあります。何も書きません。');
+
+            return;
+        }
+
+        foreach ($added['days'] as $date => [$orders, $meals]) {
+            $this->command->info("{$date}: {$orders} 件・{$meals} 食を足しました。");
+        }
+
+        $this->command->info("見本の現場の id: {$added['site']}");
     }
 
     /**
-     * 店 2（名前が合う・消していない）のオーナー。合わなければ止める。
+     * 現場・QR・お弁当の日・注文を 1 つのトランザクションで書く。足せる注文が 0 件なら止めて、全部を戻す。
+     *
+     * @return array{site: int, days: array<string, array{0: int, 1: int}>}
+     */
+    private function seed(Kitchen $kitchen, Seller $seller, CarbonImmutable $now): array
+    {
+        $items = $this->items();
+        $dates = $this->dates($kitchen, $now);
+
+        return DB::transaction(function () use ($kitchen, $items, $dates, $seller, $now): array {
+            $site = $this->site($kitchen, $now);
+            $added = [];
+
+            foreach ($dates as $date) {
+                $added[$date] = $this->orders($kitchen, $date, $items, $site, $seller, $now);
+            }
+
+            if (array_sum(array_column($added, 0)) === 0) {
+                throw new RuntimeException('足せる注文がありません（どの日にも注文があるか、品目が上限で売り切れ）。何も書きません。');
+            }
+
+            return ['site' => $site->id, 'days' => $added];
+        });
+    }
+
+    /**
+     * 店 2（名前が合う・消していない）のオーナー。合わなければ止める。消した店とアカウントは SoftDeletes の scope で外れる。
      */
     private function account(): KitchenAccount
     {
@@ -130,7 +167,7 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
     }
 
     /**
-     * 注文に使える品目（消していない・休み中でない）を並び順で。0 なら止める。
+     * 注文に使える品目（消していない・休み中でない）を並び順で。0 なら止める。消した品目は SoftDeletes の scope で外れる。
      *
      * @return list<MenuItem>
      */
@@ -146,7 +183,8 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
     }
 
     /**
-     * 見本を入れる日（JST の 'Y-m-d'）。今日がお弁当の日なら今日と、次のお弁当の日（弁当屋の画面と同じ決め方・DayCounts）。
+     * 見本を入れる日（JST の 'Y-m-d'）。今日がお弁当の日なら今日と、次とその次のお弁当の日（弁当屋の画面と同じ決め方・DayCounts）。
+     * 翌日に画面を開いても、今日と明日の両方に数が出るように、お弁当の日を 2 つ先まで入れる（ユーザーの決定 2026-12-08）。
      *
      * @return list<string>
      */
@@ -154,23 +192,30 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
     {
         $today = JstDate::dateOf($now);
         $days = AcceptingDays::of($kitchen, $now);
+        $created = array_values($days['created']);
         $dates = [];
 
         if (ServiceCalendar::isServiceDate($today, $kitchen->business_weekdays, $days['exceptions'][$today] ?? null, $days['created'][$today] ?? null)) {
             $dates[] = $today;
         }
 
-        $next = ServiceCalendar::nextServiceDate($today, $kitchen->business_weekdays, $days['exceptions'], array_values($days['created']));
+        $from = $today;
 
-        if ($next !== null) {
-            $dates[] = $next;
+        for ($i = 0; $i < self::NEXT_DAYS; $i++) {
+            $from = ServiceCalendar::nextServiceDate($from, $kitchen->business_weekdays, $days['exceptions'], $created);
+
+            if ($from === null) {
+                break;
+            }
+
+            $dates[] = $from;
         }
 
         return $dates;
     }
 
     /**
-     * 見本の現場（止めた状態）と、その現場 × 店の QR（トークンを持たない）。名前で引き、無ければ作る。
+     * 見本の現場（止めた状態）と、その現場 × 店の QR（トークンを持たない）。名前で引き、無ければ作る。見つけた現場が止まっていなければ止める。
      */
     private function site(Kitchen $kitchen, CarbonImmutable $now): Site
     {
@@ -181,6 +226,9 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
             $site = new Site;
             $site->forceFill(['name' => $name, 'prefecture' => $prefecture, 'address' => $address, 'markup' => $markup, 'stopped_at' => $now]);
             $site->save();
+        } elseif ($site->stopped_at === null) {
+            // 同じ名前の動いている現場に、見本の注文を足さない
+            throw new RuntimeException("現場「{$name}」が止まっていません。見本の注文は入れません。");
         }
 
         if (! SiteQr::query()->where('site_id', $site->id)->where('kitchen_id', $kitchen->id)->exists()) {
