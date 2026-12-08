@@ -6,12 +6,12 @@ namespace App\Services\Kitchen;
 
 use App\Domain\Kitchen\KitchenStatus;
 use App\Domain\Order\OrderStatus;
+use App\Domain\ServiceDay\CreatedServiceDay;
 use App\Domain\ServiceDay\CutoffPolicy;
 use App\Domain\ServiceDay\ServiceCalendar;
 use App\Domain\Time\JstDate;
 use App\Domain\Time\JstLabel;
 use App\Models\Kitchen;
-use App\Models\KitchenClosure;
 use App\Models\Order;
 use App\Models\OrderLine;
 use App\Models\ServiceDay;
@@ -64,10 +64,11 @@ final class DayCounts
     }
 
     /**
-     * 今日（JST）がお弁当の日かと、今日の支払い済みの数（食）と、添える字（notice・掲載中なら null）。
+     * 今日（JST）がお弁当の日かと、今日の締切・支払い済みの数（合計と品目ごと）と、添える字（notice・掲載中なら null）。
      * 掲載中でない店は、今日に払い済みの注文が無ければ（始める前の店はいつも）null。
+     * confirmed・cutoff・lines・byItem・total の決め方は next() と同じ（dayFigures）。
      *
-     * @return array{label: string, isServiceDay: bool, paidTotal: int, notice: string|null}|null
+     * @return array{date: string, label: string, isServiceDay: bool, confirmed: bool, cutoff: string, lines: list<array{menuItemId: int, name: string, quantity: int}>, byItem: array<int, int>, total: int, notice: string|null}|null
      */
     public function today(Kitchen $kitchen, CarbonImmutable $now): ?array
     {
@@ -79,16 +80,13 @@ final class DayCounts
             return null;
         }
 
+        // 作り済みの日と生きている注文の有無・日ごとの例外は、注文者のメニューと同じ AcceptingDays の組み立て（今日を含む）
+        $days = AcceptingDays::of($kitchen, $now);
+        $created = $days['created'][$date] ?? null;
+
         return [
-            'label' => JstLabel::shortDate($date),
-            'isServiceDay' => ServiceCalendar::isServiceDate(
-                $date,
-                $kitchen->business_weekdays,
-                KitchenClosure::query()->where('date', $date)->first()?->is_open,
-                // 作り済みの日と生きている注文の有無は、注文者のメニューと同じ AcceptingDays の組み立て（今日を含む）
-                AcceptingDays::of($kitchen, $now)['created'][$date] ?? null,
-            ),
-            'paidTotal' => (int) self::paidLines($date)->sum('quantity'),
+            ...self::dayFigures($kitchen, $date, $now, $created),
+            'isServiceDay' => ServiceCalendar::isServiceDate($date, $kitchen->business_weekdays, $days['exceptions'][$date] ?? null, $created),
             'notice' => $notice,
         ];
     }
@@ -96,9 +94,7 @@ final class DayCounts
     /**
      * 次のお弁当の日（今日より後の最初のお弁当の日）と、その日の締切・支払い済みの数と、添える字（notice・掲載中なら null）。無ければ null。
      * 掲載中でない店は、払い済みの注文がある日だけを候補にする（始める前の店はいつも null）。
-     * confirmed は締切を過ぎたか（締切ちょうどは確定の側）。締切の前は受付中の数、後は確定の数。
-     * date はその日（JST の 'Y-m-d'）。lines は品目（と注文の時の品名）ごとの明細で、消した品目の明細も入る。
-     * byItem は品目の id ごとの数（品名を直す前後の明細も 1 つに足す。品目ごとの行の「いまの数」・D-65）。
+     * confirmed は締切を過ぎたか（締切ちょうどは確定の側）。締切の前は受付中の数、後は確定の数。決め方は dayFigures（today() と同じ）。
      *
      * @return array{date: string, label: string, when: string|null, confirmed: bool, cutoff: string, lines: list<array{menuItemId: int, name: string, quantity: int}>, byItem: array<int, int>, total: int, notice: string|null}|null
      */
@@ -125,8 +121,23 @@ final class DayCounts
             return null;
         }
 
-        // 作り済みの日は行の締切を正にし、行の無い日は店の決まりで出す（ServiceCalendar と同じ）
-        $cutoffAt = $days['created'][$date]->cutoffAt ?? CutoffPolicy::cutoffAt($date, $kitchen->cutoffRule());
+        return [
+            ...self::dayFigures($kitchen, $date, $now, $days['created'][$date] ?? null),
+            'when' => JstLabel::when($today, $date),
+            'notice' => $notice,
+        ];
+    }
+
+    /**
+     * その日（JST の 'Y-m-d'）の締切と支払い済みの数（today() と next() で同じ決め方にする）。
+     * 締切は作り済みの日なら行の締切を正にし、行の無い日は店の決まりで出す（ServiceCalendar と同じ）。confirmed は締切を過ぎたか（締切ちょうどは確定の側）。
+     * lines は品目（と注文の時の品名）ごとの明細で、消した品目の明細も入る。byItem は品目の id ごとの数（品名を直す前後の明細も 1 つに足す・D-65）。
+     *
+     * @return array{date: string, label: string, confirmed: bool, cutoff: string, lines: list<array{menuItemId: int, name: string, quantity: int}>, byItem: array<int, int>, total: int}
+     */
+    private static function dayFigures(Kitchen $kitchen, string $date, CarbonImmutable $now, ?CreatedServiceDay $created): array
+    {
+        $cutoffAt = $created === null ? CutoffPolicy::cutoffAt($date, $kitchen->cutoffRule()) : $created->cutoffAt;
 
         // 品目（と注文の時の品名）ごとに足し、数の多い順 → 品目の id → 最初の明細の順に並べる（画面では、消した品目の行の並びにだけ効く。生きている品目はメニューの並び順・TomorrowItems）
         $rows = self::paidLines($date)
@@ -145,13 +156,11 @@ final class DayCounts
         return [
             'date' => $date,
             'label' => JstLabel::shortDate($date),
-            'when' => JstLabel::when($today, $date),
             'confirmed' => $now >= $cutoffAt,
             'cutoff' => JstLabel::shortDateTime($cutoffAt),
             'lines' => $lines,
             'byItem' => $byItem,
             'total' => array_sum(array_column($lines, 'quantity')),
-            'notice' => $notice,
         ];
     }
 

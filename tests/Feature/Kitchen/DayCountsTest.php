@@ -125,6 +125,27 @@ function dayCountsTomorrowLines(HTMLDocument $dom): array
     return $lines;
 }
 
+/**
+ * 今日の画面の品目ごとの [品名, 数, 上限の字（無ければ null）] の一覧（上から・メニューの並び順）。
+ *
+ * @return list<array{0: string, 1: string, 2: string|null}>
+ */
+function dayCountsTodayLines(HTMLDocument $dom): array
+{
+    $lines = [];
+
+    foreach ($dom->querySelectorAll('[data-today-items] [data-item-row]') as $li) {
+        $limit = $li->querySelector('[data-item-limit]');
+        $lines[] = [
+            trim((string) $li->querySelector('.name')?->textContent),
+            trim((string) $li->querySelector('.count')?->textContent),
+            $limit === null ? null : trim($limit->textContent),
+        ];
+    }
+
+    return $lines;
+}
+
 beforeEach(function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-12-03 01:00:00', 'UTC'));
     $this->kitchen = Kitchen::factory()->create([
@@ -145,7 +166,10 @@ beforeEach(function (): void {
 });
 
 describe('今日', function (): void {
-    it('今日の支払い済みの数は、文脈の店の PAID の明細だけを足す', function (): void {
+    it('今日の支払い済みの数は、文脈の店の PAID の明細だけを足し、締切の後は「確定」で、注文のある品目だけを品名と数で出す', function (): void {
+        // 上限があっても、締切の後は上限と残りを出さない。注文の無い品目は出さない
+        $this->karaage->forceFill(['daily_limit' => 10])->save();
+        MenuItem::factory()->create(['kitchen_id' => $this->kitchen->id, 'name' => '幕の内弁当']);
         // ほかの店の注文は数えない。お弁当の日の行を先に作り、店の絞りが抜けたら落ちる並びにする
         dayCountsAddOrder($this->otherKitchen, '2026-12-03', 'PAID', [[$this->otherItem, 9]]);
         dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 2], [$this->sake, 1]]);
@@ -158,13 +182,55 @@ describe('今日', function (): void {
 
         $dom = dayCountsDom('/kitchen');
 
-        expect(dayCountsText($dom, '[data-today-paid]'))->toBe('4食');
+        // 今日の締切（12/2 12:00）は過ぎている
+        expect(dayCountsText($dom, '[data-today-paid]'))->toBe('4食')
+            ->and(dayCountsText($dom, '[data-today] .k-day__when'))->toBe('今日のお弁当')
+            ->and(dayCountsText($dom, '[data-today] .k-day__date'))->toBe('12/3（木）')
+            ->and(dayCountsText($dom, '[data-today-service]'))->toBe('確定')
+            ->and($dom->querySelector('[data-today-service]')?->getAttribute('class'))->toBe('state state--fixed')
+            ->and($dom->querySelector('[data-today] .k-day__cutoff'))->toBeNull()
+            ->and(dayCountsText($dom, '#today-paid-label'))->toBe('今日の注文の数（確定）')
+            ->and(dayCountsText($dom, '[data-today-cols] .grow'))->toBe('品目')
+            ->and(dayCountsText($dom, '[data-today-cols] > span:last-child'))->toBe('注文')
+            ->and((string) $dom->body?->textContent)->not->toContain('よその幕の内弁当')
+            ->and(dayCountsTodayLines($dom))->toBe([['唐揚げ弁当', '3食', null], ['焼き鮭弁当', '1食', null]]);
     });
 
-    it('休業日の今日は「お休み」', function (): void {
+    it('締切が今日の店は、締切の前に「受付中」と締切の時刻・「今日の注文予定の数」・上限と残りを出す', function (): void {
+        $this->kitchen->forceFill(['cutoff_days_before' => 0, 'cutoff_minute' => 720])->save();
+        $this->karaage->forceFill(['daily_limit' => 5])->save();
+        $this->sake->forceFill(['daily_limit' => 1])->save();
+        // 今日の行の締切は今日の 12:00（JST）。注文を足す前に作る
+        DB::table('service_days')->insert([
+            'kitchen_id' => $this->kitchen->id,
+            'service_date' => '2026-12-03',
+            'cutoff_at' => '2026-12-03 03:00:00.000000',
+            'created_at' => '2026-12-01 00:00:00.000000',
+            'updated_at' => '2026-12-01 00:00:00.000000',
+        ]);
+        dayCountsAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->karaage, 3], [$this->sake, 1]]);
+
+        $dom = dayCountsDom('/kitchen');
+
+        expect(dayCountsText($dom, '[data-today-service]'))->toBe('受付中')
+            ->and($dom->querySelector('[data-today-service]')?->getAttribute('class'))->toBe('state state--open')
+            ->and(dayCountsText($dom, '[data-today-cutoff]'))->toBe('12/3（木）12:00')
+            ->and(dayCountsText($dom, '#today-paid-label'))->toBe('今日の注文予定の数')
+            ->and(dayCountsText($dom, '[data-today-cols] > span:last-child'))->toBe('注文予定')
+            ->and(dayCountsText($dom, '[data-today-paid]'))->toBe('4食')
+            ->and(dayCountsTodayLines($dom))->toBe([['唐揚げ弁当', '3食', '上限 5 食・残り 2 食'], ['焼き鮭弁当', '1食', '上限 1 食・売り切れ']]);
+    });
+
+    it('休業日の今日は「お休み」で、数と品目ごとを出さない', function (): void {
         KitchenClosure::factory()->create(['kitchen_id' => $this->kitchen->id, 'date' => '2026-12-03']);
 
-        expect(dayCountsText(dayCountsDom('/kitchen'), '[data-today-service]'))->toBe('お休み');
+        $dom = dayCountsDom('/kitchen');
+
+        expect(dayCountsText($dom, '[data-today-service]'))->toBe('お休み')
+            ->and($dom->querySelector('[data-today-service]')?->getAttribute('class'))->toBe('state')
+            ->and($dom->querySelector('[data-today] .k-day__cutoff'))->toBeNull()
+            ->and($dom->querySelector('[data-today-paid]'))->toBeNull()
+            ->and($dom->querySelector('[data-today-items]'))->toBeNull();
     });
 });
 
@@ -248,8 +314,8 @@ describe('掲載中でない店', function (): void {
 
         expect(dayCountsText($today, '[data-paid-notice]'))->toBe($paidNotice)
             ->and($today->querySelector('[data-unlisted]'))->toBeNull()
-            ->and(dayCountsText($today, '[data-today] .kakegami .day'))->toBe('12/3（木）')
-            ->and(dayCountsText($today, '[data-today-service]'))->toBe('お弁当の日')
+            ->and(dayCountsText($today, '[data-today] .k-day__date'))->toBe('12/3（木）')
+            ->and(dayCountsText($today, '[data-today-service]'))->toBe('確定')
             ->and(dayCountsText($today, '[data-today-paid]'))->toBe('2食');
 
         $tomorrow = dayCountsDom('/kitchen/tomorrow');
