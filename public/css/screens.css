@@ -998,7 +998,93 @@ a.k-cal__day.is-closed {
     accent-color: var(--key-900);
 }
 
-/* ==== 弁当屋の画面: 明日の品目ごと（K-10・D-65）。見出しの右に「上限を直す ›」 ==== */
+/* ==== 弁当屋の画面: 明日（K-10・D-52・2026-12-08 の案）。「{when}のお弁当」「注文の数」「品目ごと」をそれぞれ白い面にする ==== */
+/* 面と面の間は 32px（.content の gap 24px に 8px を足す） */
+.k-block + .k-block {
+    margin-top: var(--s2);
+}
+.k-panel,
+.k-day {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+}
+.k-panel {
+    padding: var(--s4);
+}
+/* 1 つ目の面: 上の段は左に「明日のお弁当」と日付、右に状態。下の段は細線で区切って「締切 ⓘ」と時刻 */
+.k-day__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+    padding: var(--s4);
+}
+.k-day__when {
+    margin: 0;
+    font-size: var(--fs-16);
+    font-weight: 700;
+    line-height: 1.5;
+}
+.k-day__date {
+    margin: 0;
+    font-size: var(--fs-28);
+    font-weight: 700;
+    line-height: var(--lh-title);
+}
+.k-day__top .state {
+    flex: none;
+}
+.k-day__cutoff {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+    padding: var(--s3) var(--s4);
+    border-top: 1px solid var(--line);
+}
+/* 「締切」と ⓘ を 1 つのかたまりにして縦のまん中でそろえる。ⓘ の押せる枠（48px）は負の余白で外にはみ出させ、行の高さに入れない */
+.k-day__label,
+.k-block__head {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+}
+.k-day__label {
+    font-size: var(--fs-16);
+}
+.k-day__label .info,
+.k-block__head .info {
+    display: grid;
+}
+.k-day__time {
+    font-size: var(--fs-20);
+    font-weight: 700;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+/* 面の外・上の見出し（「注文の数」と「品目ごと」）は 18px の太字にそろえる */
+.k-block__title {
+    font-size: var(--fs-18);
+}
+/* 「注文の数」の見出しの ⓘ: 中身は見出しの行の左にそろえて開く（見出しの字が長く、ⓘ の位置から開くと 320px の幅ではみ出す） */
+.k-block__head {
+    position: relative;
+    margin-bottom: var(--s2);
+}
+.k-block__head .section-label {
+    margin: 0;
+}
+.k-block__head > .tip {
+    position: static;
+}
+.k-block__head > .tip > .tip-box {
+    right: auto;
+    left: 0;
+    width: min(264px, 100%);
+}
+
+/* 明日の品目ごと（K-10・D-65）。見出しの右に「上限を直す ›」 */
 .k-items__head {
     display: flex;
     align-items: center;
@@ -1008,4 +1094,14 @@ a.k-cal__day.is-closed {
 }
 .k-items__head .section-label {
     margin: 0;
+}
+/* 表の頭: 左は「品目・上限」、右は「注文予定」／「注文」。地は薄い灰、字は 14px の太字 */
+.list > li.k-items__cols {
+    min-height: 0;
+    padding: var(--s2) var(--s4);
+    background: var(--gray-50);
+    border-radius: calc(var(--r-card) - 1px) calc(var(--r-card) - 1px) 0 0;
+    font-size: var(--fs-14);
+    font-weight: 700;
+    line-height: 1.5;
 }
