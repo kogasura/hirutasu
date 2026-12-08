@@ -34,9 +34,9 @@ PII の鍵（`.env` の `PII_ENCRYPTION_KEY` と `PII_INDEX_KEY`）は、次の�
 `hirutasu_test` が無いと言われたら、`docker compose down -v` で DB の volume を消してから、もう一度起こす（手元の DB の中身は消える）。
 テストの DB は、DB の volume を最初に作るときにしか作られないため。
 
-### 見本の注文（手元だけ）
+### 見本の注文
 
-弁当屋の「今日」（/kitchen）と「明日」（/kitchen/tomorrow）に数を出す見本を入れる。`APP_ENV=local` でなければ止まる。
+弁当屋の「今日」（/kitchen）と「明日」（/kitchen/tomorrow）に数を出す見本を入れる。手元の `SampleOrdersSeeder` は `APP_ENV=local` でなければ止まる。
 
 ```sh
 docker compose run --rm app php artisan db:seed --class=SampleOrdersSeeder
@@ -44,6 +44,14 @@ docker compose run --rm app php artisan db:seed --class=SampleOrdersSeeder
 
 見本専用の店（`sample-shop@example.test`／`password`）に、今日と明日のうち、まだ見本の注文が無い日の分を足す。ログインは http://127.0.0.1:8000/kitchen/login。何度流しても、同じ日の分は増えない。
 次の日に流すと、今日の数は前の日に「明日」として入れた分のまま。明日の生姜焼き弁当の「残り 3 食」は、流してから 10 分の間だけ（決済中の 1 件の期限が切れると 5 食に戻る）。
+
+本番の見せる店（三村商店・id 2）にも、見本の PAID の注文を 1 回だけ入れる seeder がある（設計書 D-70）。サーバーでの artisan なので、流す前にユーザーの承認を得る。
+
+```sh
+cd ~/web/hirutasu && /usr/local/php/8.5/bin/php artisan db:seed --class=KitchenShowcaseOrdersSeeder --force
+```
+
+今日（お弁当の日なら）・次のお弁当の日・その次のお弁当の日のうち、注文がまだ 1 件も無い日にだけ足す。店に見本の印（`stripe_account_id='acct_hirutasu_sample'`）の注文がもうあれば何もしない。入れた見本は消さない。
 
 ## 確かめ
 
