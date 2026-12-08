@@ -11,6 +11,11 @@
     {{-- 題に空白を入れない（@hasSection を 1 行で書く）。整形の道具に折らせない --}}
     {{-- blade-formatter-disable-next-line --}}
     <title>@hasSection('title')@yield('title')｜昼タス@else昼タス@endif</title>
+    {{-- ロゴ（simple-3・D-71）のタブとホーム画面のアイコン。元の形は docs/brand/。ico の sizes を 32x32 にして、読める端末には SVG を選ばせる --}}
+    <link rel="icon" href="{{ \App\Support\Assets::url('favicon.ico') }}" sizes="32x32">
+    <link rel="icon" href="{{ \App\Support\Assets::url('favicon.svg') }}" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="{{ \App\Support\Assets::url('apple-touch-icon.png') }}">
+    <link rel="manifest" href="{{ \App\Support\Assets::url('site.webmanifest') }}">
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/fonts.css') }}">
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/base.css') }}">
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/components.css') }}">
