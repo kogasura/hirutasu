@@ -1,7 +1,7 @@
 # 本番へ出す（設計書 §9-4）。main へのマージ（push）で出す。手でも起こせる（ユーザーの決定 2026-11-30）。
 # 出せるのは main だけ。ほかのブランチやタグから手で起こしたら、理由を出して止まる（戻すときは docs/ops/deploy.md）。
 # 1. 出すかを決める（docs だけの変更は飛ばす）→ 2. CI と同じ検査（ci.yml を呼ぶ。PR の CI を通った中身と同じなら飛ばす）
-# → 3. 出さない窓（締切の前後 30 分・D-43）を待つ → 成果物を作って送る（scripts/deploy/）→ /health の版を確かめる。
+# → 3. 出さない窓（締切の前後 30 分・D-43・窓は店の締切から作る・D-67）を待つ → 成果物を作って送る（scripts/deploy/）→ /health の版を確かめる。
 # 落ちたら、GitHub が起こした人にメールで知らせる（既定の通知・docs/ops/deploy.md）。
 # Actions から SSH で入れないときは、手元の PC から同じスクリプトを流す（docs/ops/deploy.md）。
 name: Deploy
@@ -121,7 +121,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.deploy == 'true' && (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.tested.result == 'success' && needs.tested.outputs.skip == 'true')) }}
     # ubuntu-latest は版が勝手に替わるので使わない
     runs-on: ubuntu-24.04
-    # 成果物を作る数分＋出さない窓の待ち（最大 90 分）＋処理の待ち（最大 3 分）＋上書きと migrate
+    # 成果物を作る数分＋締切の時刻を読む（最大およそ 6 分半・cutoff-times.sh）＋出さない窓の待ち（最大 90 分）＋処理の待ち（最大 3 分）＋上書きと migrate
     # ＋フォルダに入れないときの入り直し（artisan ごとに最大およそ 3 分強＝30 秒 × つなぎ直しを入れた 6 回り・上書きの rsync は一時フォルダでも入り直して最大 9 分半・up は最大 10 分・deploy.sh）
     # ＋SSH を切られたときの流し直し（1 回の呼び出しで 30 秒）＋一時フォルダが見えないときの送り直し（30 秒 × 3 回・送った後と上書きの直前）。
     # 全部が重なった理屈の上の上限はこれを越える（docs/ops/deploy.md の「いつ出すか」）
@@ -139,10 +139,6 @@ jobs:
           DEPLOY_SHA: ${{ github.sha }}
         run: scripts/deploy/build.sh "$DEPLOY_SHA" "$RUNNER_TEMP/hirutasu.tar.gz"
 
-      # 締切の前後 30 分なら、窓が終わるまで待つ（最大 90 分・越えたら止める）。鍵を置く前に待つ
-      - name: 出さない窓を待つ
-        run: scripts/deploy/deploy-window.sh
-
       # 鍵と known_hosts は Secrets から一時ファイルに書く（umask 077 で権限 600）。値はログに出さない
       - name: SSH の鍵を置く
         env:
@@ -156,6 +152,28 @@ jobs:
           umask 077
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+
+      # 店の締切の時刻（JST の HH:MM）を、本番の artisan hirutasu:cutoff-times から SSH で読む（D-67・C-9）。
+      # 鍵・known_hosts・宛先は「送って当てる」と同じ。読めなければ 3 回まで読み直し、それでも読めなければ止める（出さない）。
+      # artisan が見えないときも読めないと見る（DEPLOY_CUTOFF_FIRST は渡さない）。今の版にコマンドがまだ無いときは、既定の窓だけで進む（scripts/deploy/cutoff-times.sh）
+      - name: 締切の時刻を読む
+        id: cutoffs
+        env:
+          DEPLOY_SSH_HOST: ${{ vars.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ vars.DEPLOY_SSH_PORT }}
+          DEPLOY_SSH_USER: ${{ vars.DEPLOY_SSH_USER }}
+          DEPLOY_APP_DIR: ${{ vars.DEPLOY_APP_DIR }}
+          DEPLOY_PHP: ${{ vars.DEPLOY_PHP }}
+        run: |
+          DEPLOY_SSH_KEY_FILE="$RUNNER_TEMP/deploy_key" \
+          DEPLOY_KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts" \
+            scripts/deploy/cutoff-times.sh >>"$GITHUB_OUTPUT"
+
+      # 既定の締切（11:30〜12:30）と店の締切の前後 30 分なら、窓が終わるまで待つ（最大 90 分・越えたら止める）
+      - name: 出さない窓を待つ
+        env:
+          DEPLOY_CUTOFF_TIMES: ${{ steps.cutoffs.outputs.times }}
+        run: scripts/deploy/deploy-window.sh
 
       # 宛先は vars から渡す（秘密ではない）。既定は持たない（無ければ deploy.sh が止める）。
       # deploy.sh はメンテナンスに入るときに DEPLOY_MAINTENANCE_FILE を書き、up が通ったら消す（最後の段で見る・キャンセルで止まっても残る）

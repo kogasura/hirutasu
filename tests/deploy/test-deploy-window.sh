@@ -6,12 +6,15 @@
 # 偽物の sleep は、待つ秒を記録してすぐ抜ける。偽物の date は FAKE_DATE_NOW を出す。
 # 窓の始まりの前の余白は 10 分（JST 11:20 から待つ）。
 # 窓を変えた形（0 時をまたぐ窓・続く窓・形の違う窓）は、スクリプトの写しの窓の一覧を書き換えて試す。
+# 店の締切の時刻（DEPLOY_CUTOFF_TIMES）は、呼ぶときに env で渡す（D-67・C-9）。
+# 締切の時刻を本番から読む scripts/deploy/cutoff-times.sh も、偽物の ssh で試す（最後の節）。
 #
 # 実行: bash tests/deploy/test-deploy-window.sh
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WINDOW="$ROOT/scripts/deploy/deploy-window.sh"
+CUTOFFS="$ROOT/scripts/deploy/cutoff-times.sh"
 
 TMP=$(mktemp -d)
 [ -d "$TMP" ] || { echo "ABORT: mktemp -d がフォルダを返しませんでした（$TMP）" >&2; exit 1; }
@@ -31,8 +34,22 @@ cat >"$FAKE/date" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "${FAKE_DATE_NOW:?}"
 EOF
+# 偽物の ssh は、FAKE_SSH_RCS（空白で区切った終了コードの並び・呼ぶたびに頭から 1 つ使う・尽きたら 0）で落ち、
+# 0 のときは FAKE_SSH_OUT を出す。呼ばれた数を SSH_COUNT に数える
+export SSH_COUNT="$TMP/ssh.count"
+cat >"$FAKE/ssh" <<'EOF'
+#!/usr/bin/env bash
+n=$(($(cat "$SSH_COUNT" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$SSH_COUNT"
+read -r -a rcs <<<"${FAKE_SSH_RCS:-}"
+rc="${rcs[$((n - 1))]:-0}"
+[ "$rc" -ne 0 ] || printf '%s' "${FAKE_SSH_OUT:-}"
+exit "$rc"
+EOF
 chmod +x "$FAKE"/*
 export PATH="$FAKE:$PATH"
+# 外から渡された値で試験の結果を変えない
+unset DEPLOY_CUTOFF_TIMES DEPLOY_CUTOFF_FIRST
 
 pass=0
 fail=0
@@ -152,6 +169,39 @@ expect_wait "続く窓の 2 つ目の中（12:45）" "$CHAINED" "$(jst '2026-12-
 with_windows allday '"00:00-12:00" "12:00-00:00"'
 expect_stop "1 日じゅう窓" "$COPY" "$(jst '2026-12-01 09:00:00')"
 
+# ── 店の締切の時刻から作る窓（DEPLOY_CUTOFF_TIMES・前後 30 分・前の余白 10 分） ──
+# 17:00 → 16:30〜17:30 の窓。余白で 16:20 から待つ。既定の窓（11:30〜12:30）も残る
+export DEPLOY_CUTOFF_TIMES="17:00"
+expect_go "締切の窓の余白の前（16:19:59）" "$WINDOW" "$(jst '2026-12-01 16:19:59')"
+expect_wait "締切の窓の余白の始め（16:20）" "$WINDOW" "$(jst '2026-12-01 16:20:00')" 4200
+expect_wait "締切の窓の終わりの直前（17:29:59）" "$WINDOW" "$(jst '2026-12-01 17:29:59')" 1
+expect_go "締切の窓の後（17:30）" "$WINDOW" "$(jst '2026-12-01 17:30:00')"
+expect_wait "締切を渡しても既定の窓は残る（12:00）" "$WINDOW" "$(jst '2026-12-01 12:00:00')" 1800
+# 重なる窓（17:00 と 17:30 → 16:20〜18:00 が続く）。空白と改行の区切りを混ぜる
+DEPLOY_CUTOFF_TIMES="$(printf ' 17:30\n17:00 ')"
+expect_wait "重なる窓は後ろの窓の終わりまで待つ（17:00）" "$WINDOW" "$(jst '2026-12-01 17:00:00')" 3600
+expect_wait "重なる窓でちょうど 90 分（16:30）" "$WINDOW" "$(jst '2026-12-01 16:30:00')" 5400
+expect_stop "重なる窓で 90 分を越える（16:29:59）" "$WINDOW" "$(jst '2026-12-01 16:29:59')"
+# 既定の窓と重なる（12:30 → 11:50〜13:00）
+DEPLOY_CUTOFF_TIMES="12:30"
+expect_wait "既定の窓と重なる締切（12:00 から 13:00 まで）" "$WINDOW" "$(jst '2026-12-01 12:00:00')" 3600
+# 0 時をまたぐ締切（23:50 → 23:20〜00:20・余白で 23:10 から待つ）
+DEPLOY_CUTOFF_TIMES="23:50"
+expect_go "またぐ締切の余白の前（23:09:59）" "$WINDOW" "$(jst '2026-12-01 23:09:59')"
+expect_wait "またぐ締切の余白の始め（23:10）" "$WINDOW" "$(jst '2026-12-01 23:10:00')" 4200
+expect_wait "またぐ締切の 0 時の後（00:10）" "$WINDOW" "$(jst '2026-12-02 00:10:00')" 600
+expect_go "またぐ締切の窓の後（00:20）" "$WINDOW" "$(jst '2026-12-02 00:20:00')"
+# 空なら既定の窓だけ
+DEPLOY_CUTOFF_TIMES=""
+expect_go "締切が空なら既定の窓の外は出す（17:00）" "$WINDOW" "$(jst '2026-12-01 17:00:00')"
+# 形の違う値は、窓の外の時刻でも待たずに止める
+for bad in "17:0" "24:00" "7:00" "17:00-18:00" "17:00 x" "*"; do
+    DEPLOY_CUTOFF_TIMES="$bad"
+    expect_stop "締切の時刻の形が違う（$bad）" "$WINDOW" "$(jst '2026-12-01 09:00:00')"
+done
+if grep -qF '締切の時刻の形が違います' <<<"$OUT"; then ok; else ng "締切の時刻の形が違うときに理由を出さない" "$OUT"; fi
+unset DEPLOY_CUTOFF_TIMES
+
 # ── 今の時刻の取り方 ──
 # DEPLOY_WINDOW_NOW が無ければ date +%s を使う
 FAKE_DATE_NOW="$(jst '2026-12-01 12:15:00')" run "$WINDOW" ""
@@ -175,6 +225,45 @@ if grep -qF '1 日を越えます' <<<"$OUT"; then ok; else ng "窓と余白で 
 # 1 分短ければ通る（23:49〜23:50 の 1 分だけが外）
 with_windows ok-margin '"00:00-23:49"'
 expect_go "窓と余白で 1 日に 1 分足りない（23:49 は外）" "$COPY" "$(jst '2026-12-01 23:49:00')"
+
+# ── 締切の時刻を本番から読む（cutoff-times.sh・偽物の ssh） ──
+export DEPLOY_SSH_HOST=example.invalid DEPLOY_SSH_PORT=2222 DEPLOY_SSH_USER=deploy DEPLOY_APP_DIR=/home/deploy/web/hirutasu DEPLOY_PHP=/usr/local/php/8.5/bin/php
+
+# read_cutoffs <偽物の ssh の終了コードの並び> <ssh の出力>: OUT（stdout）・ERR・RC・SLEPT・CALLS（ssh を呼んだ数）を置く
+read_cutoffs() {
+    : >"$SLEEP_LOG"
+    rm -f "$SSH_COUNT"
+    OUT="$(FAKE_SSH_RCS="$1" FAKE_SSH_OUT="$2" bash "$CUTOFFS" 2>"$TMP/err")"
+    RC=$?
+    ERR="$(cat "$TMP/err")"
+    SLEPT="$(cat "$SLEEP_LOG")"
+    CALLS="$(cat "$SSH_COUNT" 2>/dev/null || echo 0)"
+}
+
+read_cutoffs "" "$(printf '11:00\n17:30')"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "times=11:00 17:30" ] && [ "$CALLS" = 1 ]; then ok; else ng "読めた時刻を times= の 1 行で出さない（rc=$RC・out=$OUT）" "$ERR"; fi
+read_cutoffs "" ""
+if [ "$RC" -eq 0 ] && [ "$OUT" = "times=" ]; then ok; else ng "時刻が無いときに times= を出さない（rc=$RC・out=$OUT）" "$ERR"; fi
+# 124 は timeout が 1 本の上限で切ったとき
+read_cutoffs "255 124 0" "17:00"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "times=17:00" ] && [ "$SLEPT" = "$(printf '10\n10')" ]; then ok; else ng "落ちた後に 10 秒あけて読み直さない（rc=$RC・out=$OUT・sleep=$SLEPT）" "$ERR"; fi
+read_cutoffs "255 255 255 255" ""
+if [ "$RC" -ne 0 ] && [ -z "$OUT" ] && [ "$CALLS" = 4 ]; then ok; else ng "4 回読めないときに止まらない（rc=$RC・out=$OUT・ssh=$CALLS 回）" "$ERR"; fi
+read_cutoffs "" "$(printf '17:00\nPHP Warning: x')"
+if [ "$RC" -ne 0 ] && [ -z "$OUT" ] && [ "$CALLS" = 4 ] && ! grep -qF 'Warning' <<<"$ERR"; then ok; else ng "形の違う出力を渡すか、中身を出す（rc=$RC・out=$OUT・ssh=$CALLS 回）" "$ERR"; fi
+# artisan が見えない（#first）のは読めないと見て、読み直してから止まる（フォルダが一時的に見えない SSH で既定の窓に落とさない）
+read_cutoffs "" "#first"
+if [ "$RC" -ne 0 ] && [ -z "$OUT" ] && [ "$CALLS" = 4 ]; then ok; else ng "artisan が見えないのに既定の窓で進む（rc=$RC・out=$OUT・ssh=$CALLS 回）" "$ERR"; fi
+# 初めて置く回だけ、DEPLOY_CUTOFF_FIRST=1 で既定の窓だけで進む
+DEPLOY_CUTOFF_FIRST=1 read_cutoffs "" "#first"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "times=" ] && [ "$CALLS" = 1 ]; then ok; else ng "DEPLOY_CUTOFF_FIRST=1 で artisan が無いときに既定の窓だけで進まない（rc=$RC・out=$OUT）" "$ERR"; fi
+DEPLOY_CUTOFF_FIRST=yes read_cutoffs "" "#first"
+if [ "$RC" -ne 0 ] && [ "$CALLS" = 0 ]; then ok; else ng "DEPLOY_CUTOFF_FIRST が 1 でも空でもないのに SSH を打つ（rc=$RC・ssh=$CALLS 回）" "$ERR"; fi
+# コマンドが無い版（この PR の最初のデプロイ）は既定の窓だけで進む
+read_cutoffs "" "#missing"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "times=" ] && [ "$CALLS" = 1 ]; then ok; else ng "#missing のときに既定の窓だけで進まない（rc=$RC・out=$OUT）" "$ERR"; fi
+DEPLOY_APP_DIR="" read_cutoffs "" "17:00"
+if [ "$RC" -ne 0 ] && [ "$CALLS" = 0 ]; then ok; else ng "宛先が無いのに SSH を打つ（rc=$RC・ssh=$CALLS 回）" "$ERR"; fi
 
 echo "PASS $pass / FAIL $fail"
 [ "$fail" -eq 0 ]
