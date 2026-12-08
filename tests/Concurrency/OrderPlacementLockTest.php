@@ -247,21 +247,22 @@ it('tx1 の最初の文はお弁当の日の行の FOR UPDATE、次に休業日�
 
     orderPlacementLockPost($seed)->assertStatus(303);
 
-    $begin = array_search('begin', $log, true);
-    $first = array_search('commit', $log, true);
+    $begins = array_keys($log, 'begin', true);
+    $commits = array_keys($log, 'commit', true);
     $stripe = array_search('stripe.createCheckoutSession (tx 0)', $log, true);
 
-    expect($begin)->toBeInt()->and($first)->toBeInt()->and($stripe)->toBeInt();
+    expect($begins)->toHaveCount(3)->and($commits)->toHaveCount(3)->and($stripe)->toBeInt();
 
-    // tx の前: 日の行は 1 文で作る（A-1）
-    $before = array_slice($log, 0, (int) $begin);
+    // tx1 の前: 日の行は 1 文で作る（A-1）。締切の決まりは店の行を FOR SHARE で読み直す小さな tx の中（D-67・C-4）
+    $tx0 = array_slice($log, $begins[0] + 1, $commits[0] - $begins[0] - 1);
     // tx1
-    $tx1 = array_slice($log, (int) $begin + 1, (int) $first - (int) $begin - 1);
+    $tx1 = array_slice($log, $begins[1] + 1, $commits[1] - $begins[1] - 1);
+    $first = $commits[1];
     // tx の外の Stripe の後: tx2
     $after = array_slice($log, (int) $stripe + 1);
 
-    expect($before)->toContain('insert service_days on duplicate')
-        ->and($before)->not->toContain('begin')
+    expect($tx0)->toBe(['select kitchens for share', 'insert service_days on duplicate'])
+        ->and(array_slice($log, 0, $begins[0]))->not->toContain('insert service_days on duplicate')
         ->and(array_slice($tx1, 0, 2))->toBe(['select service_days for update', 'select kitchen_closures for share'])
         ->and(array_values(array_filter($tx1, fn (string $entry): bool => str_starts_with($entry, 'insert'))))->toBe(['insert orders', 'insert order_lines'])
         ->and($stripe)->toBeGreaterThan($first)
@@ -400,9 +401,9 @@ it('tx1 が 1 回デッドロック（1213）で戻ったら、tx1 をもう 1 �
     $order = DB::table('orders')->sole();
 
     expect($thrown)->toBe(1)
-        // 1 回目は戻し、2 回目は最初の文から確定まで。決済画面は確定の後に 1 回
+        // 頭の 1 本は日の行を作る小さな tx（D-67）。tx1 の 1 回目は戻し、2 回目は最初の文から確定まで。決済画面は確定の後に 1 回
         ->and(array_values(array_filter($log, fn (string $entry): bool => in_array($entry, ['begin', 'commit', 'rollback'], true) || str_starts_with($entry, 'stripe.'))))
-        ->toBe(['begin', 'rollback', 'begin', 'commit', 'stripe.createCheckoutSession (tx 0)', 'begin', 'commit'])
+        ->toBe(['begin', 'commit', 'begin', 'rollback', 'begin', 'commit', 'stripe.createCheckoutSession (tx 0)', 'begin', 'commit'])
         ->and(array_values(array_filter($log, fn (string $entry): bool => $entry === 'select service_days for update')))->toHaveCount(2)
         ->and(DB::table('order_lines')->where('order_id', $order->id)->count())->toBe(1)
         ->and($this->stripe->calls('createCheckoutSession'))->toHaveCount(1)

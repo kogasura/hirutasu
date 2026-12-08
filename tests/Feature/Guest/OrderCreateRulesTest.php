@@ -220,7 +220,7 @@ describe('店の締切（D-67）', function (): void {
 
         orderRulesPost($seed['token'], [$item->id => '1'])
             ->assertRedirect('/g/'.$seed['token'].'?date=2026-12-03')
-            ->assertSessionHas('orderRefused', '12/3（木）の受付は 08:45 で終わりました。お金は動いていません');
+            ->assertSessionHas('orderRefused', '12/3（木）の受付は 12/3（木）08:45 で終わりました。お金は動いていません');
 
         expect(orderRulesCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 0]);
         $this->stripe->assertNothingCalled();

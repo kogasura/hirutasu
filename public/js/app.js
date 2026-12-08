@@ -2,7 +2,7 @@
  * 昼タスの画面の動き（共通の部品）。Alpine.data() の登録だけを置く（設計書 §13-3）。
  * x-data には名前だけを書く。属性には式を書かず、ここの名前だけを書く（CSP 版の Alpine で動かす）。
  * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「右上のメニューを閉じる」「写真を縮める」
- * 「1 日の上限のスクロールで止まった数を選ぶ」だけ。
+ * 「1 日の上限と締切のスクロールで止まった値を選ぶ」だけ。
  * 画面ごとの大きい部品は別のファイル（menu-sort.js・order.js）。どれも全部の画面で読む。
  * このファイルは Alpine の本体より先に読む（alpine:init の登録が先に要る）。
  */
@@ -324,24 +324,24 @@ document.addEventListener('alpine:init', () => {
     }));
 
     /*
-     * 弁当を足す・編集するの「1 日の上限」（D-65・E-7）: 0〜MAX の radio（name="daily_limit"）を縦に並べたスクロール（x-ref="wheel"）。
-     * 開いたときと radio が変わったとき（数を押した・「売り切れ（0）」・矢印のキー）は、選んだ数をまん中（緑の帯）へ動かす。
-     * 指やホイールで動かして止まったら、まん中の数を選ぶ。止まったかは scrollend で見る（無いブラウザは、動きが 150ms 止まったら）。
+     * 縦のスクロールで radio を選ぶ部品の共通の動き（limitPicker・cutoffPicker が混ぜて使う）。
+     * x-ref="wheel" の中に、同じ name の radio を行の高さをそろえて上から並べる（wheel の外にも同じ name の radio を置いてよい）。
+     * 開いたときと radio が変わったとき（押した・ほかの label・矢印のキー）は、選んだ行をまん中（緑の帯）へ動かす。wheel の外の radio なら動かさない。
+     * 指やホイールで動かして止まったら、まん中の行を選ぶ。止まったかは scrollend で見る（無いブラウザは、動きが 150ms 止まったら）。
      * 人が動かす前（開いたとき・ページの戻りでブラウザが動かしたとき）と、押して選んだ後は選び直さない（上限なしを黙って数にしない）。
-     * 上の大きな字（選んでいる値）は fieldset の data-none・data-zero・data-unit から作る。
-     * どの radio も選ばれていない（前の上限 101〜300 が残る品目）ときは、サーバーが書いた字のまま（value は null）。
+     * value は選んでいる radio の値（どれも選ばれていなければ null）。
      */
-    Alpine.data('limitPicker', () => ({
+    const wheelPicker = (name) => ({
         value: null,
-        serverText: '',
         touched: false,
 
-        init() {
+        initWheel() {
             const wheel = this.$refs.wheel;
-            this.serverText = this.$root.querySelector('.limit__value')?.textContent ?? '';
-            this.value = this.$root.querySelector('input[name="daily_limit"]:checked')?.value ?? null;
-            if (this.value !== null && this.value !== '') {
-                wheel.scrollTop = this.offsetOf(Number(this.value));
+            const checked = this.$root.querySelector(`input[name="${name}"]:checked`);
+            this.value = checked?.value ?? null;
+            const index = this.wheelIndexOf(checked);
+            if (index >= 0) {
+                wheel.scrollTop = this.offsetOf(index);
             }
             const touch = () => {
                 this.touched = true;
@@ -364,6 +364,65 @@ document.addEventListener('alpine:init', () => {
             );
         },
 
+        // radio が変わったとき。押して選んだ値を、前のスクロール（慣性の残り）や下の scrollTo の「止まった」で上書きしない。次に指で触れば、また止まった行を選ぶ
+        pick(input) {
+            this.touched = false;
+            this.value = input.value;
+            const index = this.wheelIndexOf(input);
+            if (index >= 0) {
+                const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                this.$refs.wheel.scrollTo({
+                    top: this.offsetOf(index),
+                    behavior: reduce ? 'auto' : 'smooth',
+                });
+            }
+        },
+
+        // 止まったとき、まん中の行の radio を選ぶ
+        settle() {
+            if (!this.touched) {
+                return;
+            }
+            const radios = this.wheelRadios();
+            const index = Math.round(this.$refs.wheel.scrollTop / this.offsetOf(1));
+            const input = radios[Math.min(radios.length - 1, Math.max(0, index))];
+            if (!input || input.checked) {
+                return;
+            }
+            input.checked = true;
+            this.value = input.value;
+        },
+
+        wheelRadios() {
+            return [...this.$refs.wheel.querySelectorAll(`input[name="${name}"]`)];
+        },
+
+        // wheel の中の何行目か（wheel の外の radio と null は -1）
+        wheelIndexOf(input) {
+            return input ? this.wheelRadios().indexOf(input) : -1;
+        },
+
+        // n 行目をまん中に置くときの scrollTop（行の高さ × n）
+        offsetOf(n) {
+            return (this.$refs.wheel.querySelector('.limit__opt')?.offsetHeight || 48) * n;
+        },
+    });
+
+    /*
+     * 弁当を足す・編集するの「1 日の上限」（D-65・E-7）: 0〜MAX の radio（name="daily_limit"）を縦に並べたスクロール（wheelPicker）。
+     * 「上限なし」（値が空）の radio は wheel の外。「売り切れ（0）」は wheel の 0 の radio の 2 つ目の label。
+     * 上の大きな字（選んでいる値）は fieldset の data-none・data-zero・data-unit から作る。
+     * どの radio も選ばれていない（前の上限 101〜300 が残る品目）ときは、サーバーが書いた字のまま（value は null）。
+     */
+    Alpine.data('limitPicker', () => ({
+        ...wheelPicker('daily_limit'),
+        serverText: '',
+
+        init() {
+            this.serverText = this.$root.querySelector('.limit__value')?.textContent ?? '';
+            this.initWheel();
+        },
+
         get text() {
             const { none, zero, unit } = this.$root.dataset;
             if (this.value === null) {
@@ -376,40 +435,56 @@ document.addEventListener('alpine:init', () => {
         },
 
         changed(event) {
-            const input = event.target;
-            if (input.name !== 'daily_limit') {
-                return;
-            }
-            // 押して選んだ値を、前のスクロール（慣性の残り）や下の scrollTo の「止まった」で上書きしない。次に指で触れば、また止まった数を選ぶ
-            this.touched = false;
-            this.value = input.value;
-            if (input.value !== '') {
-                const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                this.$refs.wheel.scrollTo({
-                    top: this.offsetOf(Number(input.value)),
-                    behavior: reduce ? 'auto' : 'smooth',
-                });
+            if (event.target.name === 'daily_limit') {
+                this.pick(event.target);
             }
         },
+    }));
 
-        // 止まったとき、まん中の行の radio を選ぶ（radio の並びは 0 から 1 ずつ）
-        settle() {
-            if (!this.touched) {
-                return;
-            }
-            const radios = this.$refs.wheel.querySelectorAll('input[name="daily_limit"]');
-            const index = Math.round(this.$refs.wheel.scrollTop / this.offsetOf(1));
-            const input = radios[Math.min(radios.length - 1, Math.max(0, index))];
-            if (!input || input.checked) {
-                return;
-            }
-            input.checked = true;
-            this.value = input.value;
+    /*
+     * 締切を編集する（D-67・C-6・C-8）: 「当日」「前日」「2 日前」の radio（cutoff_days_before）と、
+     * 6:00〜20:00 の 30 分ごとの radio（cutoff_minute）を縦に並べたスクロール（wheelPicker）。
+     * 上の大きな字（「前日 12:00」）と下の「あした 12/9（水）のお弁当は 12/8（火）12:00 まで」を、選んだ値に合わせて作る。
+     * 日の字と締切の日付は日の radio の data-label・data-date、頭の字は fieldset の data-lead から取る（日付はサーバーが決める）。
+     */
+    Alpine.data('cutoffPicker', () => ({
+        ...wheelPicker('cutoff_minute'),
+        days: null,
+
+        init() {
+            this.days = this.$root.querySelector('input[name="cutoff_days_before"]:checked')?.value ?? null;
+            this.initWheel();
         },
 
-        // n の行をまん中に置くときの scrollTop（行の高さ × n）
-        offsetOf(n) {
-            return (this.$refs.wheel.querySelector('.limit__opt')?.offsetHeight || 48) * n;
+        // 選んでいる日の radio（値から引き直す。days が変われば作り直す）
+        get dayInput() {
+            return this.days === null
+                ? null
+                : this.$root.querySelector(`input[name="cutoff_days_before"][value="${this.days}"]`);
+        },
+
+        // 分（JST の 0:00 から）を「9:00」の形にする
+        get time() {
+            const minute = Number(this.value);
+            return `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')}`;
+        },
+
+        get readout() {
+            return `${this.dayInput?.dataset.label ?? ''} ${this.time}`;
+        },
+
+        get until() {
+            return `${this.$root.dataset.lead ?? ''}${this.dayInput?.dataset.date ?? ''}${this.time} まで`;
+        },
+
+        changed(event) {
+            if (event.target.name === 'cutoff_days_before') {
+                this.days = event.target.value;
+                return;
+            }
+            if (event.target.name === 'cutoff_minute') {
+                this.pick(event.target);
+            }
         },
     }));
 });

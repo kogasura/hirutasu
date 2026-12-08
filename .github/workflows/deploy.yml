@@ -155,7 +155,7 @@ jobs:
 
       # 店の締切の時刻（JST の HH:MM）を、本番の artisan hirutasu:cutoff-times から SSH で読む（D-67・C-9）。
       # 鍵・known_hosts・宛先は「送って当てる」と同じ。読めなければ 3 回まで読み直し、それでも読めなければ止める（出さない）。
-      # artisan が見えないときも読めないと見る（DEPLOY_CUTOFF_FIRST は渡さない）。今の版にコマンドがまだ無いときは、既定の窓だけで進む（scripts/deploy/cutoff-times.sh）
+      # artisan が見えないときも読めないと見る（DEPLOY_CUTOFF_FIRST は渡さない）。今の版にコマンドが無いときも止める（scripts/deploy/cutoff-times.sh）
       - name: 締切の時刻を読む
         id: cutoffs
         env:
