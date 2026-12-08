@@ -34,9 +34,9 @@
 | C-8 | 「あした M/D のお弁当は M/D HH:MM まで」の「あした」は、次のお弁当の日（`ServiceCalendar::nextServiceDate`）で出す。お弁当の日が無いときは決まりだけ（「前日 12:00」）。編集する画面の字は Alpine で選んだ値に合わせて変える（JS なしなら今の値の字） | 見本のとおり |
 | C-9 | デプロイの出さない窓は、店の締切の時刻から作る。`php artisan hirutasu:cutoff-times`（削除していない全部の店の決まりと、今の 30 分前から 48 時間先の OPEN の行の締切の、JST の HH:MM を重ねずに 1 行ずつ）を deploy.yml が SSH で読み（`scripts/deploy/cutoff-times.sh`）、`deploy-window.sh` に渡す。前日 12:00 の窓（11:30-12:30）はいつも入れる。読めないときは 3 回まで読み直し、それでも読めなければ止める（出さない）。アプリのフォルダや artisan が見えないときも読めない扱い（止める）。初めて置く回は `DEPLOY_CUTOFF_FIRST=1` を渡したときだけ既定の窓で進む（deploy.yml は渡さない）。今の版にコマンドが無いときも読めない扱い（止める） | 店ごとの締切の近くに出さない（D-43） |
 | C-10 | 「今日」の画面（当日の締切の店で、締切の前に開いた）が数を確定と見せないか確かめる。見せるなら締切の前は「いまの数」にする。PR-B で確かめた: 確定と見せていないので変えない | 当日の締切を許したため |
-| C-11 | 2 日前の締切の店は、「明日」の次の日（あさって）も締切を過ぎて数が決まっている。「明日」に確定した日をいくつ出すかを PR-B の前に決める（ユーザーに示す） | 「明日」は今日より後の最初の日だけを出すため（PR-A のレビュー） |
+| C-11 | 2 日前の締切の店は、「明日」の次の日（あさって）も締切を過ぎて数が決まっている。「明日」に確定した日をいくつ出すか。まだ決めていない（既定のまま次の日だけ） | 「明日」は今日より後の最初の日だけを出すため（PR-A のレビュー） |
 | C-12 | 作業員への断りの字（「12/3（木）の受付は 17:45 で終わりました」）に、終わった日を付ける（「12/1（火）17:45」） | 2 日前の締切だと、時刻だけでは別の日と読める（PR-A のレビュー） |
-| C-13 | 締切の窓が続くと、デプロイの待ちが上限（90 分）を越えて落ちる時間が増える（例: 13:00 の店が 1 つで 11:20〜11:50 の実行が落ちる）。上限を伸ばすか・空くまで待つか・今のまま手で出し直すかを PR-B の前に決める（ユーザーに示す） | 店ごとの締切を許したため（PR-D のレビュー） |
+| C-13 | 締切の窓が続くと、デプロイの待ちが上限（90 分）を越えて落ちる時間が増える（例: 13:00 の店が 1 つで 11:20〜11:50 の実行が落ちる）。上限を伸ばすか・空くまで待つか・今のまま手で出し直すか。まだ決めていない（既定のまま 90 分） | 店ごとの締切を許したため（PR-D のレビュー） |
 
 ## 3. 共通の決まり
 
@@ -55,10 +55,11 @@
 **PR-D `feat/deploy-window-from-shops`**（C-9・PR-A の後）
 - 変更: `hirutasu:cutoff-times`（`App\Support\Deploy\CutoffTimes`）・`.github/workflows/deploy.yml`・`scripts/deploy/cutoff-times.sh`・`scripts/deploy/deploy-window.sh`・`tests/deploy/test-deploy-window.sh`・`docs/ops/deploy.md`。
 
-**PR-B `feat/kitchen-cutoff-edit`**（お店の締切のカードと編集する画面・C-4〜C-8・C-10・C-12・PR-D の後にマージ。C-11・C-13 はまだ決めていない）
+**PR-B `feat/kitchen-cutoff-edit`**（お店の締切のカードと編集する画面・C-4〜C-8・C-10・C-12・PR-D の後にマージ）
 - 変更: `routes/kitchen/shop.php`・`CutoffController`・`CutoffRequest`・`KitchenCutoff`（保存と行の直し）・`CutoffLabel`（カードと画面の字）・`OrderPlacement`（行を作る文を小さな tx に入れ、店の行を `FOR SHARE` で読み直した決まりで焼き込む）・`Guest\OrderController`（C-12）・`shop.blade.php` のカード・`shop-cutoff.blade.php`・JS（`limitPicker` の中身を `wheelPicker` に切り出し、`cutoffPicker` も使う）と CSS。
 - テスト: Concurrency で「締切の保存（C-4）と、同じ日の最初の注文（行を作る）」が重なる順を 1 本（`tests/Concurrency/KitchenCutoffLockTest.php`）。
 - `scripts/deploy/cutoff-times.sh` の「コマンドがまだ無い版（`#missing`）は既定の窓で進む」を外し、無ければ止めるにした（C-9）。
+- 記録だけにした残り（PR-B のレビューの LOW）: 店の行のロックを外しても落ちるテストが無い。保存は 1205 でもやり直すので、待ちが最悪で 2 倍になる。注文の側の小さな tx の BUSY の断りにテストが無い。EXPIRED だけになった日は、編集する画面の下の字が行の締切と食い違いうる。2 日前の店では、過ぎた日付に「まで」が付く。
 
 **PR-C `fix/tomorrow-cutoff-label`**（「明日」の言葉・案1・メニューの PR-3 の後）
 - 変更: `tomorrow.blade.php`（「受付終了」の行を消し「締切」に ⓘ）・`DayCounts::next()` の `orderingEnds` を消す（使う所が無くなれば）・テスト。
