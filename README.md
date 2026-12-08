@@ -34,6 +34,17 @@ PII の鍵（`.env` の `PII_ENCRYPTION_KEY` と `PII_INDEX_KEY`）は、次の�
 `hirutasu_test` が無いと言われたら、`docker compose down -v` で DB の volume を消してから、もう一度起こす（手元の DB の中身は消える）。
 テストの DB は、DB の volume を最初に作るときにしか作られないため。
 
+### 見本の注文（手元だけ）
+
+弁当屋の「今日」（/kitchen）と「明日」（/kitchen/tomorrow）に数を出す見本を入れる。`APP_ENV=local` でなければ止まる。
+
+```sh
+docker compose run --rm app php artisan db:seed --class=SampleOrdersSeeder
+```
+
+見本専用の店（`sample-shop@example.test`／`password`）に、今日と明日のうち、まだ見本の注文が無い日の分を足す。ログインは http://127.0.0.1:8000/kitchen/login。何度流しても、同じ日の分は増えない。
+次の日に流すと、今日の数は前の日に「明日」として入れた分のまま。明日の生姜焼き弁当の「残り 3 食」は、流してから 10 分の間だけ（決済中の 1 件の期限が切れると 5 食に戻る）。
+
 ## 確かめ
 
 コミットの前に回す。整形の検査 → 使っていない変数 → 依存の過不足 → 静的解析（使っていないメソッドなども） → テストの順に走る。
