@@ -26,7 +26,7 @@
 | 3 つの組（public・kitchen・ops）を URL の頭・フォルダ・route 名の頭で揃える | `routes/web.php` が組のフォルダを glob で読む。M4 はファイルを足すだけで入る。 |
 | ログイン前の入口（`/kitchen/login`・`/ops/login` など）を役割の URL の下、組は public | URL で誰の画面か分かる。`redirectGuestsTo` も `ops/*` で分けられる。 |
 | 店の id を URL に置かない（`/kitchen/shop`・`/kitchen/shop/edit`・`/kitchen/menu`） | 店はログインの文脈で決まる。RouteCoverageTest が見ている。 |
-| 営業日の画面は `/kitchen/shop` の下（`/kitchen/shop/days/{date}`・`/kitchen/shop/weekdays`・POST `/kitchen/shop/holidays`・D-63） | `/kitchen/day/{date}` は M4 の当日の画面（F）に取ってある。お店のタブが光る。`{date}` は `where` で `\d{4}-\d{2}-\d{2}`、範囲の外は中で 404。前の `/kitchen/closures` は廃止し、GET は 301 で同じ月の `/kitchen/shop` へ移す（POST は消した）。 |
+| 営業日と締切の画面は `/kitchen/shop` の下（`/kitchen/shop/days/{date}`・`/kitchen/shop/weekdays`・POST `/kitchen/shop/holidays`・D-63。GET・PUT `/kitchen/shop/cutoff`・D-67） | `/kitchen/day/{date}` は M4 の当日の画面（F）に取ってある。お店のタブが光る。`{date}` は `where` で `\d{4}-\d{2}-\d{2}`、範囲の外は中で 404。前の `/kitchen/closures` は廃止し、GET は 301 で同じ月の `/kitchen/shop` へ移す（POST は消した）。 |
 | 運営の形（複数形の一覧・数の id・状態を変える POST は動詞の下位パス） | M4 の `/ops/orders` が今の `/ops/orders/{order}/receipt` とつながる。 |
 | `/kitchen/start` | 「お店を始める」と POST store に合う。設計書 §13-2 の `/kitchen/ready` の方を直す。 |
 | 今の route の名前 | `route()` の呼び出しが多く、変えても得が無い。決まりは新しい route にだけ当てる。 |
