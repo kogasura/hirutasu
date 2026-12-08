@@ -628,7 +628,7 @@ flowchart LR
   4. `/usr/local/php/8.5/bin/php artisan down`（`artisan` は全部この絶対パスで呼ぶ・C-1）。スケジュールも止まる（`evenInMaintenanceMode` を付けない）。`/stripe/webhook` も 503 を返す（Stripe が後で送り直す。受取番号はその分遅れる）。上書きの途中の混ざったコードを動かさないため。
   5. `/usr/local/php/8.5/bin/php artisan queue:restart` を流し、動いているタスク（`hirutasu:*`・`queue:work`）が無くなるまで待つ（上限 3 分。待ちきれなければ上書きせずに `/usr/local/php/8.5/bin/php artisan up` して中止する）。SSH には `ps` も `/proc` も無いので、動いている `artisan` は DB のスケジューラのロック（`withoutOverlapping` の mutex・`cache_locks`）で見る（今の版の `artisan hirutasu:deploy-idle`・確かめられなければ上書きしない）。スケジュールには全部 `withoutOverlapping` を付ける（試験で守る）。
   6. 一時フォルダから `~/web/hirutasu/` に上書きする（`.env`・`storage/` は除く）。新しい版に無い古いファイルは消す。
-  7. `/usr/local/php/8.5/bin/php artisan migrate --force`。その前の DB の写し（dump）は取らない（D-36）。
+  7. `/usr/local/php/8.5/bin/php artisan hirutasu:migrate`（MySQL の名前付きロック `GET_LOCK` を取ってから `migrate --force` を呼ぶ・取れなければ 88）。その前の DB の写し（dump）は取らない（D-36）。当てる物が無いと `migrate:status` で読めたら飛ばす。SSH を切られたら、当たったかを確かめてから流し直す。前の migrate がロックを持っていれば終わるのを待つ（`docs/ops/deploy.md`）。
   8. `config:cache`・`route:cache`・`view:cache`。
   9. `/usr/local/php/8.5/bin/php artisan up`。
   10. `/health` の版（コミットの短い id）が新しいことを確かめる（C-14）。
