@@ -766,7 +766,12 @@ img.photo {
 }
 
 /* ---- 下のナビ ---- */
+/* 長い画面でもスクロールで隠れないよう、画面の下に留める。sticky なので場所を取ったまま（中身の最後に重ならない）、
+   幅と位置は .screen（最大 480px・真ん中）にそろう。後に置くので、同じ段の物（--z-raise）より前に出る */
 .tabbar {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-raise);
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: var(--s2);
