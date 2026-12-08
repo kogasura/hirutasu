@@ -20,6 +20,9 @@
 # （FAKE_LIST_RC を渡すと、その終了コードで落ちる）、artisan hirutasu:deploy-idle に FAKE_IDLE_RCS の終了コードを
 # 呼ばれた順に返す（空白で区切る・使い切ったら最後の値を返し続ける）。
 # FAKE_PHP_BROKEN=1 なら、上書き（rsync）を打つ前の php は全部 255 で落ちる（前の回の写しかけで artisan が動かない形）。
+# artisan migrate:status --pending=<値> には、FAKE_STATUS_SEQ（none・pending・cache・fail を空白で区切る）を呼ばれた順に返す
+# （none は「No pending migrations」で 0・pending と cache は残りの名前を出して <値>・fail は 1。使い切ったら最後の値）。
+# artisan migrate --force には、FAKE_MIGRATE_RCS の終了コードを呼ばれた順に返す（既定は 0）。
 #
 # 実行: bash tests/deploy/test-deploy.sh
 
@@ -36,6 +39,7 @@ FAKE="$TMP/bin"
 mkdir -p "$FAKE"
 export SSH_LOG="$TMP/ssh.log" SSH_ARGS_LOG="$TMP/ssh-args.log" DOCKER_LOG="$TMP/docker.log"
 export FAIL_COUNT="$TMP/fail-count" IDLE_COUNT="$TMP/idle-count" SLEEP_LOG="$TMP/sleep.log"
+export STATUS_COUNT="$TMP/status-count" MIGRATE_COUNT="$TMP/migrate-count"
 
 cat >"$FAKE/ssh" <<'EOF'
 #!/usr/bin/env bash
@@ -113,6 +117,27 @@ case "$*" in
         i=$((n <= ${#rcs[@]} ? n - 1 : ${#rcs[@]} - 1))
         exit "${rcs[$i]}"
         ;;
+    "artisan migrate:status --pending="*)
+        n=$(($(cat "$STATUS_COUNT" 2>/dev/null || echo 0) + 1))
+        echo "$n" >"$STATUS_COUNT"
+        read -ra sts <<<"${FAKE_STATUS_SEQ:-fail}"
+        i=$((n <= ${#sts[@]} ? n - 1 : ${#sts[@]} - 1))
+        all="$*"
+        code="${all#*--pending=}"
+        case "${sts[$i]}" in
+            none) echo "   INFO  No pending migrations." ;;
+            pending) echo "  2026_12_08_000001_add_x_to_y_table .......... Pending" && exit "${code%% *}" ;;
+            cache) echo "  0001_01_01_000001_create_cache_table .......... Pending" && exit "${code%% *}" ;;
+            *) echo "   ERROR  Migration table not found." && exit 1 ;;
+        esac
+        ;;
+    "artisan migrate --force"*)
+        n=$(($(cat "$MIGRATE_COUNT" 2>/dev/null || echo 0) + 1))
+        echo "$n" >"$MIGRATE_COUNT"
+        read -ra rcs <<<"${FAKE_MIGRATE_RCS:-0}"
+        i=$((n <= ${#rcs[@]} ? n - 1 : ${#rcs[@]} - 1))
+        exit "${rcs[$i]}"
+        ;;
 esac
 exit 0
 EOF
@@ -159,7 +184,7 @@ set_env() {
     export DEPLOY_APP_DIR=/home/u/web/hirutasu
     export DEPLOY_PHP=/usr/local/php/8.5/bin/php
     export APP_URL=https://hirutasu.example.test
-    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_FAIL_ONCE FAKE_SSH_FAIL_NTHS FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_ARTISAN_LIST FAKE_LIST_RC FAKE_IDLE_RCS FAKE_PHP_BROKEN FAKE_CURL_BODY FAKE_CURL_CODE FAKE_SLEEP_MKDIR FAKE_SLEEP_CHMOD FAKE_SLEEP_RUN FAKE_SLEEP_NTH DEPLOY_MAINTENANCE_FILE
+    unset DEPLOY_SSH_KEY_FILE DEPLOY_KNOWN_HOSTS_FILE FAKE_SSH_FAIL FAKE_SSH_RC FAKE_SSH_FAIL_NTH FAKE_SSH_FAIL_ONCE FAKE_SSH_FAIL_NTHS FAKE_SSH_DOWN FAKE_SSH_DEPLOYING FAKE_SSH_EXEC FAKE_ARTISAN_LIST FAKE_LIST_RC FAKE_IDLE_RCS FAKE_STATUS_SEQ FAKE_MIGRATE_RCS FAKE_PHP_BROKEN FAKE_CURL_BODY FAKE_CURL_CODE FAKE_SLEEP_MKDIR FAKE_SLEEP_CHMOD FAKE_SLEEP_RUN FAKE_SLEEP_NTH DEPLOY_MAINTENANCE_FILE
 }
 
 # run_deploy <引数…>: 出力を $OUT、終了コードを $RC に入れる。ssh の記録は毎回空にする
@@ -167,7 +192,7 @@ run_deploy() {
     : >"$SSH_LOG"
     : >"$SSH_ARGS_LOG"
     : >"$SLEEP_LOG"
-    rm -f "$FAIL_COUNT" "$IDLE_COUNT"
+    rm -f "$FAIL_COUNT" "$IDLE_COUNT" "$STATUS_COUNT" "$MIGRATE_COUNT"
     OUT="$(bash "$DEPLOY" "$@" 2>&1)"
     RC=$?
 }
@@ -250,7 +275,8 @@ steps=(
     "rsync -a --delete"
     "rm -f '/home/u/web/hirutasu'/bootstrap/cache/*.php"
     "artisan config:cache"
-    "artisan migrate --force"
+    "artisan migrate:status --pending=87 --no-ansi"
+    "artisan migrate --force --isolated=88"
     "artisan route:cache"
     "artisan view:cache"
     "artisan up"
@@ -696,10 +722,48 @@ done
 # 印を消す（up の後）: 開けてはいるが、印を消せなかったとして 1 で抜ける
 drop_at "$mark_rm" always
 if [ "$RC" -eq 1 ] && [ "$(runs_of "$mark_rm")" -eq 4 ] && [ "$(dropped_lines)" -eq 3 ] && did_up && grep -qF "を消せませんでした" <<<"$OUT"; then ok; else ng "印を消す SSH がずっと切られるのに、3 回で止めていない・0 で抜けた（rc=$RC）" "$OUT"; fi
-# migrate は切られても流し直さない（途中まで当たった DDL を流し直さない）。1 回だけ打ち、up せずに落ちる
+# 当てる物があるかを読めない回の migrate は、ロックを付けず、切られても流し直さない。1 回だけ打ち、up せずに落ちる
 drop_at "artisan migrate --force" once
-if [ "$RC" -ne 0 ] && [ "$(runs_of "artisan migrate --force")" -eq 1 ] && [ "$(dropped_lines)" -eq 0 ] && [ ! -s "$SLEEP_LOG" ] && ! did_up \
-    && grep -qF "migrate が落ちました" <<<"$OUT" && ! grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "migrate の SSH が切られたのに、流し直した・up した（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+if [ "$RC" -ne 0 ] && [ "$(runs_of "artisan migrate --force")" -eq 1 ] && ! grep -qF -- "--isolated" "$SSH_LOG" && [ "$(dropped_lines)" -eq 0 ] && ! did_up \
+    && grep -qF "流し直さずに止めます" <<<"$OUT" && grep -qF "migrate が落ちました" <<<"$OUT" && ! grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "読めない回の migrate の SSH が切られたのに、流し直した・up した（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+
+# ── migrate の前に当てる物があるかを読み、最中に切られたら当たったかを確かめる（2026-12-08 は migrate の最中に切られて 503 のまま残った）──
+# migrate_case <migrate:status の答え> [migrate の終了コード] [SSH を切る migrate の回目] : migrate の ssh を手元の bash で流す
+migrate_case() {
+    set_env
+    mkdir -p "$TMP/srv/app"
+    export DEPLOY_APP_DIR="$TMP/srv/app" DEPLOY_PHP="$FAKE/php" FAKE_SSH_EXEC="artisan migrate"
+    export FAKE_STATUS_SEQ="$1" FAKE_MIGRATE_RCS="${2:-0}"
+    [ -z "${3:-}" ] || export FAKE_SSH_FAIL="artisan migrate --force" FAKE_SSH_RC=255 FAKE_SSH_FAIL_NTHS="$3"
+    export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
+    run_deploy "$ART"
+}
+migrate_runs() { grep -cF "artisan migrate --force --isolated=88" "$SSH_LOG"; }
+rechecks() { grep -cxF 30 "$SLEEP_LOG"; }
+# 当てる物が無いと読めたら、migrate を打たずに最後まで通す
+migrate_case none
+if [ "$RC" -eq 0 ] && ! grep -qF "artisan migrate --force" "$SSH_LOG" && grep -qF "migrate を飛ばします" <<<"$OUT" && did_up; then ok; else ng "当てる migration が無いのに migrate を打った・最後まで通らない（rc=$RC）" "$OUT"; fi
+# 最中に切られた → 当たっていた: 流し直さずに進み、up する
+migrate_case "pending none" 0 1
+if [ "$RC" -eq 0 ] && [ "$(migrate_runs)" -eq 1 ] && [ "$(rechecks)" -eq 1 ] && grep -qF "当たったと見て先へ進みます" <<<"$OUT" && did_up \
+    && grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "migrate の最中に切られて当たっていたのに、先へ進まない・流し直した（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+# 最中に切られた → まだ残る: --isolated のまま流し直して通る
+migrate_case "pending pending" 0 1
+if [ "$RC" -eq 0 ] && [ "$(migrate_runs)" -eq 2 ] && [ "$(rechecks)" -eq 1 ] && grep -qF "migrate を流し直します（1 / 2 回目）" <<<"$OUT" && did_up; then ok; else ng "migrate の最中に切られて残っていたのに、流し直して通らない（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+# 流し直した migrate が、前の migrate のロックで待たされた → 確かめて当たっていれば進む
+migrate_case "pending pending none" 88 1
+if [ "$RC" -eq 0 ] && [ "$(migrate_runs)" -eq 2 ] && [ "$(rechecks)" -eq 2 ] && grep -qF "前の migrate がまだ動いています" <<<"$OUT" && did_up; then ok; else ng "前の migrate のロックで待たされた後、当たっていたのに進まない（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+# 流し直しても切られ続ける: 2 回流し直してから落ち、up しない
+migrate_case pending 0 "1 2 3"
+if [ "$RC" -ne 0 ] && [ "$(migrate_runs)" -eq 3 ] && [ "$(rechecks)" -eq 3 ] && ! grep -qF "（3 / 2 回目）" <<<"$OUT" && ! did_up \
+    && grep -qF "migrate が落ちました" <<<"$OUT" && ! grep -qF "$mark_rm" "$SSH_LOG"; then ok; else ng "migrate が切られ続けたのに、2 回で止めていない・up した（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+# 255 でない失敗（migration そのものの誤り）: 確かめも流し直しもせず、up しない
+migrate_case pending 1
+if [ "$RC" -ne 0 ] && [ "$(migrate_runs)" -eq 1 ] && [ "$(rechecks)" -eq 0 ] && ! did_up && grep -qF "migrate が落ちました" <<<"$OUT"; then ok; else ng "migrate そのものが落ちたのに、流し直した・up した（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+# cache_locks を作る migration が残る回（初めて置く）: --isolated を付けず、切られて残っていれば流し直さない
+migrate_case cache 0 1
+if [ "$RC" -ne 0 ] && [ "$(runs_of "artisan migrate --force")" -eq 1 ] && ! grep -qF -- "--isolated" "$SSH_LOG" && [ "$(rechecks)" -eq 1 ] && ! did_up \
+    && grep -qF "流し直さずに止めます" <<<"$OUT"; then ok; else ng "cache_locks がまだ無い回に、--isolated を付けた・流し直した・up した（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
 # フォルダに入れない（86）ときのつなぎ直しと、切られた（255）ときの流し直しは別に数える（足し算で、掛け算にしない）:
 # 印を消すとき、フォルダがずっと見えず（86）、偶数本目の SSH が切られる（255）→ 1:86・2:255・3:86・4:255・5:86・6:255・7:86・8:255。
 # 255 は 3 回まで流し直すので、4 回目の 255（8 本目）で返る（86 の回りごとに 255 を数え直すなら、8 本目でも流し直して止まらない）

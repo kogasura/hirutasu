@@ -23,7 +23,8 @@
 #   → queue:restart と待ち（最大 3 分・今の版の artisan hirutasu:deploy-idle でスケジューラのロックを見る。
 #     確かめられなければ止める。今の版にそのコマンドがまだ無ければ、決まった秒数だけ待つ）
 #   → 一時フォルダを見直す → 印を書く → 上書き（.env と storage/ は除く）→ bootstrap/cache を消す → config:cache
-#   → migrate → route:cache・view:cache → up → 印を消す → /health の版を確かめる
+#   → migrate:status（当てる物が無いと読めたら migrate を飛ばす）→ migrate → route:cache・view:cache → up → 印を消す
+#   → /health の版を確かめる
 # 初めて置くとき（artisan が無いとき）は、上書き先が空か .env・storage・public だけかを確かめ、
 # 上書きの後に down する。
 # 一時フォルダは、送った後と上書きの直前に、新しい SSH で送り終わりの印（.uploaded）・REVISION（版）・composer.json を見る。見えない・合わなければ
@@ -62,8 +63,16 @@
 # SSH を切られた（終了コード 255・2026-12-06 はロリポップの側から数秒のコマンドの最中に 6 回切られた）ときは、
 # やり直しても害のない呼び出しを 10 秒あけて SSH をつなぎ直して 3 回（30 秒）まで流し直す。
 # 対象は migrate のほかの全部（SSH の確かめ・印と down を見る／書く／消す・昼タスかと成果物の印の確かめ・一時フォルダへの送りとその確かめ・
-# キャッシュの rm・初回の守り・rsync・artisan の down／config:cache／queue:restart／list／hirutasu:deploy-idle／route:cache／view:cache・
-# 片付けの rm）。migrate は途中で切られた後に流し直すと、半端な DDL で落ちたり二重に当たったりしうるので、流し直さずに落とす。
+# キャッシュの rm・初回の守り・rsync・artisan の down／config:cache／queue:restart／list／hirutasu:deploy-idle／migrate:status／
+# route:cache／view:cache・片付けの rm）。
+# migrate は、先に migrate:status で当てていない migration があるかを読み、「無い」と確かに読めたときだけ飛ばす（2026-12-08 は
+# 当てる物が無いとみられる回に migrate の最中で切られ、503 のまま残った）。migrate はここでは流し直さず、run_migrate が受け持つ:
+# 切られたら 30 秒あけて migrate:status で当たったかを見て、残りが無ければ通ったと見て進む。残っていれば 2 回まで流し直す。
+# 流し直すのは --isolated（Laravel のロック・本番の cache は database なので cache_locks の表）を最初から付けた回だけ
+# （切られた前の migrate がサーバーでまだ動いていれば、ロックで分かって待つ・二重に流さない）。
+# migration はやり直しても落ちない形に書く決まり（設計書 §10-4・§16-3）なので、途中まで当たった後に流し直してよい。
+# 残りを読めない回と、cache_locks を作る migration がまだ残っている回（初めて置くとき）は、ロックを付けられないので流し直さずに落とす。
+# 255 でない失敗（migration そのものの誤り）は流し直さずに落とす（up しない）。
 # up は自分のやり直し（60 回）が 255 も受け持つ（掛け算で長くしないため、ここでは流し直さない）。
 # 255 は ssh 自身の失敗（鍵・known_hosts）でも出るので、回数は少なめにする。
 # 255 の流し直しと、フォルダに入れない（86）ときのつなぎ直しは別に数える（足し算で、掛け算にしない）。
@@ -74,9 +83,10 @@
 #   上書きの rsync 1 回: 一時フォルダとアプリのフォルダの 2 つで入り直すので、1 本の中が最大 60 秒。9 本 × 60 秒 ＋ 10 秒 × 3 = 9 分半・21 分半
 #   送りと確かめ（upload_release）1 回: 送りと確かめの retry_dropped が 4 回ずつ ＋ 30 秒 × 3 = 5 分半・約 48 分。
 #   上書きの直前の見直しは、これに確かめの retry_dropped 1 回を足して 6 分・54 分
-#   migrate: 3 分・11 分。up: 10 分・61 本 × 80 秒を足して約 91 分
+#   migrate 1 本: 3 分・11 分。migrate の段（run_migrate）: migrate:status 4 回（remote_in_app）＋ migrate 3 本 ＋ 30 秒 × 3 =
+#   30 分半・約 1 時間 43 分。up: 10 分・61 本 × 80 秒を足して約 91 分
 #   全部が重なった理屈の上の上限（artisan がある回・hirutasu:deploy-idle が 37 回まわる・/health の 6 回も入れる）は、
-#   約 4 時間 45 分・約 18 時間 7 分。どちらも Actions の timeout-minutes（150 分）が先に切る
+#   約 5 時間 13 分・約 19 時間 39 分。どちらも Actions の timeout-minutes（150 分）が先に切る
 # DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば Actions がジョブの最後に ::error:: で出す）。
 # 抜けるときに書かないのは、up のやり直しの途中で TERM（キャンセル・時間切れ）が来ても印が残るようにするため。
 
@@ -113,6 +123,17 @@ readonly SSH_DROP_RETRIES=3
 readonly SSH_DROP_WAIT=10
 # artisan そのものが 255（PHP の Fatal error）で終わったときに替える終了コード（SSH を切られたのと見分け、流し直さないため）
 readonly ARTISAN_255_RC=254
+# migrate:status --pending=<この値> が、当てていない migration があるときに返す終了コード
+# （Laravel 13 は --pending に値を付けると、残りがあればその値を返す。無ければ 0、migrations の表が無いなどは 1）
+readonly MIGRATE_PENDING_RC=87
+# migrate --isolated=<この値> が、前の migrate がまだロックを持っているときに返す終了コード
+# （値を付けないと 0 を返し、当てていないのに通ったと取り違えるため）
+readonly MIGRATE_LOCKED_RC=88
+# migrate の最中に SSH を切られた（またはロックで待った）ときに、migrate を流し直す回数と、当たったかを確かめる前に待つ秒
+readonly MIGRATE_RERUNS=2
+readonly MIGRATE_RECHECK_WAIT=30
+# --isolated のロックの表（cache_locks）を作る migration。これが残っている回は、ロックを付けられない
+readonly CACHE_LOCKS_MIGRATION=0001_01_01_000001_create_cache_table
 
 usage() {
     echo "使い方: $0 [--dry-run] <成果物の tar.gz>" >&2
@@ -339,11 +360,76 @@ artisan() {
     remote_in_app "$(artisan_line "$@")"
 }
 
-# 流し直してはいけない artisan（migrate だけ）。SSH を切られても（255）流し直さずに落とす
-# （途中で切られた後に流し直すと、半端な DDL で落ちたり二重に当たったりしうるため）。
+# 255 で流し直さない artisan（migrate だけ）。SSH を切られても（255）ここでは流し直さずに返す
+# （当たったかを確かめてから流し直すかは run_migrate が決める）。
 # フォルダに入れなかった（86）ときのつなぎ直しはする（cd の後を流していないので二重にならない）
 artisan_once() {
     remote_in_app "$(artisan_line "$@")" 0
+}
+
+# 当てていない migration があるかを読む（読むだけなので、ほかの artisan と同じく 255 で流し直す）。
+# 0: 無いと確かに読めた（0 で終わり、出力に「No pending migrations」がある）。MIGRATE_PENDING_RC: ある。そのほか: 読めない。
+# 読んだ出力は pending_out に置く（--isolated を付けてよいかを見るため）。--dry-run では「ある」として進める
+pending_out=""
+read_pending() {
+    local rc=0
+    pending_out="$(artisan migrate:status --pending=$MIGRATE_PENDING_RC --no-ansi)" || rc=$?
+    [ -z "$pending_out" ] || printf '%s\n' "$pending_out"
+    if [ "$dry_run" -eq 1 ]; then
+        return "$MIGRATE_PENDING_RC"
+    fi
+    if [ "$rc" -eq 0 ] && ! grep -qF 'No pending migrations' <<<"$pending_out"; then
+        rc=1
+    fi
+    return "$rc"
+}
+
+# migrate を当てる。引数が 1 なら --isolated を付け、SSH を切られた（255）ときと、前の migrate がまだロックを持っていたときに、
+# MIGRATE_RECHECK_WAIT 秒あけて当たったかを確かめ、残っていれば MIGRATE_RERUNS 回まで流し直す（理由は頭のコメント）。
+# 引数が 0 なら、切られたときに当たったかを確かめるだけにし、残っていれば流し直さずに落とす。
+# 255 でない失敗は、確かめずにそのまま返す
+run_migrate() {
+    local isolated="$1" rc st reruns=0
+    local -a opt=()
+    [ "$isolated" -eq 0 ] || opt=("--isolated=$MIGRATE_LOCKED_RC")
+    while :; do
+        rc=0
+        artisan_once migrate --force "${opt[@]}" || rc=$?
+        if [ "$rc" -eq 0 ]; then
+            return 0
+        elif [ "$rc" -eq "$SSH_DROPPED_RC" ]; then
+            echo "?? migrate の最中に SSH を切られました（終了コード ${SSH_DROPPED_RC}）。" >&2
+        elif [ "$rc" -eq "$MIGRATE_LOCKED_RC" ] && [ "$isolated" -eq 1 ]; then
+            echo "?? 前の migrate がまだ動いています（--isolated のロックがある）。" >&2
+        else
+            return "$rc"
+        fi
+        echo "   ${MIGRATE_RECHECK_WAIT} 秒あけて、当たったかを migrate:status で確かめます。" >&2
+        sleep "$MIGRATE_RECHECK_WAIT"
+        st=0
+        read_pending || st=$?
+        if [ "$st" -eq 0 ]; then
+            echo "?? 当てていない migration はありません。当たったと見て先へ進みます。" >&2
+            return 0
+        fi
+        if [ "$st" -ne "$MIGRATE_PENDING_RC" ]; then
+            echo "!! 当たったかを確かめられませんでした（migrate:status・終了コード $st）。流し直さずに止めます。" >&2
+            return "$rc"
+        fi
+        if [ "$isolated" -eq 0 ]; then
+            echo "!! まだ当てていない migration があります。ロック（--isolated）を付けていない回（残りを読めなかった・cache_locks がまだ無い）なので、流し直さずに止めます。" >&2
+            return "$rc"
+        fi
+        if [ "$reruns" -ge "$MIGRATE_RERUNS" ]; then
+            echo "!! migrate を ${MIGRATE_RERUNS} 回流し直しても、まだ当てていない migration があります。" >&2
+            if [ "$rc" -eq "$MIGRATE_LOCKED_RC" ]; then
+                echo "   前の migrate がまだ動いているか、落ちてロックが残っています（ロックは最長 1 時間で切れる）。" >&2
+            fi
+            return "$rc"
+        fi
+        reruns=$((reruns + 1))
+        echo "?? まだ当てていない migration があります。migrate を流し直します（${reruns} / ${MIGRATE_RERUNS} 回目）。" >&2
+    done
 }
 
 # メンテナンスを解く。落ちたら（SSH・cd・artisan のどれでも）APP_DIR_RETRY_WAIT 秒あけて APP_UP_RETRIES 回までやり直す。
@@ -793,11 +879,24 @@ say "古い設定のキャッシュを消して、作り直します。"
 retry_dropped remote "rm -f '$app'/bootstrap/cache/*.php"
 artisan config:cache
 
-say "7. migrate を当てます。"
-migrating=1
-# SSH を切られても流し直さない（artisan_once）
-artisan_once migrate --force
-migrating=0
+say "7. 当てる migration があるかを確かめます。"
+rc=0
+read_pending || rc=$?
+if [ "$rc" -eq 0 ]; then
+    say "当てる migration はありません。migrate を飛ばします。"
+else
+    # 残りを読めて、cache_locks を作る migration が残っていなければ、--isolated を付ける（付けた回だけ、切られたときに流し直す）
+    migrate_isolated=0
+    if [ "$rc" -eq "$MIGRATE_PENDING_RC" ] && ! grep -qF "$CACHE_LOCKS_MIGRATION" <<<"$pending_out"; then
+        migrate_isolated=1
+    elif [ "$rc" -ne "$MIGRATE_PENDING_RC" ]; then
+        echo "?? 当てる migration があるかを読めませんでした（終了コード $rc）。migrate を流します（SSH を切られても流し直しません）。" >&2
+    fi
+    say "7. migrate を当てます。"
+    migrating=1
+    run_migrate "$migrate_isolated"
+    migrating=0
+fi
 
 say "8. ルートと画面のキャッシュを作ります。"
 artisan route:cache
