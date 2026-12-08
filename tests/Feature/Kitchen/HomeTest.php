@@ -10,7 +10,7 @@ use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
-// 弁当屋の「今日」（route は kitchen.home・/kitchen）（設計書 §13-2・K-15・D-52）。今日のお弁当の日と数は DayCountsTest。
+// 弁当屋の「今日」（route は kitchen.home・/kitchen）（設計書 §13-2・D-52）。今日のお弁当の日と数は DayCountsTest。
 
 /**
  * はじめの情報が済んだオーナー（店の名前・氏名・電話がある）。
@@ -30,14 +30,20 @@ function homeTestDom(TestResponse $response): HTMLDocument
     return HTMLDocument::createFromString((string) $response->assertStatus(200)->getContent(), LIBXML_NOERROR);
 }
 
-it('見出しは「今日」で、月の個数を空の形で出し、次のお弁当の日は出さない（明日の画面に出す）', function (): void {
-    $response = $this->actingAs(homeTestOwner(), 'kitchen')->get('/kitchen');
+it('見出しは「今日」で、次のお弁当の日は出さず（明日の画面に出す）、始める前の店には帯だけを出す（「お店を始めると…」の字は明日にだけ出す）', function (): void {
+    $this->actingAs(homeTestOwner(), 'kitchen');
 
-    $response->assertStatus(200)
+    $this->get('/kitchen')
+        ->assertStatus(200)
         ->assertSee('<h1>今日</h1>', false)
         ->assertSee('おんたけ弁当')
-        ->assertSeeInOrder(['月の個数', 'まだありません'])
+        ->assertSee('お店をまだ始めていません')
+        ->assertDontSee('お店を始めると')
+        ->assertDontSee('data-unlisted', false)
+        ->assertDontSee('data-today', false)
         ->assertDontSee('data-next', false);
+
+    $this->get('/kitchen/tomorrow')->assertStatus(200)->assertSee('お店を始めると、ここに次のお弁当の日と数が出ます');
 });
 
 it('はじめの情報が済んでいなければ（店の名前が空）、/kitchen/setup への帯を出す', function (): void {

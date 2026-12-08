@@ -1,7 +1,9 @@
 {{--
-    弁当屋の「今日」（設計書 §13-2・K-15・D-52）。下のナビの 1 番目で、ログインの後に開く画面（route は kitchen.home・/kitchen）。
-    今日（JST）がお弁当の日かと、今日の支払い済みの数を読むだけで出す（作る作業の画面への入口は M4）。
-    次のお弁当の日は「明日」（/kitchen/tomorrow）に出す。掲載中でない店は、今日に払い済みの注文があれば日と数に $today['notice'] の字を添え、無ければ $unlisted の字だけを出す。月の個数は注文ができるまで「まだありません」の空の形。
+    弁当屋の「今日」（設計書 §13-2・D-52）。下のナビの 1 番目で、ログインの後に開く画面（route は kitchen.home・/kitchen）。
+    今日（JST）がお弁当の日かと、今日の締切・支払い済みの数（合計と品目ごと）を読むだけで出す（作る作業の画面への入口は M4）。部品と言葉は「明日」と同じ（k-block・k-day・k-panel）。
+    「今日のお弁当」の面は、上の段に日付と状態（締切の前は「受付中」、後は「確定」、お休みの日は「お休み」）。締切 ⓘ と時刻は締切の前だけ出す。
+    数は締切の前は「今日の注文予定の数」、後は「今日の注文の数（確定）」。品目ごとは注文のある品目だけ（$items）で、上限と残りは締切の前だけ。お休みの日は数と品目ごとを出さない。
+    次のお弁当の日は「明日」（/kitchen/tomorrow）に出す。掲載中でない店は、今日に払い済みの注文があれば日と数に $today['notice'] の字を添え、無ければ $unlisted の字だけを出す（始める前の店は帯だけで、字は出さない）。
     はじめの情報が済んでいなければ、/kitchen/setup への帯を出す。済んでいて、まだお店を始めていなければ（DRAFT）、/kitchen/start への帯を出す。
     知らせ（session の flash 'notice' の for が setup の物と、お店を始めた・押し直したときの started の物・D-62）は、
     kitchen.partials.flash-notice で <x-action-form> の知らせと同じ形で出す。
@@ -32,22 +34,71 @@
 
     @if ($unlisted !== null)
         <p class="lead" data-unlisted>{{ $unlisted }}</p>
-    @else
+    @elseif ($today !== null)
         @if ($today['notice'] !== null)
             <div class="notice notice--quiet" data-paid-notice>
                 <span class="grow">{{ $today['notice'] }}</span>
             </div>
         @endif
-        <section aria-label="今日のお弁当" data-today>
-            <div class="kakegami"><span class="day">{{ $today['label'] }}</span><span class="when" data-today-service>{{ $today['isServiceDay'] ? 'お弁当の日' : 'お休み' }}</span></div>
-            <ul class="list">
-                <li><span class="grow">支払い済み</span><span class="count" data-today-paid>{{ $today['paidTotal'] }}<span class="unit">食</span></span></li>
-            </ul>
+        <section class="k-block k-day" aria-labelledby="today-day" data-today>
+            <div class="k-day__top">
+                <div>
+                    <h2 class="k-day__when" id="today-day">今日のお弁当</h2>
+                    <p class="k-day__date">{{ $today['label'] }}</p>
+                </div>
+                <span @class([
+                    'state',
+                    'state--fixed' => $today['isServiceDay'] && $today['confirmed'],
+                    'state--open' => $today['isServiceDay'] && !$today['confirmed'],
+                ]) data-today-service>{{ !$today['isServiceDay'] ? 'お休み' : ($today['confirmed'] ? '確定' : '受付中') }}</span>
+            </div>
+            @if ($today['isServiceDay'] && !$today['confirmed'])
+                <div class="k-day__cutoff">
+                    <span class="k-day__label">締切<x-tip class="tip--start" label="締切のこと">新しい注文は締切の {{ \App\Domain\ServiceDay\CutoffPolicy::ORDERING_ENDS_MINUTES_BEFORE_CUTOFF }} 分前まで。締切の後は数が変わりません</x-tip></span>
+                    <span class="num k-day__time" data-today-cutoff>{{ $today['cutoff'] }}</span>
+                </div>
+            @endif
         </section>
-    @endif
 
-    <section aria-labelledby="home-month">
-        <h2 class="section-label" id="home-month">月の個数</h2>
-        <p class="lead">まだありません</p>
-    </section>
+        {{-- お休みの日は出さない。ただし払い済みの注文があれば出す（休みの後に支払いが届いた時など） --}}
+        @if ($today['isServiceDay'] || $today['total'] > 0)
+            <section class="k-block" aria-labelledby="today-paid-label">
+                <div class="k-block__head">
+                    <h2 class="section-label k-block__title" id="today-paid-label">{{ $today['confirmed'] ? '今日の注文の数（確定）' : '今日の注文予定の数' }}</h2>
+                    <x-tip label="数のこと">{{ $today['confirmed'] ? '締切を過ぎたので、この数から変わりません' : '支払い済みの注文の数です。締切までは変わることがあります' }}</x-tip>
+                </div>
+                <div class="k-panel">
+                    <div class="hero-num" data-today-paid><b>{{ $today['total'] }}</b><span>食</span></div>
+                </div>
+            </section>
+
+            @if ($items !== [])
+                <section class="k-block" aria-labelledby="today-items-label" data-today-items>
+                    <div class="k-items__head">
+                        <h2 class="section-label k-block__title" id="today-items-label">品目ごと</h2>
+                    </div>
+                    <ul class="list">
+                        <li class="k-items__cols" data-today-cols>
+                            <span class="grow">品目</span>
+                            <span>{{ $today['confirmed'] ? '注文' : '注文予定' }}</span>
+                        </li>
+                        @foreach ($items as $item)
+                            <li data-item-row>
+                                <span class="grow">
+                                    <span class="name">{{ $item['name'] }}</span>
+                                    @if (!$today['confirmed'] && $item['limit'] !== null)
+                                        {{-- 「・」の前後に空きを入れないよう 1 行に置く --}}
+                                        {{-- blade-formatter-disable --}}
+                                        <span class="meta" data-item-limit>上限 {{ $item['limit'] }} 食・<b>{{ $item['remaining'] === 0 ? '売り切れ' : '残り ' . $item['remaining'] . ' 食' }}</b></span>
+                                        {{-- blade-formatter-enable --}}
+                                    @endif
+                                </span>
+                                <span class="count">{{ $item['count'] }}<span class="unit">食</span></span>
+                            </li>
+                        @endforeach
+                    </ul>
+                </section>
+            @endif
+        @endif
+    @endif
 @endsection

@@ -998,7 +998,7 @@ a.k-cal__day.is-closed {
     accent-color: var(--key-900);
 }
 
-/* ==== 弁当屋の画面: 明日（K-10・D-52・2026-12-08 の案）。「{when}のお弁当」「注文の数」「品目ごと」をそれぞれ白い面にする ==== */
+/* ==== 弁当屋の画面: 明日・今日（K-10・D-52・2026-12-08 の案）。「{when}のお弁当」「注文の数」「品目ごと」をそれぞれ白い面にする ==== */
 /* 面と面の間は 32px（.content の gap 24px に 8px を足す） */
 .k-block + .k-block {
     margin-top: var(--s2);
@@ -1012,7 +1012,7 @@ a.k-cal__day.is-closed {
 .k-panel {
     padding: var(--s4);
 }
-/* 1 つ目の面: 上の段は左に「明日のお弁当」と日付、右に状態。下の段は細線で区切って「締切 ⓘ」と時刻 */
+/* 1 つ目の面: 上の段は左に「明日のお弁当」（今日は「今日のお弁当」）と日付、右に状態。下の段は細線で区切って「締切 ⓘ」と時刻 */
 .k-day__top {
     display: flex;
     align-items: center;
@@ -1084,7 +1084,7 @@ a.k-cal__day.is-closed {
     width: min(264px, 100%);
 }
 
-/* 明日の品目ごと（K-10・D-65）。見出しの右に「上限を直す ›」 */
+/* 明日・今日の品目ごと（K-10・D-65）。明日は見出しの右に「上限を直す ›」 */
 .k-items__head {
     display: flex;
     align-items: center;
@@ -1095,7 +1095,7 @@ a.k-cal__day.is-closed {
 .k-items__head .section-label {
     margin: 0;
 }
-/* 表の頭: 左は「品目・上限」、右は「注文予定」／「注文」。地は薄い灰、字は 14px の太字 */
+/* 表の頭: 左は「品目・上限」（今日は「品目」）、右は「注文予定」／「注文」。地は薄い灰、字は 14px の太字 */
 .list > li.k-items__cols {
     min-height: 0;
     padding: var(--s2) var(--s4);
