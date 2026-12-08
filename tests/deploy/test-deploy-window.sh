@@ -259,9 +259,9 @@ DEPLOY_CUTOFF_FIRST=1 read_cutoffs "" "#first"
 if [ "$RC" -eq 0 ] && [ "$OUT" = "times=" ] && [ "$CALLS" = 1 ]; then ok; else ng "DEPLOY_CUTOFF_FIRST=1 で artisan が無いときに既定の窓だけで進まない（rc=$RC・out=$OUT）" "$ERR"; fi
 DEPLOY_CUTOFF_FIRST=yes read_cutoffs "" "#first"
 if [ "$RC" -ne 0 ] && [ "$CALLS" = 0 ]; then ok; else ng "DEPLOY_CUTOFF_FIRST が 1 でも空でもないのに SSH を打つ（rc=$RC・ssh=$CALLS 回）" "$ERR"; fi
-# コマンドが無い版（この PR の最初のデプロイ）は既定の窓だけで進む
-read_cutoffs "" "#missing"
-if [ "$RC" -eq 0 ] && [ "$OUT" = "times=" ] && [ "$CALLS" = 1 ]; then ok; else ng "#missing のときに既定の窓だけで進まない（rc=$RC・out=$OUT）" "$ERR"; fi
+# コマンドが無い版（artisan が 1 で落ちる）も読めない扱い。既定の窓で進まず、読み直してから止める（PR-B で抜け道を外した）
+read_cutoffs "1 1 1 1" ""
+if [ "$RC" -ne 0 ] && [ -z "$OUT" ] && [ "$CALLS" = 4 ]; then ok; else ng "コマンドが無い版で止まらない（rc=$RC・out=$OUT・ssh=$CALLS 回）" "$ERR"; fi
 DEPLOY_APP_DIR="" read_cutoffs "" "17:00"
 if [ "$RC" -ne 0 ] && [ "$CALLS" = 0 ]; then ok; else ng "宛先が無いのに SSH を打つ（rc=$RC・ssh=$CALLS 回）" "$ERR"; fi
 

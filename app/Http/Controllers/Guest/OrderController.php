@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Guest;
 
 use App\Domain\Time\JstDate;
+use App\Domain\Time\JstLabel;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Guest\OrderRequest;
 use App\Services\Guest\GuestAccess;
@@ -68,7 +69,8 @@ final class OrderController extends Controller
 
         // 受付終了の時刻を持つのは ENDED だけ（OrderRefused::ended）
         if ($refused->orderingEndsAt !== null) {
-            return $day.'の受付は '.substr(JstDate::dateTimeOf($refused->orderingEndsAt), 11).' で終わりました。お金は動いていません';
+            // 2 日前の締切だと時刻だけでは別の日と読めるので、終わった日を付ける（D-67・C-12）
+            return $day.'の受付は '.JstLabel::shortDateTime($refused->orderingEndsAt).' で終わりました。お金は動いていません';
         }
 
         // 品名と残りを持つのは OVER_DAILY_LIMIT だけ（OrderRefused::overDailyLimit・D-65）

@@ -778,6 +778,61 @@
 .k-info__intro {
     white-space: pre-wrap;
 }
+/* 注文の締切（見せるだけ・D-67）: 欄の名前を左に、決まりを右に。決まりの下に次のお弁当の日の締切 */
+.k-cutoff {
+    margin: 0;
+}
+.k-cutoff > div {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s3);
+    padding: var(--s2) 0;
+    border-top: 1px solid var(--line);
+}
+.k-cutoff dt {
+    flex: none;
+    font-size: var(--t-label);
+    font-weight: 700;
+}
+.k-cutoff dd {
+    margin: 0;
+    min-width: 0;
+    text-align: right;
+}
+.k-cutoff__value {
+    display: block;
+    font-size: var(--t-body);
+}
+.k-cutoff__until {
+    display: block;
+    font-size: var(--t-small);
+    line-height: var(--lh-small);
+}
+/* 締切を編集する（D-67・C-6）。上の大きな字と時刻の縦のスクロールは、1 日の上限の部品（.limit__*・components.css）を使う */
+.cutoff {
+    position: relative;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.cutoff > legend {
+    padding: 0 var(--s6) 0 0;
+}
+.cutoff__days {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--s2);
+    margin-bottom: var(--s3);
+}
+.cutoff__until {
+    margin: var(--s3) 0 0;
+    font-size: var(--fs-16);
+}
+.cutoff > .error {
+    margin-top: var(--s2);
+}
 /* カードの下の端の行（「毎週の休み ›」）: 区切りの線から下を全部リンクにする。左右と下はカードの余白の分だけ外へ出す */
 .k-card__row {
     display: flex;

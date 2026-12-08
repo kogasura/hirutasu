@@ -301,7 +301,7 @@ describe('断る', function (): void {
     })->with([
         '営業しない土曜' => ['2026-12-05', '12/5（土）の注文は受け付けていません。お金は動いていません', null],
         '休業日' => ['2026-12-04', '12/4（金）の注文は受け付けていません。お金は動いていません', '2026-12-04'],
-        '今日（受付は前日に終わった）' => ['2026-12-02', '12/2（水）の受付は 11:45 で終わりました。お金は動いていません', null],
+        '今日（受付は前日に終わった）' => ['2026-12-02', '12/2（水）の受付は 12/1（火）11:45 で終わりました。お金は動いていません', null],
     ]);
 
     it('受付終了（締切の 15 分前）を過ぎたら断る。受付終了ちょうども締め側', function (string $nowUtc, bool $accepted): void {
@@ -319,7 +319,7 @@ describe('断る', function (): void {
         }
 
         $response->assertRedirect('/g/'.$seed['token'].'?date=2026-12-03')
-            ->assertSessionHas('orderRefused', '12/3（木）の受付は 11:45 で終わりました。お金は動いていません');
+            ->assertSessionHas('orderRefused', '12/3（木）の受付は 12/2（水）11:45 で終わりました。お金は動いていません');
         expect(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 0]);
         $this->stripe->assertNothingCalled();
     })->with([
@@ -337,7 +337,7 @@ describe('断る', function (): void {
         expect(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 1]);
         $this->stripe->assertNothingCalled();
     })->with([
-        '行の締切が早い（10:30 JST）' => ['2026-12-02 01:30:00', 'OPEN', '12/3（木）の受付は 10:15 で終わりました。お金は動いていません'],
+        '行の締切が早い（10:30 JST）' => ['2026-12-02 01:30:00', 'OPEN', '12/3（木）の受付は 12/2（水）10:15 で終わりました。お金は動いていません'],
     ]);
 
     it('tx の前に受付中と見た日でも、行を握った後に受け付けない日になっていたら断り、注文を作らない', function (Closure $change): void {

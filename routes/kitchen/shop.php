@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Kitchen\CutoffController;
 use App\Http\Controllers\Kitchen\DayController;
 use App\Http\Controllers\Kitchen\ShopController;
 use App\Http\Controllers\Kitchen\WeekdayController;
@@ -24,6 +25,10 @@ Route::controller(DayController::class)->group(function (): void {
 
 Route::get('/shop/weekdays', [WeekdayController::class, 'edit'])->name('shop.weekdays');
 Route::put('/shop/weekdays', [WeekdayController::class, 'update'])->name('shop.weekdays.update');
+
+// 注文の締切（D-67・計画 docs/plan/shop-cutoff.md の C-5）
+Route::get('/shop/cutoff', [CutoffController::class, 'edit'])->name('shop.cutoff');
+Route::put('/shop/cutoff', [CutoffController::class, 'update'])->name('shop.cutoff.update');
 
 // 前の休業日の画面（D-63 で廃止）。古いブックマークのために、同じ月のお店の画面へ移す
 Route::get('/closures', [ShopController::class, 'closures'])->name('closures');

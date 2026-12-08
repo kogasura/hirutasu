@@ -51,6 +51,7 @@ use PDOException;
  *    合計の金額が受ける範囲か（ChargeableAmount・Stripe の JPY の限度。tx1 でも確かめ直す）→
  *    お弁当の日の行がまだ無ければ 1 文で作る（INSERT … ON DUPLICATE KEY UPDATE id = id・A-1。
  *    INSERT IGNORE・firstOrCreate は共有ロックから上げる形でデッドロックしうるので使わない）。締切は店の決まりでの CutoffPolicy の値を焼き込む（D-67）。
+ *    決まりは、店の行を FOR SHARE で読み直した物（締切の保存と重なっても、保存の後に前の決まりの行を作らない・C-4）。
  * 2. tx1: 最初の文でお弁当の日の行を FOR UPDATE（A-5）→ 受付終了の前か・OPEN か（行の締切と status が正）→
  *    臨時休業の日でないか（日ごとの例外の行を FOR SHARE で読む。ロックを取らない読みは確定前の休みを見ないので使わない。
  *    休みにする側の数え直し〔ClosureCalendar〕とロックの向きが逆なので 1213 が出うる。そのときはどちらか 1 本が戻る。
@@ -214,12 +215,17 @@ final class OrderPlacement
         }
 
         // 同じ日の最初の注文が重なっても、行は 1 つ（一意 (kitchen_id, service_date)）。status は表の既定の OPEN
+        // 締切は、店の行を FOR SHARE で読み直した決まりで焼き込む（D-67・C-4）。締切の保存（KitchenCutoff::save）は店の行 → お弁当の日の行の順に握るので、
+        // 保存が先なら確定を待って新しい決まりで作り、こちらが先なら保存がこの行も焼き直す（要求の頭で読んだ前の決まりの行を、保存の後に残さない）
         $stamp = $now->format('Y-m-d H:i:s.u');
-        DB::statement(
-            'INSERT INTO service_days (kitchen_id, service_date, cutoff_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?) '
-            .'ON DUPLICATE KEY UPDATE id = id',
-            [$kitchenId, $serviceDate, CutoffPolicy::cutoffAt($serviceDate, $cutoffRule)->format('Y-m-d H:i:s.u'), $stamp, $stamp],
-        );
+        DB::transaction(function () use ($kitchenId, $serviceDate, $cutoffRule, $stamp): void {
+            $rule = Kitchen::query()->whereKey($kitchenId)->lock('for share')->first()?->cutoffRule() ?? $cutoffRule;
+            DB::statement(
+                'INSERT INTO service_days (kitchen_id, service_date, cutoff_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?) '
+                .'ON DUPLICATE KEY UPDATE id = id',
+                [$kitchenId, $serviceDate, CutoffPolicy::cutoffAt($serviceDate, $rule)->format('Y-m-d H:i:s.u'), $stamp, $stamp],
+            );
+        });
     }
 
     /**
