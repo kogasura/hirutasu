@@ -9,7 +9,7 @@
 | `logo-mark.svg` | マークだけ（箱＋箸・透明の地） | 札・資料 |
 | `logo-full.svg` | マーク＋「昼タス」＋「ヒルタス」 | 札・資料 |
 | `logo-mono.svg` | `logo-full.svg` の白黒（#1a1a1a だけ） | 白黒で刷る札 |
-| `logo-compact.svg` | 小さい箱（箸なし）＋「昼タス」・高さ 64 | 画面の上のバー（どこに出すかは未定） |
+| `public/images/logo-compact.svg` | 小さい箱（箸なし）＋「昼タス」・高さ 64 の枠 | お客さんのメニューと注文の画面の上（`.g-brand`・高さ 32px で出す） |
 | `icon.svg` | 512 の正方形・クリーム色の地にマーク | ホーム画面のアイコンの元 |
 | `public/favicon.svg` | 32 の枠の小さい箱（箸なし） | タブのアイコンと `favicon.ico` の元 |
 

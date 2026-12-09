@@ -126,11 +126,12 @@
     flex-direction: column;
     padding: var(--s3) var(--s4) 0;
 }
+/* ロゴ（images/logo-compact.svg・D-71）。大きさは img の width・height（高さ 32px） */
 .g-brand {
     margin: 0;
-    font-size: var(--fs-14);
-    font-weight: 700;
-    line-height: 1.5;
+}
+.g-brand img {
+    display: block;
 }
 .g-head h1 {
     margin: 0;
