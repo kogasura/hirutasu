@@ -132,6 +132,10 @@
     font-weight: 700;
     line-height: 1.5;
 }
+/* メニュー（G-01）のロゴ（images/logo-compact.svg・D-72）。大きさは img の width・height（高さ 32px） */
+.g-brand img {
+    display: block;
+}
 .g-head h1 {
     margin: 0;
     font-size: var(--t-h1);

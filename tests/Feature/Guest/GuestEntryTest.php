@@ -75,7 +75,7 @@ describe('開ける QR', function (): void {
             ->assertSeeInOrder([
                 '<p class="g-trial">',
                 '試験中（お金は動きません）',
-                '<p class="g-brand">昼タス</p>',
+                '<p class="g-brand"><img src="/images/logo-compact.svg?v='.filemtime(public_path('images/logo-compact.svg')).'" alt="昼タス" width="98" height="32"></p>',
                 '<h1>福島 庁舎改修現場</h1>',
                 '<p class="g-maker">調理・お届け：おんたけ弁当</p>',
                 '<p class="g-seller">販売：昼タス／調理・お届け：おんたけ弁当</p>',
