@@ -30,6 +30,11 @@ it('エラー画面は共通のレイアウトで出て、公開の前は noinde
     );
     expect($html)->toContain(implode("\n    ", $links));
 
+    // タブとホーム画面のアイコン（D-71）。指す先のファイルがあること（?v= は有るときだけ付く）
+    foreach ([['icon', 'favicon.ico'], ['icon', 'favicon.svg'], ['apple-touch-icon', 'apple-touch-icon.png'], ['manifest', 'site.webmanifest']] as [$rel, $path]) {
+        expect($html)->toContain('<link rel="'.$rel.'" href="/'.$path.'?v='.filemtime(public_path($path)).'"');
+    }
+
     // Alpine のファイルは版を書かずに探す（版を上げてもテストを直さない）
     $alpine = glob(public_path('js/vendor/alpinejs-csp-*.min.js')) ?: [];
     expect($alpine)->toHaveCount(1);
