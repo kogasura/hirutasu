@@ -50,7 +50,7 @@
             </svg>試験中（お金は動きません）</p>
     @endunless
     <header class="g-head">
-        <p class="g-brand"><img src="{{ \App\Support\Assets::url('images/logo-compact.svg') }}" alt="昼タス" width="98" height="32"></p>
+        <p class="g-brand">昼タス</p>
         <h1>ご注文</h1>
         <p class="g-maker">{{ $siteName }}・{{ $kitchenName }}</p>
     </header>
