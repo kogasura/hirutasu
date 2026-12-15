@@ -8,6 +8,7 @@ use App\Domain\Kitchen\KitchenStatus;
 use App\Domain\Text\JpText;
 use App\Http\Controllers\Controller;
 use App\Services\Kitchen\DayCounts;
+use App\Services\Kitchen\DaySites;
 use App\Services\Kitchen\TomorrowItems;
 use App\Support\Kitchen\KitchenContext;
 use Carbon\CarbonImmutable;
@@ -18,6 +19,7 @@ use Illuminate\Contracts\View\View;
  * 今日（JST）がお弁当の日かと、今日の締切・支払い済みの数（合計と品目ごと）を読むだけで出す（作る作業の画面への入口は M4）。
  * 品目ごとは明日と同じ TomorrowItems で組み、注文のある品目だけに絞る。お休みの日は数と品目ごとを出さない（画面の側）。
  * ただし払い済みの注文があれば、お休みの日でも出す。
+ * その下に、配達先ごとの内訳（DaySites・注文があるときだけ）を出す。
  * 掲載中でない店は、今日に払い済みの注文があれば日と数に字を添えて出し、無ければ DayCounts::unlistedNotice の字だけを出す。
  * 始める前の店（DRAFT）は、上の帯で足りるので unlistedNotice の字を出さない。
  */
@@ -48,6 +50,7 @@ final class HomeController extends Controller
                 TomorrowItems::of($kitchen, $today, $now),
                 static fn (array $item): bool => $item['count'] >= 1,
             )),
+            'sites' => $today === null ? [] : DaySites::of($today['date']),
         ]);
     }
 }

@@ -35,8 +35,9 @@ uses(RefreshDatabase::class);
  * その店のその日にお弁当の日（無ければ作る・締切は前日 12:00 JST）と、status の注文を 1 件足す。明細は [品目, 数] の一覧。
  *
  * @param  list<array{0: MenuItem, 1: int}>  $lines
+ * @param  Site|null  $site  現場（null なら新しく作る）
  */
-function dayCountsAddOrder(Kitchen $kitchen, string $date, string $status, array $lines): void
+function dayCountsAddOrder(Kitchen $kitchen, string $date, string $status, array $lines, ?Site $site = null): void
 {
     $dayId = DB::table('service_days')->where('kitchen_id', $kitchen->id)->where('service_date', $date)->value('id');
 
@@ -50,8 +51,12 @@ function dayCountsAddOrder(Kitchen $kitchen, string $date, string $status, array
         ]);
     }
 
-    $site = Site::factory()->create();
-    SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
+    $site ??= Site::factory()->create();
+
+    if (! SiteQr::query()->where('site_id', $site->id)->where('kitchen_id', $kitchen->id)->exists()) {
+        SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
+    }
+
     // PAID と、PAID から取り消した CANCELED は受取番号を持つ（CHECK）
     $receiptNo = in_array($status, ['PAID', 'CANCELED'], true)
         ? ((int) DB::table('orders')->where('service_day_id', $dayId)->max('receipt_no')) + 1
@@ -391,3 +396,48 @@ describe('掲載中でない店', function (): void {
         }
     });
 });
+
+it('今日と明日に、配達先ごとの食数と注文（受取番号・品目）を出し、未払いとほかの店の注文は出さない', function (string $path, string $date): void {
+    $kitchen = Kitchen::factory()->create([
+        'status' => KitchenStatus::Approved,
+        'approved_via' => ApprovedVia::Auto,
+        'published_at' => CarbonImmutable::parse('2026-12-01 00:00:00', 'UTC'),
+        'business_weekdays' => BusinessWeekdays::fromIsoDays([1, 2, 3, 4, 5])->toBits(),
+    ]);
+    $owner = KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
+    $karaage = MenuItem::factory()->create(['kitchen_id' => $kitchen->id, 'name' => '唐揚げ弁当']);
+    $nori = MenuItem::factory()->create(['kitchen_id' => $kitchen->id, 'name' => 'のり弁当']);
+    $tunnel = Site::factory()->create(['name' => 'トンネルの現場', 'address' => '木曽町福島 1-1']);
+    $bridge = Site::factory()->create(['name' => '橋の現場', 'address' => '木曽町新開 2-2']);
+
+    dayCountsAddOrder($kitchen, $date, 'PAID', [[$karaage, 2], [$nori, 1]], $tunnel);
+    dayCountsAddOrder($kitchen, $date, 'PAID', [[$nori, 4]], $bridge);
+    dayCountsAddOrder($kitchen, $date, 'PAID', [[$karaage, 1]], $tunnel);
+    dayCountsAddOrder($kitchen, $date, 'PENDING', [[$karaage, 9]], $bridge);
+
+    // 同じ現場に届ける、ほかの店の注文
+    $other = Kitchen::factory()->create();
+    dayCountsAddOrder($other, $date, 'PAID', [[MenuItem::factory()->create(['kitchen_id' => $other->id, 'name' => 'よその弁当']), 7]], $tunnel);
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-03 01:00:00', 'UTC'));
+    $this->actingAs($owner, 'kitchen');
+    $rows = [];
+
+    foreach (dayCountsDom($path)->querySelectorAll('[data-site-row]') as $row) {
+        $orders = [];
+
+        foreach ($row->querySelectorAll('[data-site-order]') as $order) {
+            $orders[] = preg_replace('/\s+/u', ' ', trim($order->textContent));
+        }
+
+        $rows[] = [$row->querySelector('h3')?->textContent, $row->querySelector('.k-site__address')?->textContent, trim((string) $row->querySelector('.count')?->textContent), $orders];
+    }
+
+    expect($rows)->toBe([
+        ['トンネルの現場', '木曽町福島 1-1', '4食', ['No.1 唐揚げ弁当 × 2 のり弁当 × 1', 'No.3 唐揚げ弁当 × 1']],
+        ['橋の現場', '木曽町新開 2-2', '4食', ['No.2 のり弁当 × 4']],
+    ]);
+})->with([
+    '今日' => ['/kitchen', '2026-12-03'],
+    '明日' => ['/kitchen/tomorrow', '2026-12-04'],
+]);
