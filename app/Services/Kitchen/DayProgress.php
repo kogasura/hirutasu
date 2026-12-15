@@ -6,7 +6,6 @@ namespace App\Services\Kitchen;
 
 use App\Domain\Audit\ActorType;
 use App\Domain\Order\OrderStatus;
-use App\Domain\ServiceDay\ServiceDayStatus;
 use App\Domain\Time\JstDate;
 use App\Models\KitchenAccount;
 use App\Models\KitchenDelivery;
@@ -22,10 +21,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * お弁当の日の進み具合（設計書 K-11）: 承知しました → 作り終えました → 届けました（現場ごと）。店の文脈の中で呼ぶ。
  * - 承知しました: 締切の後で、支払い済みの注文がある日。今日から先の日に押せる。
- *   同じ tx でお弁当の日を OPEN → CLOSED に進める。承知した後に届いた支払いは PaymentRecorder が自動で返金し、数が増えない（§5-3）。
+ *   印を付けるだけで、お弁当の日の status は変えない（支払いと返金の扱いは前のまま。締めは M4・D-74）。
  * - 作り終えました: 承知した後。今日の日だけ。
  * - 届けました: 作り終えた後。今日の日だけ。支払い済みの注文がある現場だけ。
- * 取り消せるのは次の段へ進む前だけ（届けたは現場ごとにいつでも）。承知を取り消しても、お弁当の日は CLOSED のまま（逆へ戻さない・§5-3）。
+ * 取り消せるのは次の段へ進む前だけ（届けたは現場ごとにいつでも）。
  * もうその形なら何もしない（押し直し。監査も書かない）。順に合わなければ ProgressRefused。
  * ロックは、どの操作もお弁当の日の行（FOR UPDATE）を最初に握る（§12-1）。時刻は握った後に決める。
  */
@@ -65,13 +64,7 @@ final class DayProgress
                 throw new ProgressRefused('今は承知・取り消しができません。');
             }
 
-            $columns = ['accepted_at' => $undo ? null : $now];
-
-            if (! $undo && $day->status->canAdvanceTo(ServiceDayStatus::Closed)) {
-                $columns['status'] = ServiceDayStatus::Closed;
-            }
-
-            $this->write($actor, $day, $columns, $undo ? 'service_day.accept_undone' : 'service_day.accepted');
+            $this->write($actor, $day, ['accepted_at' => $undo ? null : $now], $undo ? 'service_day.accept_undone' : 'service_day.accepted');
         });
     }
 
@@ -129,7 +122,8 @@ final class DayProgress
     }
 
     /**
-     * その日（JST の 'Y-m-d'）の行を握って操作する。行が無い日・今日より前の日・（$todayOnly なら）今日でない日は見つからない扱い。
+     * その日（JST の 'Y-m-d'）の行を握って操作する。行が無い日と実在しない日付は見つからない扱い。
+     * 今日より前の日・（$todayOnly なら）今日でない日は ProgressRefused（日をまたいだ古い画面から押したとき）。
      *
      * @param  Closure(ServiceDay, CarbonImmutable): void  $action
      *
@@ -137,13 +131,18 @@ final class DayProgress
      */
     private function onDay(string $date, bool $todayOnly, Closure $action): void
     {
+        // 実在しない日付を DATE の列と比べると、MySQL がエラーにする
+        if (! checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4))) {
+            throw new ModelNotFoundException;
+        }
+
         DB::transaction(function () use ($date, $todayOnly, $action): void {
             $day = ServiceDay::query()->where('service_date', $date)->lockForUpdate()->firstOrFail();
             $now = CarbonImmutable::now('UTC');
             $today = JstDate::dateOf($now);
 
             if ($date < $today || ($todayOnly && $date !== $today)) {
-                throw new ModelNotFoundException;
+                throw new ProgressRefused('この日の操作は、今はできません。');
             }
 
             $action($day, $now);

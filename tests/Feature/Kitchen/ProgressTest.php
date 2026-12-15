@@ -103,7 +103,7 @@ beforeEach(function (): void {
     $this->actingAs(KitchenAccount::factory()->create(['kitchen_id' => $this->kitchen->id]), 'kitchen');
 });
 
-it('今日の注文を、承知 → 作り終えた → 現場ごとに届けた、と順に進め、承知で受付を締める', function (): void {
+it('今日の注文を、承知 → 作り終えた → 現場ごとに届けた、と順に進める', function (): void {
     foreach ($this->sites as $site) {
         progressAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->item, 2]], $site);
     }
@@ -112,8 +112,9 @@ it('今日の注文を、承知 → 作り終えた → 現場ごとに届けた
     $this->get('/kitchen')->assertSee('data-accept', false)->assertDontSee('data-cook', false)->assertDontSee('data-deliver', false);
 
     $this->post('/kitchen/day/2026-12-03/accept')->assertRedirect('/kitchen');
-    expect(DB::table('service_days')->value('status'))->toBe('CLOSED');
-    $this->get('/kitchen')->assertSee('注文を承知しました')->assertSee('data-cook', false)->assertDontSee('data-deliver', false);
+    // お金の扱いを変えない（CLOSED にすると、後から届いた支払いが自動で返金になる）
+    expect(DB::table('service_days')->value('status'))->toBe('OPEN');
+    $this->get('/kitchen')->assertSee('4食の注文を承知しました')->assertSee('data-cook', false)->assertDontSee('data-deliver', false);
 
     $this->post('/kitchen/day/2026-12-03/cook')->assertRedirect('/kitchen');
     $this->get('/kitchen')->assertSee('配達完了 0/2')->assertSee('data-deliver', false);
@@ -141,21 +142,22 @@ it('順を飛ばした操作は断り、次の段へ進んだ後は前の段を�
     $this->post("/kitchen/day/2026-12-03/sites/{$site}/deliver")->assertSessionHas('notice.tone', 'ok');
     $this->post('/kitchen/day/2026-12-03/cook', ['undo' => 1])->assertSessionHas('notice.tone', 'alert');
 
-    // 後の段から順に取り消せる。承知を取り消しても、締めた受付は開かない
+    // 後の段から順に取り消せる
     $this->post("/kitchen/day/2026-12-03/sites/{$site}/deliver", ['undo' => 1]);
     $this->post('/kitchen/day/2026-12-03/cook', ['undo' => 1]);
     $this->post('/kitchen/day/2026-12-03/accept', ['undo' => 1])->assertSessionHas('notice.tone', 'ok');
     $day = DB::table('service_days')->first();
 
-    expect([$day?->accepted_at, $day?->cooked_at, $day?->status])->toBe([null, null, 'CLOSED'])
+    expect([$day?->accepted_at, $day?->cooked_at])->toBe([null, null])
         ->and(DB::table('kitchen_deliveries')->count())->toBe(0);
 });
 
-it('締切の前の日は承知できず、今日でない日は作り終えたにできず、届けない現場とほかの店の日は 404', function (): void {
+it('締切の前の日は承知できず、今日でない日は作り終えたにできず、届けない現場・ほかの店の日・無い日は 404', function (): void {
     progressAddOrder($this->kitchen, '2026-12-04', 'PAID', [[$this->item, 2]], $this->sites[0]);
     $this->get('/kitchen/tomorrow')->assertDontSee('data-progress', false);
     $this->post('/kitchen/day/2026-12-04/accept')->assertSessionHas('notice.tone', 'alert');
-    $this->post('/kitchen/day/2026-12-04/cook')->assertNotFound();
+    $this->post('/kitchen/day/2026-12-04/cook')->assertRedirect('/kitchen/tomorrow')->assertSessionHas('notice.tone', 'alert');
+    $this->post('/kitchen/day/2026-13-45/accept')->assertNotFound();
 
     progressAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->item, 2]], $this->sites[0]);
     $this->post("/kitchen/day/2026-12-03/sites/{$this->sites[1]->id}/deliver")->assertNotFound();
@@ -164,8 +166,19 @@ it('締切の前の日は承知できず、今日でない日は作り終えた�
     progressAddOrder($other, '2026-12-07', 'PAID', [[MenuItem::factory()->create(['kitchen_id' => $other->id]), 1]]);
     $this->post('/kitchen/day/2026-12-07/accept')->assertNotFound();
 
+    // 店の分け: 同じ現場に今日届けるのがほかの店だけなら、作り終えた後でも 404
+    progressAddOrder($other, '2026-12-03', 'PAID', [[MenuItem::factory()->create(['kitchen_id' => $other->id]), 1]], $this->sites[1]);
+    $this->post('/kitchen/day/2026-12-03/accept');
+    $this->post('/kitchen/day/2026-12-03/cook')->assertSessionHas('notice.tone', 'ok');
+    $this->post("/kitchen/day/2026-12-03/sites/{$this->sites[1]->id}/deliver")->assertNotFound();
+    expect(DB::table('kitchen_deliveries')->count())->toBe(0);
+
     // 締切の後なら、前の日のうちに「明日」から承知できる
     $this->travelTo(CarbonImmutable::parse('2026-12-03 03:00:00', 'UTC'));
     $this->get('/kitchen/tomorrow')->assertSee('data-accept', false);
     $this->post('/kitchen/day/2026-12-04/accept')->assertRedirect('/kitchen/tomorrow')->assertSessionHas('notice.tone', 'ok');
+
+    // 日をまたいだ古い画面から押したら、今日へ戻して知らせる
+    $this->travelTo(CarbonImmutable::parse('2026-12-04 01:00:00', 'UTC'));
+    $this->followingRedirects()->post('/kitchen/day/2026-12-03/cook', ['undo' => 1])->assertSee('画面が古くなっていました');
 });

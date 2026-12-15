@@ -9,10 +9,10 @@
     <section class="k-block" aria-labelledby="sites-label" data-sites>
         <h2 class="section-label k-block__title" id="sites-label">配達先ごと</h2>
         @foreach ($sites as $site)
-            <div class="k-panel k-site" data-site-row>
+            <div class="k-panel k-site" role="group" aria-labelledby="site-{{ $site['siteId'] }}" data-site-row>
                 <div class="k-site__top">
                     <div>
-                        <h3 class="k-site__name">{{ $site['name'] }}</h3>
+                        <h3 class="k-site__name" id="site-{{ $site['siteId'] }}">{{ $site['name'] }}</h3>
                         <p class="k-site__address">{{ $site['address'] }}</p>
                     </div>
                     <span class="count">{{ $site['total'] }}<span class="unit">食</span></span>
