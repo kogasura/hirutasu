@@ -1109,3 +1109,60 @@ a.k-cal__day.is-closed {
     font-weight: 700;
     line-height: 1.5;
 }
+
+/* 今日・明日の配達先ごと（D-73）。配達先ごとに 1 枚の面。上の段に現場の名前・住所と食数、細線の下に注文（受取番号と品目） */
+.k-site + .k-site {
+    margin-top: var(--s3);
+}
+.k-site__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+}
+.k-site__name,
+.k-site__address {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.k-site__name {
+    font-size: var(--fs-18);
+    font-weight: 700;
+    line-height: 1.5;
+}
+.k-site__address {
+    font-size: var(--fs-16);
+}
+.k-site__top .count {
+    flex: none;
+    font-size: var(--fs-28);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    line-height: 1.2;
+}
+.k-site__top .unit {
+    margin-left: 2px;
+    font-size: var(--fs-14);
+    font-weight: 400;
+}
+.k-site__orders {
+    margin: var(--s3) 0 0;
+    padding: 0;
+    list-style: none;
+}
+.k-site__orders > li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s3);
+    padding: var(--s2) 0;
+    border-top: 1px solid var(--line);
+}
+.k-site__no {
+    flex: none;
+    min-width: 3.5em;
+}
+.k-site__line {
+    display: block;
+    overflow-wrap: anywhere;
+}
