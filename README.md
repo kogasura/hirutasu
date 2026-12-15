@@ -45,13 +45,13 @@ docker compose run --rm app php artisan db:seed --class=SampleOrdersSeeder
 見本専用の店（`sample-shop@example.test`／`password`）に、今日と明日のうち、まだ見本の注文が無い日の分を足す。ログインは http://127.0.0.1:8000/kitchen/login。何度流しても、同じ日の分は増えない。
 次の日に流すと、今日の数は前の日に「明日」として入れた分のまま。明日の生姜焼き弁当の「残り 3 食」は、流してから 10 分の間だけ（決済中の 1 件の期限が切れると 5 食に戻る）。
 
-本番の見せる店（三村商店・id 2）にも、見本の PAID の注文を 1 回だけ入れる seeder がある（設計書 D-70）。サーバーでの artisan なので、流す前にユーザーの承認を得る。
+本番の見せる店（三村商店・id 2）にも、見本の PAID の注文を入れる seeder がある（設計書 D-70）。サーバーでの artisan なので、流す前にユーザーの承認を得る。
 
 ```sh
 cd ~/web/hirutasu && /usr/local/php/8.5/bin/php artisan db:seed --class=KitchenShowcaseOrdersSeeder --force
 ```
 
-今日（お弁当の日なら）・次のお弁当の日・その次のお弁当の日のうち、注文がまだ 1 件も無い日にだけ足す。店に見本の印（`stripe_account_id='acct_hirutasu_sample'`）の注文がもうあれば何もしない。入れた見本は消さない。
+今日（お弁当の日なら）・次のお弁当の日・その次のお弁当の日のうち、注文（本物も含む）がまだ 1 件も無い日にだけ足す。同じ日に流し直しても増えず、後の日に流すと新しい日の分だけ増える。上限のある品目は上限の半分までしか使わない。見本の印は `stripe_account_id='acct_hirutasu_sample'`。入れた見本は消さない。
 
 ## 確かめ
 
