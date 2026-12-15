@@ -121,7 +121,9 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
         }
 
         foreach ($added['days'] as $date => [$orders, $meals]) {
-            $this->command->info("{$date}: {$orders} 件・{$meals} 食を足しました。");
+            $this->command->info($orders === 0
+                ? "{$date}: 足していません（注文がもうあるか、品目の上限が小さい）。"
+                : "{$date}: {$orders} 件・{$meals} 食を足しました。");
         }
 
         $this->command->info('見本の現場の id: '.implode('・', $added['sites']));
@@ -135,11 +137,12 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
     private function seed(Kitchen $kitchen, Seller $seller, CarbonImmutable $now): ?array
     {
         $items = $this->items();
-        $dates = array_values(array_filter($this->dates($kitchen, $now), static fn (string $date): bool => ! Order::query()
-            ->whereIn('service_day_id', ServiceDay::query()->where('service_date', $date)->select('id'))
-            ->exists()));
+        $dates = $this->dates($kitchen, $now);
 
-        if ($dates === []) {
+        // 早く抜けるための下見。足すかどうかは、お弁当の日の行を握った後に orders() が決める
+        if (! array_any($dates, static fn (string $date): bool => ! Order::query()
+            ->whereIn('service_day_id', ServiceDay::query()->where('service_date', $date)->select('id'))
+            ->exists())) {
             return null;
         }
 
@@ -152,7 +155,7 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
             }
 
             if (array_sum(array_column($added, 0)) === 0) {
-                throw new RuntimeException('足せる注文がありません（品目の上限が小さい）。何も書きません。');
+                throw new RuntimeException('足せる注文がありません（品目の上限が小さいか、流している間に注文が入った）。何も書きません。');
             }
 
             return ['sites' => array_map(static fn (Site $site): int => $site->id, $sites), 'days' => $added];
@@ -261,7 +264,8 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
      */
     private function orders(Kitchen $kitchen, string $date, array $items, array $sites, Seller $seller, CarbonImmutable $now): array
     {
-        $day = ServiceDay::query()->where('service_date', $date)->first();
+        // 行を握ってから注文の有無を見る（公開の注文の作成と一列に並べる・§12-1）
+        $day = ServiceDay::query()->where('service_date', $date)->lockForUpdate()->first();
 
         if ($day !== null && Order::query()->where('service_day_id', $day->id)->exists()) {
             return [0, 0];

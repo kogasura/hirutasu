@@ -20,7 +20,7 @@ uses(RefreshDatabase::class);
 
 /*
 | 本番の見せる店（三村商店・id 2）の見本の注文（database/seeders/KitchenShowcaseOrdersSeeder.php）。
-| 流すのは JST の 2026-12-08（火）10:00（UTC 01:00）。店は月〜土に営業し、締切は前日 12:00。見本は 12/8・12/9・12/10 の 3 日分。
+| 流すのは JST の 2026-12-08（火）10:00（UTC 01:00）。店は月〜土に営業し、締切は前日 12:00。見本は 12/8・12/9・12/10 の 3 日分で、翌日に流すと 12/11 の分が増える。
 | 画面は翌日（12/9 10:00）に開く。今日（12/9）は締切の後、明日（12/10）は受付中。
 | 品目は並び順に 5 つ（1 番目は上限 5）と、休み中の 1 つ。見本の 1 日分は 7・5・4・3・2 食で、1 番目は上限の半分の 2 食に切り詰める。
 */
@@ -138,6 +138,21 @@ it('流すと 3 日分の PAID の見本が入り、同じ日に流し直して�
         ]);
 });
 
+it('本物の注文がもうある日には足さず、ほかの日にだけ足す', function (): void {
+    $this->seed(KitchenShowcaseOrdersSeeder::class);
+    // 12/9 の 1 件だけを本物の注文にし、見本の注文を全部消した形にする
+    $dayId = DB::table('service_days')->where('service_date', '2026-12-09')->value('id');
+    $realId = DB::table('orders')->where('service_day_id', $dayId)->min('id');
+    DB::table('order_lines')->where('order_id', '<>', $realId)->delete();
+    DB::table('orders')->where('id', '<>', $realId)->delete();
+    DB::table('orders')->where('id', $realId)->update(['stripe_account_id' => 'acct_1Real']);
+
+    $this->seed(KitchenShowcaseOrdersSeeder::class);
+
+    expect(DB::table('orders')->where('service_day_id', $dayId)->pluck('id')->all())->toBe([$realId])
+        ->and(DB::table('orders')->where('stripe_account_id', 'acct_hirutasu_sample')->count())->toBe(14);
+});
+
 it(':dataset と、断って何も書かない', function (Closure $breaks, string $message): void {
     $breaks($this->kitchen);
     $before = showcaseCounts();
@@ -147,5 +162,5 @@ it(':dataset と、断って何も書かない', function (Closure $breaks, stri
 })->with([
     '店の名前が合わない' => [fn (Kitchen $kitchen) => $kitchen->forceFill(['name' => '別の店'])->save(), '店 2（三村商店）が見つかりません。'],
     '売り手の版が無い' => [fn () => DB::table('sellers')->delete(), '売り手の版がありません。'],
-    '同じ名前の現場が止まっていない' => [fn () => Site::factory()->create(['name' => '見本の現場 A（試験）', 'stopped_at' => null]), '現場「見本の現場 A（試験）」が止まっていません。'],
+    '同じ名前の現場が止まっていない' => [fn () => Site::factory()->create(['name' => '見本の現場 B（試験）', 'stopped_at' => null]), '現場「見本の現場 B（試験）」が止まっていません。'],
 ]);
