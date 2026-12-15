@@ -59,6 +59,8 @@
                 <div class="hero-num" data-next-total><b>{{ $day['total'] }}</b><span>食</span></div>
             </div>
         </section>
+
+        @include('kitchen.partials.day-progress', ['date' => $day['date'], 'isToday' => false])
     @endif
 
     @if ($items !== [])
@@ -98,5 +100,7 @@
         </section>
     @endif
 
-    @include('kitchen.partials.day-sites')
+    @if ($day !== null)
+        @include('kitchen.partials.day-sites', ['date' => $day['date'], 'isToday' => false])
+    @endif
 @endsection

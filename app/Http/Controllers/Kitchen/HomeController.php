@@ -8,6 +8,7 @@ use App\Domain\Kitchen\KitchenStatus;
 use App\Domain\Text\JpText;
 use App\Http\Controllers\Controller;
 use App\Services\Kitchen\DayCounts;
+use App\Services\Kitchen\DayProgress;
 use App\Services\Kitchen\DaySites;
 use App\Services\Kitchen\TomorrowItems;
 use App\Support\Kitchen\KitchenContext;
@@ -51,6 +52,7 @@ final class HomeController extends Controller
                 static fn (array $item): bool => $item['count'] >= 1,
             )),
             'sites' => $today === null ? [] : DaySites::of($today['date']),
+            'progress' => $today === null ? null : DayProgress::of($today['date'], $now),
         ]);
     }
 }

@@ -73,6 +73,8 @@
                 </div>
             </section>
 
+            @include('kitchen.partials.day-progress', ['date' => $today['date'], 'isToday' => true])
+
             @if ($items !== [])
                 <section class="k-block" aria-labelledby="today-items-label" data-today-items>
                     <div class="k-items__head">
@@ -101,7 +103,7 @@
                 </section>
             @endif
 
-            @include('kitchen.partials.day-sites')
+            @include('kitchen.partials.day-sites', ['date' => $today['date'], 'isToday' => true])
         @endif
     @endif
 @endsection

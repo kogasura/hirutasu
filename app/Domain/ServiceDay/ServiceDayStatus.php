@@ -18,7 +18,7 @@ enum ServiceDayStatus: string
     /**
      * この状態から $to へ進めてよいか（遷移の表）。同じ状態のままも false。
      */
-    public function canAdvanceTo(self $to): bool // @phpstan-ignore shipmonk.deadMethod (お弁当の日の遷移の表（設計書 §5-3）。締めと発注の確定（M4）で使う。今は ServiceDayStatusTest だけが使う)
+    public function canAdvanceTo(self $to): bool
     {
         return match ($this) {
             self::Open => $to === self::Closed,

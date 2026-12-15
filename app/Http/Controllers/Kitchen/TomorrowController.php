@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Kitchen;
 use App\Domain\Text\JpText;
 use App\Http\Controllers\Controller;
 use App\Services\Kitchen\DayCounts;
+use App\Services\Kitchen\DayProgress;
 use App\Services\Kitchen\DaySites;
 use App\Services\Kitchen\TomorrowItems;
 use App\Support\Kitchen\KitchenContext;
@@ -37,6 +38,7 @@ final class TomorrowController extends Controller
             'day' => $day,
             'items' => TomorrowItems::of($kitchen, $day, $now),
             'sites' => $day === null ? [] : DaySites::of($day['date']),
+            'progress' => $day === null ? null : DayProgress::of($day['date'], $now),
         ]);
     }
 }
