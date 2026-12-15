@@ -31,6 +31,9 @@ function utcSignup(array $attributes = []): KitchenSignup
 }
 
 it('JST の時刻を渡しても、:dataset には UTC で書き、読むと同じ時刻に戻る', function (Closure $create, string $table, string $column, string $expected): void {
+    // 期限は作った時刻より後でなければ CHECK が断るので、今を期限の前に固定する（流す日で落ちないように）
+    $this->travelTo(CarbonImmutable::parse('2026-12-01 00:00:00', 'UTC'));
+
     // JST の 2026-12-10 00:00:00.123456 は UTC の 2026-12-09 15:00:00.123456
     $jst = CarbonImmutable::parse('2026-12-10 00:00:00.123456', 'Asia/Tokyo');
 
