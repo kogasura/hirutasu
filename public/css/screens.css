@@ -1110,7 +1110,7 @@ a.k-cal__day.is-closed {
     line-height: 1.5;
 }
 
-/* 今日・明日の配達先ごと（K-12）。配達先ごとに 1 枚の面。上の段に現場の名前・住所と食数、細線の下に注文（受取番号と品目） */
+/* 今日・明日の配達先ごと（D-73）。配達先ごとに 1 枚の面。上の段に現場の名前・住所と食数、細線の下に注文（受取番号と品目） */
 .k-site + .k-site {
     margin-top: var(--s3);
 }
@@ -1137,9 +1137,12 @@ a.k-cal__day.is-closed {
     flex: none;
     font-size: var(--fs-28);
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
     line-height: 1.2;
 }
 .k-site__top .unit {
+    margin-left: 2px;
     font-size: var(--fs-14);
     font-weight: 400;
 }
