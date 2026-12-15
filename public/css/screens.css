@@ -1166,3 +1166,28 @@ a.k-cal__day.is-closed {
     display: block;
     overflow-wrap: anywhere;
 }
+
+/* 進み具合（K-11）。3 段を縦に並べ、その下に今押せるボタン */
+.k-progress {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s4);
+}
+.k-progress__steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.k-site__done {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin: var(--s3) 0 0;
+    font-weight: 700;
+}
+.k-site__orders + form {
+    margin-top: var(--s3);
+}

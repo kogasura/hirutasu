@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
  * 行はその日の最初の注文の作成で作る。この行が、その店のその日の注文・支払い・取消・締めのロックの的。
  * service_date は JST の日付。'Y-m-d' の字はそのまま、時刻は JST の日付にして書く（WritesJstDates）。
  * cutoff_at は締切（UTC）。行を作るときに焼き込む（§6-5）。
+ * accepted_at・cooked_at は、店が「承知しました」「作り終えました」を押した時刻（K-11・DayProgress）。まだなら null。
  * 一括で埋められる列は無い。書くのは Service から forceFill で行う。
  * 状態の列（stateColumns）は StateWrites::run の中でしか書き換えられない（§11-2 の 7）。
  *
@@ -28,6 +29,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property CarbonImmutable $service_date
  * @property ServiceDayStatus $status
  * @property CarbonImmutable $cutoff_at
+ * @property CarbonImmutable|null $accepted_at
+ * @property CarbonImmutable|null $cooked_at
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
@@ -44,7 +47,7 @@ class ServiceDay extends Model implements HasStateColumns
 
     public function stateColumns(): array
     {
-        return ['status'];
+        return ['status', 'accepted_at', 'cooked_at'];
     }
 
     /**
@@ -65,6 +68,8 @@ class ServiceDay extends Model implements HasStateColumns
             'service_date' => 'immutable_date',
             'status' => ServiceDayStatus::class,
             'cutoff_at' => 'immutable_datetime',
+            'accepted_at' => 'immutable_datetime',
+            'cooked_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

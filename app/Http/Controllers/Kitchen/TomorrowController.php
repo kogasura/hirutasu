@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Kitchen;
 use App\Domain\Text\JpText;
 use App\Http\Controllers\Controller;
 use App\Services\Kitchen\DayCounts;
+use App\Services\Kitchen\DayProgress;
 use App\Services\Kitchen\DaySites;
 use App\Services\Kitchen\TomorrowItems;
 use App\Support\Kitchen\KitchenContext;
@@ -19,7 +20,7 @@ use Illuminate\Contracts\View\View;
  * 掲載中でない店は、払い済みの注文がある最初の日を字を添えて出し、無ければ DayCounts::unlistedNotice の字だけを出す。
  * その下に「品目ごと」の行（TomorrowItems・D-65）。品名・休みの札・1 日の上限と残り・いまの数（次のお弁当の日があるとき）。
  * いちばん下に、配達先ごとの内訳（DaySites・注文があるときだけ）を出す。
- * 上限はここでは直さない（メニューの品目の画面で直す）。「この数で作ります」などの操作は M4 で足す。
+ * 上限はここでは直さない（メニューの品目の画面で直す）。進み具合の操作は ProgressController。
  */
 final class TomorrowController extends Controller
 {
@@ -37,6 +38,7 @@ final class TomorrowController extends Controller
             'day' => $day,
             'items' => TomorrowItems::of($kitchen, $day, $now),
             'sites' => $day === null ? [] : DaySites::of($day['date']),
+            'progress' => $day === null ? null : DayProgress::of($day['date'], $now),
         ]);
     }
 }
