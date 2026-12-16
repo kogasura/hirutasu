@@ -54,11 +54,10 @@ function shopHolidaysForm(HTMLDocument $dom): ?Element
     return $dom->querySelector('form[action="'.route('kitchen.shop.holidays').'"]');
 }
 
-/** 祝日をまとめて休みにした知らせの字（口の下か、口が無い月はカレンダーの下・無ければ null） */
+/** 祝日をまとめて休みにした知らせの字（無ければ null） */
 function shopHolidaysNotice(HTMLDocument $dom): ?string
 {
-    $notice = $dom->querySelector('form[action="'.route('kitchen.shop.holidays').'"] + .notice')
-        ?? $dom->querySelector('.k-cal > .notice');
+    $notice = $dom->querySelector('.toast > .grow');
 
     return $notice === null ? null : trim((string) $notice->textContent);
 }
@@ -83,7 +82,7 @@ beforeEach(function (): void {
     $this->actingAs($this->owner, 'kitchen');
 });
 
-it('この先の祝日だけを休みにし、月と件数の監査を 1 行書き、入れ終えた月は知らせをカレンダーの下に出す', function (): void {
+it('この先の祝日だけを休みにし、月と件数の監査を 1 行書き、入れ終えた月は口を出さずに知らせを出す', function (): void {
     $this->post('/kitchen/shop/holidays', ['month' => '2026-11'])
         ->assertRedirect(route('kitchen.shop', ['month' => '2026-11']))
         ->assertSessionHas('notice', [
@@ -99,7 +98,7 @@ it('この先の祝日だけを休みにし、月と件数の監査を 1 行書�
     $dom = shopHolidaysDom('2026-11');
     expect(shopHolidaysForm($dom))->toBeNull()
         ->and(shopHolidaysNotice($dom))->toBe('祝日を 1 日、休業日にしました')
-        ->and($dom->querySelector('.k-cal > .notice svg.ok'))->not->toBeNull()
+        ->and($dom->querySelector('.toast .toast__mark--ok'))->not->toBeNull()
         // 祝日の日はカレンダーで休みになり、例外の印が付く
         ->and($dom->querySelector('a[data-date="2026-11-23"] .k-cal__mark'))->not->toBeNull();
 

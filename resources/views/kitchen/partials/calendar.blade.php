@@ -4,7 +4,7 @@
     今日はマスの内側の太い枠（aria-current="date"）。今日から先のマスはその日の画面へのリンクで、名前は「12月23日（水） 営業」の形。
     過ぎた日は押せない。字は灰にせず、枠も地も無い形で分ける。
     月の見出しは真ん中。前の月か次の月が無い側には空きを置く。表の下にその月の祝日と、印のある月だけ印の説明。祝日をまとめて休みにする口は、この先の祝日のうち、まだ休みでなく臨時営業でもない日がある月だけに出す。
-    口が無い月（入れ終えた・古いタブから送った）は、まとめて休みにした知らせを表の下に出す。祝日の表に無い年の月は、祝日がまだ入っていないことを ⓘ で出す。
+    祝日の表に無い年の月は、祝日がまだ入っていないことを ⓘ で出す。
     使う値: $month・$monthHeading・$weeks・$today・$holidays・$holidaysKnown・$canAddHolidays・$marked・$prevMonth・$nextMonth（ShopController::show）。
 --}}
 <section class="k-card k-cal" aria-labelledby="k-cal-label">
@@ -85,12 +85,9 @@
     @endif
 
     @if ($canAddHolidays)
-        <x-action-form :action="route('kitchen.shop.holidays')" submit="この月の祝日を休業日にする" variant="outline" notice="holidays">
+        <x-action-form :action="route('kitchen.shop.holidays')" submit="この月の祝日を休業日にする" variant="outline">
             <input type="hidden" name="month" value="{{ $month }}">
         </x-action-form>
-    @else
-        {{-- 口が無い月（入れ終えた・古いタブから送った）でも、まとめて休みにした知らせはここに出す --}}
-        @include('kitchen.partials.flash-notice', ['for' => 'holidays'])
     @endif
 
     <a class="k-card__row" href="{{ route('kitchen.shop.weekdays') }}"><span class="grow">毎週の休み</span><svg class="ico ico--sm" aria-hidden="true">

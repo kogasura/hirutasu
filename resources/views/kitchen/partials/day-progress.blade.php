@@ -19,7 +19,6 @@
                     <li @class(['state', 'state--done' => $done, 'state--open' => !$done])>{{ $label }}<span class="sr">{{ $done ? '（済み）' : '（まだ）' }}</span></li>
                 @endforeach
             </ol>
-            @include('kitchen.partials.flash-notice', ['for' => 'progress'])
             @if (!$progress['accepted'])
                 <x-action-form :action="route('kitchen.day.accept', ['date' => $date])" submit="承知しました" data-accept />
             @elseif (!$progress['cooked'])
@@ -32,6 +31,4 @@
             @endif
         </div>
     </section>
-@else
-    @include('kitchen.partials.flash-notice', ['for' => 'progress'])
 @endif

@@ -8,6 +8,38 @@
  */
 document.addEventListener('alpine:init', () => {
     const CONFIRM_MS = 4000;
+    const TOAST_MS = 4000;
+
+    /*
+     * 弁当屋の画面で押した場所を覚え、PRG で同じ画面に戻ったら、そこへ戻す（D-77）。戻すのは知らせ（toast）が出た画面だけ。
+     * 下のナビのある画面でだけ覚える（お客さんの画面の URL にはトークンが載るので、覚えない）。保存領域が使えなければ何もしない。
+     */
+    const SCROLL_STORE = 'hirutasu.scroll.v1';
+    const SCROLL_MAX_AGE_MS = 60000;
+
+    const rememberScroll = () => {
+        if (!document.querySelector('.tabbar')) {
+            return;
+        }
+        try {
+            const place = { path: window.location.pathname, y: window.scrollY, at: Date.now() };
+            window.sessionStorage.setItem(SCROLL_STORE, JSON.stringify(place));
+        } catch {
+            // 覚えられなければ、上から出す
+        }
+    };
+
+    const restoreScroll = () => {
+        try {
+            const place = JSON.parse(window.sessionStorage.getItem(SCROLL_STORE) ?? 'null');
+            window.sessionStorage.removeItem(SCROLL_STORE);
+            if (place?.path === window.location.pathname && Date.now() - place.at < SCROLL_MAX_AGE_MS) {
+                window.scrollTo(0, place.y);
+            }
+        } catch {
+            // 戻せなければ、上から出す
+        }
+    };
 
     /*
      * <x-action-form>: 押した瞬間に「送っています」にする。送っている間の 2 回目は止める。
@@ -46,6 +78,7 @@ document.addEventListener('alpine:init', () => {
                 return;
             }
             this.busy = true;
+            rememberScroll();
         },
 
         // <x-toggle-form>: 切り替えたらその場で送る（submit の事件を通すので、二重の止めも効く）
@@ -69,6 +102,44 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('flashNotice', () => ({
         init() {
             this.$el.focus();
+        },
+    }));
+
+    /*
+     * <x-toast>: 弁当屋の画面の知らせ（D-77）。出した 4 秒後に消す。data-keep（うまくいかなかった知らせ）は閉じるまで残す。
+     * 触れている間（フォーカス・マウス）は消さず、離れてから 4 秒で消す。字は、読み込んだ後に role="status" へ入れて読み上げさせる。
+     */
+    Alpine.data('toast', () => ({
+        root: null,
+        timer: null,
+        announce: '',
+        // 「閉じる」は JS が動くときだけ出す
+        closeHidden: false,
+
+        init() {
+            this.root = this.$el;
+            restoreScroll();
+            window.setTimeout(() => {
+                this.announce = this.root.dataset.text ?? '';
+            }, 100);
+            this.release();
+        },
+
+        hold() {
+            window.clearTimeout(this.timer);
+        },
+
+        release() {
+            window.clearTimeout(this.timer);
+            if (this.root.dataset.keep === undefined) {
+                this.timer = window.setTimeout(() => this.close(), TOAST_MS);
+            }
+        },
+
+        close() {
+            window.clearTimeout(this.timer);
+            this.root.classList.add('toast--leaving');
+            window.setTimeout(() => this.root.remove(), 200);
         },
     }));
 

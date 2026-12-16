@@ -116,8 +116,8 @@ describe('切り替え', function (): void {
 
         // 戻った画面に知らせと取り消すを出し、切り替えは外れている
         $dom = shopDayDom('2026-12-04');
-        expect(trim((string) $dom->querySelector('.notice .grow')?->textContent))->toBe('12月4日を休みにしました')
-            ->and($dom->querySelector('.notice form[action="'.route('kitchen.shop.day.update', ['date' => '2026-12-04', 'open' => 1]).'"]'))->not->toBeNull()
+        expect(trim((string) $dom->querySelector('.toast > .grow')?->textContent))->toBe('12月4日を休みにしました')
+            ->and($dom->querySelector('.toast form[action="'.route('kitchen.shop.day.update', ['date' => '2026-12-04', 'open' => 1]).'"]'))->not->toBeNull()
             ->and($dom->querySelector('input[type="checkbox"][name="open"]')?->hasAttribute('checked'))->toBeFalse();
     });
 

@@ -6,8 +6,6 @@
     いちばん下に配達先ごとの内訳（kitchen.partials.day-sites）。注文があるときだけ。
     次のお弁当の日は「明日」（/kitchen/tomorrow）に出す。掲載中でない店は、今日に払い済みの注文があれば日と数に $today['notice'] の字を添え、無ければ $unlisted の字だけを出す（始める前の店は帯だけで、字は出さない）。
     はじめの情報が済んでいなければ、/kitchen/setup への帯を出す。済んでいて、まだお店を始めていなければ（DRAFT）、/kitchen/start への帯を出す。
-    知らせ（session の flash 'notice' の for が setup の物と、お店を始めた・押し直したときの started の物・D-62）は、
-    kitchen.partials.flash-notice で <x-action-form> の知らせと同じ形で出す。
 --}}
 @extends('layouts.kitchen')
 
@@ -18,9 +16,6 @@
 @endif
 
 @section('content')
-    @include('kitchen.partials.flash-notice', ['for' => 'setup'])
-    @include('kitchen.partials.flash-notice', ['for' => 'started'])
-
     @if (!$setupDone)
         <div class="notice notice--quiet" data-setup-band>
             <span class="grow">はじめの情報がまだです</span>

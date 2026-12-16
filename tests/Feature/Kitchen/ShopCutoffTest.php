@@ -182,10 +182,10 @@ it('保存すると 2 列を書き、注文（PAID か PENDING）の無い今日
             ]]],
         ]);
 
-    // 戻った画面は、締切のカードに知らせと新しい決まりを出す
+    // 戻った画面は、知らせを出し、締切のカードに新しい決まりを出す
     $dom = HTMLDocument::createFromString((string) $this->actingAs($this->owner->refresh(), 'kitchen')->get('/kitchen/shop')->getContent(), LIBXML_NOERROR);
     $card = $dom->getElementById('shop-cutoff')?->closest('section');
-    expect(trim((string) $card?->querySelector('.notice')?->textContent))->toBe('保存しました')
+    expect(trim((string) $dom->querySelector('.toast > .grow')?->textContent))->toBe('保存しました')
         ->and($card?->querySelector('.k-cutoff__value')?->textContent)->toBe('当日 9:00');
 });
 

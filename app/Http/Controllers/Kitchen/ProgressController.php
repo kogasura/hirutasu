@@ -26,7 +26,7 @@ final class ProgressController extends Controller
     {
         $undo = $request->boolean('undo');
 
-        return self::respond($date, function () use ($context, $progress, $date, $undo): string {
+        return self::respond($date, $undo ? null : route('kitchen.day.accept', ['date' => $date, 'undo' => 1]), function () use ($context, $progress, $date, $undo): string {
             $progress->accept($context->account(), $date, $undo);
 
             // 画面を開いた後に支払いが届いて、見ていた数と違うことがあるので、承知した数を出す
@@ -38,7 +38,7 @@ final class ProgressController extends Controller
     {
         $undo = $request->boolean('undo');
 
-        return self::respond($date, function () use ($context, $progress, $date, $undo): string {
+        return self::respond($date, $undo ? null : route('kitchen.day.cook', ['date' => $date, 'undo' => 1]), function () use ($context, $progress, $date, $undo): string {
             $progress->cook($context->account(), $date, $undo);
 
             return $undo ? '「作り終えました」を取り消しました' : '作り終えました';
@@ -49,27 +49,36 @@ final class ProgressController extends Controller
     {
         $undo = $request->boolean('undo');
 
-        return self::respond($date, function () use ($context, $progress, $date, $site, $undo): string {
+        return self::respond($date, $undo ? null : route('kitchen.day.deliver', ['date' => $date, 'site' => $site, 'undo' => 1]), function () use ($context, $progress, $date, $site, $undo): string {
             $progress->deliver($context->account(), $date, $site, $undo);
 
-            return $undo ? '「届けました」を取り消しました' : '届けました';
+            if ($undo) {
+                return '「届けました」を取り消しました';
+            }
+
+            $names = array_column(DaySites::of($date), 'name', 'siteId');
+            $delivered = DayProgress::of($date, CarbonImmutable::now('UTC'))['delivered'] ?? [];
+
+            return array_diff(array_keys($names), $delivered) === [] ? '全部の配達が終わりました' : ($names[$site] ?? '現場').'に届けました';
         });
     }
 
     /**
+     * @param  string|null  $undo  知らせの「取り消す」の送り先。取り消した後は null
      * @param  Closure(): string  $action  操作して、知らせの字を返す
      */
-    private static function respond(string $date, Closure $action): RedirectResponse
+    private static function respond(string $date, ?string $undo, Closure $action): RedirectResponse
     {
         try {
             [$text, $tone] = [$action(), 'ok'];
         } catch (ProgressRefused) {
+            $undo = null;
             [$text, $tone] = ['画面が古くなっていました。今の様子を見て、もう一度押してください', 'alert'];
         }
 
         $today = JstDate::dateOf(CarbonImmutable::now('UTC'));
 
         return redirect()->route($date > $today ? 'kitchen.tomorrow' : 'kitchen.home')
-            ->with('notice', ['for' => 'progress', 'text' => $text, 'undo' => null, 'tone' => $tone]);
+            ->with('notice', ['for' => 'progress', 'text' => $text, 'undo' => $undo, 'tone' => $tone]);
     }
 }

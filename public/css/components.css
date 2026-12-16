@@ -529,6 +529,84 @@ img.photo {
     margin: calc(var(--s2) * -1) calc(var(--s3) * -1) calc(var(--s2) * -1) 0;
 } /* 「取り消す」は全組この位置・この形 */
 
+/* 弁当屋の画面の知らせ（<x-toast>・D-77）: 下のナビのすぐ上に重ねて出す。中身の場所をずらさない */
+.toast {
+    position: fixed;
+    z-index: var(--z-toast);
+    left: 0;
+    right: 0;
+    bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    width: calc(100% - var(--s5));
+    max-width: 456px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-height: 60px;
+    padding: var(--s1) var(--s3);
+    border-radius: var(--r-photo);
+    background: var(--gray-900);
+    color: var(--white);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    font-size: var(--fs-16);
+    font-weight: 700;
+    line-height: 1.5;
+    animation: toast-in 280ms var(--ease);
+}
+.toast--alert {
+    background: var(--red-900);
+}
+.toast--leaving {
+    opacity: 0;
+    transform: translateY(12px);
+    transition:
+        opacity 200ms var(--ease),
+        transform 200ms var(--ease);
+}
+.toast .grow {
+    flex: 1;
+    min-width: 0;
+    padding: var(--s2) 0;
+    word-break: auto-phrase;
+    overflow-wrap: anywhere;
+}
+.toast__mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+}
+.toast__mark--ok {
+    background: var(--success);
+}
+/* チェックの線を引く動き。線の長さ（24 の枠で約 23）を点線 1 本にしてずらす */
+.toast__mark--ok .ico {
+    stroke-dasharray: 24;
+    animation: toast-check 320ms 160ms var(--ease) backwards;
+}
+.toast .btn--text {
+    flex: none;
+    color: var(--white);
+    white-space: nowrap;
+}
+.toast .btn--text:hover {
+    background: transparent;
+    text-decoration-thickness: 3px;
+}
+@keyframes toast-in {
+    from {
+        opacity: 0;
+        transform: translateY(24px);
+    }
+}
+@keyframes toast-check {
+    from {
+        stroke-dashoffset: 24;
+    }
+}
+
 /* ⓘ（<x-tip>）: details と summary の 1 つの開き方。中身は ⓘ の下に重ねて開く */
 .tip {
     position: relative;
