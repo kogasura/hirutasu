@@ -99,44 +99,6 @@
     border-radius: var(--r-ctl);
 }
 
-/* ---- しるし: 掛け紙の帯（その日の見出しにだけ使う） ---- */
-.kakegami {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s3);
-    background: var(--kakegami);
-    color: var(--kakegami-ink);
-    border-radius: var(--r-sm);
-    padding: var(--s2) var(--s4);
-    position: relative;
-}
-.kakegami::before,
-.kakegami::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    background: var(--key-900);
-    opacity: 0.85;
-}
-.kakegami::before {
-    left: 10px;
-}
-.kakegami::after {
-    right: 10px;
-}
-.kakegami .day {
-    font-size: var(--t-h2);
-    font-weight: 700;
-    padding-left: var(--s3);
-}
-.kakegami .when {
-    font-size: var(--fs-14);
-    padding-right: var(--s3);
-}
-
 /* ---- 見せ場: 大きな数 ---- */
 .hero-num {
     display: flex;

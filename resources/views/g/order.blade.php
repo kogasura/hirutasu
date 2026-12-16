@@ -121,7 +121,14 @@
         @endif
 
         @if ($pending || $paid)
-            <div class="kakegami"><span class="day">{{ $serviceDate }}</span><span class="when">午前中にお届け</span></div>
+            <section class="k-day" aria-labelledby="g-day">
+                <div class="k-day__top">
+                    <div>
+                        <h2 class="k-day__when" id="g-day">午前中にお届け</h2>
+                        <p class="k-day__date">{{ $serviceDate }}</p>
+                    </div>
+                </div>
+            </section>
             <ul class="list">
                 @foreach ($lines as $line)
                     <li><span class="grow"><span class="name">{{ $line['name'] }}</span><span class="meta num">{{ number_format($line['amount']) }} 円</span></span><span class="count">{{ $line['quantity'] }}<span class="unit">食</span></span></li>

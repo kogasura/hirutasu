@@ -147,14 +147,6 @@
     font-size: var(--fs-16);
     line-height: 1.5;
 }
-/* 販売と調理・お届けの行（特商法 12 条の 6） */
-.g-seller {
-    margin: 0;
-    font-size: var(--fs-16);
-    font-weight: 700;
-    line-height: 1.6;
-    word-break: auto-phrase;
-}
 
 /* ==== 注文者の画面: 完了画面だけの部品（M3 の PR-10a・G-02・見本 docs/handover/ref/guest-mockup/guest.css）。接頭辞は g- ==== */
 /* g-big・g-empty・g-kv・g-total は G-01 と共有するので PR-7b の区画が持つ */
@@ -208,26 +200,22 @@
     font-weight: 700;
 }
 
-/* その日の受付終了と取消の期限（2 つを分けて） */
+/* その日の受付終了と取消の期限（日のカードの下の段・小さい字） */
 .g-terms {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--s3);
-    margin: calc(var(--s2) * -1) 0 0;
+    margin: 0;
+    padding: var(--s3) var(--s4);
+    border-top: 1px solid var(--line);
+    font-size: var(--fs-14);
+    line-height: 1.7;
 }
 .g-terms > div {
     display: flex;
-    flex-direction: column;
-}
-.g-terms dt {
-    font-size: var(--fs-14);
-    line-height: 1.5;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 var(--s3);
 }
 .g-terms dd {
     margin: 0;
-    font-size: var(--fs-17);
-    font-weight: 700;
-    line-height: 1.5;
 }
 
 /* 品目（写真｜品名・売値・数量）。数が 1 以上の品目は g-item--on */
@@ -334,7 +322,7 @@
     font-size: var(--fs-16);
 }
 
-/* 申込みの内容（特商法 12 条の 6）: 1 枚の白い面に、品目×数・合計・条件 */
+/* 申込みの内容: 1 枚の白い面に、品目×数・合計・お届け */
 .g-summary {
     display: flex;
     flex-direction: column;
@@ -412,17 +400,11 @@
     overflow-wrap: anywhere;
 }
 
-/* 品目・申込みの内容・承諾の文のまとまり（「決済へ」は PR-8 でここに足す） */
+/* 品目・申込みの内容・「決済へ」のまとまり */
 .g-submit {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
-}
-.g-consent {
-    margin: 0;
-    font-size: var(--fs-16);
-    line-height: 1.7;
-    word-break: auto-phrase;
 }
 
 /* 行ぜんたいを押せるリンクの一覧（直近の注文） */
@@ -1002,6 +984,7 @@ a.k-cal__day.is-closed {
     accent-color: var(--key-900);
 }
 
+/* 日のカード（k-day）は注文者の画面（g/menu・g/order）でも使う */
 /* ==== 弁当屋の画面: 明日・今日（K-10・D-52・2026-12-08 の案）。「{when}のお弁当」「注文の数」「品目ごと」をそれぞれ白い面にする ==== */
 /* 面と面の間は 32px（.content の gap 24px に 8px を足す） */
 .k-block + .k-block {

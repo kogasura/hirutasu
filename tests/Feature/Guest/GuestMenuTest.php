@@ -26,7 +26,7 @@ uses(RefreshDatabase::class);
 /*
 | 注文者のメニュー（G-01 の中身・設計書 §13-2・§6-5・M3 の計画 PR-7b）を HTTP で確かめる。ログインしない。
 | 受付中のお弁当の日（近い順に 5 件・選ぶ日・受付終了の境目・休業日・作り済みの日・別の店の日・曜日を外した後の注文のある日・日が無いとき）・
-| 品目（別の店・休み・消した品目・日替わりの枠の印を見ない）・売値（店の価格＋加算額）・写真・申込みの内容と承諾の文を見る。
+| 品目（別の店・休み・消した品目・日替わりの枠の印を見ない）・売値（店の価格＋加算額）・写真・申込みの内容を見る。
 | 時刻は 2026-12-02（水）10:28（JST）に止める（見本の場面）。営業する曜日は既定の月〜金。
 */
 
@@ -195,24 +195,24 @@ describe('お弁当の日', function (): void {
                 '?date=2026-12-03', '?date=2026-12-04', '?date=2026-12-07', '?date=2026-12-08', '?date=2026-12-09',
             ])
             ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe(['date', null, null, null, null])
-            ->and(guestMenuTexts($dom, '.kakegami'))->toBe(['12/3（木）明日'])
-            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限12/2（水）12:00']);
+            ->and(implode('', guestMenuTexts($dom, '.k-day__when, .k-day__date')))->toBe('明日のお弁当12/3（木）')
+            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限（全額を返金）12/2（水）12:00']);
 
         // トークンを画面に出さない
         $response->assertDontSee($seed['token'], false);
     });
 
-    it('?date= で受付中の日を選ぶ。受付中でない日は近い日にする', function (string $query, string $current, string $kakegami): void {
+    it('?date= で受付中の日を選ぶ。受付中でない日は近い日にする', function (string $query, string $current, string $dayCard): void {
         $seed = guestMenuSeed();
         guestMenuItem($seed['kitchen']);
 
         $dom = guestMenuDom(guestMenuGet($seed['token'], $query)->assertOk());
 
         expect(guestMenuTexts($dom, '.g-days a[aria-current="date"]'))->toBe([$current])
-            ->and(guestMenuTexts($dom, '.kakegami'))->toBe([$kakegami]);
+            ->and(implode('', guestMenuTexts($dom, '.k-day__when, .k-day__date')))->toBe($dayCard);
     })->with([
-        '受付中の日' => ['?date=2026-12-04', '12/4（金）', '12/4（金）あさって'],
-        '営業しない土曜' => ['?date=2026-12-05', '12/3（木）', '12/3（木）明日'],
+        '受付中の日' => ['?date=2026-12-04', '12/4（金）', 'あさってのお弁当12/4（金）'],
+        '営業しない土曜' => ['?date=2026-12-05', '12/3（木）', '明日のお弁当12/3（木）'],
     ]);
 
     it('受付終了（締切の 15 分前）を過ぎた日は出さない。受付終了ちょうども締め側', function (string $nowUtc, string $first): void {
@@ -240,7 +240,7 @@ describe('お弁当の日', function (): void {
         $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-08')->assertOk());
 
         expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/8（火）', '12/9（水）', '12/10（木）', '12/11（金）'])
-            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/7（月）10:45', '取消の期限12/7（月）11:00']);
+            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/7（月）10:45', '取消の期限（全額を返金）12/7（月）11:00']);
     });
 
     it('別の店の休業日と作り済みの日は効かない', function (): void {
@@ -268,7 +268,7 @@ describe('お弁当の日', function (): void {
         expect(guestMenuTexts($dom, '.g-days a'))->toBe($shown
             ? ['12/3（木）', '12/4（金）', '12/5（土）', '12/7（月）', '12/8（火）']
             : ['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）'])
-            ->and(guestMenuTexts($dom, '.kakegami'))->toBe([$shown ? '12/5（土）' : '12/3（木）明日']);
+            ->and(implode('', guestMenuTexts($dom, '.k-day__when, .k-day__date')))->toBe($shown ? 'お弁当の日12/5（土）' : '明日のお弁当12/3（木）');
     })->with([
         'PAID' => ['PAID', true],
         'CANCELED' => ['CANCELED', false],
@@ -411,8 +411,8 @@ describe('品目ごとの 1 日の上限（D-65）', function (): void {
     });
 });
 
-describe('申込みの内容と承諾の文', function (): void {
-    it('品目×数・合計（税込・送料込み）・数量・支払・お届け・受付終了・取消・販売と調理の行と、承諾の文を出す', function (): void {
+describe('申込みの内容', function (): void {
+    it('品目×数・合計（税込・送料込み）・お届けだけを出す（D-76）', function (): void {
         $seed = guestMenuSeed();
         $karaage = guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'unit_price' => 650, 'sort_order' => 1]);
         $sake = guestMenuItem($seed['kitchen'], ['name' => '焼き鮭弁当', 'unit_price' => 700, 'sort_order' => 2]);
@@ -425,15 +425,7 @@ describe('申込みの内容と承諾の文', function (): void {
             ->and(guestMenuAttributes($dom, '.g-lines li[x-data="orderLine"]', 'hidden'))->toBe(['', ''])
             ->and(guestMenuAttributes($dom, '.g-lines li[x-data="orderLine"]', 'data-item-id'))->toBe([(string) $karaage->id, (string) $sake->id])
             ->and(guestMenuTexts($dom, '.g-total'))->toBe(['合計0円（税込・送料込み）'])
-            ->and(guestMenuTexts($dom, '.g-kv > div'))->toBe([
-                '数量1 品目 1〜99 食',
-                '支払カードで前払い',
-                'お届け12/3（木）の午前中・この現場',
-                '受付終了12/2（水）11:45',
-                '取消12/2（水）12:00 まで・全額を返金',
-            ])
-            ->and(guestMenuTexts($dom, '.g-summary .g-seller'))->toBe(['販売：昼タス／調理・お届け：おんたけ弁当'])
-            ->and(guestMenuTexts($dom, '.g-consent'))->toBe(['ご注文の承諾のお知らせは、この後の画面でお渡しします（保存・印刷で控えられます）']);
+            ->and(guestMenuTexts($dom, '.g-kv > div'))->toBe(['お届け12/3（木）の午前中・この現場']);
 
         // 法で出す文は ⓘ に入れない（地の字で出す・D-41）
         expect(guestMenuTexts($dom, 'details'))->toBe([]);

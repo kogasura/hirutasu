@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
-use App\Models\MenuItem;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
@@ -39,8 +38,6 @@ function guestEntrySeed(string $seller = 'current'): array
         'approved_via' => ApprovedVia::Auto,
         'published_at' => now(),
     ]);
-    // 販売と調理の行は申込みの内容の中に出るので、品目を 1 つ置く（中身は GuestMenuTest で見る）
-    MenuItem::factory()->create(['kitchen_id' => $kitchen->id]);
     $site = Site::factory()->create(['name' => '福島 庁舎改修現場']);
     $token = Tokens::generate();
     $qr = SiteQr::factory()->create([
@@ -63,7 +60,7 @@ function guestEntryGet(string $token, string $ip = '203.0.113.10'): TestResponse
 }
 
 describe('開ける QR', function (): void {
-    it('トライアルの間は、いちばん上に試験中の帯を出し、現場名・店・販売と調理の行・表記とプライバシーを出す', function (): void {
+    it('トライアルの間は、いちばん上に試験中の帯を出し、現場名・店・表記とプライバシーを出す', function (): void {
         config(['hirutasu.launched' => false]);
         $seed = guestEntrySeed();
 
@@ -78,23 +75,11 @@ describe('開ける QR', function (): void {
                 '<p class="g-brand"><img src="/images/logo-compact.svg?v='.filemtime(public_path('images/logo-compact.svg')).'" alt="昼タス" width="98" height="32"></p>',
                 '<h1>福島 庁舎改修現場</h1>',
                 '<p class="g-maker">調理・お届け：おんたけ弁当</p>',
-                '<p class="g-seller">販売：昼タス／調理・お届け：おんたけ弁当</p>',
                 'href="'.route('public.guest.legal').'">特定商取引法に基づく表記</a>',
                 'href="'.route('public.guest.privacy').'">プライバシー</a>',
             ], false)
             // トークンを画面に出さない
             ->assertDontSee($seed['token'], false);
-    });
-
-    it('販売の行は今効いている売り手の版の屋号を出す', function (): void {
-        $seed = guestEntrySeed();
-        Seller::factory()->create(['trade_name' => '昼タス木曽', 'valid_from' => now()->subHour()]);
-        Seller::factory()->create(['trade_name' => '先の屋号', 'valid_from' => now()->addDay()]);
-
-        guestEntryGet($seed['token'])
-            ->assertOk()
-            ->assertSee('販売：昼タス木曽／調理・お届け：おんたけ弁当')
-            ->assertDontSee('先の屋号');
     });
 });
 
