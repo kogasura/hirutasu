@@ -397,7 +397,7 @@ describe('掲載中でない店', function (): void {
     });
 });
 
-it('今日と明日に、配達先ごとの食数と注文（受取番号・品目）を出し、未払いとほかの店の注文は出さない', function (string $path, string $date): void {
+it('今日と明日に、配達先ごとの食数・地図のリンク・注文（受取番号・品目）を出し、未払いとほかの店の注文は出さない', function (string $path, string $date): void {
     $kitchen = Kitchen::factory()->create([
         'status' => KitchenStatus::Approved,
         'approved_via' => ApprovedVia::Auto,
@@ -422,6 +422,7 @@ it('今日と明日に、配達先ごとの食数と注文（受取番号・品�
     $this->travelTo(CarbonImmutable::parse('2026-12-03 01:00:00', 'UTC'));
     $this->actingAs($owner, 'kitchen');
     $rows = [];
+    $destinations = [];
 
     foreach (dayCountsDom($path)->querySelectorAll('[data-site-row]') as $row) {
         $orders = [];
@@ -431,12 +432,14 @@ it('今日と明日に、配達先ごとの食数と注文（受取番号・品�
         }
 
         $rows[] = [$row->querySelector('h3')?->textContent, $row->querySelector('.k-site__address')?->textContent, trim((string) $row->querySelector('.count')?->textContent), $orders];
+        parse_str((string) parse_url((string) $row->querySelector('a[data-site-map]')?->getAttribute('href'), PHP_URL_QUERY), $query);
+        $destinations[] = $query['destination'] ?? null;
     }
 
     expect($rows)->toBe([
         ['トンネルの現場', '木曽町福島 1-1', '4食', ['No.1 唐揚げ弁当 × 2 のり弁当 × 1', 'No.3 唐揚げ弁当 × 1']],
         ['橋の現場', '木曽町新開 2-2', '4食', ['No.2 のり弁当 × 4']],
-    ]);
+    ])->and($destinations)->toBe(['東京都木曽町福島 1-1', '東京都木曽町新開 2-2']);
 })->with([
     '今日' => ['/kitchen', '2026-12-03'],
     '明日' => ['/kitchen/tomorrow', '2026-12-04'],

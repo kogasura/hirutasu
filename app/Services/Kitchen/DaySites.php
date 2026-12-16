@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Kitchen;
 
+use App\Domain\Geo\MapsLink;
 use App\Domain\Order\OrderStatus;
 use App\Models\Order;
 use App\Models\OrderLine;
@@ -21,7 +22,7 @@ final class DaySites
     /**
      * その日（JST の 'Y-m-d'）の配達先。並びは現場の id の順、中の注文は受取番号の順。
      *
-     * @return list<array{siteId: int, name: string, address: string, total: int, orders: list<array{receiptNo: int, lines: list<array{name: string, quantity: int}>}>}>
+     * @return list<array{siteId: int, name: string, address: string, mapUrl: string, total: int, orders: list<array{receiptNo: int, lines: list<array{name: string, quantity: int}>}>}>
      */
     public static function of(string $date): array
     {
@@ -46,6 +47,7 @@ final class DaySites
                 'siteId' => $order->site_id,
                 'name' => $order->site_name_snapshot,
                 'address' => $order->site_address_snapshot,
+                'mapUrl' => MapsLink::directions($order->site_prefecture_snapshot, $order->site_address_snapshot),
                 'total' => ($before['total'] ?? 0) + array_sum(array_column($lines, 'quantity')),
                 // PAID の注文は受取番号を持つ（表の CHECK）
                 'orders' => [...($before['orders'] ?? []), ['receiptNo' => (int) $order->receipt_no, 'lines' => $lines]],
