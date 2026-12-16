@@ -130,7 +130,7 @@ describe('1 日を休みにする', function (): void {
         // 日の画面では、断る文と「注文があるので休めません」を出し、切り替えは出さない
         $dom = HTMLDocument::createFromString((string) $this->get('/kitchen/shop/days/2026-12-04')->assertStatus(200)->getContent(), LIBXML_NOERROR);
 
-        expect(trim((string) $dom->querySelector('.notice.notice--alert')?->textContent))->toBe('12月4日は注文があるので休業日にできません')
+        expect(trim((string) $dom->querySelector('.toast.toast--alert > .grow')?->textContent))->toBe('12月4日は注文があるので休業日にできません')
             ->and(trim((string) $dom->querySelector('[data-no-toggle]')?->textContent))->toBe('注文があるので休めません')
             ->and($dom->querySelector('input[type="checkbox"][name="open"]'))->toBeNull();
     })->with([
@@ -265,10 +265,10 @@ describe('祝日をまとめて休みにする', function (): void {
         expect(closuresWithOrdersDates($this->kitchen))->toBe(['2027-05-03'])
             ->and(closuresWithOrdersAudits())->toBe([]);
 
-        // 口は残る（注文のある日はまだ休業日でない）。断る文は口の下に出す
+        // 口は残る（注文のある日はまだ休業日でない）。断る文は知らせに出す
         $dom = HTMLDocument::createFromString((string) $this->get('/kitchen/shop?month=2027-05')->assertStatus(200)->getContent(), LIBXML_NOERROR);
 
-        expect(trim((string) $dom->querySelector('form[action="'.route('kitchen.shop.holidays').'"] + .notice.notice--alert')?->textContent))
+        expect(trim((string) $dom->querySelector('.toast.toast--alert > .grow')?->textContent))
             ->toBe('注文のある 2 日は休業日にできません');
     });
 

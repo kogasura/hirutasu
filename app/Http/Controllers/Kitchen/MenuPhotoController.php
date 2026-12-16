@@ -14,11 +14,11 @@ use Illuminate\Http\RedirectResponse;
 /**
  * 品目の写真を上げる／替える・消す（設計書 §6-2 K-7・§13-2）。口は品目を見る画面のいちばん上の写真の枠と「ほかの操作」。
  * {menuItem} は route のモデルの解決で、店の文脈で絞って引く（ほかの店の品目と消した品目は 404・§11-1）。
- * 操作の後は品目を見る画面へ戻し、写真の枠の下に知らせを出す（PRG）。断るときは送った画面（品目を見る画面）へ戻り、枠の下に出す。
+ * 操作の後は品目を見る画面へ戻し、知らせを出す（PRG）。断るときは送った画面（品目を見る画面）へ戻り、枠の下に出す。
  */
 final class MenuPhotoController extends Controller
 {
-    /** 知らせの名前（品目を見る画面の写真の <x-action-form> の notice と同じ） */
+    /** 知らせの名前 */
     private const string NOTICE = 'menu-photo';
 
     /**

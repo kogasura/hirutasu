@@ -38,7 +38,7 @@ final class DayController extends Controller
     }
 
     /**
-     * 1 日を営業にする・休みにする。切り替えの下に知らせと「取り消す」（前の形に戻す）を出す。
+     * 1 日を営業にする・休みにする。知らせと「取り消す」（前の形に戻す）を出す。
      * もうその形だった（古いタブ・押し直し）ときは、前の形が分からないので「取り消す」を出さない。
      * PAID か PENDING の注文がある日は休みにせず、断る文を出す（D-45・A-17）。
      * 毎週は休みの曜日で、注文が残るので受付を続けている日（例外の行は無い）も、休みにはできないので断る。
@@ -72,7 +72,6 @@ final class DayController extends Controller
         }
 
         return $back->with('notice', [
-            // 日の画面の <x-toggle-form> の notice と同じ名前
             'for' => 'day',
             'text' => $label.($open ? 'を営業日にしました' : 'を休みにしました'),
             'undo' => $changed ? route('kitchen.shop.day.update', ['date' => $date, 'open' => $open ? 0 : 1]) : null,
@@ -99,7 +98,6 @@ final class DayController extends Controller
         };
 
         return redirect()->route('kitchen.shop', ['month' => $month])->with('notice', [
-            // お店の画面の祝日の form の notice と同じ名前
             'for' => 'holidays',
             'text' => $text,
             'undo' => null,

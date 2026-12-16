@@ -30,8 +30,7 @@
 
     @if ($locked)
         <p class="lead" data-no-toggle>注文があるので休めません</p>
-        @include('kitchen.partials.flash-notice', ['for' => 'day'])
     @else
-        <x-toggle-form :action="route('kitchen.shop.day.update', ['date' => $day['date']])" name="open" :label="$day['label'] . 'に営業する'" :checked="$day['open']" on="営業" off="休み" notice="day" />
+        <x-toggle-form :action="route('kitchen.shop.day.update', ['date' => $day['date']])" name="open" :label="$day['label'] . 'に営業する'" :checked="$day['open']" on="営業" off="休み" />
     @endif
 @endsection

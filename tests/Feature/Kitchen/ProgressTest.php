@@ -12,6 +12,7 @@ use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
 use Carbon\CarbonImmutable;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -150,6 +151,43 @@ it('順を飛ばした操作は断り、次の段へ進んだ後は前の段を�
 
     expect([$day?->accepted_at, $day?->cooked_at])->toBe([null, null])
         ->and(DB::table('kitchen_deliveries')->count())->toBe(0);
+});
+
+it('知らせの「取り消す」で、押した物を 1 つだけ戻せる。断ったときは「取り消す」を出さない', function (): void {
+    foreach ($this->sites as $site) {
+        progressAddOrder($this->kitchen, '2026-12-03', 'PAID', [[$this->item, 2]], $site);
+    }
+    [$first, $second] = [$this->sites[0], $this->sites[1]];
+    // 画面の知らせから [字, 取り消すの送り先] を読む
+    $toast = function (): array {
+        $dom = HTMLDocument::createFromString((string) $this->get('/kitchen')->assertOk()->getContent(), LIBXML_NOERROR);
+
+        return [trim((string) $dom->querySelector('.toast > .grow')?->textContent), $dom->querySelector('.toast form')?->getAttribute('action')];
+    };
+
+    $this->post('/kitchen/day/2026-12-03/cook');
+    expect($toast())->toBe(['画面が古くなっていました。今の様子を見て、もう一度押してください', null]);
+
+    $this->post('/kitchen/day/2026-12-03/accept');
+    [, $undo] = $toast();
+    $this->post((string) $undo);
+    expect($toast())->toBe(['「承知しました」を取り消しました', null])
+        ->and(DB::table('service_days')->value('accepted_at'))->toBeNull();
+
+    $this->post('/kitchen/day/2026-12-03/accept');
+    $this->post('/kitchen/day/2026-12-03/cook');
+    [, $undo] = $toast();
+    $this->post((string) $undo);
+    expect(DB::table('service_days')->value('cooked_at'))->toBeNull();
+
+    $this->post('/kitchen/day/2026-12-03/cook');
+    $this->post("/kitchen/day/2026-12-03/sites/{$first->id}/deliver");
+    expect($toast()[0])->toBe($first->name.'に届けました');
+    $this->post("/kitchen/day/2026-12-03/sites/{$second->id}/deliver");
+    [$text, $undo] = $toast();
+    expect($text)->toBe('全部の配達が終わりました');
+    $this->post((string) $undo);
+    expect(DB::table('kitchen_deliveries')->pluck('site_id')->all())->toBe([$first->id]);
 });
 
 it('締切の前の日は承知できず、今日でない日は作り終えたにできず、届けない現場・ほかの店の日・無い日は 404', function (): void {

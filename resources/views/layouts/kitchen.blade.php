@@ -6,11 +6,14 @@
     下のナビ（4 列の tabbar・D-52）は、オーナーの組の route（kitchen.*）でだけ出す。今日・明日・メニュー・お店の順で、1 番目の今日がログインの後に開く画面。
     はじめの情報（kitchen.setup*）は登録の流れの途中なので出さない（見本 g-entry.html の entry-profile に合わせる）。
     ほかの行き先は route があるときだけ出す（無い route へのリンクを置かない）。
+
+    操作の後の知らせ（session の flash 'notice'）は、ここの <x-toast> が全部の画面で出す（D-77）。画面ごとに知らせを置かない。
 --}}
 @extends('layouts.guest')
 
 @section('body')
     @parent
+    <x-toast />
     @if (request()->routeIs('kitchen.*') && !request()->routeIs('kitchen.setup', 'kitchen.setup.*'))
         {{-- 長い行を折らない設定で 1 行に詰まるので外す --}}
         {{-- blade-formatter-disable --}}

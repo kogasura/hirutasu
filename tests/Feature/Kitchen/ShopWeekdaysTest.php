@@ -64,7 +64,7 @@ it('休む曜日を保存し、変えた項目だけを監査に書き、知ら�
     $dom = HTMLDocument::createFromString((string) $this->actingAs($this->owner->refresh(), 'kitchen')->get('/kitchen/shop/weekdays')->getContent(), LIBXML_NOERROR);
     expect(array_map(fn ($box): bool => $box->hasAttribute('checked'), iterator_to_array($dom->querySelectorAll('input[name="closed_weekdays[]"]'))))
         ->toBe([false, false, true, false, false, false, true])
-        ->and(trim((string) $dom->querySelector('.notice')?->textContent))->toBe('保存しました');
+        ->and(trim((string) $dom->querySelector('.toast > .grow')?->textContent))->toBe('保存しました');
 });
 
 it('曜日の形が違えば戻して誤りを出し、何も書かない', function (array $input): void {

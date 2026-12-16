@@ -24,7 +24,7 @@
 @endif
 
 @section('content')
-    <x-action-form :action="route('kitchen.shop.weekdays.update')" submit="保存する" notice="weekdays" class="content">
+    <x-action-form :action="route('kitchen.shop.weekdays.update')" submit="保存する" class="content">
         @method('PUT')
         <div class="field" role="group" aria-labelledby="f-closed_weekdays-label" @if ($weekdaysError !== '') aria-describedby="f-closed_weekdays-err" @endif>
             <span class="label" id="f-closed_weekdays-label">休む曜日</span>

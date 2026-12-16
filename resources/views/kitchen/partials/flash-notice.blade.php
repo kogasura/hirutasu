@@ -1,5 +1,5 @@
 {{--
-    form の無い所に出す知らせ。session の flash 'notice' のうち for が $for と同じ物だけを出す。
+    お客さんの完了画面（g/order）で、form の無い所に出す知らせ（弁当屋の画面は <x-toast>・D-77）。session の flash 'notice' のうち for が $for と同じ物だけを出す。
     見た目と tone の扱いは <x-action-form> の知らせと同じ（'ok'|'quiet'|'alert'・ほかは 'ok'）。「取り消す」は出さない。
     渡す物: $for
 --}}

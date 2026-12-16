@@ -43,7 +43,6 @@
             <h2 class="k-card__title" id="shop-cutoff">注文の締切</h2>
             <x-button variant="outline" auto :href="route('kitchen.shop.cutoff')"><span class="sr">注文の締切を</span>編集する</x-button>
         </div>
-        <x-notice for="cutoff" />
         <dl class="k-cutoff">
             <div>
                 <dt>締切</dt>
@@ -61,7 +60,6 @@
             <h2 class="k-card__title" id="shop-info">お店の情報</h2>
             <x-button variant="outline" auto :href="route('kitchen.shop.edit')"><span class="sr">お店の情報を</span>編集する</x-button>
         </div>
-        <x-notice for="shop" />
         <dl class="k-info">
             @foreach ($infoRows as $label => $value)
                 <div>

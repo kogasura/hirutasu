@@ -2,7 +2,6 @@
     お店を始める（設計書 §6-2 K-2・Q-21・見本 g-shop.html の「お店の準備」）。DRAFT の店だけが開く。
     そろえるもの（KitchenReadiness の結果）を並べ、各画面へのリンクを置く。そろえば「お店を始める」を押せる。
     そろわないときは押せない形のボタンと、そばに押せない訳を出す（DADS）。
-    知らせ（session の flash 'notice' の for が start の物）は <x-action-form> の知らせと同じ形で出す。
 --}}
 @extends('layouts.kitchen')
 
@@ -36,8 +35,6 @@
             @endforeach
         </div>
     </section>
-
-    @include('kitchen.partials.flash-notice', ['for' => 'start'])
 
     @if ($ready)
         <x-action-form :action="route('kitchen.start.store')" submit="お店を始める" />

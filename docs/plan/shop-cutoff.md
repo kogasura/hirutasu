@@ -28,7 +28,7 @@
 | C-2 | `CutoffPolicy::cutoffAt($serviceDate, CutoffRule $rule)`。`App\Domain\ServiceDay\CutoffRule`（daysBefore・minute・範囲の外は例外・`default()` は前日 12:00）を足す。JST の変換は `JstDate` の 1 か所（`noonOfPreviousDay` を一般の形に変える） | 締切の計算を 1 か所に保つ |
 | C-3 | 行の無い日の締切は、店の今の決まりで計算する（ServiceCalendar・DayCounts・OrderPlacement の行を作る所・断りの字）。行がある日は行の値を正にする（今のまま） | 焼き込みの決まり（§6-5）を保つ |
 | C-4 | 締切を保存するとき、同じトランザクションで、今日（JST）以降の OPEN の行のうち PAID と PENDING の注文が無い行の `cutoff_at` を新しい決まりで直す。行は `lockForUpdate` で握る（注文の tx1 と同じ行のロック）。注文がある行は変えない | 「まだ注文の無い日から」。EXPIRED／CANCELED だけの行が古い締切のまま残らない |
-| C-5 | URL は `GET /kitchen/shop/cutoff`（`kitchen.shop.cutoff`・編集する画面）と `PUT /kitchen/shop/cutoff`（`kitchen.shop.cutoff.update`）。保存したらお店の画面へ戻り、締切のカードに「保存しました」（PRG） | 営業日の画面と同じく /kitchen/shop の下 |
+| C-5 | URL は `GET /kitchen/shop/cutoff`（`kitchen.shop.cutoff`・編集する画面）と `PUT /kitchen/shop/cutoff`（`kitchen.shop.cutoff.update`）。保存したらお店の画面へ戻り、「保存しました」を出す（PRG・D-77） | 営業日の画面と同じく /kitchen/shop の下 |
 | C-6 | 入力は `cutoff_days_before`（0・1・2 の radio）と `cutoff_minute`（360〜1200 の 30 刻みの radio・縦のスクロール）。時刻のスクロールは PR-2 の上限のスクロール（`limitPicker`・CSS）を使い回す（名前を一般にしてよい）。JS が無くても radio を押せば送れる | 上限のときと同じ形（ユーザーの見本） |
 | C-7 | 監査 `kitchen.cutoff_changed`（before・after の daysBefore と minute・直した行の数）。変わらない保存は書かない | 締切は注文の期限に効く |
 | C-8 | 「あした M/D のお弁当は M/D HH:MM まで」の「あした」は、次のお弁当の日（`ServiceCalendar::nextServiceDate`）で出す。お弁当の日が無いときは決まりだけ（「前日 12:00」）。編集する画面の字は Alpine で選んだ値に合わせて変える（JS なしなら今の値の字） | 見本のとおり |

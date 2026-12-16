@@ -261,10 +261,7 @@ describe('直す', function (): void {
         expect(menuTestAudit('menu_item.updated', $this->owner, $item)->metadata)->toBe(['detail' => ['changed' => ['unit_price']]]);
 
         $dom = menuTestDom((string) $this->get($show)->assertStatus(200)->getContent());
-        // 知らせは品名と値段の表のすぐ上に出る
-        $notice = $dom->querySelector('ul.list')?->previousElementSibling;
-        expect($notice?->getAttribute('class'))->toBe('notice')
-            ->and(trim((string) $notice?->querySelector('.grow')?->textContent))->toBe('保存しました');
+        expect(trim((string) $dom->querySelector('.toast > .grow')?->textContent))->toBe('保存しました');
     });
 
     it('断ったときは編集する画面へ戻し、打った値を残す。品目も監査も変えない', function (): void {
@@ -399,11 +396,11 @@ describe('出す／休み', function (): void {
 
         menuTestAudit('menu_item.rested', $this->owner, $item);
 
-        // 戻った見る画面の、切り替えの下に知らせが出る
+        // 戻った見る画面に知らせが出る
         $dom = menuTestDom((string) $this->get(route('kitchen.menu.show', ['menuItem' => $item->id]))->assertStatus(200)->getContent());
-        expect(trim((string) $dom->querySelector('form[action="'.route('kitchen.menu.rest', ['menuItem' => $item->id]).'"] + .notice .grow')?->textContent))->toBe('朴葉みそ弁当を休みにしました')
+        expect(trim((string) $dom->querySelector('.toast > .grow')?->textContent))->toBe('朴葉みそ弁当を休みにしました')
             ->and($dom->querySelector('input[type="checkbox"][name="serve"]')?->hasAttribute('checked'))->toBeFalse()
-            ->and($dom->querySelector('.notice form')?->getAttribute('action'))->toBe(route('kitchen.menu.rest', ['menuItem' => $item->id, 'serve' => 1]));
+            ->and($dom->querySelector('.toast form')?->getAttribute('action'))->toBe(route('kitchen.menu.rest', ['menuItem' => $item->id, 'serve' => 1]));
     });
 
     it('「取り消す」（URL の serve=1）で出す形に戻す', function (): void {
