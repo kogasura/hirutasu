@@ -38,7 +38,6 @@ final class MenuController extends Controller
             'launched' => config('hirutasu.launched') === true,
             'site' => $entry['site'],
             'kitchen' => $entry['kitchen'],
-            'seller' => $entry['seller'],
             'menu' => $menu->build($entry['kitchen'], $entry['site'], $now, is_string($date) ? $date : null),
         ])->header('X-Robots-Tag', 'noindex');
     }

@@ -75,8 +75,8 @@ return [
         'kitchen_version' => '2026-12-trial',
 
         // 注文者のメニューの承諾の文（電子の通知への承諾・設計書 §6-3 G-2・D-29）。orders.notice_consent_version（20 字まで）。
-        // 文（resources/views/g/menu.blade.php の g-consent）を変えたら版を替える。
-        'guest_notice_version' => '2026-12-trial',
+        // 今はメニューに文を出していない（D-76）ので、「文なし」の版を記録する。文を出し直したら版を替える。
+        'guest_notice_version' => '2026-12-16-none',
     ],
 
     /*
