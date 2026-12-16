@@ -1146,6 +1146,9 @@ a.k-cal__day.is-closed {
     font-size: var(--fs-14);
     font-weight: 400;
 }
+.k-site__map {
+    margin-top: var(--s3);
+}
 .k-site__orders {
     margin: var(--s3) 0 0;
     padding: 0;

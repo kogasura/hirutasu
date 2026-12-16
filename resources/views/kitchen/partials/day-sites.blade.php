@@ -1,6 +1,6 @@
 {{--
     「今日」と「明日」の配達先ごとの内訳（設計書 §13-2・D-73）。$sites は DaySites::of の戻り。注文が無ければ何も出さない。
-    配達先ごとに 1 枚の白い面。上の段に現場の名前・住所と食数、下に注文ごとの受取番号（No.）と品目 × 数。
+    配達先ごとに 1 枚の白い面。上の段に現場の名前・住所と食数、その下に「地図で開く」（Google マップの道順・§12-4）、下に注文ごとの受取番号（No.）と品目 × 数。
     今日の画面で作り終えた後（$progress の cooked）は、面の下に「届けました」。押した後は「配達完了」と「取り消す」（2 回押し・K-11）。
     渡す物: $sites・$progress（DayProgress::of）・$date・$isToday
     料理の写真と、お客さんの情報は出さない（D-41・D-42）。
@@ -17,6 +17,9 @@
                     </div>
                     <span class="count">{{ $site['total'] }}<span class="unit">食</span></span>
                 </div>
+                <x-button class="k-site__map" variant="outline" :href="$site['mapUrl']" target="_blank" rel="noopener noreferrer" data-site-map><svg class="ico" aria-hidden="true">
+                        <use href="#i-map" />
+                    </svg>地図で開く<span class="sr">（{{ $site['name'] }}への道順・Google マップ）</span></x-button>
                 <ul class="k-site__orders">
                     @foreach ($site['orders'] as $order)
                         <li data-site-order>
