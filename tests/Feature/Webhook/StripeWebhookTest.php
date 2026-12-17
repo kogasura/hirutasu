@@ -8,8 +8,10 @@ namespace Tests\Feature\Webhook\StripeWebhookTest;
 
 use App\Domain\Audit\ActorType;
 use App\Mail\AlertMail;
+use App\Mail\Guest\OrderPaidMail;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
+use App\Models\MenuItem;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
@@ -202,6 +204,86 @@ describe('返すもの（503・400）', function (): void {
     ]);
 });
 
+describe('注文完了のメール（D-79）', function (): void {
+    it('PAID にしたら、決済画面のメールへ 1 通だけ積む。再送では積まない', function (): void {
+        $kitchen = Kitchen::factory()->create();
+        $id = webhookOrder(['checkout_session_id' => SESSION], kitchen: $kitchen);
+        DB::table('order_lines')->insert([
+            'order_id' => $id,
+            'menu_item_id' => MenuItem::factory()->create(['kitchen_id' => $kitchen->id])->id,
+            'name' => '唐揚げ弁当',
+            'unit_price' => 650,
+            'sale_price' => 650,
+            'tax_category' => 'REDUCED',
+            'tax_rate' => 8,
+            'quantity' => 2,
+            'created_at' => '2026-12-08 01:00:00.000000',
+        ]);
+        $payload = webhookPayload($id, ['success_url' => 'https://hirutasu.example/g/order/tok&en']);
+
+        webhookSend($payload)->assertOk();
+        webhookSend($payload)->assertOk();
+
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(OrderPaidMail::class, function (OrderPaidMail $mail): bool {
+            $mail->assertHasSubject('【試験】【昼タス】ご注文の受取番号 No.0001');
+            $mail->assertSeeInOrderInText([
+                'これは試験の注文です。お金は動いていません。',
+                '受取番号: No.0001',
+                'お届け: 12/10（木） 午前中',
+                '・唐揚げ弁当 × 2　1,300 円',
+                '合計 1,300 円（税込・送料込み）',
+                '取り消しは 12/9（水）12:00 までです。',
+                'https://hirutasu.example/g/order/tok&en',
+            ], false);
+
+            return $mail->hasTo('worker@example.jp');
+        });
+    });
+
+    it('本物の注文には試験の印を付けず、完了画面の URL が無ければ取り消しの案内を出さない', function (): void {
+        $this->stripe = FakeStripeGateway::install(live: true);
+        $id = webhookOrder(['livemode' => true]);
+
+        webhookSend(webhookPayload($id, livemode: true))->assertOk();
+
+        Mail::assertQueued(OrderPaidMail::class, function (OrderPaidMail $mail): bool {
+            $mail->assertHasSubject('【昼タス】ご注文の受取番号 No.0001');
+            $mail->assertDontSeeInText('試験');
+            $mail->assertDontSeeInText('取り消し');
+
+            return true;
+        });
+    });
+
+    it('締切の後に支払いが届いた注文には、取り消しを案内しない', function (): void {
+        $id = webhookOrder(day: ['cutoff_at' => '2026-12-08 01:04:00.000000']);
+
+        webhookSend(webhookPayload($id, ['success_url' => 'https://hirutasu.example/g/order/token']))->assertOk();
+
+        Mail::assertQueued(OrderPaidMail::class, function (OrderPaidMail $mail): bool {
+            $mail->assertSeeInText('https://hirutasu.example/g/order/token');
+            $mail->assertDontSeeInText('取り消し');
+
+            return true;
+        });
+    });
+
+    it('メールが無ければ送らず、積めなくても PAID のまま 200 を返し、ログに宛先を出さない', function (): void {
+        $noMail = webhookOrder(['checkout_session_id' => 'cs_test_a']);
+        webhookSend(webhookPayload($noMail, ['id' => 'cs_test_a', 'payment_intent' => 'pi_test_a', 'customer_details' => null]))->assertOk();
+        Mail::assertNothingQueued();
+
+        Mail::shouldReceive('to')->once()->andThrow(new \RuntimeException('worker@example.jp に積めない'));
+        $id = webhookOrder(['checkout_session_id' => SESSION]);
+        webhookSend(webhookPayload($id))->assertOk();
+
+        expect(webhookState($noMail)['status'])->toBe('PAID')
+            ->and(webhookState($id)['status'])->toBe('PAID')
+            ->and(implode("\n", $this->logged))->toContain('注文完了のメールをキューに積めませんでした')->not->toContain('worker@example.jp');
+    });
+});
+
 describe('PAID にする', function (): void {
     it(':dataset の注文は PAID になり、受取番号 1・paid_at・PaymentIntent を書き、監査を 1 行書く', function (string $from, string $type): void {
         $id = webhookOrder(['status' => $from, 'checkout_session_id' => SESSION]);
@@ -219,7 +301,6 @@ describe('PAID にする', function (): void {
             ['order.paid', ActorType::Webhook, ['detail' => ['from' => $from, 'receiptNo' => 1]]],
         ]);
         $this->stripe->assertNotCalled('createRefund');
-        Mail::assertNothingQueued();
     })->with([
         'PENDING（completed）' => ['PENDING', 'checkout.session.completed'],
         '期限切れの EXPIRED' => ['EXPIRED', 'checkout.session.completed'],

@@ -120,6 +120,7 @@ final class StripeEventHandler
             amountTotal: $event->amountTotal,
             currency: $event->currency,
             actor: ActorType::Webhook,
+            payer: $event->payer,
         );
     }
 

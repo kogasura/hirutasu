@@ -8,6 +8,7 @@ namespace Tests\Feature\Console\OrderSweepTest;
 
 use App\Domain\Audit\ActorType;
 use App\Mail\AlertMail;
+use App\Mail\Guest\OrderPaidMail;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\Seller;
@@ -15,6 +16,7 @@ use App\Models\Site;
 use App\Models\SiteQr;
 use App\Support\Stripe\Dto\CheckoutSessionCreated;
 use App\Support\Stripe\Dto\CheckoutSessionState;
+use App\Support\Stripe\Dto\PayerContact;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\Exceptions\CheckoutExpireRejected;
@@ -135,7 +137,7 @@ function sweepAudits(int $id): array
 
 function sweepState(string $id, string $status, string $paymentStatus = 'unpaid', ?string $intent = null): CheckoutSessionState
 {
-    return new CheckoutSessionState($id, $status, $paymentStatus, $intent, 1300, 'jpy');
+    return new CheckoutSessionState($id, $status, $paymentStatus, $intent, 1300, 'jpy', $intent === null ? null : new PayerContact('worker@example.jp', null));
 }
 
 /**
@@ -334,6 +336,7 @@ describe('期限切れの片付け', function (): void {
         ])->and(sweepAudits($id))->toBe([
             ['order.paid', ActorType::Cron, ['detail' => ['from' => 'PENDING', 'receiptNo' => 1]]],
         ]);
+        Mail::assertQueued(OrderPaidMail::class, 1);
     });
 
     it('閉じたら払い済みで、お弁当の日がもう締めてあれば、支払いの経路が取り消して返金を頼む（CRON）', function (): void {
@@ -358,6 +361,7 @@ describe('期限切れの片付け', function (): void {
                 ['order.canceled', ActorType::Cron],
                 ['order.refund_requested', ActorType::Cron],
             ]);
+        Mail::assertNotQueued(OrderPaidMail::class);
     });
 
     it('閉じている間に別の経路が先に PAID にしていたら、EXPIRED の更新は影響行数 0 で何もしない（アラートも出さない）', function (): void {

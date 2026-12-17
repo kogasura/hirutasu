@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Stripe\Dto;
 
 /**
- * 引いた（または閉じた）決済画面の今の状態。customer_details は持たない。
+ * 引いた（または閉じた）決済画面の今の状態。customer_details から持つのは、注文完了のメールの宛先だけ（payer・D-79）。
  */
 final readonly class CheckoutSessionState
 {
@@ -21,5 +21,6 @@ final readonly class CheckoutSessionState
         public ?string $paymentIntentId,
         public ?int $amountTotal,
         public ?string $currency,
+        public ?PayerContact $payer = null,
     ) {}
 }

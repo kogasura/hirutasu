@@ -8,6 +8,7 @@ namespace Tests\Feature\Support\StripePhpGatewayTest;
 
 use App\Support\Stripe\Dto\CheckoutSessionCreated;
 use App\Support\Stripe\Dto\CheckoutSessionState;
+use App\Support\Stripe\Dto\PayerContact;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\Exceptions\AlreadyRefunded;
@@ -137,6 +138,7 @@ function stripeSessionBody(array $overrides = []): array
         'amount_total' => 1950,
         'currency' => 'jpy',
         'customer_details' => ['email' => 'worker@example.jp', 'name' => '現場 太郎'],
+        'success_url' => 'https://hirutasu.example/g/order/token',
         ...$overrides,
     ];
 }
@@ -348,7 +350,7 @@ describe('決済画面', function (): void {
         expect(fn () => trigger_error('後の warning', E_USER_WARNING))->toThrow(ErrorException::class);
     });
 
-    it('引くと、状態・支払い・PaymentIntent・合計・通貨を返し、customer_details は持たない', function (): void {
+    it('引くと、状態・支払い・PaymentIntent・合計・通貨とメールの宛先を返し、名前は持たない', function (): void {
         $http = stripeRecorder()->respond(200, stripeSessionBody([
             'status' => 'complete',
             'payment_status' => 'paid',
@@ -357,10 +359,10 @@ describe('決済画面', function (): void {
 
         $state = stripeGateway($http)->retrieveCheckoutSession('cs_test_1');
 
-        expect($state)->toEqual(new CheckoutSessionState('cs_test_1', 'complete', 'paid', 'pi_test_1', 1950, 'jpy'));
+        expect($state)->toEqual(new CheckoutSessionState('cs_test_1', 'complete', 'paid', 'pi_test_1', 1950, 'jpy', new PayerContact('worker@example.jp', 'https://hirutasu.example/g/order/token')));
         expect($http->requests[0]['method'])->toBe('get')
             ->and($http->requests[0]['url'])->toBe('https://api.stripe.com/v1/checkout/sessions/cs_test_1');
-        expect(serialize($state))->not->toContain('worker@example.jp')->not->toContain('現場 太郎');
+        expect(serialize($state))->not->toContain('現場 太郎');
     });
 
     it('閉じると、expire を送って状態を返す', function (): void {
@@ -439,7 +441,7 @@ describe('打ち切りと 409', function (): void {
 });
 
 describe('Webhook の署名', function (): void {
-    it('正しい署名なら、決済画面のイベントの要る項目だけを返す（customer_details を持たない）', function (): void {
+    it('正しい署名なら、決済画面のイベントの要る項目だけを返す（customer_details はメールだけ・名前は持たない）', function (): void {
         $event = stripeVerify('checkout.session.completed', stripeSessionBody([
             'status' => 'complete',
             'payment_status' => 'paid',
@@ -459,8 +461,9 @@ describe('Webhook の署名', function (): void {
             paymentIntentId: 'pi_test_1',
             amountTotal: 1950,
             currency: 'jpy',
+            payer: new PayerContact('worker@example.jp', 'https://hirutasu.example/g/order/token'),
         ));
-        expect(serialize($event))->not->toContain('worker@example.jp')->not->toContain('現場 太郎');
+        expect(serialize($event))->not->toContain('現場 太郎');
     });
 
     it('注文 ID が数の形でなければ null（:dataset）', function (string $value): void {

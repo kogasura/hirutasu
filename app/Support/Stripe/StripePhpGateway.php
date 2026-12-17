@@ -6,6 +6,7 @@ namespace App\Support\Stripe;
 
 use App\Support\Stripe\Dto\CheckoutSessionCreated;
 use App\Support\Stripe\Dto\CheckoutSessionState;
+use App\Support\Stripe\Dto\PayerContact;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\Exceptions\AlreadyRefunded;
@@ -236,6 +237,7 @@ final class StripePhpGateway implements StripeGateway
                 paymentIntentId: self::idOf($object['payment_intent'] ?? null),
                 amountTotal: self::optionalInt($object, 'amount_total'),
                 currency: self::optionalString($object, 'currency'),
+                payer: self::payerOf($object),
             );
         }
 
@@ -381,7 +383,21 @@ final class StripePhpGateway implements StripeGateway
             paymentIntentId: self::idOf($session['payment_intent'] ?? null),
             amountTotal: self::optionalInt($session, 'amount_total'),
             currency: self::optionalString($session, 'currency'),
+            payer: self::payerOf($session),
         );
+    }
+
+    /**
+     * 注文完了のメールの宛先と、完了画面の URL。メールが無ければ null。名前など、ほかの customer_details は写さない。
+     *
+     * @param  array<mixed>  $session
+     */
+    private static function payerOf(array $session): ?PayerContact
+    {
+        $details = is_array($session['customer_details'] ?? null) ? $session['customer_details'] : [];
+        $email = self::optionalString($details, 'email');
+
+        return $email === null ? null : new PayerContact($email, self::optionalString($session, 'success_url'));
     }
 
     /**

@@ -194,6 +194,7 @@ final class OrderSweeper
                     amountTotal: $state->amountTotal,
                     currency: $state->currency,
                     actor: ActorType::Cron,
+                    payer: $state->payer,
                 );
 
                 // 支払いの経路が受けなかった（金額の食い違い）なら、PENDING のまま残る。次の回からは lapsed() が引かない。
