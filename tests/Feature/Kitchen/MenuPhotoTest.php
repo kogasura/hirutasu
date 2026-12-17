@@ -119,6 +119,14 @@ describe('弁当を直す画面の写真の口', function (): void {
             ->and($photoDelete !== null && $itemDelete !== null && ($photoDelete->compareDocumentPosition($itemDelete) & Node::DOCUMENT_POSITION_FOLLOWING) !== 0)->toBeTrue();
     });
 
+    it('メニューの一覧は、小さい写真の URL で出す', function (): void {
+        $image = photoTestSeed(photoTestItem($this->kitchen));
+
+        $dom = photoTestDom((string) $this->get(route('kitchen.menu'))->assertStatus(200)->getContent());
+
+        expect($dom->querySelector('img.menu-thumb')?->getAttribute('src'))->toBe(route('public.photo.small', ['token' => $image->public_key]));
+    });
+
     it('運営が止めた写真は見せず、止めていることを出す', function (): void {
         $item = photoTestItem($this->kitchen);
         $image = photoTestSeed($item);

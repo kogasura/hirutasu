@@ -92,6 +92,17 @@ it('一覧に出す小さい写真は、正方形に縮めた JPEG を長く残�
     expect(photoServeGetSmall($image->public_key)->getContent())->toBe('置いてある小さい写真');
 });
 
+it('小さい写真の置き場を作れなくても、小さい写真を返す', function (): void {
+    $image = photoServeSeed();
+    Storage::disk('local')->put(photoTestPath($image->public_key), photoTestJpeg());
+    // フォルダの名前にファイルを置いて、mkdir を失敗させる
+    Storage::disk('local')->put('menu/small', 'x');
+
+    $small = (string) photoServeGetSmall($image->public_key)->assertStatus(200)->getContent();
+
+    expect(getimagesizefromstring($small)[0] ?? null)->toBe(216);
+});
+
 it('小さい写真を作れないときは、もとの写真を返す', function (): void {
     $image = photoServeSeed();
 

@@ -12,6 +12,7 @@ use App\Support\Database\UnscopedAccess;
 use App\Support\Images\JpegReencoder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * 品目の写真を配る（設計書 §9-9・P-12）。店の文脈を張らずに、publicKey だけで引く 1 か所。
@@ -56,8 +57,7 @@ final class MenuPhotoServer
             return null;
         }
 
-        $path = MenuPhotos::smallPath($publicKey);
-        $small = self::read($path);
+        $small = self::read(MenuPhotos::smallPath($publicKey));
 
         if ($small !== null) {
             return $small;
@@ -75,13 +75,32 @@ final class MenuPhotoServer
             return $original;
         }
 
-        // 同じ写真を同時に作っても混ざらないよう、一時のファイルの名前は毎回替える
+        try {
+            $this->storeSmall($publicKey, $small);
+        } catch (Throwable $e) {
+            // フォルダを作れないときの例外は disk の throw => false でも外へ出る。写真は返す
+            report($e);
+        }
+
+        return $small;
+    }
+
+    /**
+     * 同じ写真を同時に作っても混ざらないよう、一時のファイルの名前は毎回替える。
+     * 作っている間に写真が消されていたら、置いた物を消す（消す口の無いファイルを残さない）。
+     */
+    private function storeSmall(string $publicKey, string $small): void
+    {
+        $path = MenuPhotos::smallPath($publicKey);
         $tmp = $path.'.'.Str::random(8).'.tmp';
+
         if (MenuPhotos::disk()->put($tmp, $small) && ! MenuPhotos::disk()->move($tmp, $path)) {
             MenuPhotos::disk()->delete($tmp);
         }
 
-        return $small;
+        if (! MenuPhotos::disk()->exists(MenuPhotos::path($publicKey))) {
+            MenuPhotos::disk()->delete($path);
+        }
     }
 
     /**
