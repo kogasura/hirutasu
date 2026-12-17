@@ -172,7 +172,7 @@ final class MenuPhotos
             return false;
         }
 
-        self::disk()->delete(self::path($key));
+        self::deleteFile($key);
 
         return true;
     }
@@ -198,11 +198,11 @@ final class MenuPhotos
     }
 
     /**
-     * 写真のファイルを消す（もう無くても落ちない）。トランザクションが確定した後に呼ぶ。
+     * 写真のファイルと、一覧に出す小さい写真を消す（もう無くても落ちない）。トランザクションが確定した後に呼ぶ。
      */
     public static function deleteFile(string $publicKey): void
     {
-        self::disk()->delete(self::path($publicKey));
+        self::disk()->delete([self::path($publicKey), self::smallPath($publicKey)]);
     }
 
     /**
@@ -219,6 +219,14 @@ final class MenuPhotos
     public static function path(string $publicKey): string
     {
         return self::DIR.'/'.$publicKey.'.jpg';
+    }
+
+    /**
+     * 一覧に出す小さい写真の置き場。最初に配るときに MenuPhotoServer が作る（上げるときは作らない）。
+     */
+    public static function smallPath(string $publicKey): string
+    {
+        return self::DIR.'/small/'.$publicKey.'.jpg';
     }
 
     /**

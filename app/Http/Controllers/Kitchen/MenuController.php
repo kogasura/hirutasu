@@ -39,7 +39,7 @@ final class MenuController extends Controller
 
         return view('kitchen.menu.index', [
             'items' => $items,
-            'photoUrls' => $items->mapWithKeys(fn (MenuItem $item): array => [$item->id => self::photoUrl($item, $served)])->all(),
+            'photoUrls' => $items->mapWithKeys(fn (MenuItem $item): array => [$item->id => self::photoUrl($item, $served, 'public.photo.small')])->all(),
             'shopName' => $context->kitchen()->name,
         ]);
     }
@@ -72,7 +72,7 @@ final class MenuController extends Controller
 
         return view('kitchen.menu.show', [
             'item' => $menuItem,
-            'photoUrl' => self::photoUrl($menuItem, $served),
+            'photoUrl' => self::photoUrl($menuItem, $served, 'public.photo'),
             'image' => $image,
             'served' => $served,
             // 止めた写真を消した後は行だけが残る（消す口を出さない・MenuPhotos::remove と同じ見方）
@@ -156,14 +156,14 @@ final class MenuController extends Controller
     }
 
     /**
-     * 画面に出す写真の URL。止めていない写真があり、店が写真を配る状態のときだけ。
+     * 画面に出す写真の URL（一覧は小さい写真・品目を見る画面はもとの写真の route）。止めていない写真があり、店が写真を配る状態のときだけ。
      */
-    private static function photoUrl(MenuItem $item, bool $served): ?string
+    private static function photoUrl(MenuItem $item, bool $served, string $route): ?string
     {
         $image = $item->image;
 
         return $served && $image !== null && $image->disabled_at === null
-            ? route('public.photo', ['token' => $image->public_key])
+            ? route($route, ['token' => $image->public_key])
             : null;
     }
 }

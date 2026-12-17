@@ -58,6 +58,8 @@ function photoTestSeed(MenuItem $item, ?string $jpeg = null): MenuItemImage
     $jpeg ??= photoTestJpeg();
     $image = MenuItemImage::factory()->forItem($item)->create(['byte_size' => strlen($jpeg)]);
     Storage::disk('local')->put(photoTestPath($image->public_key), $jpeg);
+    // 一覧で一度開かれて、小さい写真もできている形
+    Storage::disk('local')->put('menu/small/'.$image->public_key.'.jpg', $jpeg);
 
     return $image;
 }
@@ -115,6 +117,14 @@ describe('弁当を直す画面の写真の口', function (): void {
             ->and($photoDelete?->closest('details.menu-more'))->not->toBeNull()
             ->and(trim((string) $photoDelete?->querySelector('button [x-text="text"]')?->textContent))->toBe('写真を消す')
             ->and($photoDelete !== null && $itemDelete !== null && ($photoDelete->compareDocumentPosition($itemDelete) & Node::DOCUMENT_POSITION_FOLLOWING) !== 0)->toBeTrue();
+    });
+
+    it('メニューの一覧は、小さい写真の URL で出す', function (): void {
+        $image = photoTestSeed(photoTestItem($this->kitchen));
+
+        $dom = photoTestDom((string) $this->get(route('kitchen.menu'))->assertStatus(200)->getContent());
+
+        expect($dom->querySelector('img.menu-thumb')?->getAttribute('src'))->toBe(route('public.photo.small', ['token' => $image->public_key]));
     });
 
     it('運営が止めた写真は見せず、止めていることを出す', function (): void {
@@ -365,7 +375,7 @@ describe('品目を消す', function (): void {
         $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))->assertRedirect(route('kitchen.menu'));
 
         expect(photoTestImages()->sole()->id)->toBe($other->id)
-            ->and(photoTestFiles())->toBe([photoTestPath($other->public_key)]);
+            ->and(photoTestFiles())->toEqualCanonicalizing([photoTestPath($other->public_key), 'menu/small/'.$other->public_key.'.jpg']);
         photoTestAudit('menu_item.deleted', $this->owner, $item);
     });
 });

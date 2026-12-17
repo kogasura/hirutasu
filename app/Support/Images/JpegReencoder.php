@@ -25,6 +25,12 @@ final class JpegReencoder
     /** 書き出しの上限（byte）。menu_item_images の CHECK と同じ 1MB */
     public const int MAX_BYTES = 1048576;
 
+    /** 一覧に出す小さい写真の一辺（px）。枠は 72px までなので、画素の細かいスマホ（3 倍）に足りる */
+    public const int SMALL_EDGE = 216;
+
+    /** 小さい写真の書き出しの質 */
+    private const int SMALL_QUALITY = 75;
+
     /** 書き出しの質。上から順に試す */
     private const array QUALITIES = [85, 70, 55];
 
@@ -54,6 +60,33 @@ final class JpegReencoder
         }
 
         return null;
+    }
+
+    /**
+     * 一覧に出す小さい写真（真ん中を正方形に切り抜いた SMALL_EDGE px の JPEG）。読めなければ null。
+     * 切り抜き方は画面の枠（object-fit: cover）と同じ。もとの短い辺が SMALL_EDGE より小さければ、広げずにその大きさにする。
+     */
+    public function small(string $bytes): ?string
+    {
+        $source = self::decode($bytes);
+
+        if ($source === null) {
+            return null;
+        }
+
+        $width = imagesx($source);
+        $height = imagesy($source);
+        $short = min($width, $height);
+        $edge = min($short, self::SMALL_EDGE);
+        $small = imagecreatetruecolor($edge, $edge);
+
+        if ($small === false) {
+            return null;
+        }
+
+        imagecopyresampled($small, $source, 0, 0, intdiv($width - $short, 2), intdiv($height - $short, 2), $edge, $edge, $short, $short);
+
+        return self::encode($small, self::SMALL_QUALITY);
     }
 
     /**

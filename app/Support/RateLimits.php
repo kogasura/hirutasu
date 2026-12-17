@@ -55,6 +55,10 @@ final class RateLimits
         RateLimiter::for('menu_image_ip', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('menu_image_ip'))
             ->by((string) $request->ip()));
 
+        // 一覧に出す小さい写真の配信の IP ごと
+        RateLimiter::for('menu_thumb_ip', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('menu_thumb_ip'))
+            ->by((string) $request->ip()));
+
         // 写真 1 枚（publicKey）ごと
         RateLimiter::for('menu_image_key', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('menu_image_key'))
             ->by(self::tokenKey($request)));

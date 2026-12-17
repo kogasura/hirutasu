@@ -348,7 +348,7 @@ describe('品目', function (): void {
         $response = guestMenuGet($seed['token'])->assertOk();
         $dom = guestMenuDom($response);
 
-        expect(guestMenuAttributes($dom, '.g-items img.photo', 'src'))->toBe([route('public.photo', ['token' => $image->public_key])])
+        expect(guestMenuAttributes($dom, '.g-items img.photo', 'src'))->toBe([route('public.photo.small', ['token' => $image->public_key])])
             ->and(guestMenuAttributes($dom, '.g-items img.photo', 'alt'))->toBe([''])
             ->and($response->getContent())->not->toContain($stopped->public_key)
             ->and(guestMenuAttributes($dom, '.g-items span.photo', 'aria-hidden'))->toBe(['true', 'true']);
