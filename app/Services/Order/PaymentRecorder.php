@@ -18,6 +18,7 @@ use App\Services\Audit\AuditLogger;
 use App\Support\Alert;
 use App\Support\Database\UnscopedAccess;
 use App\Support\StateWrites;
+use App\Support\Stripe\Dto\PayerContact;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -41,6 +42,7 @@ use Illuminate\Support\Facades\Log;
  *    PAID と返金の両方の枝で、PaymentIntent を同じ tx で書く（返金の依頼に要る）。
  *    決済画面の ID も、行がまだ持っていなければ（作成の tx2 の前に届いた）同じ tx で書く（後の照らしと片付けの手がかり）。
  * 6. 返金の枝は、tx を閉じてから RefundRequester で頼む（もう頼んであれば、RefundRequester が何もしない）。
+ * 7. 今回 PAID にした枝だけ、tx を閉じてから注文完了のメールを積む（OrderPaidMailer・D-79）。再送で来た既に PAID の注文には送らない。
  *
  * 監査（A-16）: PAID・自動の CANCELED・金額の食い違いに 1 行ずつ。metadata に PII と決済の ID を書かない。
  * ログとアラートに出すのは注文 ID と金額だけ。決済の ID と customer_details を出さない。
@@ -60,6 +62,7 @@ final class PaymentRecorder
     public function __construct(
         private readonly RefundRequester $refunds,
         private readonly AuditLogger $audit,
+        private readonly OrderPaidMailer $mailer,
     ) {}
 
     /**
@@ -67,6 +70,7 @@ final class PaymentRecorder
      *
      * @param  ?int  $amountTotal  決済画面の合計（円）
      * @param  ActorType  $actor  呼んだ側（Webhook は WEBHOOK・片付けは CRON）。監査の行と返金の依頼に渡す
+     * @param  ?PayerContact  $payer  注文完了のメールの宛先。無ければメールを送らない。DB・監査・ログに書かない
      */
     public function record(
         int $orderId,
@@ -75,6 +79,7 @@ final class PaymentRecorder
         ?int $amountTotal,
         ?string $currency,
         ActorType $actor,
+        ?PayerContact $payer,
     ): void {
         // tx の外で、注文からお弁当の日を知る
         $found = self::orders()->whereKey($orderId)->first(['id', 'service_day_id', 'kitchen_id']);
@@ -90,7 +95,7 @@ final class PaymentRecorder
             return;
         }
 
-        $outcome = DB::transaction(fn (): ?string => $this->apply(
+        $outcome = DB::transaction(fn (): Order|string|null => $this->apply(
             $found->service_day_id,
             $found->kitchen_id,
             $orderId,
@@ -100,6 +105,10 @@ final class PaymentRecorder
             $currency,
             $actor,
         ));
+
+        if ($outcome instanceof Order && $payer !== null) {
+            $this->mailer->queue($outcome, $payer);
+        }
 
         if ($outcome === self::AFTER_REFUND) {
             $this->refunds->requestById($orderId, $actor);
@@ -115,9 +124,9 @@ final class PaymentRecorder
     }
 
     /**
-     * ロックの下で決めて書く。tx の後にすること（返金・アラート）を返す。
+     * ロックの下で決めて書く。tx の後にすること（返金・アラート）を返す。今回 PAID にしたときは、その注文を返す。
      *
-     * @return self::AFTER_*|null
+     * @return Order|self::AFTER_*|null
      */
     private function apply(
         int $dayId,
@@ -128,7 +137,7 @@ final class PaymentRecorder
         ?int $amountTotal,
         ?string $currency,
         ActorType $actor,
-    ): ?string {
+    ): Order|string|null {
         $day = ServiceDay::query()
             ->withoutGlobalScope(KitchenScope::class)
             ->whereKey($dayId)
@@ -163,7 +172,7 @@ final class PaymentRecorder
         if ($decision === PaymentArrival::MarkPaid) {
             $this->markPaid($order, $day, $sessionId, $paymentIntentId, $actor);
 
-            return null;
+            return $order;
         }
 
         return match ($decision) {

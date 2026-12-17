@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Mail\AlertMail;
+use App\Mail\Guest\OrderPaidMail;
 use App\Mail\QueuedMailable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -53,6 +54,14 @@ it('キューのジョブは 3 回まで試し、60 秒あけ、10 秒で打ち�
     expect($job->tries)->toBe(3);
     expect($job->backoff())->toBe(60);
     expect($job->timeout)->toBe(15);
+});
+
+it('注文者のメールの宛先の形が誤っていて送れなくても、例外の文に宛先を出さない', function (): void {
+    $mail = new OrderPaidMail('0001', '12/10（木）', '現場', '店', [], 650, '12/9（水）12:00', null, false, true);
+
+    expect(fn () => Mail::to('taro..yamada@example.jp')->sendNow($mail))->toThrow(function (RuntimeException $e): void {
+        expect((string) $e)->toContain('RfcComplianceException')->not->toContain('taro..yamada');
+    });
 });
 
 it('キューの表に、宛先と本文を平文で積まない', function (): void {

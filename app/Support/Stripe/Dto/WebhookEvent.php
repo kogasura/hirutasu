@@ -6,10 +6,10 @@ namespace App\Support\Stripe\Dto;
 
 /**
  * 署名を確かめた Webhook のイベントの、昼タスが使う項目だけ。
- * customer_details（メールなど）は持たない（設計書 §12-1）。
+ * customer_details から持つのは、注文完了のメールの宛先だけ（payer・D-79・設計書 §12-1）。
  * 項目はイベントの種類で埋まる物が違い、使わない種類では null。
  *
- * - checkout.session.*: sessionId・orderId・app・env・paymentStatus・paymentIntentId・amountTotal・currency
+ * - checkout.session.*: sessionId・orderId・app・env・paymentStatus・paymentIntentId・amountTotal・currency・payer
  * - refund.*: refundId・refundStatus・paymentIntentId・orderId・app・env（返金の metadata から）・amount（返金の額）
  * - charge.refunded: paymentIntentId・refundId（あれば）・amount（返金の累計 amount_refunded）
  */
@@ -37,5 +37,6 @@ final readonly class WebhookEvent
         public ?string $refundId = null,
         public ?string $refundStatus = null,
         public ?int $amount = null,
+        public ?PayerContact $payer = null,
     ) {}
 }
