@@ -22,7 +22,7 @@ final class DaySites
     /**
      * その日（JST の 'Y-m-d'）の配達先。並びは現場の id の順、中の注文は受取番号の順。
      *
-     * @return list<array{siteId: int, name: string, address: string, mapUrl: string, total: int, orders: list<array{receiptNo: int, lines: list<array{name: string, quantity: int}>}>}>
+     * @return list<array{siteId: int, name: string, address: string, mapUrl: string, total: int, orders: list<array{receiptNumber: string, lines: list<array{name: string, quantity: int}>}>}>
      */
     public static function of(string $date): array
     {
@@ -50,7 +50,7 @@ final class DaySites
                 'mapUrl' => MapsLink::directions($order->site_prefecture_snapshot, $order->site_address_snapshot),
                 'total' => ($before['total'] ?? 0) + array_sum(array_column($lines, 'quantity')),
                 // PAID の注文は受取番号を持つ（表の CHECK）
-                'orders' => [...($before['orders'] ?? []), ['receiptNo' => (int) $order->receipt_no, 'lines' => $lines]],
+                'orders' => [...($before['orders'] ?? []), ['receiptNumber' => (string) $order->receiptNumber(), 'lines' => $lines]],
             ];
         }
 

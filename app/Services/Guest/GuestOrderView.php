@@ -42,7 +42,7 @@ use Illuminate\Database\Eloquent\Collection;
  *     items: list<array{name: string, quantity: int}>,
  *     serviceDate: string,
  *     siteName: string,
- *     receiptNo: int,
+ *     receiptNumber: string,
  *     cancelUntil: string,
  * }
  * @phpstan-type Receipt array{
@@ -133,12 +133,12 @@ final class GuestOrderView
         $receipt = null;
         $seller = null;
 
-        $receiptNo = $order->receipt_no;
+        $receiptNumber = $order->receiptNumber();
 
         // 受取番号は PAID にしたときに振る（PAID なら必ずある・表の CHECK）
-        if ($order->livemode && $paidAt !== null && $receiptNo !== null) {
+        if ($order->livemode && $paidAt !== null && $receiptNumber !== null) {
             $seller = Seller::query()->whereKey($order->seller_id)->firstOrFail();
-            $notice = self::notice($order, $receiptNo, $paidAt, $seller, $serviceDate, $day->cutoff_at, $lines);
+            $notice = self::notice($order, $receiptNumber, $paidAt, $seller, $serviceDate, $day->cutoff_at, $lines);
 
             if (self::hasReceipt($order)) {
                 $receipt = self::receipt($order, $paidAt, $seller, $kitchen, $serviceDate, $orderLines);
@@ -147,7 +147,7 @@ final class GuestOrderView
 
         $refundContact = null;
 
-        if ($order->status === OrderStatus::Canceled && $receiptNo !== null && $order->refund_status === RefundStatus::Failed) {
+        if ($order->status === OrderStatus::Canceled && $receiptNumber !== null && $order->refund_status === RefundStatus::Failed) {
             // 承諾の通知の枝で売り手の版を引いていれば、それを使う（同じ行を 2 回引かない）
             $refundContact = $seller->email ?? Seller::query()->whereKey($order->seller_id)->value('email');
         }
@@ -226,7 +226,7 @@ final class GuestOrderView
      * @param  list<array{name: string, quantity: int, amount: int}>  $lines
      * @return Notice
      */
-    private static function notice(Order $order, int $receiptNo, CarbonImmutable $paidAt, Seller $seller, string $serviceDate, CarbonImmutable $cutoffAt, array $lines): array
+    private static function notice(Order $order, string $receiptNumber, CarbonImmutable $paidAt, Seller $seller, string $serviceDate, CarbonImmutable $cutoffAt, array $lines): array
     {
         return [
             'legalName' => $seller->legal_name,
@@ -239,7 +239,7 @@ final class GuestOrderView
             'items' => array_map(fn (array $line): array => ['name' => $line['name'], 'quantity' => $line['quantity']], $lines),
             'serviceDate' => self::longDate($serviceDate),
             'siteName' => $order->site_name_snapshot,
-            'receiptNo' => $receiptNo,
+            'receiptNumber' => $receiptNumber,
             // 取消の期限は締切（お弁当の日の行に焼き込んだ値・CutoffPolicy）
             'cancelUntil' => self::longDateTime(JstDate::dateTimeOf($cutoffAt)),
         ];

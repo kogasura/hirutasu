@@ -36,7 +36,7 @@ use Illuminate\Support\Facades\Log;
  * 3. 決済画面の ID と PaymentIntent が注文の行と一致するか（行がまだ持っていなければ通す・A-20）。違えば何もしない（warning を残す）。
  * 4. 金額（amount_total）と通貨（jpy）を注文の amount と照らす（A-13）。違えば PAID にせず、監査を書き、tx の後にアラート。
  * 5. PaymentArrival で判定する。判定は締切の時刻を見ず、ロックの下で読んだ「日が OPEN か」と「店が SUSPENDED か」だけ（Q-20）。
- *    - PAID にする: 受取番号はその日の max(receipt_no)+1（日の行のロックの下で読む）・paid_at。
+ *    - PAID にする: その日の連番は max(receipt_no)+1（日の行のロックの下で読む）・受取番号の記号と通し番号は ReceiptSequence（組の行を握る・D-80）・paid_at。
  *    - 取り消して返金: 締めた後・店が SUSPENDED・取消済みに届いた。返金の状態がまだ無ければ PENDING。
  *    - 既に PAID: 何も変えない（同じ受取番号のまま・冪等）。
  *    PAID と返金の両方の枝で、PaymentIntent を同じ tx で書く（返金の依頼に要る）。
@@ -190,13 +190,14 @@ final class PaymentRecorder
         StateWrites::run(fn (): bool => $order->forceFill([
             'status' => OrderStatus::Paid,
             'receipt_no' => $receiptNo,
+            ...ReceiptSequence::next($order->site_id, $order->kitchen_id),
             'paid_at' => CarbonImmutable::now('UTC'),
             'checkout_session_id' => $order->checkout_session_id ?? $sessionId,
             'payment_intent_id' => $intent,
         ])->save());
 
         $this->audit->write($actor, null, 'order.paid', 'order', $order->id, [
-            'detail' => ['from' => $from->value, 'receiptNo' => $receiptNo],
+            'detail' => ['from' => $from->value, 'receiptNo' => $receiptNo, 'receiptNumber' => $order->receiptNumber()],
         ]);
     }
 

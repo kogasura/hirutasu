@@ -23,6 +23,7 @@ use App\Models\Site;
 use App\Models\SiteQr;
 use App\Services\Ops\ReceiptCodes;
 use App\Services\Order\AcceptingDays;
+use App\Services\Order\ReceiptSequence;
 use App\Support\Kitchen\KitchenContext;
 use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
@@ -263,7 +264,7 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
 
     /**
      * その日（JST の 'Y-m-d'）のお弁当の日（無ければ作る）に PAID の注文を足し、[件数, 食数] を返す。その日に注文がもうあれば何もしない。
-     * 上限のある品目は上限の半分まで（見せるときに、お客さんの画面から頼める残りを置く）。受取番号は 1 から。頼んだ時刻は締切の 1 時間前か今の早い方から前に並べる。
+     * 上限のある品目は上限の半分まで（見せるときに、お客さんの画面から頼める残りを置く）。その日の連番は 1 から、受取番号は現場ごとの通しの続き。頼んだ時刻は締切の 1 時間前か今の早い方から前に並べる。
      *
      * @param  list<MenuItem>  $items
      * @param  list<Site>  $sites
@@ -306,6 +307,7 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
                 'hold_expires_at' => CheckoutWindow::holdExpiresAt($placedAt),
                 'livemode' => false,
                 'receipt_no' => ++$receiptNo,
+                ...ReceiptSequence::next($site->id, $kitchen->id),
                 'amount' => array_sum(array_map(static fn (array $line): int => $line['sale_price'] * $line['quantity'], $lines)),
                 'site_name_snapshot' => $site->name,
                 'site_prefecture_snapshot' => $site->prefecture,

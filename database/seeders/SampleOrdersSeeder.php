@@ -25,6 +25,7 @@ use App\Models\ServiceDay;
 use App\Models\Site;
 use App\Models\SiteQr;
 use App\Services\Ops\ReceiptCodes;
+use App\Services\Order\ReceiptSequence;
 use App\Support\Crypto\Tokens;
 use App\Support\Kitchen\KitchenContext;
 use App\Support\StateWrites;
@@ -322,6 +323,7 @@ final class SampleOrdersSeeder extends Seeder
                 'hold_expires_at' => CheckoutWindow::holdExpiresAt($createdAt),
                 'livemode' => false,
                 'receipt_no' => $receipted ? ++$receiptNo : null,
+                ...($receipted ? ReceiptSequence::next($site->id, $kitchen->id) : []),
                 'amount' => array_sum(array_map(static fn (array $line): int => $line['sale_price'] * $line['quantity'], $lines)),
                 // PAID から取り消して返金を終えた形（片付けが返金を頼み直さない）
                 'refund_status' => $status === OrderStatus::Canceled ? RefundStatus::Succeeded : null,

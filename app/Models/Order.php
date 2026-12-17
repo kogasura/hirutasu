@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Domain\Order\OrderStatus;
+use App\Domain\Order\ReceiptNumber;
 use App\Domain\Order\RefundStatus;
 use App\Models\Concerns\BelongsToKitchen;
 use App\Models\Concerns\GuardsStateColumns;
@@ -35,7 +36,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property bool $livemode
  * @property string|null $payment_intent_id
  * @property string|null $access_token_hash
- * @property int|null $receipt_no
+ * @property int|null $receipt_no お弁当の日の中の連番
+ * @property string|null $receipt_code 現場 × 店の記号の写し（D-80 より前の注文は null）
+ * @property int|null $receipt_seq 現場 × 店の組の通し番号（同上）
  * @property int $amount
  * @property RefundStatus|null $refund_status
  * @property string|null $refund_id
@@ -64,7 +67,15 @@ class Order extends Model implements HasStateColumns
 
     public function stateColumns(): array
     {
-        return ['status', 'refund_status', 'receipt_no', 'paid_at', 'refund_id'];
+        return ['status', 'refund_status', 'receipt_no', 'receipt_code', 'receipt_seq', 'paid_at', 'refund_id'];
+    }
+
+    /**
+     * 画面とメールに出す受取番号（「A-0123」）。まだ振っていなければ null。
+     */
+    public function receiptNumber(): ?string
+    {
+        return $this->receipt_no === null ? null : ReceiptNumber::format($this->receipt_no, $this->receipt_code, $this->receipt_seq);
     }
 
     /**
@@ -88,6 +99,7 @@ class Order extends Model implements HasStateColumns
             'hold_expires_at' => 'immutable_datetime',
             'livemode' => 'boolean',
             'receipt_no' => 'integer',
+            'receipt_seq' => 'integer',
             'amount' => 'integer',
             'refund_status' => RefundStatus::class,
             'site_prefecture_snapshot' => 'integer',
