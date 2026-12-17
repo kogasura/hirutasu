@@ -156,7 +156,7 @@ describe('支払い済み（PAID）', function (): void {
                 '<span class="state state--done">支払い済み</span>',
                 '<span class="g-when num">12/2（水）10:31</span>',
                 '受取番号',
-                '<span>No.</span><b>12</b>',
+                '<span>No.</span><b>0012</b>',
                 '<p class="k-day__date">12/3（木）</p>',
                 '唐揚げ弁当',
                 '焼き鮭弁当',
@@ -222,18 +222,18 @@ describe('別の人の注文', function (): void {
         guestOrderGet($mine['token'])
             ->assertOk()
             ->assertSee('福島 庁舎改修現場・おんたけ弁当')
-            ->assertSee('<b>12</b>', false)
+            ->assertSee('<b>0012</b>', false)
             ->assertDontSee('べつの弁当')
             ->assertDontSee('別の現場')
             ->assertDontSee('のり弁当')
-            ->assertDontSee('<b>7</b>', false)
+            ->assertDontSee('<b>0007</b>', false)
             ->assertDontSee('1,440');
 
         guestOrderGet($other['token'])
             ->assertOk()
             ->assertSee('別の現場・べつの弁当')
             ->assertSee('のり弁当')
-            ->assertSee('<b>7</b>', false)
+            ->assertSee('<b>0007</b>', false)
             ->assertDontSee('おんたけ弁当')
             ->assertDontSee('唐揚げ弁当');
     });
@@ -243,7 +243,7 @@ describe('別の人の注文', function (): void {
         $owner = KitchenAccount::factory()->create(['kitchen_id' => Kitchen::factory()->create()->id]);
         test()->actingAs($owner, 'kitchen');
 
-        guestOrderGet($seed['token'])->assertOk()->assertSee('<b>12</b>', false);
+        guestOrderGet($seed['token'])->assertOk()->assertSee('<b>0012</b>', false);
         guestOrderStatusGet($seed['token'])->assertOk()->assertExactJson(['data' => ['status' => 'PAID']]);
     });
 
@@ -257,7 +257,7 @@ describe('別の人の注文', function (): void {
         guestOrderGet($seed['token'])
             ->assertOk()
             ->assertSee('福島 庁舎改修現場・おんたけ弁当')
-            ->assertSee('<b>12</b>', false);
+            ->assertSee('<b>0012</b>', false);
     });
 });
 

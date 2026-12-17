@@ -199,7 +199,7 @@ describe('取り消す', function (): void {
                 '<span class="state state--fixed">返金の手続き中</span>',
                 // 承諾の通知は取り消しても残す（書き換えない・G-4）
                 'ご注文の承諾のお知らせ',
-                'No.12',
+                'No.0012',
             ], false)
             ->assertDontSee('class="g-pickup"', false)
             ->assertDontSee('<h2 class="g-h2" id="g-receipt">', false)
@@ -435,7 +435,7 @@ describe('完了画面の取消の欄', function (): void {
             ->assertSeeInOrder([
                 '<span class="state state--fixed">取消済み</span>',
                 '<span class="state state--alert">返金できていません</span>',
-                '<p class="g-text">お手数ですが、help@hirutasu.example へこの画面の受取番号（No.12）をお知らせください。運営から返金します。</p>',
+                '<p class="g-text">お手数ですが、help@hirutasu.example へこの画面の受取番号（No.0012）をお知らせください。運営から返金します。</p>',
             ], false)
             ->assertDontSee('newer@hirutasu.example');
     });

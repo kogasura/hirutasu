@@ -143,7 +143,7 @@ describe('支払い済み（livemode=true）', function (): void {
             ->assertOk()
             ->assertDontSee('試験の注文です')
             ->assertSeeInOrder([
-                '<span>No.</span><b>12</b>',
+                '<span>No.</span><b>0012</b>',
                 '<b class="num">2,000</b>',
                 '<section class="g-sec" aria-labelledby="g-notice">',
                 '<h2 class="g-h2" id="g-notice">ご注文の承諾のお知らせ</h2>',
@@ -156,7 +156,7 @@ describe('支払い済み（livemode=true）', function (): void {
                 '<dt>受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd>',
                 '<dt>品目と数</dt><dd>唐揚げ弁当 2 食・焼き鮭弁当 1 食</dd>',
                 '<dt>お届け</dt><dd>2026/12/3（木）の午前中・福島 庁舎改修現場</dd>',
-                '<dt>受取番号</dt><dd class="num">No.12</dd>',
+                '<dt>受取番号</dt><dd class="num">No.0012</dd>',
                 '<dt>取消の方法</dt><dd>この画面の「注文を取り消す」で。2026/12/2（水）12:00 まで。代金の全額をカードに返金します</dd>',
                 '</section>',
             ], false);
@@ -252,7 +252,7 @@ describe('取消済みと、受取番号の無い注文', function (): void {
                 '<dt>販売業者</dt><dd>山田 太郎（昼タス）</dd>',
                 '<dt>受けた代金</dt><dd class="num">2,000 円（税込・送料込み）</dd>',
                 '<dt>受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd>',
-                '<dt>受取番号</dt><dd class="num">No.12</dd>',
+                '<dt>受取番号</dt><dd class="num">No.0012</dd>',
             ], false)
             ->assertDontSee('g-receipt', false)
             ->assertDontSee('領収書')

@@ -24,6 +24,7 @@
 --}}
 @extends('layouts.app')
 @use('App\Domain\Order\OrderStatus')
+@use('App\Domain\Order\ReceiptNumber')
 @use('App\Domain\Order\RefundStatus')
 @use('App\Http\Controllers\Guest\OrderCancelController')
 @use('App\Support\Assets')
@@ -74,7 +75,7 @@
             <div class="staterow"><span class="state state--done">支払い済み</span><span class="g-when num">{{ $paidAt }}</span></div>
             <div class="g-pickup">
                 <p class="hero-label">受取番号</p>
-                <div class="hero-num"><span>No.</span><b>{{ $order->receipt_no }}</b></div>
+                <div class="hero-num"><span>No.</span><b>{{ ReceiptNumber::format($order->receipt_no) }}</b></div>
             </div>
         @elseif ($expired)
             <div class="staterow">
@@ -102,7 +103,7 @@
                 </dl>
                 {{-- blade-formatter-enable --}}
                 @if ($refundContact !== null)
-                    <p class="g-text">お手数ですが、{{ $refundContact }} へこの画面の受取番号（No.{{ $order->receipt_no }}）をお知らせください。運営から返金します。</p>
+                    <p class="g-text">お手数ですが、{{ $refundContact }} へこの画面の受取番号（No.{{ ReceiptNumber::format($order->receipt_no) }}）をお知らせください。運営から返金します。</p>
                 @endif
             </section>
         @elseif ($canceled)
