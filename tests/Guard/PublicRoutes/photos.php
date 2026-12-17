@@ -9,4 +9,5 @@ declare(strict_types=1);
 
 return [
     ['GET|HEAD', 'p/{token}.jpg', 'public.photo'],
+    ['GET|HEAD', 'p/s/{token}.jpg', 'public.photo.small'],
 ];

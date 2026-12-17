@@ -17,3 +17,11 @@ Route::get('/p/{token}.jpg', [PhotoController::class, 'show'])
     ->middleware(['throttle:menu_image_ip', 'throttle:menu_image_key', 'throttle:menu_image_global'])
     ->withoutMiddleware('web')
     ->name('photo');
+
+// 一覧に出す小さい写真。1 画面で品目の数だけ開くので、数えは IP ごとの 1 つだけにする
+// （数えるたびに DB に書く。全体で 1 つの数えは、全員が同じ行を取り合って遅くなる）。
+Route::get('/p/s/{token}.jpg', [PhotoController::class, 'small'])
+    ->where('token', '[A-Za-z0-9_-]+')
+    ->middleware('throttle:menu_thumb_ip')
+    ->withoutMiddleware('web')
+    ->name('photo.small');

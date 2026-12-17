@@ -140,7 +140,7 @@ final class GuestMenu
                 'id' => $item->id,
                 'name' => $item->name,
                 'price' => SalePrice::of($item->unit_price, $site->markup),
-                'photoUrl' => $item->image !== null ? route('public.photo', ['token' => $item->image->public_key]) : null,
+                'photoUrl' => $item->image !== null ? route('public.photo.small', ['token' => $item->image->public_key]) : null,
                 'stock' => DailyLimit::label($remaining),
                 'max' => min(OrderRequest::MAX_QUANTITY, $remaining ?? OrderRequest::MAX_QUANTITY),
             ];

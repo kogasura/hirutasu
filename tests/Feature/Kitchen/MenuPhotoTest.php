@@ -58,6 +58,8 @@ function photoTestSeed(MenuItem $item, ?string $jpeg = null): MenuItemImage
     $jpeg ??= photoTestJpeg();
     $image = MenuItemImage::factory()->forItem($item)->create(['byte_size' => strlen($jpeg)]);
     Storage::disk('local')->put(photoTestPath($image->public_key), $jpeg);
+    // 一覧で一度開かれて、小さい写真もできている形
+    Storage::disk('local')->put('menu/small/'.$image->public_key.'.jpg', $jpeg);
 
     return $image;
 }
@@ -365,7 +367,7 @@ describe('品目を消す', function (): void {
         $this->delete(route('kitchen.menu.destroy', ['menuItem' => $item->id]))->assertRedirect(route('kitchen.menu'));
 
         expect(photoTestImages()->sole()->id)->toBe($other->id)
-            ->and(photoTestFiles())->toBe([photoTestPath($other->public_key)]);
+            ->and(photoTestFiles())->toEqualCanonicalizing([photoTestPath($other->public_key), 'menu/small/'.$other->public_key.'.jpg']);
         photoTestAudit('menu_item.deleted', $this->owner, $item);
     });
 });

@@ -42,6 +42,11 @@ function photoServeGet(string $publicKey): TestResponse
     return test()->get('/p/'.$publicKey.'.jpg');
 }
 
+function photoServeGetSmall(string $publicKey): TestResponse
+{
+    return test()->get('/p/s/'.$publicKey.'.jpg');
+}
+
 /**
  * どの 404 も同じ形（中身も見分けられない）。
  */
@@ -69,12 +74,38 @@ it('publicKey で写真を返す。JPEG・短めの public のキャッシュ・
         ->and($response->headers->getCookies())->toBe([]);
 });
 
-it('止めた店の写真は 404', function (Closure $break): void {
+it('一覧に出す小さい写真は、正方形に縮めた JPEG を長く残す形で返し、2 回目は置いた物を返す', function (): void {
+    $image = photoServeSeed();
+    Storage::disk('local')->put(photoTestPath($image->public_key), photoTestJpeg(1200, 800));
+
+    $response = photoServeGetSmall($image->public_key)->assertStatus(200)->assertHeader('Content-Type', 'image/jpeg');
+    $small = (string) $response->getContent();
+    $size = getimagesizefromstring($small);
+
+    expect([$size[0] ?? null, $size[1] ?? null, $size[2] ?? null])->toBe([216, 216, IMAGETYPE_JPEG])
+        ->and($response->headers->get('Cache-Control'))->toContain('public')->toContain('max-age=31536000')->toContain('immutable')
+        ->and($response->headers->getCookies())->toBe([])
+        // 置いた小さい写真と、もとの写真だけ（一時のファイルは残らない）
+        ->and(photoTestFiles())->toEqualCanonicalizing([photoTestPath($image->public_key), 'menu/small/'.$image->public_key.'.jpg']);
+
+    Storage::disk('local')->put('menu/small/'.$image->public_key.'.jpg', '置いてある小さい写真');
+    expect(photoServeGetSmall($image->public_key)->getContent())->toBe('置いてある小さい写真');
+});
+
+it('小さい写真を作れないときは、もとの写真を返す', function (): void {
+    $image = photoServeSeed();
+
+    expect(photoServeGetSmall($image->public_key)->assertStatus(200)->getContent())->toBe(PHOTO_SERVE_JPEG);
+});
+
+it('止めた店と止めた写真は、小さい写真も 404', function (Closure $break): void {
     $image = photoServeSeed(['status' => KitchenStatus::Approved, 'approved_via' => ApprovedVia::Auto, 'published_at' => now()]);
     $break($image);
 
     photoServeAssertNotFound(photoServeGet($image->public_key));
+    photoServeAssertNotFound(photoServeGetSmall($image->public_key));
 })->with([
+    '運営が止めた写真' => [fn (MenuItemImage $image) => $image->forceFill(['disabled_at' => now()])->save()],
     '止めた店' => [fn (MenuItemImage $image) => StateWrites::run(fn () => Kitchen::query()->findOrFail($image->kitchen_id)
         ->forceFill(['status' => KitchenStatus::Suspended, 'suspended_at' => now()])->save())],
 ]);
