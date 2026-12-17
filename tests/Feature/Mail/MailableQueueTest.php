@@ -57,7 +57,7 @@ it('キューのジョブは 3 回まで試し、60 秒あけ、10 秒で打ち�
 });
 
 it('注文者のメールの宛先の形が誤っていて送れなくても、例外の文に宛先を出さない', function (): void {
-    $mail = new OrderPaidMail('0001', '12/10（木）', '現場', '店', [], 650, '12/9（水）12:00', null, false, true);
+    $mail = new OrderPaidMail('A-0001', '12/10（木）', '現場', '店', [], 650, '12/9（水）12:00', null, false, true);
 
     expect(fn () => Mail::to('taro..yamada@example.jp')->sendNow($mail))->toThrow(function (RuntimeException $e): void {
         expect((string) $e)->toContain('RfcComplianceException')->not->toContain('taro..yamada');

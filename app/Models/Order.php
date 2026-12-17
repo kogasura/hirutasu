@@ -37,7 +37,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $payment_intent_id
  * @property string|null $access_token_hash
  * @property int|null $receipt_no お弁当の日の中の連番
- * @property string|null $receipt_code 現場 × 店の記号の写し（D-80 より前の注文は null）
+ * @property string|null $receipt_code 現場 × 店の記号の写し（D-80 より前の注文と、組に記号が無いときの注文は null）
  * @property int|null $receipt_seq 現場 × 店の組の通し番号（同上）
  * @property int $amount
  * @property RefundStatus|null $refund_status
