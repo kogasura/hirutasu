@@ -17,7 +17,7 @@ use Throwable;
 final class OrderPaidMail extends QueuedMailable
 {
     /**
-     * @param  string  $receiptNumber  4 桁の受取番号（ReceiptNumber::format）
+     * @param  string  $receiptNumber  受取番号（「A-0123」・Order::receiptNumber）
      * @param  list<array{name: string, quantity: int, amount: int}>  $lines
      * @param  ?string  $orderUrl  完了画面。無ければリンクの段を出さない
      * @param  bool  $trial  試験の注文（お金が動いていない）
@@ -38,7 +38,7 @@ final class OrderPaidMail extends QueuedMailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: ($this->trial ? '【試験】' : '')."【昼タス】ご注文の受取番号 No.{$this->receiptNumber}");
+        return new Envelope(subject: ($this->trial ? '【試験】' : '')."【昼タス】受取番号 {$this->receiptNumber}・{$this->serviceDate}のお弁当");
     }
 
     public function content(): Content

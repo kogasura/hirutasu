@@ -143,7 +143,7 @@ describe('支払い済み（livemode=true）', function (): void {
             ->assertOk()
             ->assertDontSee('試験の注文です')
             ->assertSeeInOrder([
-                '<span>No.</span><b>0012</b>',
+                '<b>No.0012</b>',
                 '<b class="num">2,000</b>',
                 '<section class="g-sec" aria-labelledby="g-notice">',
                 '<h2 class="g-h2" id="g-notice">ご注文の承諾のお知らせ</h2>',

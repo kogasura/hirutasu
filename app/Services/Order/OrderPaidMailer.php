@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Order;
 
-use App\Domain\Order\ReceiptNumber;
 use App\Mail\Guest\OrderPaidMail;
 use App\Models\Order;
 use App\Services\Guest\GuestOrderView;
@@ -27,7 +26,7 @@ final class OrderPaidMailer
             $shown = $this->view->present($order);
 
             Mail::to($payer->email)->queue(new OrderPaidMail(
-                receiptNumber: ReceiptNumber::format((int) $order->receipt_no),
+                receiptNumber: (string) $order->receiptNumber(),
                 serviceDate: $shown['serviceDate'],
                 siteName: $shown['siteName'],
                 kitchenName: $shown['kitchenName'],

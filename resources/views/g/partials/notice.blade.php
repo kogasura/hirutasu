@@ -5,7 +5,6 @@
   法で出す文なので ⓘ に入れず、地の字で出す（D-41）。住所と電話は、表記の出し方によらず通知用の値を出す（D-29）。
   版に値が無い項目（トライアルの版の氏名・住所・電話）は行を出さない。
 --}}
-@use('App\Domain\Order\ReceiptNumber')
 <section class="g-sec" aria-labelledby="g-notice">
     <h2 class="g-h2" id="g-notice">ご注文の承諾のお知らせ</h2>
     <p class="g-text">次のとおり、ご注文をお受けしました。</p>
@@ -23,7 +22,7 @@
         <div><dt>受けた日時</dt><dd class="num">{{ $notice['paidAt'] }}</dd></div>
         <div><dt>品目と数</dt><dd>@foreach ($notice['items'] as $item){{ $loop->first ? '' : '・' }}{{ $item['name'] }} {{ $item['quantity'] }} 食@endforeach</dd></div>
         <div><dt>お届け</dt><dd>{{ $notice['serviceDate'] }}の午前中・{{ $notice['siteName'] }}</dd></div>
-        <div><dt>受取番号</dt><dd class="num">No.{{ ReceiptNumber::format($notice['receiptNo']) }}</dd></div>
+        <div><dt>受取番号</dt><dd class="num">{{ $notice['receiptNumber'] }}</dd></div>
         <div><dt>取消の方法</dt><dd>この画面の「注文を取り消す」で。{{ $notice['cancelUntil'] }} まで。代金の全額をカードに返金します</dd></div>
     </dl>
     {{-- blade-formatter-enable --}}

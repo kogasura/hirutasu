@@ -25,6 +25,7 @@ uses(TestCase::class, DatabaseTruncation::class);
 | 支払いが届いたときのロックの順（設計書 §12-1・M3 の計画 A-5・PR-11a）。Webhook（POST /stripe/webhook）で確かめる。
 | PAID の tx は、お弁当の日の行を FOR UPDATE してから受取番号（max+1）を読む。
 | 2 本目がその日の行を FOR SHARE で握る間、Webhook は 1205 で止まり（500 を返し、Stripe が送り直す）、注文を書かない。
+| 受取番号の通し（D-80）は日をまたぐので、現場 × 店の組の行も FOR UPDATE で握る。2 本目がその行を握る間も同じく 1205 で止まる。
 | 2 本目が同じ日の別の注文を先に PAID にして確定したら、Webhook はその後の番号を振る（1 から欠けず、重ならない）。
 */
 
@@ -144,6 +145,19 @@ it('2 本目がその日のお弁当の日の行を FOR SHARE で握る間、Web
 
     expect(DB::table('orders')->where('id', $id)->first(['status', 'receipt_no']))
         ->toEqual((object) ['status' => 'PAID', 'receipt_no' => 1]);
+});
+
+it('2 本目が現場 × 店の組の行を FOR SHARE で握る間、Webhook は 1205 で 500 を返して注文を書かない', function (): void {
+    $id = paymentRecorderOrder($this->day);
+    $second = SecondConnection::open();
+    SecondConnection::shortenLockWait(DB::connection());
+    $second->beginTransaction();
+    expect($second->table('site_qrs')->where('site_id', $this->site->id)->sharedLock()->count())->toBe(1);
+
+    $response = paymentRecorderSend($id)->assertStatus(500);
+
+    expect($response->exception?->getMessage())->toContain('1205 Lock wait timeout exceeded')
+        ->and(DB::table('orders')->where('id', $id)->value('status'))->toBe('PENDING');
 });
 
 it('2 本目が別の日の行を握っていても、Webhook は通る', function (): void {

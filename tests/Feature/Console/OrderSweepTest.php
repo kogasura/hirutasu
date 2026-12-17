@@ -334,7 +334,7 @@ describe('期限切れの片付け', function (): void {
             'payment_intent_id' => 'pi_test_sweep_3ds',
             'checkout_session_id' => 'cs_test_sweep_3ds',
         ])->and(sweepAudits($id))->toBe([
-            ['order.paid', ActorType::Cron, ['detail' => ['from' => 'PENDING', 'receiptNo' => 1]]],
+            ['order.paid', ActorType::Cron, ['detail' => ['from' => 'PENDING', 'receiptNo' => 1, 'receiptNumber' => 'A-0001']]],
         ]);
         Mail::assertQueued(OrderPaidMail::class, 1);
     });

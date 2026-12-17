@@ -160,9 +160,6 @@
     flex-direction: column;
     padding: var(--s2) 0 0;
 }
-.g-pickup .hero-num span {
-    font-size: var(--fs-28);
-}
 
 /* ==== 注文者の画面: メニュー（M3 の PR-7b・見本 docs/handover/ref/guest-mockup/guest.css）。接頭辞は g- ==== */
 /* お弁当の日を選ぶ（GET のリンク・3 列 2 段・選んだ日は aria-current） */
@@ -1116,8 +1113,13 @@ a.k-cal__day.is-closed {
 .k-site__address {
     font-size: var(--fs-16);
 }
-.k-site__top .count {
+.k-site__counts {
+    display: flex;
     flex: none;
+    flex-direction: column;
+    align-items: flex-end;
+}
+.k-site__top .count {
     font-size: var(--fs-28);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -1146,7 +1148,7 @@ a.k-cal__day.is-closed {
 }
 .k-site__no {
     flex: none;
-    min-width: 3.5em;
+    min-width: 4.5em;
 }
 .k-site__line {
     display: block;

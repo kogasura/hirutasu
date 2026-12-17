@@ -12,6 +12,7 @@ use App\Mail\Guest\OrderPaidMail;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\MenuItem;
+use App\Models\Order;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
@@ -47,10 +48,10 @@ const SESSION = 'cs_test_webhook_1';
  * @param  array<string, mixed>  $overrides  注文の列
  * @param  array<string, mixed>  $day  お弁当の日の列
  */
-function webhookOrder(array $overrides = [], array $day = [], ?Kitchen $kitchen = null): int
+function webhookOrder(array $overrides = [], array $day = [], ?Kitchen $kitchen = null, ?Site $site = null): int
 {
     $kitchen ??= Kitchen::factory()->create();
-    $site = Site::factory()->create();
+    $site ??= Site::factory()->create();
     $seller = Seller::factory()->create();
 
     $dayId = DB::table('service_days')->where('kitchen_id', $kitchen->id)->where('service_date', $day['service_date'] ?? '2026-12-10')->value('id')
@@ -63,7 +64,9 @@ function webhookOrder(array $overrides = [], array $day = [], ?Kitchen $kitchen 
             ...$day,
         ]);
 
-    SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
+    if (! SiteQr::query()->where('site_id', $site->id)->where('kitchen_id', $kitchen->id)->exists()) {
+        SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
+    }
 
     return DB::table('orders')->insertGetId([
         'service_day_id' => $dayId,
@@ -226,10 +229,10 @@ describe('注文完了のメール（D-79）', function (): void {
 
         Mail::assertQueuedCount(1);
         Mail::assertQueued(OrderPaidMail::class, function (OrderPaidMail $mail): bool {
-            $mail->assertHasSubject('【試験】【昼タス】ご注文の受取番号 No.0001');
+            $mail->assertHasSubject('【試験】【昼タス】受取番号 A-0001・12/10（木）のお弁当');
             $mail->assertSeeInOrderInText([
                 'これは試験の注文です。お金は動いていません。',
-                '受取番号: No.0001',
+                '受取番号: A-0001',
                 'お届け: 12/10（木） 午前中',
                 '・唐揚げ弁当 × 2　1,300 円',
                 '合計 1,300 円（税込・送料込み）',
@@ -248,7 +251,7 @@ describe('注文完了のメール（D-79）', function (): void {
         webhookSend(webhookPayload($id, livemode: true))->assertOk();
 
         Mail::assertQueued(OrderPaidMail::class, function (OrderPaidMail $mail): bool {
-            $mail->assertHasSubject('【昼タス】ご注文の受取番号 No.0001');
+            $mail->assertHasSubject('【昼タス】受取番号 A-0001・12/10（木）のお弁当');
             $mail->assertDontSeeInText('試験');
             $mail->assertDontSeeInText('取り消し');
 
@@ -298,7 +301,7 @@ describe('PAID にする', function (): void {
             'checkout_session_id' => SESSION,
             'refund_status' => null,
         ])->and(webhookAudits($id))->toEqual([
-            ['order.paid', ActorType::Webhook, ['detail' => ['from' => $from, 'receiptNo' => 1]]],
+            ['order.paid', ActorType::Webhook, ['detail' => ['from' => $from, 'receiptNo' => 1, 'receiptNumber' => 'A-0001']]],
         ]);
         $this->stripe->assertNotCalled('createRefund');
     })->with([
@@ -319,7 +322,27 @@ describe('PAID にする', function (): void {
         ]);
     });
 
-    it('同じ日の受取番号は 1 から順に振り、別の日・別の店は 1 から振る', function (): void {
+    it('受取番号は現場 × 店の組の通しで、日が変わっても続け、同じ店の別の現場は別の記号で 1 から振る。記号の無い組は日ごとの連番で出す', function (): void {
+        $kitchen = Kitchen::factory()->create();
+        $site = Site::factory()->create();
+        $noCode = webhookOrder(['checkout_session_id' => 'cs_test_d']);
+        SiteQr::query()->update(['receipt_code' => null]);
+        $ids = [
+            'a' => webhookOrder(['checkout_session_id' => 'cs_test_a'], kitchen: $kitchen, site: $site),
+            'b' => webhookOrder(['checkout_session_id' => 'cs_test_b'], ['service_date' => '2026-12-11'], $kitchen, $site),
+            'c' => webhookOrder(['checkout_session_id' => 'cs_test_c'], kitchen: $kitchen),
+            'd' => $noCode,
+        ];
+
+        foreach ($ids as $suffix => $id) {
+            webhookSend(webhookPayload($id, ['id' => 'cs_test_'.$suffix, 'payment_intent' => 'pi_test_'.$suffix]))->assertOk();
+        }
+
+        $numbers = array_map(fn (int $id): ?string => Order::query()->withoutGlobalScopes()->findOrFail($id)->receiptNumber(), $ids);
+        expect($numbers)->toBe(['a' => 'A-0001', 'b' => 'A-0002', 'c' => 'C-0001', 'd' => 'No.0001']);
+    });
+
+    it('同じ日の連番（receipt_no）は 1 から順に振り、別の日・別の店は 1 から振る', function (): void {
         $kitchen = Kitchen::factory()->create();
         $first = webhookOrder(['checkout_session_id' => 'cs_test_a'], kitchen: $kitchen);
         $second = webhookOrder(['checkout_session_id' => 'cs_test_b'], kitchen: $kitchen);

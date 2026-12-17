@@ -415,6 +415,9 @@ it('今日と明日に、配達先ごとの食数・地図のリンク・注文�
     dayCountsAddOrder($kitchen, $date, 'PAID', [[$karaage, 1]], $tunnel);
     dayCountsAddOrder($kitchen, $date, 'PENDING', [[$karaage, 9]], $bridge);
 
+    // 記号を持つ注文は「A-0007」、D-80 より前の注文は「No.0003」の形で出す
+    DB::table('orders')->where('site_id', $tunnel->id)->where('receipt_no', 1)->update(['receipt_code' => 'A', 'receipt_seq' => 7]);
+
     // 同じ現場に届ける、ほかの店の注文
     $other = Kitchen::factory()->create();
     dayCountsAddOrder($other, $date, 'PAID', [[MenuItem::factory()->create(['kitchen_id' => $other->id, 'name' => 'よその弁当']), 7]], $tunnel);
@@ -431,14 +434,14 @@ it('今日と明日に、配達先ごとの食数・地図のリンク・注文�
             $orders[] = preg_replace('/\s+/u', ' ', trim($order->textContent));
         }
 
-        $rows[] = [$row->querySelector('h3')?->textContent, $row->querySelector('.k-site__address')?->textContent, trim((string) $row->querySelector('.count')?->textContent), $orders];
+        $rows[] = [$row->querySelector('h3')?->textContent, $row->querySelector('.k-site__address')?->textContent, trim((string) $row->querySelector('.count')?->textContent), trim((string) $row->querySelector('.k-site__bags')?->textContent), $orders];
         parse_str((string) parse_url((string) $row->querySelector('a[data-site-map]')?->getAttribute('href'), PHP_URL_QUERY), $query);
         $destinations[] = $query['destination'] ?? null;
     }
 
     expect($rows)->toBe([
-        ['トンネルの現場', '木曽町福島 1-1', '4食', ['No.0001 唐揚げ弁当 × 2 のり弁当 × 1', 'No.0003 唐揚げ弁当 × 1']],
-        ['橋の現場', '木曽町新開 2-2', '4食', ['No.0002 のり弁当 × 4']],
+        ['トンネルの現場', '木曽町福島 1-1', '4食', '2 袋', ['A-0007 唐揚げ弁当 × 2 のり弁当 × 1', 'No.0003 唐揚げ弁当 × 1']],
+        ['橋の現場', '木曽町新開 2-2', '4食', '1 袋', ['No.0002 のり弁当 × 4']],
     ])->and($destinations)->toBe(['東京都木曽町福島 1-1', '東京都木曽町新開 2-2']);
 })->with([
     '今日' => ['/kitchen', '2026-12-03'],

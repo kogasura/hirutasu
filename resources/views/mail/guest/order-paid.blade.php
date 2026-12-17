@@ -5,7 +5,7 @@
 @endif
 ご注文をお受けしました。
 
-受取番号: No.{!! $receiptNumber !!}
+受取番号: {!! $receiptNumber !!}
 お届け: {!! $serviceDate !!} 午前中
 現場: {!! $siteName !!}
 お店: {!! $kitchenName !!}
