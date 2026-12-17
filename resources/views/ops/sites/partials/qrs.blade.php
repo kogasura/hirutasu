@@ -27,7 +27,8 @@
                 <li>
                     <span class="grow">
                         <span class="name">{{ $shopNames[$qr->id] }}</span>
-                        <span class="meta">記号 <span class="num">{{ $qr->receipt_code ?? 'なし' }}</span>　出した日 <span class="num">{{ $qr->issued_at !== null ? JstDate::dateOf($qr->issued_at) : 'なし' }}</span></span>
+                        <span class="meta">記号 <span class="num">{{ $qr->receipt_code ?? 'なし' }}</span></span>
+                        <span class="meta">出した日 <span class="num">{{ $qr->issued_at !== null ? JstDate::dateOf($qr->issued_at) : 'なし' }}</span></span>
                     </span>
                     @if ($qr->token_hash !== null)
                         <span class="state state--done">出しています</span>
