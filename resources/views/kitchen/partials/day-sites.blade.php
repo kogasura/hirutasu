@@ -5,6 +5,7 @@
     渡す物: $sites・$progress（DayProgress::of）・$date・$isToday
     料理の写真と、お客さんの情報は出さない（D-41・D-42）。
 --}}
+@use('App\Domain\Order\ReceiptNumber')
 @if ($sites !== [])
     <section class="k-block" aria-labelledby="sites-label" data-sites>
         <h2 class="section-label k-block__title" id="sites-label">配達先ごと</h2>
@@ -23,7 +24,7 @@
                 <ul class="k-site__orders">
                     @foreach ($site['orders'] as $order)
                         <li data-site-order>
-                            <b class="num k-site__no">No.{{ $order['receiptNo'] }}</b>
+                            <b class="num k-site__no">No.{{ ReceiptNumber::format($order['receiptNo']) }}</b>
                             <span>
                                 @foreach ($order['lines'] as $line)
                                     <span class="k-site__line">{{ $line['name'] }} × <span class="num">{{ $line['quantity'] }}</span></span>
