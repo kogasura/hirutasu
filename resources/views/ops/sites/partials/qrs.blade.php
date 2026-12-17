@@ -1,6 +1,6 @@
 {{--
     現場の詳細の「割り当てた店と QR」（設計書 §13-2・O-2・O-3・O-4）。ops/sites/show から @include で読む（$site を受ける）。
-    一覧: 店名・出した日・止めているか。有効な QR には止める（2 回押す）。止めた後の知らせは、止めたボタンが消えるので
+    一覧: 店名・受取番号の記号（D-80）・出した日・止めているか。有効な QR には止める（2 回押す）。止めた後の知らせは、止めたボタンが消えるので
     現場の止める／再開のボタンの下（notice の site）に出す。
     出す form: 掲載中の店のうち、この現場に有効な QR がまだ無い店を選ぶ。止めた現場では出さない。
     断って戻したときは、選んだ店を選んだままにする（どの店で断られたかを読めるように）。
@@ -27,6 +27,7 @@
                 <li>
                     <span class="grow">
                         <span class="name">{{ $shopNames[$qr->id] }}</span>
+                        <span class="meta">記号 <span class="num">{{ $qr->receipt_code ?? 'なし' }}</span></span>
                         <span class="meta">出した日 <span class="num">{{ $qr->issued_at !== null ? JstDate::dateOf($qr->issued_at) : 'なし' }}</span></span>
                     </span>
                     @if ($qr->token_hash !== null)

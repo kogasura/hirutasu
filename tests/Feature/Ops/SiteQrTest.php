@@ -113,6 +113,7 @@ describe('出す', function (): void {
         $hash = app(Tokens::class)->hash((string) $token);
         expect($qr->site_id)->toBe($this->site->id)
             ->and($qr->kitchen_id)->toBe($this->kitchen->id)
+            ->and($qr->receipt_code)->toBe('A')
             // DB にはハッシュだけ（トークンそのものは無い）
             ->and($qr->token_hash)->toBe($hash)
             ->and($qr->issued_at)->not->toBeNull();
@@ -187,19 +188,31 @@ describe('出す', function (): void {
     });
 
     it('止めた QR の組にもう一度出すと、同じ行に新しいハッシュを書き、再発行と監査に残す', function (): void {
-        $qr = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => $this->kitchen->id, 'token_hash' => null, 'issued_at' => CarbonImmutable::parse('2026-11-01 00:00:00')]);
+        $qr = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => $this->kitchen->id, 'receipt_code' => 'K', 'token_hash' => null, 'issued_at' => CarbonImmutable::parse('2026-11-01 00:00:00')]);
 
         $response = siteQrIssue($this->site, $this->kitchen->id)->assertOk();
         $token = (string) siteQrTokenFrom($response);
 
         $qr->refresh();
         expect(SiteQr::query()->count())->toBe(1)
+            // 記号は出し直しても変えない
+            ->and($qr->receipt_code)->toBe('K')
             ->and($qr->token_hash)->toBe(app(Tokens::class)->hash($token))
             ->and($qr->issued_at?->greaterThan(CarbonImmutable::parse('2026-11-01 00:00:00')))->toBeTrue();
 
         $audits = siteQrAudits();
         expect($audits)->toHaveCount(1)
             ->and($audits[0]->metadata)->toEqual(['detail' => ['siteId' => $this->site->id, 'kitchenId' => $this->kitchen->id, 'reissued' => true]]);
+    });
+
+    it('記号は、同じ店と同じ現場の中で重ならない物を配る（止めた QR の物も使い回さない・関わりの無い組とは重なってよい）', function (): void {
+        SiteQr::factory()->create(['site_id' => $this->site->id, 'receipt_code' => 'A', 'token_hash' => null]);
+        SiteQr::factory()->create(['kitchen_id' => $this->kitchen->id, 'receipt_code' => 'C']);
+        SiteQr::factory()->create(['receipt_code' => 'F']);
+
+        siteQrIssue($this->site, $this->kitchen->id)->assertOk();
+
+        expect(SiteQr::query()->where('site_id', $this->site->id)->where('kitchen_id', $this->kitchen->id)->sole()->receipt_code)->toBe('F');
     });
 
     it('掲載中でない店は断り、何も書かない', function (Closure $make): void {
@@ -345,6 +358,7 @@ describe('現場の詳細', function (): void {
         $active = SiteQr::factory()->create([
             'site_id' => $this->site->id,
             'kitchen_id' => siteQrPublishedKitchen(['name' => '出している弁当'])->id,
+            'receipt_code' => 'H',
             // JST の日付で出す（UTC の 11-30 15:00 は JST の 12-01）
             'issued_at' => CarbonImmutable::parse('2026-11-30 15:00:00', 'UTC'),
         ]);
@@ -357,7 +371,7 @@ describe('現場の詳細', function (): void {
 
         $response = $this->get('/ops/sites/'.$this->site->id)->assertOk();
 
-        $response->assertSeeInOrder(['割り当てた店と QR', '出している弁当', '2026-12-01', '出しています', '止めた弁当', '2026-11-02', '止めています'])
+        $response->assertSeeInOrder(['割り当てた店と QR', '出している弁当', '記号', 'H', '2026-12-01', '出しています', '止めた弁当', '2026-11-02', '止めています'])
             ->assertSee('action="'.url('/ops/sites/'.$this->site->id.'/qrs/'.$active->id.'/stop').'"', false)
             ->assertDontSee('/qrs/'.$stopped->id.'/stop', false)
             ->assertDontSee('まだありません');

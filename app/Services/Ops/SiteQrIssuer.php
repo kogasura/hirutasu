@@ -63,8 +63,9 @@ final class SiteQrIssuer
                 throw new DomainException('止めた現場には QR を出せません');
             }
 
-            // 出している間に店が止められたり、公開を下ろされたりしないように共有のロックで読む
-            $kitchen = self::published(Kitchen::query())->whereKey($kitchenId)->sharedLock()->first();
+            // 出している間に店が止められたり、公開を下ろされたりしないように握る。共有のロックにしないのは、
+            // 同じ店を別の現場に同時に割り当てても、記号（ReceiptCodes）を 1 つずつ決めるため
+            $kitchen = self::published(Kitchen::query())->whereKey($kitchenId)->lockForUpdate()->first();
 
             if ($kitchen === null) {
                 throw new DomainException('掲載中の店を選んでください');
@@ -87,6 +88,8 @@ final class SiteQrIssuer
             $qr->forceFill([
                 'site_id' => $target->id,
                 'kitchen_id' => $kitchen->id,
+                // 一度配った記号は、出し直しても変えない
+                'receipt_code' => $qr->receipt_code ?? ReceiptCodes::nextFor($target->id, $kitchen->id),
                 'token_hash' => $this->tokens->hash($token),
                 'issued_at' => CarbonImmutable::now('UTC'),
             ]);
