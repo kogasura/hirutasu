@@ -24,6 +24,7 @@ use App\Models\Seller;
 use App\Models\ServiceDay;
 use App\Models\Site;
 use App\Models\SiteQr;
+use App\Services\Ops\ReceiptCodes;
 use App\Support\Crypto\Tokens;
 use App\Support\Kitchen\KitchenContext;
 use App\Support\StateWrites;
@@ -240,6 +241,7 @@ final class SampleOrdersSeeder extends Seeder
                 $qr->forceFill([
                     'site_id' => $site->id,
                     'kitchen_id' => $kitchen->id,
+                    'receipt_code' => ReceiptCodes::nextFor($site->id, $kitchen->id),
                     // トークンは捨てる（見本の QR は開けない）。形だけ本物と同じハッシュにする
                     'token_hash' => app(Tokens::class)->hash(Tokens::generateQr()),
                     'issued_at' => $now,

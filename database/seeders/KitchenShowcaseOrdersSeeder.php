@@ -21,6 +21,7 @@ use App\Models\Seller;
 use App\Models\ServiceDay;
 use App\Models\Site;
 use App\Models\SiteQr;
+use App\Services\Ops\ReceiptCodes;
 use App\Services\Order\AcceptingDays;
 use App\Support\Kitchen\KitchenContext;
 use App\Support\StateWrites;
@@ -247,7 +248,13 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
         if (! SiteQr::query()->where('site_id', $site->id)->where('kitchen_id', $kitchen->id)->exists()) {
             $qr = new SiteQr;
             // token_hash が NULL は止めた QR（お客さんが開けない）。注文の複合 FK の相手にだけ使う
-            $qr->forceFill(['site_id' => $site->id, 'kitchen_id' => $kitchen->id, 'token_hash' => null, 'issued_at' => null]);
+            $qr->forceFill([
+                'site_id' => $site->id,
+                'kitchen_id' => $kitchen->id,
+                'receipt_code' => ReceiptCodes::nextFor($site->id, $kitchen->id),
+                'token_hash' => null,
+                'issued_at' => null,
+            ]);
             $qr->save();
         }
 
