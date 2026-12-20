@@ -22,8 +22,8 @@ use LogicException;
  */
 final class LoginController extends Controller
 {
-    /** ログインした後の行き先（運営者のホーム）の route */
-    private const string HOME_ROUTE = 'ops.home';
+    /** ログインした後の行き先（現場の一覧・admin-design L-4）の route */
+    private const string HOME_ROUTE = 'ops.sites.index';
 
     public function create(): View
     {

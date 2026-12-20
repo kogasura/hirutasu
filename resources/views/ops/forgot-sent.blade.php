@@ -2,7 +2,7 @@
     再設定のメールを頼んだ後（設計書 §11-5 の 4）。見本 g-entry.html の「メールを送りました」の形。
     メールがあるか・パスワードを決めた人かで字を変えない（いつも同じ返事）。
 --}}
-@extends('layouts.ops')
+@extends('layouts.ops-entry')
 
 @section('title', 'メールを送りました')
 @section('heading', 'メールを送りました')

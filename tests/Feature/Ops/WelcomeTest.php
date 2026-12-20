@@ -123,7 +123,7 @@ it('パスワードを決めると password_set_at が立ち、監査に 1 行�
         '_token' => session()->token(),
         'email' => 'ops@hirutasu.example.jp',
         'password' => 'first-password',
-    ])->assertRedirect(url('/ops'));
+    ])->assertRedirect(route('ops.sites.index'));
     $this->assertAuthenticatedAs($operator, 'operator');
 });
 

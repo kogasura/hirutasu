@@ -3,7 +3,7 @@
     「ログインしたまま」のチェックは出さない（運営者は使わない）。
     パスワードを決めた後の知らせ（flash の notice・for は login）は、form の下に出る。
 --}}
-@extends('layouts.ops')
+@extends('layouts.ops-entry')
 
 @section('title', 'ログイン')
 @section('heading', 'ログイン')

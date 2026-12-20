@@ -164,7 +164,7 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
         '_token' => session()->token(),
         'email' => 'ops@hirutasu.example.jp',
         'password' => 'new-password-1',
-    ])->assertRedirect(url('/ops'));
+    ])->assertRedirect(route('ops.sites.index'));
     $this->assertAuthenticatedAs($operator, 'operator');
 });
 

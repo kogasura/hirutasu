@@ -84,7 +84,7 @@ describe('一覧', function (): void {
             'data-seller-version="'.$old->id.'"', '古い屋号', '2026-11-01',
         ], false);
         // 印は今の版の 1 つだけ
-        expect(substr_count((string) $response->getContent(), 'state--done'))->toBe(1);
+        expect(substr_count((string) $response->getContent(), '今の版'))->toBe(2); // 見出し「今の版」と、表の印の 1 つ
     });
 });
 

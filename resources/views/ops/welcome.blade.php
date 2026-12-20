@@ -4,7 +4,7 @@
     - invalid: このリンクは使えない（招待は運営者に送り直してもらう）。
     - form・button: ops/partials/link-form.blade.php
 --}}
-@extends('layouts.ops')
+@extends('layouts.ops-entry')
 
 @section('title', 'パスワードを決める')
 @section('heading', 'パスワードを決める')

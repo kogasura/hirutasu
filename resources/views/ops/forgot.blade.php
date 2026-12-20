@@ -2,7 +2,7 @@
     運営者のパスワードの再設定のメールを頼む（設計書 §11-5 の 4・§13-2）。見本は無いので、弁当屋の入口の部品で作る。
     送った後は、メールがあってもなくても同じ画面（ops.forgot-sent）を出す。
 --}}
-@extends('layouts.ops')
+@extends('layouts.ops-entry')
 
 @section('title', 'パスワードの再設定')
 @section('heading', 'パスワードの再設定')

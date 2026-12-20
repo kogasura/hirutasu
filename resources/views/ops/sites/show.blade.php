@@ -8,7 +8,7 @@
 @section('title', $site->name)
 @section('heading', $site->name)
 @section('back_url', route('ops.sites.index'))
-@section('back_label', '現場')
+@section('back_label', '現場の一覧')
 
 @section('content')
     <section aria-labelledby="site-info">
