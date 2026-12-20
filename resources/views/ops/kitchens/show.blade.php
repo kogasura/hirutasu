@@ -3,7 +3,7 @@
     お店の情報は項目の一覧（dl）: 状態（公開／非公開／停止）・店の名前・発注の知らせの宛先・電話・所在地（都道府県から）・営業時間・紹介文（改行を保つ）・
     写真（今の数と上限）・オーナー・オーナーのログイン。空の欄は「なし」。見出しの横に「直す」（ops/kitchens/edit）。登録した日は出さない（K-18）。
     オーナーの氏名と電話（O-16）は「氏名と電話を見る」（POST）の返事の画面にだけ出す（$contact）。GET では出さない。
-    緑のボタンは置かない（「現場に紐づける」は後の PR）。直した後の知らせ（KitchenController::NOTICE）は、お店の情報の下に出す。
+    緑のボタンは見出しの右の「現場に紐づける」（ops.kitchens.qrs.create）だけ。公開の店にだけ出す（K-12）。直した後の知らせ（KitchenController::NOTICE）は、お店の情報の下に出す。
 --}}
 @extends('layouts.ops')
 
@@ -22,6 +22,12 @@
 @section('heading', $shopName)
 @section('back_url', route('ops.kitchens.index'))
 @section('back_label', '店の一覧')
+
+@section('action')
+    @if (KitchenDirectory::isPublished($kitchen))
+        <x-button :href="route('ops.kitchens.qrs.create', $kitchen)">現場に紐づける</x-button>
+    @endif
+@endsection
 
 @section('content')
     @include('ops.kitchens.partials.sites')

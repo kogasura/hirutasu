@@ -211,6 +211,34 @@ body:has(> .ops-shell) {
     align-self: center;
 }
 
+/* ---- 1 つを選ぶ radio の並び（紐づける画面・ops/partials/qr-choices・見本 Link）: 1 行 44px・丸は 20px で字の色 ---- */
+.ops-choices {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.ops-choices > legend {
+    padding: 0 0 var(--s2);
+}
+.ops-choice {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-height: 44px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.ops-choice input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--text-1);
+}
+
 /* ---- 共通の部品の上書き（.ops-main の中だけ） ---- */
 /* ボタン: 高さ 48px・角丸 8px・16px の太字。幅は中身に合わせる（スマホの全幅をやめる。a の .btn も行いっぱいに伸ばさない） */
 .ops-main .btn {
@@ -239,10 +267,15 @@ body:has(> .ops-shell) {
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
 }
-/* 替わる字（「もう一度押すと〜」）の幅を取ったまま、字は左に寄せる（下線の字が右にずれて見えないように） */
+/* 字のボタンは、替わる字（「もう一度押すと〜」）の幅を先に取らない。取ると、隣のボタンとの間が広く空き、狭い幅では表からはみ出す。
+   1 回押すと字の分だけ右へ伸びる（押したボタンの左端は動かないので、2 回目を押し違えない） */
 .ops-main .btn--outline .btn__label > *,
 .ops-main .btn--text .btn__label > * {
     text-align: left;
+}
+.ops-main .btn--outline .btn__sizer,
+.ops-main .btn--text .btn__sizer {
+    display: none;
 }
 .ops-main .btn--outline:hover,
 .ops-main .btn--text:hover,

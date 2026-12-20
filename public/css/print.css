@@ -1,59 +1,68 @@
-/* QR の札（A5）の CSS（設計書 §6-1 O-4・D-41）。札の画面（resources/views/ops/sites/card.blade.php）と、
+/* QR の札（A5）の CSS（設計書 §6-1 O-4・D-41・D-86・admin-design QR-4・QR-5・見本 Card）。札の画面（resources/views/ops/sites/card.blade.php）と、
    注文者の完了画面（resources/views/g/order.blade.php・承諾の通知と領収書・下の節）が読む。
-   画面では札の形を見せ、印刷では A5 の 1 枚に札だけを刷る（ⓘ・戻るのボタンは刷らない。札の画面のサイドメニューと見出しの頭は ops.css が刷らない）。
+   画面では札の形（細い灰の枠・幅 380px まで）を見せ、印刷では A5 の 1 枚に札だけを刷る（「印刷する」・「現場へ戻る」は刷らない。
+   札の画面のサイドメニューと見出しの頭は ops.css が刷らない）。
    色と字の段は base.css の token から取る。字は全部 --text-1（灰にしない）。ダークの指定を書かない。 */
+.qr-card-page {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s6);
+}
 .qr-card {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: var(--s4);
-    padding: var(--s5);
+    width: min(380px, 100%);
+    padding: var(--s7) var(--s5);
     background: var(--surface);
-    border: 2px solid var(--text-1);
-    border-radius: var(--r-card);
+    border: 1px solid var(--gray-200);
     text-align: center;
 }
 .qr-card p,
 .qr-card h2 {
     margin: 0;
 }
-.qr-card__service {
-    font-size: var(--t-h1);
-    line-height: var(--lh-h1);
-    font-weight: 700;
+.qr-card__logo {
+    display: block;
+    width: 123px;
+    height: auto;
 }
 .qr-card__site {
-    font-size: var(--t-title);
-    line-height: var(--lh-title);
+    font-size: var(--fs-20);
+    line-height: 1.5;
     font-weight: 700;
+    overflow-wrap: anywhere;
 }
 .qr-card__shop {
-    font-size: var(--t-h2);
-    line-height: var(--lh-h2);
-    font-weight: 700;
+    font-size: var(--fs-16);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
 }
 /* URL は長い 1 語なので、どこででも折り返す */
 .qr-card__url {
-    font-size: var(--t-label);
-    line-height: var(--lh-label);
-    font-weight: 700;
+    font-size: var(--fs-16);
+    line-height: 1.5;
     overflow-wrap: anywhere;
     word-break: break-all;
 }
 /* QR は札の真ん中に。svg は枠の幅に合わせる（width と height の属性は CSS で上書きする） */
 .qr-card__qr {
-    width: 240px;
+    width: 220px;
     max-width: 100%;
-    margin: 0 auto;
 }
 .qr-card__qr svg {
     display: block;
     width: 100%;
     height: auto;
 }
+/* 「印刷する」と「現場へ戻る」を横に並べる */
 .qr-card-tools {
     display: flex;
-    flex-direction: column;
-    gap: var(--s4);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s3) var(--s5);
 }
 
 /* A5 の縦。余白は四方 12mm（札の中身は 124mm × 186mm に収める） */
@@ -77,23 +86,27 @@
     .content {
         padding: 0;
     }
+    .qr-card-page {
+        display: block;
+    }
     .qr-card {
         justify-content: center;
         gap: 6mm;
+        width: auto;
         min-height: 186mm;
         padding: 0;
         border: 0;
-        border-radius: 0;
         break-inside: avoid;
     }
-    .qr-card__service {
-        font-size: 20pt;
+    .qr-card__logo {
+        width: 45mm;
     }
     .qr-card__site {
         font-size: 32pt;
     }
     .qr-card__shop {
         font-size: 20pt;
+        font-weight: 700;
     }
     /* 70mm 角（余白の 4 マスを含む）。1 マスはおよそ 1.7mm で、離れて読める */
     .qr-card__qr {
@@ -101,6 +114,7 @@
     }
     .qr-card__url {
         font-size: 16pt;
+        font-weight: 700;
     }
 }
 

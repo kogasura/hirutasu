@@ -8,25 +8,29 @@ use App\Domain\Kitchen\KitchenStatus;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\Operator;
+use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
 use App\Support\Crypto\Tokens;
 use App\Support\Qr\QrSvg;
+use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
-// 現場に店を割り当てて QR を出す・止める・札（設計書 §6-1 O-2・O-3・O-4・O-1b・D-38・D-84・§10-3）。
+// 現場に店を紐づけて QR を出す・出し直す・止める・札（設計書 §6-1 O-2・O-3・O-4・O-1b・D-38・D-84・D-86・§10-3・admin-design §5-4・S-11〜S-15）。
+// 紐づける画面（現場から・店から）は SiteQrLinkTest。
 
 /**
- * 掲載中（APPROVED・公開・削除なし）の店。over で一部を替える。
+ * 公開（APPROVED・公開・削除なし）の店。over で一部を替える。
  *
  * @param  array<string, mixed>  $over
  */
@@ -60,16 +64,37 @@ function siteQrTokenFrom(TestResponse $response): ?string
     return preg_match($pattern, (string) $response->getContent(), $m) === 1 ? $m[1] : null;
 }
 
-/** 現場の詳細から QR を出す（断られたときに詳細へ戻すので、詳細から送った形にする） */
+/** 紐づける画面から QR を出す（断られたときに紐づける画面へ戻すので、そこから送った形にする） */
 function siteQrIssue(Site $site, mixed $kitchenId): TestResponse
 {
-    return test()->from('/ops/sites/'.$site->id)->post('/ops/sites/'.$site->id.'/qrs', ['kitchen_id' => $kitchenId]);
+    return test()->from('/ops/sites/'.$site->id.'/qrs/create')->post('/ops/sites/'.$site->id.'/qrs', ['kitchen_id' => $kitchenId]);
+}
+
+function siteQrCardPath(SiteQr $qr): string
+{
+    return '/ops/sites/'.$qr->site_id.'/qrs/'.$qr->id.'/card';
+}
+
+/** 札の画面を開き、URL のトークンを返す */
+function siteQrCardToken(SiteQr $qr): string
+{
+    $response = test()->get(siteQrCardPath($qr))->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    $token = siteQrTokenFrom($response);
+    expect($token)->not->toBeNull();
+
+    return (string) $token;
+}
+
+/** 注文者の入口（/g/{token}）を開く。開ければ 200、使えないトークンは 404 */
+function siteQrGuestStatus(string $token): int
+{
+    return test()->get('/g/'.$token)->getStatusCode();
 }
 
 /**
- * 現場の詳細の「担当店舗」の表の行（店・記号・注文の字と、止める操作の送り先）と、表の下の切り替えのリンクの字。DOM から読む。
+ * 現場の詳細の「担当店舗」の表の行（店・記号・注文の字と、QR の操作）と、表の下の切り替えのリンクの字。DOM から読む。
  *
- * @return array{rows: list<array{shop: string, code: string, order: string, stop: string|null}>, toggle: string|null}
+ * @return array{rows: list<array{shop: string, code: string, order: string, card: string|null, forms: list<string>}>, toggle: string|null}
  */
 function siteQrDetail(TestResponse $response): array
 {
@@ -79,11 +104,16 @@ function siteQrDetail(TestResponse $response): array
 
     foreach ($section?->querySelectorAll('tbody tr') ?? [] as $tr) {
         $cells = $tr->querySelectorAll('th, td');
+        $forms = [];
+        foreach ($cells->item(3)?->querySelectorAll('form') ?? [] as $form) {
+            $forms[] = (string) $form->getAttribute('action');
+        }
         $rows[] = [
             'shop' => trim((string) $cells->item(0)?->textContent),
             'code' => trim((string) $cells->item(1)?->textContent),
             'order' => trim((string) $cells->item(2)?->textContent),
-            'stop' => $cells->item(3)?->querySelector('form')?->getAttribute('action'),
+            'card' => $cells->item(3)?->querySelector('a')?->getAttribute('href'),
+            'forms' => $forms,
         ];
     }
 
@@ -104,29 +134,31 @@ describe('出す', function (): void {
         $this->kitchen = siteQrPublishedKitchen();
     });
 
-    it('行を作り、ハッシュだけを持ち、監査を 1 行書いて、札の画面に URL を出す', function (): void {
+    it('行を作り、ハッシュと暗号文を持ち、監査を 1 行書いて札の画面へ送る。札は読み直しても出て、その URL で注文者の入口が開く', function (): void {
+        Seller::factory()->create(['valid_from' => now()->subDay()]);
+
         $response = $this->post('/ops/sites/'.$this->site->id.'/qrs', ['kitchen_id' => (string) $this->kitchen->id]);
 
-        $response->assertOk()
-            ->assertViewIs('ops.sites.card')
-            ->assertSeeInOrder(['昼タス', '木曽福島の現場', '木曽の弁当'])
-            // URL を載せた返事は残させない
-            ->assertHeader('Cache-Control', 'no-store, private');
-
-        $token = siteQrTokenFrom($response);
-        expect($token)->not->toBeNull();
-        // 札の字は https:// を外す（QR の中身は https のまま・下の「札の URL は」で見る）
-        $response->assertSee('<p class="qr-card__url">hirutasu.example.test/g/'.$token.'</p>', false)
-            ->assertDontSee('https://hirutasu.example.test/g/', false);
-
         $qr = SiteQr::query()->sole();
-        $hash = app(Tokens::class)->hash((string) $token);
+        $response->assertRedirect(siteQrCardPath($qr));
+
+        $token = siteQrCardToken($qr);
+        // 読み直しても同じ札
+        expect(siteQrCardToken($qr))->toBe($token);
+
         expect($qr->site_id)->toBe($this->site->id)
             ->and($qr->kitchen_id)->toBe($this->kitchen->id)
             ->and($qr->receipt_code)->toBe('A')
-            // DB にはハッシュだけ（トークンそのものは無い）
-            ->and($qr->token_hash)->toBe($hash)
+            ->and($qr->token_hash)->toBe(app(Tokens::class)->hash($token))
+            ->and($qr->token_encrypted)->toBe($token)
             ->and($qr->issued_at)->not->toBeNull();
+
+        // DB の生の値は平文でない。配列と JSON にも出さない
+        $raw = (string) DB::table('site_qrs')->where('id', $qr->id)->value('token_encrypted');
+        expect($raw)->not->toBe('')
+            ->and($raw)->not->toContain($token)
+            ->and($qr->toArray())->not->toHaveKey('token_encrypted')
+            ->and($qr->toJson())->not->toContain($token);
 
         $audits = siteQrAudits();
         expect($audits)->toHaveCount(1)
@@ -138,70 +170,29 @@ describe('出す', function (): void {
             ->and($audits[0]->metadata)->toEqual(['detail' => ['siteId' => $this->site->id, 'kitchenId' => $this->kitchen->id, 'reissued' => false]]);
 
         // URL を session に置かない
-        expect(json_encode(session()->all()))->not->toContain((string) $token);
-    });
+        expect(json_encode(session()->all()))->not->toContain($token);
 
-    it('札の URL は APP_URL の下で、注文者のメニューの route（public.guest.menu）に当たる', function (): void {
-        // 末尾の / は 1 つにそろえる
-        config(['app.url' => 'https://hirutasu.example.test/']);
-
-        $response = siteQrIssue($this->site, $this->kitchen->id)->assertOk();
-        $token = (string) siteQrTokenFrom($response);
-        $url = 'https://hirutasu.example.test/g/'.$token;
-
-        expect($token)->not->toBe('')
-            ->and((string) $response->getContent())->toContain(QrSvg::render($url));
-
-        $route = Route::getRoutes()->match(Request::create($url, 'GET'));
-        expect($route->getName())->toBe('public.guest.menu')
-            ->and($route->parameter('token'))->toBe($token);
-    });
-
-    it('札に QR の svg をインラインで埋め、URL は監査にもログにも出さない', function (): void {
-        $logged = [];
-        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
-            $logged[] = $event->message.' '.json_encode($event->context);
-        });
-
-        $response = siteQrIssue($this->site, $this->kitchen->id)
-            ->assertOk()
-            // QR を載せた返事も残させない
-            ->assertHeader('Cache-Control', 'no-store, private');
-
-        $html = (string) $response->getContent();
-        $token = (string) siteQrTokenFrom($response);
-        $url = 'https://hirutasu.example.test/g/'.$token;
-
-        // 札の中に、その URL から作った svg がそのまま入る（img や外のファイルにしない）
-        expect($token)->not->toBe('')
-            ->and($html)->toMatch('#<article class="qr-card"[^>]*>.*<div class="qr-card__qr" role="img" aria-label="注文の QR"><svg .*</svg></div>.*</article>#s')
-            ->and($html)->toContain(QrSvg::render($url))
-            // 線のアイコンの svg（layouts）とは別に、QR の svg は 1 つだけ
-            ->and(substr_count($html, '<svg xmlns="http://www.w3.org/2000/svg"'))->toBe(1)
-            ->and($html)->not->toMatch('#<img[^>]+qr#i');
-
-        expect(json_encode(AuditLog::query()->get()->toArray()))->not->toContain($token)
-            ->and(implode("\n", $logged))->not->toContain($token);
+        expect(siteQrGuestStatus($token))->toBe(200);
     });
 
     it('同じ現場 × 店の 2 枚目は断り、行も監査も増やさない', function (): void {
-        siteQrIssue($this->site, $this->kitchen->id)->assertOk();
+        siteQrIssue($this->site, $this->kitchen->id)->assertRedirect();
         $hash = SiteQr::query()->sole()->token_hash;
 
         siteQrIssue($this->site, $this->kitchen->id)
-            ->assertRedirect('/ops/sites/'.$this->site->id)
-            ->assertSessionHasErrors(['kitchen_id' => 'この店の QR はもう出してあります']);
+            ->assertRedirect('/ops/sites/'.$this->site->id.'/qrs/create')
+            ->assertSessionHasErrors(['kitchen_id' => 'もう紐づけてあります']);
 
         expect(SiteQr::query()->count())->toBe(1)
             ->and(SiteQr::query()->sole()->token_hash)->toBe($hash)
             ->and(siteQrAudits())->toHaveCount(1);
     });
 
-    it('止めた QR の組にもう一度出すと、同じ行に新しいハッシュを書き、再発行と監査に残す', function (): void {
+    it('止めた QR の組にもう一度出すと、同じ行に新しいトークンを書き、再発行と監査に残す', function (): void {
         $qr = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => $this->kitchen->id, 'receipt_code' => 'K', 'token_hash' => null, 'issued_at' => CarbonImmutable::parse('2026-11-01 00:00:00')]);
 
-        $response = siteQrIssue($this->site, $this->kitchen->id)->assertOk();
-        $token = (string) siteQrTokenFrom($response);
+        siteQrIssue($this->site, $this->kitchen->id)->assertRedirect(siteQrCardPath($qr));
+        $token = siteQrCardToken($qr);
 
         $qr->refresh();
         expect(SiteQr::query()->count())->toBe(1)
@@ -220,15 +211,15 @@ describe('出す', function (): void {
         SiteQr::factory()->create(['kitchen_id' => $this->kitchen->id, 'receipt_code' => 'C']);
         SiteQr::factory()->create(['receipt_code' => 'F']);
 
-        siteQrIssue($this->site, $this->kitchen->id)->assertOk();
+        siteQrIssue($this->site, $this->kitchen->id)->assertRedirect();
 
         expect(SiteQr::query()->where('site_id', $this->site->id)->where('kitchen_id', $this->kitchen->id)->sole()->receipt_code)->toBe('F');
     });
 
-    it('掲載中でない店は断り、何も書かない', function (Closure $make): void {
+    it('公開でない店は断り、何も書かない', function (Closure $make): void {
         siteQrIssue($this->site, $make())
-            ->assertRedirect('/ops/sites/'.$this->site->id)
-            ->assertSessionHasErrors(['kitchen_id' => '掲載中の店を選んでください']);
+            ->assertRedirect('/ops/sites/'.$this->site->id.'/qrs/create')
+            ->assertSessionHasErrors(['kitchen_id' => '公開でない店には QR を出せません']);
 
         expect(SiteQr::query()->count())->toBe(0)
             ->and(siteQrAudits())->toBe([]);
@@ -237,58 +228,187 @@ describe('出す', function (): void {
         '止めた（SUSPENDED）' => [fn (): int => siteQrPublishedKitchen(['status' => KitchenStatus::Suspended, 'suspended_at' => now()])->id],
     ]);
 
-    it('数でない値は断る', function (mixed $value): void {
-        siteQrIssue($this->site, $value)
-            ->assertRedirect('/ops/sites/'.$this->site->id)
+    it('数でない値は断る', function (): void {
+        siteQrIssue($this->site, 'abc')
+            ->assertRedirect('/ops/sites/'.$this->site->id.'/qrs/create')
             ->assertSessionHasErrors(['kitchen_id' => '店を選んでください']);
 
         expect(SiteQr::query()->count())->toBe(0)
             ->and(siteQrAudits())->toBe([]);
-    })->with([
-        '字' => ['abc'],
-    ]);
+    });
 
     it('止めた現場には出さない', function (): void {
         $this->site->forceFill(['stopped_at' => now()])->save();
 
         siteQrIssue($this->site, $this->kitchen->id)
-            ->assertRedirect('/ops/sites/'.$this->site->id)
+            ->assertRedirect('/ops/sites/'.$this->site->id.'/qrs/create')
             ->assertSessionHasErrors(['kitchen_id' => '止めた現場には QR を出せません']);
 
         expect(SiteQr::query()->count())->toBe(0)
             ->and(siteQrAudits())->toBe([]);
     });
 
-    it('QR の SVG を作れないなら、行も監査も書かずに落ち、直した後に同じ組へ出し直せる', function (): void {
-        // Latin-1 の外の字を含む URL は、QR を作るところで落ちる（URL は組める）
-        config(['app.url' => 'https://弁当.example.test']);
+    it('launched=true でも、取り決め・許可・保険を見ずに QR を出す（D-84）', function (): void {
+        config(['hirutasu.launched' => true]);
 
-        siteQrIssue($this->site, $this->kitchen->id)->assertInternalServerError();
+        siteQrIssue($this->site, $this->kitchen->id)->assertRedirect()->assertSessionHasNoErrors();
 
-        expect(SiteQr::query()->count())->toBe(0)
-            ->and(siteQrAudits())->toBe([]);
-
-        // 使えない QR の行を残さないので、「もう出してあります」で断られない
-        config(['app.url' => 'https://hirutasu.example.test']);
-
-        siteQrIssue($this->site, $this->kitchen->id)->assertOk();
-
-        expect(SiteQr::query()->count())->toBe(1)
+        expect(SiteQr::query()->sole()->kitchen_id)->toBe($this->kitchen->id)
             ->and(siteQrAudits())->toHaveCount(1);
     });
 });
 
-describe('販売を始めた後（D-84）', function (): void {
-    it('launched=true でも、取り決め・許可・保険を見ずに QR を出す', function (): void {
+describe('札', function (): void {
+    beforeEach(function (): void {
         $this->actingAs($this->operator, 'operator');
-        config(['hirutasu.launched' => true]);
-        $site = Site::factory()->create();
-        $kitchen = siteQrPublishedKitchen();
+        $this->site = Site::factory()->create(['name' => '木曽福島の現場']);
+        siteQrIssue($this->site, siteQrPublishedKitchen()->id);
+        $this->qr = SiteQr::query()->sole();
+    });
 
-        siteQrIssue($site, $kitchen->id)->assertOk()->assertSessionHasNoErrors();
+    it('札に現場名・店名・QR の svg・https:// を外した URL を載せる。URL は APP_URL の下で注文者のメニューの route に当たり、監査にもログにも出さない', function (): void {
+        $logged = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
+            $logged[] = $event->message.' '.json_encode($event->context);
+        });
+        $auditsBefore = count(siteQrAudits());
+        // 末尾の / は 1 つにそろえる
+        config(['app.url' => 'https://hirutasu.example.test/']);
 
-        expect(SiteQr::query()->sole()->kitchen_id)->toBe($kitchen->id)
-            ->and(siteQrAudits())->toHaveCount(1);
+        $response = $this->get(siteQrCardPath($this->qr))->assertOk();
+        $token = (string) siteQrTokenFrom($response);
+        $url = 'https://hirutasu.example.test/g/'.$token;
+
+        $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+        $card = $dom->querySelector('article.qr-card');
+        expect($card?->querySelector('img.qr-card__logo')?->getAttribute('alt'))->toBe('昼タス')
+            ->and(trim((string) $card?->querySelector('.qr-card__site')?->textContent))->toBe('木曽福島の現場')
+            ->and(trim((string) $card?->querySelector('.qr-card__shop')?->textContent))->toBe('木曽の弁当')
+            // 札の字は https:// を外す（QR の中身は https のまま）
+            ->and(trim((string) $card?->querySelector('.qr-card__url')?->textContent))->toBe('hirutasu.example.test/g/'.$token)
+            ->and($card?->querySelector('.qr-card__qr[role="img"] > svg'))->not->toBeNull()
+            // 札の中に、その URL から作った svg がそのまま入る（img や外のファイルにしない）
+            ->and((string) $response->getContent())->toContain(QrSvg::render($url))
+            // 「印刷する」（JS が動くときだけ出す）と「現場へ戻る」
+            ->and(trim((string) $dom->querySelector('.qr-card-tools [hidden] button')?->textContent))->toBe('印刷する')
+            ->and($dom->querySelector('.qr-card-tools > a')?->getAttribute('href'))->toBe(route('ops.sites.show', $this->site));
+
+        $route = Route::getRoutes()->match(Request::create($url, 'GET'));
+        expect($route->getName())->toBe('public.guest.menu')
+            ->and($route->parameter('token'))->toBe($token);
+
+        // 開いても監査を書かない。URL を監査にもログにも出さない
+        expect(siteQrAudits())->toHaveCount($auditsBefore)
+            ->and(json_encode(AuditLog::query()->get()->toArray()))->not->toContain($token)
+            ->and(implode("\n", $logged))->not->toContain($token);
+    });
+
+    it('止めると暗号文も消え、札は 404', function (): void {
+        $this->post('/ops/sites/'.$this->site->id.'/qrs/'.$this->qr->id.'/stop')->assertRedirect();
+
+        expect($this->qr->refresh()->token_hash)->toBeNull()
+            ->and(DB::table('site_qrs')->where('id', $this->qr->id)->value('token_encrypted'))->toBeNull();
+
+        $this->get(siteQrCardPath($this->qr))->assertNotFound();
+    });
+
+    it('暗号文を持たない今ある QR は札を開けない（404）', function (): void {
+        $legacy = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen()->id]);
+
+        $this->get(siteQrCardPath($legacy))->assertNotFound();
+    });
+
+    it('別の現場の QR の id・無い QR は 404。ログインしていなければ入れない', function (): void {
+        $other = Site::factory()->create();
+
+        $this->get('/ops/sites/'.$other->id.'/qrs/'.$this->qr->id.'/card')->assertNotFound();
+        $this->get('/ops/sites/'.$this->site->id.'/qrs/'.($this->qr->id + 1).'/card')->assertNotFound();
+
+        auth('operator')->logout();
+        $this->get(siteQrCardPath($this->qr))->assertRedirect('/ops/login');
+    });
+});
+
+describe('出し直す', function (): void {
+    beforeEach(function (): void {
+        $this->actingAs($this->operator, 'operator');
+        Seller::factory()->create(['valid_from' => now()->subDay()]);
+        $this->site = Site::factory()->create();
+        $this->kitchen = siteQrPublishedKitchen();
+        siteQrIssue($this->site, $this->kitchen->id);
+        $this->qr = SiteQr::query()->sole();
+        $this->token = siteQrCardToken($this->qr);
+    });
+
+    it('前の URL は使えなくなり、新しい URL で入れる。記号は変えず、監査は止める・出すの 2 行', function (): void {
+        $code = $this->qr->receipt_code;
+        $before = count(siteQrAudits());
+
+        $this->post('/ops/sites/'.$this->site->id.'/qrs/'.$this->qr->id.'/reissue')
+            ->assertRedirect(siteQrCardPath($this->qr));
+
+        $token = siteQrCardToken($this->qr);
+        $this->qr->refresh();
+        expect($token)->not->toBe($this->token)
+            ->and(SiteQr::query()->count())->toBe(1)
+            ->and($this->qr->receipt_code)->toBe($code)
+            ->and($this->qr->token_hash)->toBe(app(Tokens::class)->hash($token))
+            ->and(siteQrGuestStatus($this->token))->toBe(404)
+            ->and(siteQrGuestStatus($token))->toBe(200);
+
+        $audits = array_slice(siteQrAudits(), $before);
+        $detail = ['siteId' => $this->site->id, 'kitchenId' => $this->kitchen->id];
+        expect(array_map(fn (AuditLog $log): array => [$log->action, $log->actor_id, $log->target_id, $log->metadata], $audits))->toEqual([
+            ['site_qr.stopped', $this->operator->id, (string) $this->qr->id, ['detail' => $detail]],
+            ['site_qr.issued', $this->operator->id, (string) $this->qr->id, ['detail' => [...$detail, 'reissued' => true]]],
+        ]);
+    });
+
+    it('暗号文を持たない今ある QR も、出し直すと札を開ける', function (): void {
+        $legacy = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen()->id]);
+        $this->get(siteQrCardPath($legacy))->assertNotFound();
+
+        $this->post('/ops/sites/'.$this->site->id.'/qrs/'.$legacy->id.'/reissue')->assertRedirect(siteQrCardPath($legacy));
+
+        expect(siteQrGuestStatus(siteQrCardToken($legacy)))->toBe(200);
+    });
+
+    it('断ったら何も変えず（前の QR は使えるまま）、現場の詳細へ戻して理由を出す', function (string $case, string $message): void {
+        // 断る形にする（broken=true）・戻す（false）
+        $set = fn (bool $broken): bool => match ($case) {
+            'site' => $this->site->forceFill(['stopped_at' => $broken ? now() : null])->save(),
+            'kitchen' => StateWrites::run(fn (): bool => $this->kitchen->forceFill(['published_at' => $broken ? null : now()])->save()),
+            'qr' => $this->qr->forceFill(['token_hash' => null, 'token_encrypted' => null])->save(),
+        };
+        $set(true);
+        $hash = $this->qr->token_hash;
+        $before = count(siteQrAudits());
+
+        $this->post('/ops/sites/'.$this->site->id.'/qrs/'.$this->qr->id.'/reissue')
+            ->assertRedirect('/ops/sites/'.$this->site->id)
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'site' && $notice['text'] === $message && $notice['tone'] === 'alert');
+
+        expect($this->qr->refresh()->token_hash)->toBe($hash)
+            ->and(siteQrAudits())->toHaveCount($before);
+
+        if ($case !== 'qr') {
+            // 現場か店を戻せば、前の URL のまま入れる
+            $set(false);
+            expect(siteQrGuestStatus($this->token))->toBe(200);
+        }
+    })->with([
+        '止めた現場' => ['site', '止めた現場には QR を出せません'],
+        '公開でない店' => ['kitchen', '公開でない店には QR を出せません'],
+        '止めた QR' => ['qr', '止めた QR は出し直せません'],
+    ]);
+
+    it('別の現場の QR の id は 404 で、何も変えない', function (): void {
+        $other = Site::factory()->create();
+        $hash = $this->qr->token_hash;
+
+        $this->post('/ops/sites/'.$other->id.'/qrs/'.$this->qr->id.'/reissue')->assertNotFound();
+
+        expect($this->qr->refresh()->token_hash)->toBe($hash);
     });
 });
 
@@ -346,23 +466,31 @@ describe('現場の詳細', function (): void {
         $this->site = Site::factory()->create();
     });
 
-    it('担当店舗の表は有効な QR の店だけ（店名・記号・注文・止める）。止めたものは「止めたものも見る」で出し、注文は「不可（QR が停止）」', function (): void {
+    it('担当店舗の表は有効な QR の店だけ（店名・記号・注文・札を刷る・出し直す・止める）。止めたものは「止めたものも見る」で出し、注文は「不可（QR が停止）」', function (): void {
         $kitchen = siteQrPublishedKitchen(['name' => '出している弁当']);
-        $active = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => $kitchen->id, 'receipt_code' => 'H']);
+        siteQrIssue($this->site, $kitchen->id);
+        $active = SiteQr::query()->sole();
+        $active->forceFill(['receipt_code' => 'H'])->save();
+        // 暗号文を持たない今ある QR には「札を刷る」を出さない（QR-7）
+        $legacy = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen(['name' => '前からの弁当'])->id, 'receipt_code' => 'M']);
         SiteQr::factory()->create([
             'site_id' => $this->site->id,
             'kitchen_id' => siteQrPublishedKitchen(['name' => '止めた弁当'])->id,
             'receipt_code' => 'K',
             'token_hash' => null,
         ]);
-        $stopUrl = url('/ops/sites/'.$this->site->id.'/qrs/'.$active->id.'/stop');
+        $forms = fn (SiteQr $qr): array => [
+            url('/ops/sites/'.$this->site->id.'/qrs/'.$qr->id.'/reissue'),
+            url('/ops/sites/'.$this->site->id.'/qrs/'.$qr->id.'/stop'),
+        ];
+        $activeRows = [
+            ['shop' => '出している弁当', 'code' => 'H', 'order' => '可', 'card' => url(siteQrCardPath($active)), 'forms' => $forms($active)],
+            ['shop' => '前からの弁当', 'code' => 'M', 'order' => '可', 'card' => null, 'forms' => $forms($legacy)],
+        ];
 
         $response = $this->get('/ops/sites/'.$this->site->id)->assertOk();
 
-        expect(siteQrDetail($response))->toBe([
-            'rows' => [['shop' => '出している弁当', 'code' => 'H', 'order' => '可', 'stop' => $stopUrl]],
-            'toggle' => '止めたものも見る',
-        ]);
+        expect(siteQrDetail($response))->toBe(['rows' => $activeRows, 'toggle' => '止めたものも見る']);
         // 出した日は出さない（S-18）。店名は店の詳細へ
         $response->assertSee('href="'.route('ops.kitchens.show', $kitchen).'"', false)
             ->assertSee('href="'.url('/ops/sites/'.$this->site->id.'?stopped=1').'"', false)
@@ -370,8 +498,8 @@ describe('現場の詳細', function (): void {
 
         expect(siteQrDetail($this->get('/ops/sites/'.$this->site->id.'?stopped=1')->assertOk()))->toBe([
             'rows' => [
-                ['shop' => '出している弁当', 'code' => 'H', 'order' => '可', 'stop' => $stopUrl],
-                ['shop' => '止めた弁当', 'code' => 'K', 'order' => '不可（QR が停止）', 'stop' => null],
+                ...$activeRows,
+                ['shop' => '止めた弁当', 'code' => 'K', 'order' => '不可（QR が停止）', 'card' => null, 'forms' => []],
             ],
             'toggle' => '有効なものだけ見る',
         ]);
@@ -392,8 +520,8 @@ describe('現場の詳細', function (): void {
         expect(siteQrDetail($this->get('/ops/sites/'.$this->site->id)->assertOk())['toggle'])->toBeNull();
     });
 
-    it('注文の列は、現場が止まっていれば「不可（現場が停止）」、店が掲載中でなければ「不可（店が停止）」（現場が先）', function (): void {
-        $listed = siteQrPublishedKitchen(['name' => '掲載中の弁当']);
+    it('注文の列は、現場が止まっていれば「不可（現場が停止）」、店が公開でなければ「不可（店が停止）」（現場が先）', function (): void {
+        $listed = siteQrPublishedKitchen(['name' => '公開の弁当']);
         SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => $listed->id]);
         foreach ([
             '公開していない弁当' => ['published_at' => null],
@@ -406,7 +534,7 @@ describe('現場の詳細', function (): void {
         $orders = fn (): array => array_column(siteQrDetail($this->get('/ops/sites/'.$this->site->id)->assertOk())['rows'], 'order', 'shop');
 
         expect($orders())->toBe([
-            '掲載中の弁当' => '可',
+            '公開の弁当' => '可',
             '公開していない弁当' => '不可（店が停止）',
             '止めた弁当' => '不可（店が停止）',
             '消した弁当' => '不可（店が停止）',
@@ -414,12 +542,12 @@ describe('現場の詳細', function (): void {
 
         $this->site->forceFill(['stopped_at' => now()])->save();
 
-        expect(array_unique($orders()))->toBe(['掲載中の弁当' => '不可（現場が停止）']);
+        expect(array_unique($orders()))->toBe(['公開の弁当' => '不可（現場が停止）']);
     });
 
-    it('札の画面の URL と QR は、詳細の画面に出さない', function (): void {
-        $kitchen = siteQrPublishedKitchen();
-        $token = (string) siteQrTokenFrom(siteQrIssue($this->site, $kitchen->id)->assertOk());
+    it('札の URL と QR は、詳細の画面に出さない', function (): void {
+        siteQrIssue($this->site, siteQrPublishedKitchen()->id);
+        $token = siteQrCardToken(SiteQr::query()->sole());
 
         $this->get('/ops/sites/'.$this->site->id)
             ->assertOk()

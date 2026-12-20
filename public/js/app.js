@@ -2,7 +2,7 @@
  * 昼タスの画面の動き（共通の部品）。Alpine.data() の登録だけを置く（設計書 §13-3）。
  * x-data には名前だけを書く。属性には式を書かず、ここの名前だけを書く（CSP 版の Alpine で動かす）。
  * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「右上のメニューを閉じる」「写真を縮める」
- * 「1 日の上限と締切のスクロールで止まった値を選ぶ」だけ。
+ * 「1 日の上限と締切のスクロールで止まった値を選ぶ」「QR の札の印刷を開く」だけ。
  * 画面ごとの大きい部品は別のファイル（menu-sort.js・order.js）。どれも全部の画面で読む。
  * このファイルは Alpine の本体より先に読む（alpine:init の登録が先に要る）。
  */
@@ -199,6 +199,18 @@ document.addEventListener('alpine:init', () => {
             window.clearTimeout(this.timer);
             this.timer = null;
             this.armed = false;
+        },
+    }));
+
+    /*
+     * QR の札の「印刷する」（ops/sites/card・admin-design QR-4）。押すとブラウザの印刷を開く。
+     * ボタンは hidden で置き、JS が動くときだけ出す（JS が無ければ、ブラウザの印刷で刷る）。
+     */
+    Alpine.data('printCard', () => ({
+        printHidden: false,
+
+        print() {
+            window.print();
         },
     }));
 

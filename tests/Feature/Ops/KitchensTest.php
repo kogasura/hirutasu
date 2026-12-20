@@ -196,7 +196,8 @@ describe('詳細', function (): void {
         expect($dom->querySelector('section[aria-labelledby="kitchen-sites"] a')?->getAttribute('href'))->toBe(route('ops.sites.show', $open))
             ->and($dom->querySelector('section[aria-labelledby="kitchen-info"] .ops-sec__head a')?->getAttribute('href'))->toBe(route('ops.kitchens.edit', $kitchen))
             ->and($dom->querySelector('section[aria-labelledby="kitchen-info"] form')?->getAttribute('action'))->toBe(route('ops.kitchens.owner_contact', $kitchen))
-            ->and($dom->querySelector('.ops-main .btn--fill'))->toBeNull();
+            // 緑のボタンは見出しの右の「現場に紐づける」だけ（K-12・SiteQrLinkTest で見る）
+            ->and($dom->querySelectorAll('.ops-main .btn--fill')->length)->toBe(1);
 
         $response->assertSeeInOrder(['id="kitchen-sites"', 'id="kitchen-info"', 'action="'.route('ops.kitchens.suspend', $kitchen).'"'], false)
             ->assertSee('action="'.route('ops.kitchens.owner_login.disable', $kitchen).'"', false)
