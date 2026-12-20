@@ -3,7 +3,7 @@
    クラスの頭は ops-。共通の部品（components.css の .btn・.field・.list・.state など）は、.ops-main の中だけで見た目を上書きする
    （弁当屋と注文者の画面は変えない）。
    決まり（admin-design §7）:
-   - 色は白（地）・字（--text-1）・灰（線の --gray-200 と、選んでいるメニューの地の --gray-50）だけ。入力の枠は --line-strong。表の見出しの下だけ --black。
+   - 色は白（地）・字（--text-1）・灰（線の --gray-200 と、選んでいるメニューの地の --gray-50）だけ。入力の枠は components.css の .input のまま。表の見出しの下だけ --black。
    - 緑（.btn--fill）は、その画面でいちばん大事なボタン 1 つだけ。副のボタン（outline）と字のボタン（text）は、黒の下線の字にする（赤にしない）。
    - 状態は字だけで書く（.state の点と色を消す）。カードの枠と地の色を使わない（.list の箱を消す）。
    - 狭い幅の専用の形は作らない。折り返して、横にはみ出さなければよい。
@@ -18,8 +18,8 @@ body:has(> .ops-shell) {
     display: flex;
     flex-wrap: wrap;
     align-items: stretch;
-    min-height: 100vh;
-    min-height: 100dvh;
+    /* 折り返したとき、余った高さを 2 行で分け合わない（メニューの下に空きを作らない） */
+    align-content: flex-start;
     background: var(--white);
     font-size: var(--fs-16);
     line-height: 1.7;
@@ -77,6 +77,8 @@ body:has(> .ops-shell) {
     display: flex;
     flex-direction: column;
     gap: var(--s8);
+    min-height: 100vh;
+    min-height: 100dvh;
     padding: var(--s6) clamp(16px, 3vw, 48px) 64px;
 }
 .ops-head {
@@ -123,7 +125,12 @@ body:has(> .ops-shell) {
 
 /* ---- 表: 余白 12×16px・行の下に灰の線・見出しの下だけ黒の線・見出しに地の色を付けない ---- */
 /* 狭い幅では列を潰さず、表の枠の中だけで横に送る（画面は横にはみ出さない） */
+/* position: 中の絶対配置（読み上げ用の .sr）を枠の中で切り、画面の幅を広げさせない。
+   padding と負の margin: overflow は縦も切るので、フォーカスの枠（外へ 6px）の分の余白を取る */
 .ops-table-wrap {
+    position: relative;
+    margin: -6px;
+    padding: 6px;
     overflow-x: auto;
 }
 .ops-table {
@@ -195,12 +202,13 @@ body:has(> .ops-shell) {
     padding: var(--s2) var(--s4);
     font-size: var(--fs-16);
 }
-/* 副のボタンと字のボタンは、黒の下線の字。押せる高さ 44px は保ち、行の高さは広げない */
+/* 副のボタンと字のボタンは、黒の下線の字。押せる高さ 44px を保つ。左右は padding の分だけ外へ出して、字の左端をそろえる */
 .ops-main .btn--outline,
 .ops-main .btn--text {
     min-width: 0;
+    max-width: calc(100% + var(--s2) * 2);
     min-height: 44px;
-    margin: -10px calc(var(--s2) * -1);
+    margin: 0 calc(var(--s2) * -1);
     padding: 0 var(--s2);
     border: 0;
     background: none;
@@ -275,6 +283,22 @@ body:has(> .ops-shell) {
     }
     .ops-main {
         display: block;
+        min-height: 0;
         padding: 0;
     }
+}
+
+/* 表・操作の並び・見出しの右の中では、字のボタンで行の高さを広げない（縦に並ぶ所では押せる所が重なるので、ここだけ） */
+.ops-table .btn--outline,
+.ops-table .btn--text,
+.ops-actions .btn--outline,
+.ops-actions .btn--text,
+.ops-head__row .btn--outline,
+.ops-head__row .btn--text {
+    margin-block: -10px;
+}
+
+/* 戻るのリンク: 切れ目の無い長い名前でも折る */
+.ops-back {
+    overflow-wrap: anywhere;
 }
