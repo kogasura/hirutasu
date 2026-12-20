@@ -31,11 +31,11 @@ function opsLogin(string $email, string $password, array $extra = []): TestRespo
     ]);
 }
 
-it('正しいメールとパスワードで入り、last_login_at を立てて /ops へ行く', function (): void {
+it('正しいメールとパスワードで入り、last_login_at を立てて現場の一覧へ行く', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
     $this->freezeTime();
 
-    opsLogin('ops@hirutasu.example.jp', 'password')->assertRedirect(url('/ops'));
+    opsLogin('ops@hirutasu.example.jp', 'password')->assertRedirect(route('ops.sites.index'));
 
     $this->assertAuthenticatedAs($operator, 'operator');
     $this->assertGuest('kitchen');
@@ -45,7 +45,7 @@ it('正しいメールとパスワードで入り、last_login_at を立てて /
 it('メールは前後の空白と大小を見ない', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
 
-    opsLogin('  OPS@Hirutasu.Example.JP　', 'password')->assertRedirect(url('/ops'));
+    opsLogin('  OPS@Hirutasu.Example.JP　', 'password')->assertRedirect(route('ops.sites.index'));
 
     $this->assertAuthenticatedAs($operator, 'operator');
 });
@@ -68,7 +68,7 @@ it('ログインするとセッションの id が変わる。失敗では変わ
         '_token' => session()->token(),
         'email' => 'ops@hirutasu.example.jp',
         'password' => 'password',
-    ])->assertRedirect(url('/ops'));
+    ])->assertRedirect(route('ops.sites.index'));
     expect(session()->getId())->not->toBe($before);
 });
 
@@ -77,7 +77,7 @@ it('remember を送っても「ログインしたまま」の cookie を出さ�
     $rememberToken = $operator->remember_token;
 
     $response = opsLogin('ops@hirutasu.example.jp', 'password', ['remember' => 'on'])
-        ->assertRedirect(url('/ops'));
+        ->assertRedirect(route('ops.sites.index'));
 
     $recaller = Auth::guard('operator')->getRecallerName();
     $response->assertCookieMissing($recaller);
@@ -117,13 +117,13 @@ it('同じメールと IP で 1 分に上限の回数を超えると 429 で断�
 
     // 別のメールは数えが別
     Operator::factory()->create(['email' => 'other@hirutasu.example.jp']);
-    opsLogin('other@hirutasu.example.jp', 'password')->assertRedirect(url('/ops'));
+    opsLogin('other@hirutasu.example.jp', 'password')->assertRedirect(route('ops.sites.index'));
 });
 
 it('ログアウトすると運営者の組に入れず、セッションも作り直す', function (): void {
     Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
 
-    opsLogin('ops@hirutasu.example.jp', 'password')->assertRedirect(url('/ops'));
+    opsLogin('ops@hirutasu.example.jp', 'password')->assertRedirect(route('ops.sites.index'));
     $this->assertAuthenticated('operator');
     $before = session()->getId();
 

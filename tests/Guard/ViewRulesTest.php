@@ -352,7 +352,7 @@ function viewRulesJs(): array
 describe('画面のファイル', function (): void {
     it('見るファイルがある', function (): void {
         expect(viewRulesBlade())->toContain('resources/views/layouts/app.blade.php')
-            ->and(viewRulesCss())->toContain('public/css/base.css', 'public/css/components.css', 'public/css/screens.css')
+            ->and(viewRulesCss())->toContain('public/css/base.css', 'public/css/components.css', 'public/css/screens.css', 'public/css/ops.css')
             ->and(viewRulesJs())->toContain('public/js/app.js', 'public/js/menu-sort.js', 'public/js/order.js')
             ->and(viewRulesJs())->each->not->toStartWith('public/js/vendor/');
     });

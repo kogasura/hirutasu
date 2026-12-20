@@ -36,7 +36,7 @@ function opsPaymentsHtml(TestCase $test, array $config): string
 }
 
 /**
- * 3 つの env の行（env のキー名 => 「あり」か「なし」）。li の data-env と .state の字から読む。
+ * 3 つの env の行（env のキー名 => 「あり」か「なし」）。項目の一覧の行（data-env）と、その dd の字から読む。
  *
  * @return array<string, string>
  */
@@ -45,8 +45,8 @@ function opsPaymentsRows(string $html): array
     $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
     $rows = [];
 
-    foreach ($dom->querySelectorAll('li[data-env]') as $row) {
-        $rows[(string) $row->getAttribute('data-env')] = trim((string) $row->querySelector('.state')?->textContent);
+    foreach ($dom->querySelectorAll('[data-env]') as $row) {
+        $rows[(string) $row->getAttribute('data-env')] = trim((string) $row->querySelector('dd')?->textContent);
     }
 
     return $rows;

@@ -1,0 +1,304 @@
+/* 運営者の画面（/ops・ログインした後）の CSS（docs/admin-design.md §4-1・§7）。
+   layouts/ops.blade.php の骨でだけ、画面の CSS（base.css → components.css → screens.css）の後に読む。ログインの前の画面（layouts/ops-entry）は読まない。
+   クラスの頭は ops-。共通の部品（components.css の .btn・.field・.list・.state など）は、.ops-main の中だけで見た目を上書きする
+   （弁当屋と注文者の画面は変えない）。
+   決まり（admin-design §7）:
+   - 色は白（地）・字（--text-1）・灰（線の --gray-200 と、選んでいるメニューの地の --gray-50）だけ。入力の枠は components.css の .input のまま。表の見出しの下だけ --black。
+   - 緑（.btn--fill）は、その画面でいちばん大事なボタン 1 つだけ。副のボタン（outline）と字のボタン（text）は、黒の下線の字にする（赤にしない）。
+   - 状態は字だけで書く（.state の点と色を消す）。カードの枠と地の色を使わない（.list の箱を消す）。
+   - 狭い幅の専用の形は作らない。折り返して、横にはみ出さなければよい。
+   - 色は base.css の token からだけ取る。字を灰にしない。ダークの指定を書かない。 */
+
+/* ---- 骨: 左にサイドメニュー（240px）、右に中身。幅が足りないと、サイドメニューが上に折り返す ---- */
+/* 地は白（骨の外の body の地 --bg も、画面の下の余りで見えないように白にする） */
+body:has(> .ops-shell) {
+    background: var(--white);
+}
+.ops-shell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    /* 折り返したとき、余った高さを 2 行で分け合わない（メニューの下に空きを作らない） */
+    align-content: flex-start;
+    background: var(--white);
+    font-size: var(--fs-16);
+    line-height: 1.7;
+}
+
+/* ---- サイドメニュー（L-2・L-3）: 1 行 44px・角丸 8px・左右 16px。まとまりの間を空ける ---- */
+.ops-side {
+    flex: 1 0 240px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+    padding: var(--s5) var(--s4);
+    border-right: 1px solid var(--gray-200);
+}
+.ops-side__logo {
+    display: block;
+    margin-left: var(--s4);
+}
+.ops-side__group {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+/* ログアウト（form の button）も、リンクと同じ見た目にする */
+.ops-side__link {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 var(--s4);
+    border: 0;
+    border-radius: var(--r-ctl);
+    background: none;
+    color: var(--text-1);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+.ops-side__link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.ops-side__link[aria-current="page"] {
+    background: var(--gray-50);
+    font-weight: 700;
+}
+
+/* ---- 中身: 見出しの頭（戻る・h1・主な操作）とまとまりを、余白で区切る ---- */
+.ops-main {
+    flex: 999 1 560px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s8);
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: var(--s6) clamp(16px, 3vw, 48px) 64px;
+}
+.ops-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    margin-bottom: calc(var(--s4) * -1);
+}
+.ops-head__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s4);
+}
+.ops-head h1 {
+    margin: 0;
+    font-size: var(--fs-28);
+    line-height: 1.5;
+    letter-spacing: 0.01em;
+    overflow-wrap: anywhere;
+}
+/* リンクは黒の下線の字（DADS とあえて変えた所）。ボタンの形のリンク（.btn）は除く */
+.ops-main a:not(.btn) {
+    color: var(--text-1);
+    text-underline-offset: 3px;
+}
+.ops-main a:not(.btn):hover {
+    text-decoration-thickness: 3px;
+}
+.ops-main .section-label {
+    margin: 0;
+    font-size: var(--t-h2);
+    line-height: var(--lh-h2);
+}
+
+/* まとまり（h2 と中身） */
+.ops-sec {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s4);
+    min-width: 0;
+}
+
+/* ---- 表: 余白 12×16px・行の下に灰の線・見出しの下だけ黒の線・見出しに地の色を付けない ---- */
+/* 狭い幅では列を潰さず、表の枠の中だけで横に送る（画面は横にはみ出さない） */
+/* position: 中の絶対配置（読み上げ用の .sr）を枠の中で切り、画面の幅を広げさせない。
+   padding と負の margin: overflow は縦も切るので、フォーカスの枠（外へ 6px）の分の余白を取る */
+.ops-table-wrap {
+    position: relative;
+    margin: -6px;
+    padding: 6px;
+    overflow-x: auto;
+}
+.ops-table {
+    width: 100%;
+    min-width: 640px;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--fs-16);
+    line-height: 1.5;
+}
+.ops-table th,
+.ops-table td {
+    padding: var(--s3) var(--s4);
+    border-bottom: 1px solid var(--gray-200);
+    text-align: left;
+    vertical-align: baseline;
+    overflow-wrap: anywhere;
+}
+.ops-table thead th {
+    border-bottom-color: var(--black);
+}
+.ops-table tbody th {
+    font-weight: 400;
+}
+/* 表の中の操作の字は折らない（折ると、高さを広げない字のボタンが上下で重なる）。表は枠の中で横に送る */
+.ops-table .btn {
+    white-space: nowrap;
+}
+
+/* ---- 項目の一覧（dl）: 1 行に 項目名（太字）と中身。各行は div で包む（行の div は格子に溶かし、列の幅を全部の行でそろえる） ---- */
+/* 項目名の列は 200px から、いちばん長い項目名まで（Stripe の設定の名前を途中で折らない） */
+.ops-dl {
+    display: grid;
+    grid-template-columns: minmax(200px, max-content) minmax(0, 1fr);
+    gap: var(--s3) var(--s4);
+    margin: 0;
+}
+.ops-dl > div {
+    display: contents;
+}
+.ops-dl dt {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.ops-dl dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* 字のボタンを横に並べる（表の操作の列など）。知らせ（.notice）は次の行に出す */
+.ops-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s5);
+}
+.ops-actions > .notice {
+    flex-basis: 100%;
+}
+
+/* ---- 共通の部品の上書き（.ops-main の中だけ） ---- */
+/* ボタン: 高さ 48px・角丸 8px・16px の太字。幅は中身に合わせる（スマホの全幅をやめる。a の .btn も行いっぱいに伸ばさない） */
+.ops-main .btn {
+    width: fit-content;
+    max-width: 100%;
+    min-width: 96px;
+    min-height: var(--tap);
+    align-self: flex-start;
+    padding: var(--s2) var(--s4);
+    font-size: var(--fs-16);
+}
+/* 副のボタンと字のボタンは、黒の下線の字。押せる高さ 44px を保つ。左右は padding の分だけ外へ出して、字の左端をそろえる */
+.ops-main .btn--outline,
+.ops-main .btn--text {
+    min-width: 0;
+    max-width: calc(100% + var(--s2) * 2);
+    min-height: 44px;
+    margin: 0 calc(var(--s2) * -1);
+    padding: 0 var(--s2);
+    border: 0;
+    background: none;
+    color: var(--text-1);
+    font-weight: 400;
+    line-height: 1.5;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+}
+/* 替わる字（「もう一度押すと〜」）の幅を取ったまま、字は左に寄せる（下線の字が右にずれて見えないように） */
+.ops-main .btn--outline .btn__label > *,
+.ops-main .btn--text .btn__label > * {
+    text-align: left;
+}
+.ops-main .btn--outline:hover,
+.ops-main .btn--text:hover,
+.ops-main .btn--outline.btn--busy:hover {
+    background: none;
+    color: var(--text-1);
+    text-decoration-thickness: 3px;
+}
+
+/* 入力: 欄は縦に 1 列・幅 560px まで・高さ 48px。「必須」の印は出さない（任意の欄にだけ「（任意）」・S-22） */
+.ops-main .content {
+    flex: none;
+    max-width: 560px;
+    padding: 0;
+}
+.ops-main .label {
+    font-size: var(--fs-17);
+}
+.ops-main .req {
+    display: none;
+}
+.ops-main .input {
+    height: var(--tap);
+}
+
+/* 一覧（.list）: 箱の枠と地を消し、行の下の灰の線で区切る */
+.ops-main .list {
+    border: 0;
+    border-radius: 0;
+    background: none;
+}
+.ops-main .list > li,
+.ops-main .list > a {
+    min-height: 0;
+    padding: var(--s3) var(--s4);
+    border-top: 0;
+    border-bottom: 1px solid var(--gray-200);
+}
+
+/* 状態は字だけ（点と色を出さない） */
+.ops-main .state {
+    color: var(--text-1);
+    font-weight: 400;
+}
+.ops-main .state::before {
+    display: none;
+}
+
+/* ---- 印刷: サイドメニューと見出しの頭（戻る・h1・主な操作）を刷らない（QR の札・領収書は中身だけ・QR-5） ---- */
+@media print {
+    .ops-shell {
+        display: block;
+        min-height: 0;
+    }
+    .ops-side,
+    .ops-head {
+        display: none;
+    }
+    .ops-main {
+        display: block;
+        min-height: 0;
+        padding: 0;
+    }
+}
+
+/* 表・操作の並び・見出しの右の中では、字のボタンで行の高さを広げない（縦に並ぶ所では押せる所が重なるので、ここだけ） */
+.ops-table .btn--outline,
+.ops-table .btn--text,
+.ops-actions .btn--outline,
+.ops-actions .btn--text,
+.ops-head__row .btn--outline,
+.ops-head__row .btn--text {
+    margin-block: -10px;
+}
+
+/* 戻るのリンク: 切れ目の無い長い名前でも折る */
+.ops-back {
+    overflow-wrap: anywhere;
+}

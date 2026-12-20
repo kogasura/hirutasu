@@ -4,7 +4,7 @@
     - invalid: このリンクは使えない。再設定のメールを頼み直す。
     - form・button: ops/partials/link-form.blade.php
 --}}
-@extends('layouts.ops')
+@extends('layouts.ops-entry')
 
 @section('title', 'パスワードの再設定')
 @section('heading', 'パスワードの再設定')

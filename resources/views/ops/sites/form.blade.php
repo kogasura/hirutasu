@@ -14,7 +14,7 @@
 @section('title', $editing ? '現場を直す' : '現場を作る')
 @section('heading', $editing ? '現場を直す' : '現場を作る')
 @section('back_url', $editing ? route('ops.sites.show', $site) : route('ops.sites.index'))
-@section('back_label', $editing ? $site->name : '現場')
+@section('back_label', $editing ? $site->name : '現場の一覧')
 
 @section('content')
     <x-action-form :action="$editing ? route('ops.sites.update', $site) : route('ops.sites.store')" :submit="$editing ? '保存する' : '現場を作る'" class="content">
@@ -40,7 +40,7 @@
             @endif
         </div>
         <x-field name="address" label="住所" required maxlength="255" autocomplete="off" :value="$site?->address" />
-        <x-field name="delivery_note" label="配達の申し送り" maxlength="1000" autocomplete="off" :value="$site?->delivery_note" />
+        <x-field name="delivery_note" label="配達の申し送り" optional maxlength="1000" autocomplete="off" :value="$site?->delivery_note" />
         <x-field name="markup" label="加算額（円）" required inputmode="numeric" autocomplete="off" class="num" :value="$site?->markup ?? 0" />
     </x-action-form>
 @endsection

@@ -6,8 +6,6 @@
 
 @section('title', '店の一覧')
 @section('heading', '店')
-@section('back_url', route('ops.home'))
-@section('back_label', 'ホーム')
 
 @section('content')
     {{-- 店が 1 つも無いときだけ「まだありません」。最後より先のページは空の一覧と前へのボタンだけ --}}

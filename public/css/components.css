@@ -400,6 +400,11 @@ img.photo {
     color: var(--text-2);
     margin-left: var(--s2);
 }
+/* 任意の欄の「（任意）」（<x-field optional>・運営者の画面で使う・admin-design S-22） */
+.opt {
+    font-size: var(--fs-16);
+    font-weight: 400;
+}
 .input {
     height: var(--tap-lg);
     width: 100%;

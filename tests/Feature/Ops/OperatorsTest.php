@@ -76,12 +76,10 @@ describe('一覧', function (): void {
         $response = $this->get('/ops/operators')->assertOk();
 
         $response->assertSeeInOrder([
-            'me@hirutasu.example.jp', '有効',
-            'b@hirutasu.example.jp', '招待中', '最後の招待 <span class="num">2026-12-02</span>',
-            'c@hirutasu.example.jp', '止めています',
+            '<th scope="row">me@hirutasu.example.jp</th>', '<td>有効</td>', '<td class="num">なし</td>',
+            '<th scope="row">b@hirutasu.example.jp</th>', '<td>招待中</td>', '<td class="num">2026-12-02</td>',
+            '<th scope="row">c@hirutasu.example.jp</th>', '<td>止めています</td>', '<td class="num">なし</td>',
         ], false);
-        // 招待の記録の無い人には、招待の日を出さない
-        expect(substr_count((string) $response->getContent(), '最後の招待'))->toBe(1);
     });
 });
 

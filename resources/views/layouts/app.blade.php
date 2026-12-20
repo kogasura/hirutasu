@@ -20,6 +20,8 @@
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/base.css') }}">
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/components.css') }}">
     <link rel="stylesheet" href="{{ \App\Support\Assets::url('css/screens.css') }}">
+    {{-- 骨ごとに足す CSS（運営者の骨の ops.css）。画面の CSS の後に読む --}}
+    @yield('styles')
     {{-- 部品の JS（共通の app.js と画面ごとの物）を全部の画面で先に読む（Alpine は読まれた直後に動き出すので、alpine:init の登録が先に要る） --}}
     <script src="{{ \App\Support\Assets::url('js/app.js') }}" defer></script>
     <script src="{{ \App\Support\Assets::url('js/menu-sort.js') }}" defer></script>
@@ -133,7 +135,8 @@
             </symbol>
         </defs>
     </svg>
-    <div class="screen">
+    {{-- 画面の枠。運営者の骨（layouts.ops）は PC の枠（ops-shell）に替える --}}
+    <div class="@yield('frame', 'screen')">
         @yield('body')
     </div>
 </body>
