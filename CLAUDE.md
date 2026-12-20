@@ -116,9 +116,9 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 
 ## 画面（設計書 §7・§13）
 
-- 弁当屋と注文者の画面はスマホだけ。運営者の画面（`/ops`）は PC（`docs/admin-design.md`・D-81）。どれもライトモードだけ。`:root` に `color-scheme: light`。`prefers-color-scheme: dark` を書かない。
+- 弁当屋と注文者の画面はスマホだけ。運営者の画面（`/ops`）は PC に作り直す（`docs/admin-design.md`・D-81。作り直すまでは今のスマホの形）。どれもライトモードだけ。`:root` に `color-scheme: light`。`prefers-color-scheme: dark` を書かない。
 - **字を灰色にしない**。字は全部 `--gray-900`（#1a1a1a）。差は大きさと太さで付ける。エラーの字は `red-900`。
-- DADS の決まり: 字は地に対して 4.5:1 以上・線や印は 3:1 以上・フォーカスは黒 4px＋黄 2px・ボタンの高さ 56px / 48px（運営者の画面は 48px）。字は Noto Sans JP（400 / 700）。
+- DADS の決まり: 字は地に対して 4.5:1 以上・線や印は 3:1 以上・フォーカスは黒 4px＋黄 2px・ボタンの高さ 56px / 48px（作り直した運営者の画面は 48px）。字は Noto Sans JP（400 / 700）。
 - Blade＋Alpine.js。Livewire は入れない（D-22）。状態を変える操作は POST → リダイレクト → GET（PRG）。例外: メニューの並び順の保存は fetch（D-59）。
 - Alpine は版を固定した 1 ファイルを `public/js/vendor/` に置く（CDN から読まない）。ロジックは `public/js/` の `Alpine.data()` に集め（共通の部品は `app.js`、画面ごとの大きい部品は別のファイル。全部の画面で、Alpine より前に読む）、`x-data` には名前だけ書く。
 - `fetch(` は完了画面の読み直しと、メニューの並び順の保存の 2 か所だけ（D-59）。
