@@ -22,7 +22,7 @@
 <section class="ops-sec" aria-labelledby="site-kitchens">
     <h2 class="section-label" id="site-kitchens">担当店舗</h2>
     @if ($rows->isEmpty())
-        <p class="lead">担当店舗はまだありません</p>
+        <p class="lead">担当店舗はありません</p>
     @else
         <div class="ops-table-wrap">
             <table class="ops-table">

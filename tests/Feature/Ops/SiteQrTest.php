@@ -418,7 +418,7 @@ describe('現場の詳細', function (): void {
         $response = $this->get('/ops/sites/'.$this->site->id.'?stopped=true')->assertOk();
 
         expect(siteQrDetail($response))->toBe(['rows' => [], 'toggle' => '止めたものも見る']);
-        $response->assertSee('担当店舗はまだありません');
+        $response->assertSee('担当店舗はありません');
     });
 
     it('止めたものが無ければ、切り替えのリンクを出さない', function (): void {
