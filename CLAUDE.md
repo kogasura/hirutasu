@@ -9,6 +9,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 - 優先の順: ユーザーの決定（§2）＞ 設計書の本文 ＞ Atlas の今のコード ＞ Atlas の古い docs。
 - 段ごとの作る順と決まり事: `docs/plan/`（今は `m3.md`）。決まり事は設計書と同じ重さで守る。
 - URL の設計（推奨のまとめ）: `docs/plan/url-design.md`。
+- 運営者の画面（`/ops`・PC）の要件: `docs/admin-design.md`（D-81〜D-86）。
 - 画面の見本: `docs/handover/ref/kitchen-mockup/`（見た目と部品の正）・`docs/handover/ref/vendor-screens.html`。
 - 議論の記録: `docs/handover/ref/*-decision-*.md`。
 - 設計書の `ref/` は、このリポジトリでは `docs/handover/ref/` にある（設計書 §0-2 の「`docs/ref/`」とは違う）。
@@ -115,9 +116,9 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 
 ## 画面（設計書 §7・§13）
 
-- スマホだけ。ライトモードだけ。`:root` に `color-scheme: light`。`prefers-color-scheme: dark` を書かない。
+- 弁当屋と注文者の画面はスマホだけ。運営者の画面（`/ops`）は PC（`docs/admin-design.md`・D-81）。どれもライトモードだけ。`:root` に `color-scheme: light`。`prefers-color-scheme: dark` を書かない。
 - **字を灰色にしない**。字は全部 `--gray-900`（#1a1a1a）。差は大きさと太さで付ける。エラーの字は `red-900`。
-- DADS の決まり: 字は地に対して 4.5:1 以上・線や印は 3:1 以上・フォーカスは黒 4px＋黄 2px・ボタンの高さ 56px / 48px。字は Noto Sans JP（400 / 700）。
+- DADS の決まり: 字は地に対して 4.5:1 以上・線や印は 3:1 以上・フォーカスは黒 4px＋黄 2px・ボタンの高さ 56px / 48px（運営者の画面は 48px）。字は Noto Sans JP（400 / 700）。
 - Blade＋Alpine.js。Livewire は入れない（D-22）。状態を変える操作は POST → リダイレクト → GET（PRG）。例外: メニューの並び順の保存は fetch（D-59）。
 - Alpine は版を固定した 1 ファイルを `public/js/vendor/` に置く（CDN から読まない）。ロジックは `public/js/` の `Alpine.data()` に集め（共通の部品は `app.js`、画面ごとの大きい部品は別のファイル。全部の画面で、Alpine より前に読む）、`x-data` には名前だけ書く。
 - `fetch(` は完了画面の読み直しと、メニューの並び順の保存の 2 か所だけ（D-59）。
