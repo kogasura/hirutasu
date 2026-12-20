@@ -10,6 +10,7 @@ use App\Http\Requests\Ops\SiteRequest;
 use App\Models\Operator;
 use App\Models\Site;
 use App\Services\Ops\SiteAdmin;
+use App\Services\Ops\SiteQrIssuer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,10 +23,11 @@ final class SiteController extends Controller
 {
     public function __construct(private readonly SiteAdmin $admin) {}
 
-    public function index(): View
+    public function index(SiteQrIssuer $qrs): View
     {
         return view('ops.sites.index', [
             'sites' => Site::query()->orderBy('id')->get(),
+            'kitchenNames' => $qrs->activeKitchenNamesBySite(),
         ]);
     }
 
@@ -44,9 +46,15 @@ final class SiteController extends Controller
         return self::backToShow($site, '現場を作りました');
     }
 
-    public function show(Site $site): View
+    /**
+     * 止めた紐づけ（QR）は、?stopped=1 のときだけ表に出す（admin-design S-19）。ほかの値は無いのと同じに扱う。
+     */
+    public function show(Request $request, Site $site): View
     {
-        return view('ops.sites.show', ['site' => $site]);
+        return view('ops.sites.show', [
+            'site' => $site,
+            'showStopped' => $request->query('stopped') === '1',
+        ]);
     }
 
     public function edit(Site $site): View

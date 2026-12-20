@@ -4,6 +4,8 @@
   送っている間は押せない（灰）の形にしない。塗りのまま aria-busy="true" と btn--busy を付ける。幅は変えない。
   JS が読めなくても普通に送れる。
 
+  beside: 送るボタンの横に置く物（運営者の画面の「やめる」のリンクなど）。渡すと、ボタンと一緒に .ops-actions で横に並べる（ops.css）。
+
   知らせ: notice に名前を渡すと、session の flash 'notice' のうち for が同じ物だけを form の下に出す（<x-notice>）。
 --}}
 @props(['action', 'submit' => null, 'variant' => 'fill', 'notice' => null])
@@ -14,7 +16,12 @@
 <form method="POST" action="{{ $action }}" x-data="actionForm" x-on:submit="submit" data-busy-label="{{ $busyLabel }}" @if ($submit !== null) data-submit-label="{{ $submit }}" @endif {{ $attributes }}>
     @csrf
     {{ $slot }}
-    @if ($submit !== null)
+    @if ($submit !== null && isset($beside))
+        <div class="ops-actions">
+            <x-button type="submit" :variant="$variant" x-bind:aria-busy="busy" x-bind:class="busyClass"><span class="btn__label"><span x-text="submitText">{{ $submit }}</span><span class="btn__sizer" aria-hidden="true">{{ $busyLabel }}</span></span></x-button>
+            {{ $beside }}
+        </div>
+    @elseif ($submit !== null)
         <x-button type="submit" :variant="$variant" x-bind:aria-busy="busy" x-bind:class="busyClass"><span class="btn__label"><span x-text="submitText">{{ $submit }}</span><span class="btn__sizer" aria-hidden="true">{{ $busyLabel }}</span></span></x-button>
     @endif
 </form>

@@ -7,6 +7,7 @@ namespace App\Services\Ops;
 use App\Domain\Audit\ActorType;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Domain\Site\GateReason;
+use App\Domain\Site\OrderAvailability;
 use App\Domain\Site\QrIssueGate;
 use App\Domain\Site\QrIssueGateInput;
 use App\Models\Kitchen;
@@ -143,6 +144,46 @@ final class SiteQrIssuer
             ->with(['kitchen' => fn ($query) => $query->withTrashed()])
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * 現場ごとの担当店舗の名前（admin-design S-3・現場の一覧の列）。QR が有効な店を、割り当てた順（site_qrs の id の順・
+     * 現場の詳細の表と同じ順）に並べる。消した店も入れる（QR の行は有効なまま残り、詳細の表にも出るので、数を合わせる）。
+     * 現場の数によらず、引くのは QR と店の 2 本だけ。
+     *
+     * @return array<int, list<string>> 現場の id → 店名（担当店舗が無い現場は入らない）
+     */
+    public function activeKitchenNamesBySite(): array
+    {
+        $qrs = SiteQr::query()
+            ->whereNotNull('token_hash')
+            ->with(['kitchen' => fn ($query) => $query->withTrashed()])
+            ->orderBy('id')
+            ->get();
+
+        $names = [];
+        foreach ($qrs as $qr) {
+            // 店の行は外部キーで残る（消すのは soft delete）。引けなければ数えない
+            if ($qr->kitchen !== null) {
+                $names[$qr->site_id][] = KitchenDirectory::displayName($qr->kitchen);
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * 担当店舗の表の「注文」の列の字（admin-design S-12・§6）。判定は OrderAvailability。
+     * 店が掲載中か（APPROVED・公開・消していない）は、published() と KitchenDirectory::isPublished と同じ条件で見る。
+     * 店は消した店も引いて渡す（消した店は「店が停止」になる）。
+     */
+    public static function orderLabel(SiteQr $qr, Site $site, Kitchen $kitchen): string
+    {
+        return OrderAvailability::label(
+            qrActive: $qr->token_hash !== null,
+            siteActive: $site->stopped_at === null,
+            kitchenListed: ! $kitchen->trashed() && KitchenDirectory::isPublished($kitchen),
+        );
     }
 
     /**
