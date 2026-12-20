@@ -200,7 +200,8 @@ body:has(> .ops-shell) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--s1) var(--s5);
+    /* 縦の間は 24px: 字のボタン（押せる高さ 44px・行は 24px）が折り返したときに、押せる所を重ねない */
+    gap: var(--s5);
 }
 .ops-actions > .notice {
     flex-basis: 100%;

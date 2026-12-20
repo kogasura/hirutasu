@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Ops;
 
 use App\Domain\Audit\ActorType;
+use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
 use App\Models\Operator;
 use App\Services\Audit\AuditLogger;
@@ -28,12 +29,17 @@ final class KitchenAdmin
     /**
      * @param  array{name: string, notify_email: string, prefecture: int|null, address: string|null, phone: string|null, hours: string|null, intro: string|null}  $profile
      *
-     * @throws ValidationException 写真の上限を、今の写真の数より小さくしようとしたとき
+     * @throws ValidationException 写真の上限を、今の写真の数より小さくしようとしたとき・始めた店の電話を空にしようとしたとき
      */
     public function update(Kitchen $kitchen, array $profile, int $imageQuota, Operator $by): void
     {
         DB::transaction(function () use ($kitchen, $profile, $imageQuota, $by): void {
             $locked = Kitchen::query()->lockForUpdate()->findOrFail($kitchen->id);
+
+            // 電話の必須は、握った行の状態で見直す（確かめた後に弁当屋が「お店を始める」を通したときに、始めた店の電話を空にしない）
+            if ($locked->status !== KitchenStatus::Draft && $profile['phone'] === null) {
+                throw ValidationException::withMessages(['phone' => '電話を入れてください']);
+            }
 
             if ($locked->image_quota !== $imageQuota) {
                 $used = MenuPhotoCount::of($locked->id);
