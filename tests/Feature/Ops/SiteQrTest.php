@@ -19,6 +19,7 @@ use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
@@ -372,6 +373,19 @@ describe('出し直す', function (): void {
 
         expect(siteQrGuestStatus(siteQrCardToken($legacy)))->toBe(200);
     });
+
+    it('解けない暗号文・今のハッシュと合わない暗号文の QR は、札を出さず（404）、出し直すと札を開ける', function (string $broken): void {
+        $other = Tokens::generateQr();
+        DB::table('site_qrs')->where('id', $this->qr->id)->update([
+            'token_encrypted' => $broken === 'undecryptable' ? 'broken' : Crypt::encryptString($other),
+        ]);
+
+        $this->get(siteQrCardPath($this->qr))->assertNotFound();
+
+        $this->post('/ops/sites/'.$this->site->id.'/qrs/'.$this->qr->id.'/reissue')->assertRedirect(siteQrCardPath($this->qr));
+
+        expect(siteQrGuestStatus(siteQrCardToken($this->qr)))->toBe(200);
+    })->with(['undecryptable', 'mismatch']);
 
     it('断ったら何も変えず（前の QR は使えるまま）、現場の詳細へ戻して理由を出す', function (string $case, string $message): void {
         // 断る形にする（broken=true）・戻す（false）

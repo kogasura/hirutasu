@@ -28,7 +28,7 @@ $PHP artisan migrate:status
 |---|---|---|---|---|
 | `APP_ENV` | 本番かどうか | `production` | 違うと起動の確かめそのものが動かない。DB を消すコマンドも止まらない | `$PHP artisan about --only=environment` |
 | `APP_DEBUG` ★ | エラーの詳しい画面 | `false` | `true` だと止まる | 同上 |
-| `APP_KEY` ★（秘密） | セッションと cookie の暗号 | `base64:` ＋ 32 byte の base64 | 空だと止まる。替えると全員のログインが切れる | `grep -cE '^APP_KEY=base64:.+' .env` |
+| `APP_KEY` ★（秘密） | セッションと cookie の暗号・QR のトークンの暗号文（`site_qrs.token_encrypted`・D-86） | `base64:` ＋ 32 byte の base64 | 空だと止まる。替えると全員のログインが切れ、前に出した QR の札が開けなくなる（QR は読める。出し直すと開ける） | `grep -cE '^APP_KEY=base64:.+' .env` |
 | `APP_URL` ★ | 正のドメイン。決済の戻り先・メールのリンク・QR の URL・受ける Host | `https://` で始まる本番のドメイン（末尾の `/` なし） | `https://` でないと止まる。違うドメインだと画面が開かない（Host が合わない要求を断る） | `$PHP artisan config:show app.url` |
 | `APP_NAME` | メールの差出人の名前・キャッシュの前置き | `hirutasu` | 既定の `Laravel` になる | `$PHP artisan config:show app.name` |
 | `APP_MAINTENANCE_DRIVER` | `artisan down` の印の置き場 | 書かない（既定の `file`） | — | `$PHP artisan config:show app.maintenance.driver` |

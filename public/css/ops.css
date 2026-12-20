@@ -267,15 +267,11 @@ body:has(> .ops-shell) {
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
 }
-/* 字のボタンは、替わる字（「もう一度押すと〜」）の幅を先に取らない。取ると、隣のボタンとの間が広く空き、狭い幅では表からはみ出す。
-   1 回押すと字の分だけ右へ伸びる（押したボタンの左端は動かないので、2 回目を押し違えない） */
+/* 替わる字（「もう一度押すと〜」）の幅を取ったまま、字は左に寄せる（下線の字が右にずれて見えないように）。
+   幅を先に取るのはやめない: やめると、1 回押したときに表の列が組み直され、2 回目が別のボタンに当たる */
 .ops-main .btn--outline .btn__label > *,
 .ops-main .btn--text .btn__label > * {
     text-align: left;
-}
-.ops-main .btn--outline .btn__sizer,
-.ops-main .btn--text .btn__sizer {
-    display: none;
 }
 .ops-main .btn--outline:hover,
 .ops-main .btn--text:hover,

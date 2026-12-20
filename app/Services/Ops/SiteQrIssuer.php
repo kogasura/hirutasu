@@ -15,8 +15,11 @@ use App\Services\Audit\AuditLogger;
 use App\Support\Crypto\Tokens;
 use Carbon\CarbonImmutable;
 use DomainException;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -124,15 +127,29 @@ final class SiteQrIssuer
     }
 
     /**
-     * 札に載せる URL（QR-6〜QR-8）。止めた QR と、暗号化したトークンを持たない QR（この列を足す前に出した物）は null。
+     * 札に載せる URL（QR-6〜QR-8）。止めた QR と、暗号化したトークンを持たない QR（この列を足す前に出した物）は null・解けない暗号文・今のハッシュと合わない暗号文は null。
      */
     public function cardUrl(SiteQr $qr): ?string
     {
-        if (! $qr->hasCard()) {
+        $encrypted = $qr->getRawOriginal('token_encrypted');
+
+        if (! $qr->hasCard() || ! is_string($encrypted)) {
             return null;
         }
 
-        return self::urlFor((string) $qr->token_encrypted);
+        // 解けない暗号文（APP_KEY を替えた・壊れた）と、今のハッシュと合わない暗号文（前の版のコードで出し直した行に残った物）は、
+        // 札を出さない（使えない札を刷らせない）。出し直せば開ける
+        try {
+            $token = Crypt::decryptString($encrypted);
+        } catch (DecryptException) {
+            return null;
+        }
+
+        if (! hash_equals((string) $qr->token_hash, $this->tokens->hash($token))) {
+            return null;
+        }
+
+        return self::urlFor($token);
     }
 
     /**
@@ -255,6 +272,10 @@ final class SiteQrIssuer
      */
     private function writeToken(SiteQr $qr, Site $site, Kitchen $kitchen, #[\SensitiveParameter] string $token, Operator $by, bool $reissued): void
     {
+        // 前の暗号文は、元の値から外してから書く。残すと、save が変わったかを比べるときに前の暗号文を解こうとし、
+        // 解けない暗号文（APP_KEY を替えた・壊れた）の行を出し直せなくなる
+        $qr->setRawAttributes(Arr::except($qr->getAttributes(), ['token_encrypted']), true);
+
         $qr->forceFill([
             'site_id' => $site->id,
             'kitchen_id' => $kitchen->id,
