@@ -9,13 +9,15 @@ use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\Operator;
+use App\Models\SiteQr;
 use App\Services\Audit\AuditLogger;
 use App\Support\Database\UnscopedAccess;
 use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 運営者が見る店の一覧・詳細・オーナーの連絡先（設計書 §13-2・§6-1 O-16）。
+ * 運営者が見る店の一覧・詳細・担当現場・オーナーの連絡先（設計書 §13-2・§6-1 O-16・admin-design K-1〜K-14）。
  * 運営者は店の文脈の外で、全部の店を引く（§11-2 の 2）。
  */
 #[UnscopedAccess(reason: '運営者は全部の店を見る')]
@@ -40,16 +42,57 @@ final class KitchenDirectory
     }
 
     /**
-     * 状態の字（vendor-screens の「店の状態」と同じ字）。
+     * 担当現場の数（admin-design K-4）。店ごとの、QR が有効な現場の数（止めた QR は数えない・現場の止める／再開は見ない。
+     * 店の詳細の担当現場の表の行の数と同じ）。店の数によらず、引くのは 1 本だけ。
+     *
+     * @param  iterable<Kitchen>  $kitchens
+     * @return array<int, int> 店の id → 数（担当現場が無い店は入らない）
      */
-    public static function statusLabel(KitchenStatus $status): string
+    public function activeSiteCounts(iterable $kitchens): array
     {
-        return match ($status) {
-            KitchenStatus::Draft => '準備中',
-            KitchenStatus::PendingReview => '確認待ち',
-            KitchenStatus::Approved => '公開できる',
-            KitchenStatus::Rejected => '差し戻し',
-            KitchenStatus::Suspended => '止めている',
+        $ids = [];
+        foreach ($kitchens as $kitchen) {
+            $ids[] = $kitchen->id;
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        /** @var array<int, int> */
+        return SiteQr::query()
+            ->whereIn('kitchen_id', $ids)
+            ->whereNotNull('token_hash')
+            ->pluck('kitchen_id')
+            ->countBy()
+            ->all();
+    }
+
+    /**
+     * 店の担当現場（admin-design K-11）。QR が有効な行だけを、割り当てた順（site_qrs の id の順）に並べる。現場も一緒に引く。
+     *
+     * @return Collection<int, SiteQr>
+     */
+    public function activeQrsOf(Kitchen $kitchen): Collection
+    {
+        return SiteQr::query()
+            ->where('kitchen_id', $kitchen->id)
+            ->whereNotNull('token_hash')
+            ->with('site')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * 運営者の画面の店の状態の字（admin-design K-3・D-83）。止めた店（SUSPENDED）は「停止」、
+     * 始めていて公開している店（isPublished）は「公開」、それ以外（準備中・確認待ち・差し戻し・公開していない）は「非公開」。
+     */
+    public static function stateLabel(Kitchen $kitchen): string
+    {
+        return match ($kitchen->status) {
+            KitchenStatus::Suspended => '停止',
+            KitchenStatus::Approved => self::isPublished($kitchen) ? '公開' : '非公開',
+            KitchenStatus::Draft, KitchenStatus::PendingReview, KitchenStatus::Rejected => '非公開',
         };
     }
 
@@ -62,39 +105,11 @@ final class KitchenDirectory
     }
 
     /**
-     * 状態の点の形（設計書 §13-3）。まだ＝白抜き・始めている＝緑・止めている／差し戻し＝赤い四角。
-     */
-    public static function statusClass(KitchenStatus $status): string
-    {
-        return match ($status) {
-            KitchenStatus::Draft, KitchenStatus::PendingReview => 'state--open',
-            KitchenStatus::Approved => 'state--done',
-            KitchenStatus::Suspended, KitchenStatus::Rejected => 'state--alert',
-        };
-    }
-
-    /**
      * 公開しているか（APPROVED で published_at がある）。
      */
     public static function isPublished(Kitchen $kitchen): bool
     {
         return $kitchen->status === KitchenStatus::Approved && $kitchen->published_at !== null;
-    }
-
-    /**
-     * 店の取り決め・許可・保険の 5 列（O-21）が入っているか。並びは画面の順。
-     *
-     * @return array<string, bool>
-     */
-    public static function records(Kitchen $kitchen): array
-    {
-        return [
-            '取り決めの版' => $kitchen->agreement_version !== null && $kitchen->agreement_version !== '',
-            '取り決めを結んだ日' => $kitchen->agreement_signed_at !== null,
-            '営業許可の番号' => $kitchen->permit_no !== null && $kitchen->permit_no !== '',
-            '営業許可の期限' => $kitchen->permit_expires_on !== null,
-            '保険を確かめた日' => $kitchen->insurance_confirmed_at !== null,
-        ];
     }
 
     /**

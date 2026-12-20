@@ -6,10 +6,7 @@ namespace App\Services\Ops;
 
 use App\Domain\Audit\ActorType;
 use App\Domain\Kitchen\KitchenStatus;
-use App\Domain\Site\GateReason;
 use App\Domain\Site\OrderAvailability;
-use App\Domain\Site\QrIssueGate;
-use App\Domain\Site\QrIssueGateInput;
 use App\Models\Kitchen;
 use App\Models\Operator;
 use App\Models\Site;
@@ -24,7 +21,8 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * 運営者が現場に店を割り当てて QR を出す・止める（設計書 §6-1 O-2・O-3・O-4・O-1b・D-38・D-39・§10-3）。
+ * 運営者が現場に店を割り当てて QR を出す・止める（設計書 §6-1 O-2・O-3・O-4・O-1b・D-38・§10-3）。
+ * 取り決め・許可・保険を見る関門（D-39）は D-84 でなくした。
  *
  * QR は現場 × 店で 1 枚（site_qrs の一意）。トークンは DB に置かず、PII_INDEX_KEY のハッシュだけを持つ。
  * トークン（URL）は出したときの戻り値でだけ返す。監査の metadata にトークンもハッシュも書かない。
@@ -35,12 +33,11 @@ final class SiteQrIssuer
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly Tokens $tokens,
-        private readonly QrIssueGate $gate,
     ) {}
 
     /**
      * 現場に店を割り当てて QR を出す。1 つの tx で、行と監査を 1 行ずつ書く。
-     * 断るとき（止めた現場・掲載中でない店・もう出してある・関門を通らない）は何も書かない。
+     * 断るとき（止めた現場・掲載中でない店・もう出してある）は何も書かない。
      * render は URL から札に載せる物（QR の SVG）を作る。書く前に呼び、落ちたら何も書かずにそのまま落とす。
      *
      * @param  Closure(string): string  $render
@@ -81,8 +78,6 @@ final class SiteQrIssuer
             if ($qr !== null && $qr->token_hash !== null) {
                 throw new DomainException('この店の QR はもう出してあります');
             }
-
-            $this->assertGate($kitchen);
 
             $reissued = $qr !== null;
             $qr ??= new SiteQr;
@@ -210,44 +205,6 @@ final class SiteQrIssuer
     private static function published(Builder $query): Builder
     {
         return $query->where('status', KitchenStatus::Approved)->whereNotNull('published_at');
-    }
-
-    /**
-     * QR の関門（D-39）。販売を始めた後（hirutasu.launched が true）だけ、取り決め・許可・保険の 5 列を見る。
-     *
-     * @throws DomainException 通らないとき（足りない物を文に並べる）
-     */
-    private function assertGate(Kitchen $kitchen): void
-    {
-        $result = $this->gate->check(new QrIssueGateInput(
-            launched: config('hirutasu.launched') === true,
-            agreementVersion: $kitchen->agreement_version,
-            agreementSignedAt: $kitchen->agreement_signed_at,
-            permitNo: $kitchen->permit_no,
-            permitExpiresOn: $kitchen->permit_expires_on,
-            insuranceConfirmedAt: $kitchen->insurance_confirmed_at,
-            today: CarbonImmutable::now('UTC'),
-        ));
-
-        if ($result->allowed) {
-            return;
-        }
-
-        $labels = array_map(self::gateLabel(...), $result->reasons);
-
-        throw new DomainException('取り決め・許可・保険がそろっていないので出せません（'.implode('・', $labels).'）');
-    }
-
-    private static function gateLabel(GateReason $reason): string
-    {
-        return match ($reason) {
-            GateReason::AgreementVersion => '取り決めの版',
-            GateReason::AgreementSignedAt => '取り決めを結んだ日',
-            GateReason::PermitNo => '営業許可の番号',
-            GateReason::PermitExpiresOn => '営業許可の期限',
-            GateReason::PermitExpired => '営業許可の期限が切れています',
-            GateReason::InsuranceConfirmedAt => '保険を確かめた日',
-        };
     }
 
     /**

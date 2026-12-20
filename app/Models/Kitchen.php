@@ -18,7 +18,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
- * 店（設計書 §10-3・§5-3・§6-2 K-3・K-7・K-9・§6-1 O-21）。
+ * 店（設計書 §10-3・§5-3・§6-2 K-3・K-7・K-9・§6-1 O-23）。
  * 行はオーナーがパスワードを決めたときに DRAFT で作る（§11-4）。
  * 一括で埋められる列は無い。書くのは Service から forceFill で行う。
  * 状態の列（stateColumns）は StateWrites::run の中でしか書き換えられない（§11-2 の 7）。
@@ -41,11 +41,6 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int $cutoff_days_before
  * @property int $cutoff_minute
  * @property int $image_quota
- * @property string|null $permit_no
- * @property CarbonImmutable|null $permit_expires_on
- * @property string|null $agreement_version
- * @property CarbonImmutable|null $agreement_signed_at
- * @property CarbonImmutable|null $insurance_confirmed_at
  * @property CarbonImmutable|null $deleted_at
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
@@ -90,9 +85,6 @@ class Kitchen extends Model implements HasStateColumns
             'cutoff_days_before' => 'integer',
             'cutoff_minute' => 'integer',
             'image_quota' => 'integer',
-            'permit_expires_on' => 'immutable_date',
-            'agreement_signed_at' => 'immutable_date',
-            'insurance_confirmed_at' => 'immutable_date',
             'deleted_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
