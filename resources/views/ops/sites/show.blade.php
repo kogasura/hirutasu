@@ -1,6 +1,8 @@
 {{--
-    現場の詳細（設計書 §13-2・O-1・O-1b・O-5）。中身・直す・止める／再開（2 回押す）。
-    「割り当てた店と QR」（O-2・O-4）は partials/qrs。
+    現場の詳細（設計書 §13-2・O-1・O-1b・O-5・admin-design S-10〜S-19）。上から「担当店舗」（partials/qrs）・「現場の情報」・現場を止める／再開する。
+    現場の情報は項目の一覧（dl）: 状態（稼働／停止）・住所（都道府県から）・配達の申し送り・加算額。見出しの横に「直す」。
+    止める／再開するは、いちばん下の字のボタン（2 回押す）。緑のボタンは担当店舗の「割り当てて QR を出す」だけにする（§7）。
+    知らせ（notice の site）は、止める／再開するのボタンの下に出す。作った・直した・QR を止めた後の知らせも同じ所（読み込むとそこへフォーカスが移る）。
 --}}
 @extends('layouts.ops')
 @use('App\Domain\Geo\Prefecture')
@@ -11,38 +13,38 @@
 @section('back_label', '現場の一覧')
 
 @section('content')
-    <section aria-labelledby="site-info">
-        <h2 class="section-label" id="site-info">現場</h2>
-        <ul class="list">
-            <li>
-                <span class="grow"><span class="meta">都道府県</span><span class="name">{{ Prefecture::name($site->prefecture) }}</span></span>
-            </li>
-            <li>
-                <span class="grow"><span class="meta">住所</span><span class="name">{{ $site->address }}</span></span>
-            </li>
-            <li>
-                <span class="grow"><span class="meta">配達の申し送り</span><span class="name">{{ $site->delivery_note ?? 'なし' }}</span></span>
-            </li>
-            <li>
-                <span class="grow"><span class="meta">加算額</span><span class="name"><span class="num">{{ number_format($site->markup) }}</span> 円</span></span>
-            </li>
-            <li>
-                @if ($site->stopped_at !== null)
-                    <span class="state state--alert">止めています</span>
-                @else
-                    <span class="state state--done">動いています</span>
-                @endif
-            </li>
-        </ul>
+    @include('ops.sites.partials.qrs')
+
+    <section class="ops-sec" aria-labelledby="site-info">
+        <div class="ops-sec__head">
+            <h2 class="section-label" id="site-info">現場の情報</h2>
+            <x-button :href="route('ops.sites.edit', $site)" variant="text">直す</x-button>
+        </div>
+        <dl class="ops-dl">
+            <div>
+                <dt>状態</dt>
+                <dd>{{ $site->stopped_at !== null ? '停止' : '稼働' }}</dd>
+            </div>
+            <div>
+                <dt>住所</dt>
+                <dd>{{ Prefecture::name($site->prefecture) . $site->address }}</dd>
+            </div>
+            <div>
+                <dt>配達の申し送り</dt>
+                <dd>{{ $site->delivery_note ?? 'なし' }}</dd>
+            </div>
+            <div>
+                <dt>加算額</dt>
+                <dd>1 食 <span class="num">{{ number_format($site->markup) }}</span> 円</dd>
+            </div>
+        </dl>
     </section>
 
-    <x-button :href="route('ops.sites.edit', $site)" variant="outline">直す</x-button>
-
-    @if ($site->stopped_at !== null)
-        <x-confirm-twice :action="route('ops.sites.resume', $site)" label="現場を再開する" confirm="もう一度押すと再開します" notice="site" />
-    @else
-        <x-confirm-twice :action="route('ops.sites.stop', $site)" label="現場を止める" confirm="もう一度押すと止めます" variant="outline" notice="site" />
-    @endif
-
-    @include('ops.sites.partials.qrs')
+    <div class="ops-actions">
+        @if ($site->stopped_at !== null)
+            <x-confirm-twice :action="route('ops.sites.resume', $site)" label="現場を再開する" confirm="もう一度押すと再開します" variant="text" notice="site" />
+        @else
+            <x-confirm-twice :action="route('ops.sites.stop', $site)" label="現場を止める" confirm="もう一度押すと止めます" variant="text" notice="site" />
+        @endif
+    </div>
 @endsection

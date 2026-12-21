@@ -13,6 +13,7 @@ use App\Models\SiteQr;
 use App\Support\Crypto\Tokens;
 use App\Support\Qr\QrSvg;
 use Carbon\CarbonImmutable;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
@@ -79,6 +80,32 @@ function siteQrTokenFrom(TestResponse $response): ?string
 function siteQrIssue(Site $site, mixed $kitchenId): TestResponse
 {
     return test()->from('/ops/sites/'.$site->id)->post('/ops/sites/'.$site->id.'/qrs', ['kitchen_id' => $kitchenId]);
+}
+
+/**
+ * 現場の詳細の「担当店舗」の表の行（店・記号・注文の字と、止める操作の送り先）と、表の下の切り替えのリンクの字。DOM から読む。
+ *
+ * @return array{rows: list<array{shop: string, code: string, order: string, stop: string|null}>, toggle: string|null}
+ */
+function siteQrDetail(TestResponse $response): array
+{
+    $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+    $section = $dom->querySelector('section[aria-labelledby="site-kitchens"]');
+    $rows = [];
+
+    foreach ($section?->querySelectorAll('tbody tr') ?? [] as $tr) {
+        $cells = $tr->querySelectorAll('th, td');
+        $rows[] = [
+            'shop' => trim((string) $cells->item(0)?->textContent),
+            'code' => trim((string) $cells->item(1)?->textContent),
+            'order' => trim((string) $cells->item(2)?->textContent),
+            'stop' => $cells->item(3)?->querySelector('form')?->getAttribute('action'),
+        ];
+    }
+
+    $toggle = $dom->querySelector('section[aria-labelledby="site-kitchens"] > a');
+
+    return ['rows' => $rows, 'toggle' => $toggle !== null ? trim((string) $toggle->textContent) : null];
 }
 
 beforeEach(function (): void {
@@ -354,27 +381,75 @@ describe('現場の詳細', function (): void {
         $this->site = Site::factory()->create();
     });
 
-    it('割り当てた店と QR（店名・出した日・止めているか）を出し、有効な QR に止める操作を出す', function (): void {
-        $active = SiteQr::factory()->create([
-            'site_id' => $this->site->id,
-            'kitchen_id' => siteQrPublishedKitchen(['name' => '出している弁当'])->id,
-            'receipt_code' => 'H',
-            // JST の日付で出す（UTC の 11-30 15:00 は JST の 12-01）
-            'issued_at' => CarbonImmutable::parse('2026-11-30 15:00:00', 'UTC'),
-        ]);
-        $stopped = SiteQr::factory()->create([
+    it('担当店舗の表は有効な QR の店だけ（店名・記号・注文・止める）。止めたものは「止めたものも見る」で出し、注文は「不可（QR が停止）」', function (): void {
+        $kitchen = siteQrPublishedKitchen(['name' => '出している弁当']);
+        $active = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => $kitchen->id, 'receipt_code' => 'H']);
+        SiteQr::factory()->create([
             'site_id' => $this->site->id,
             'kitchen_id' => siteQrPublishedKitchen(['name' => '止めた弁当'])->id,
+            'receipt_code' => 'K',
             'token_hash' => null,
-            'issued_at' => CarbonImmutable::parse('2026-11-02 00:00:00', 'UTC'),
         ]);
+        $stopUrl = url('/ops/sites/'.$this->site->id.'/qrs/'.$active->id.'/stop');
 
         $response = $this->get('/ops/sites/'.$this->site->id)->assertOk();
 
-        $response->assertSeeInOrder(['割り当てた店と QR', '出している弁当', '記号', 'H', '2026-12-01', '出しています', '止めた弁当', '2026-11-02', '止めています'])
-            ->assertSee('action="'.url('/ops/sites/'.$this->site->id.'/qrs/'.$active->id.'/stop').'"', false)
-            ->assertDontSee('/qrs/'.$stopped->id.'/stop', false)
-            ->assertDontSee('まだありません');
+        expect(siteQrDetail($response))->toBe([
+            'rows' => [['shop' => '出している弁当', 'code' => 'H', 'order' => '可', 'stop' => $stopUrl]],
+            'toggle' => '止めたものも見る',
+        ]);
+        // 出した日は出さない（S-18）。店名は店の詳細へ
+        $response->assertSee('href="'.route('ops.kitchens.show', $kitchen).'"', false)
+            ->assertSee('href="'.url('/ops/sites/'.$this->site->id.'?stopped=1').'"', false)
+            ->assertDontSee('出した日');
+
+        expect(siteQrDetail($this->get('/ops/sites/'.$this->site->id.'?stopped=1')->assertOk()))->toBe([
+            'rows' => [
+                ['shop' => '出している弁当', 'code' => 'H', 'order' => '可', 'stop' => $stopUrl],
+                ['shop' => '止めた弁当', 'code' => 'K', 'order' => '不可（QR が停止）', 'stop' => null],
+            ],
+            'toggle' => '有効なものだけ見る',
+        ]);
+    });
+
+    it('stopped は 1 だけを受け、ほかの値では止めたものを出さない', function (): void {
+        SiteQr::factory()->create(['site_id' => $this->site->id, 'token_hash' => null]);
+
+        $response = $this->get('/ops/sites/'.$this->site->id.'?stopped=true')->assertOk();
+
+        expect(siteQrDetail($response))->toBe(['rows' => [], 'toggle' => '止めたものも見る']);
+        $response->assertSee('担当店舗はありません');
+    });
+
+    it('止めたものが無ければ、切り替えのリンクを出さない', function (): void {
+        SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen()->id]);
+
+        expect(siteQrDetail($this->get('/ops/sites/'.$this->site->id)->assertOk())['toggle'])->toBeNull();
+    });
+
+    it('注文の列は、現場が止まっていれば「不可（現場が停止）」、店が掲載中でなければ「不可（店が停止）」（現場が先）', function (): void {
+        $listed = siteQrPublishedKitchen(['name' => '掲載中の弁当']);
+        SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => $listed->id]);
+        foreach ([
+            '公開していない弁当' => ['published_at' => null],
+            '止めた弁当' => ['status' => KitchenStatus::Suspended, 'suspended_at' => now()],
+            '消した弁当' => ['deleted_at' => now()],
+        ] as $name => $over) {
+            SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen(['name' => $name, ...$over])->id]);
+        }
+
+        $orders = fn (): array => array_column(siteQrDetail($this->get('/ops/sites/'.$this->site->id)->assertOk())['rows'], 'order', 'shop');
+
+        expect($orders())->toBe([
+            '掲載中の弁当' => '可',
+            '公開していない弁当' => '不可（店が停止）',
+            '止めた弁当' => '不可（店が停止）',
+            '消した弁当' => '不可（店が停止）',
+        ]);
+
+        $this->site->forceFill(['stopped_at' => now()])->save();
+
+        expect(array_unique($orders()))->toBe(['掲載中の弁当' => '不可（現場が停止）']);
     });
 
     it('札の画面の URL と QR は、詳細の画面に出さない', function (): void {

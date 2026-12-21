@@ -122,6 +122,13 @@ body:has(> .ops-shell) {
     gap: var(--s4);
     min-width: 0;
 }
+/* まとまりの見出しの横に、字のボタン（「直す」など）を並べる */
+.ops-sec__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s2) var(--s5);
+}
 
 /* ---- 表: 余白 12×16px・行の下に灰の線・見出しの下だけ黒の線・見出しに地の色を付けない ---- */
 /* 狭い幅では列を潰さず、表の枠の中だけで横に送る（画面は横にはみ出さない） */
@@ -159,6 +166,10 @@ body:has(> .ops-shell) {
 .ops-table .btn {
     white-space: nowrap;
 }
+/* 短い字の列（状態・記号など）は折らない（切れ目の無い長い名前の列に幅を取られて、1 字ずつ折れないように） */
+.ops-table .ops-nowrap {
+    white-space: nowrap;
+}
 
 /* ---- 項目の一覧（dl）: 1 行に 項目名（太字）と中身。各行は div で包む（行の div は格子に溶かし、列の幅を全部の行でそろえる） ---- */
 /* 項目名の列は 200px から、いちばん長い項目名まで（Stripe の設定の名前を途中で折らない） */
@@ -189,6 +200,10 @@ body:has(> .ops-shell) {
 }
 .ops-actions > .notice {
     flex-basis: 100%;
+}
+/* 並びの中のボタンは上下の真ん中にそろえる（.ops-main .btn の上寄せを外す・塗りのボタンと「やめる」を並べるとき） */
+.ops-main .ops-actions > .btn {
+    align-self: center;
 }
 
 /* ---- 共通の部品の上書き（.ops-main の中だけ） ---- */
@@ -247,6 +262,11 @@ body:has(> .ops-shell) {
 .ops-main .input {
     height: var(--tap);
 }
+/* 短い値の欄（都道府県・加算額）は 200px まで */
+.ops-main .ops-input-short {
+    width: 200px;
+    max-width: 100%;
+}
 
 /* 一覧（.list）: 箱の枠と地を消し、行の下の灰の線で区切る */
 .ops-main .list {
@@ -288,13 +308,15 @@ body:has(> .ops-shell) {
     }
 }
 
-/* 表・操作の並び・見出しの右の中では、字のボタンで行の高さを広げない（縦に並ぶ所では押せる所が重なるので、ここだけ） */
+/* 表・操作の並び・見出しの右と横の中では、字のボタンで行の高さを広げない（縦に並ぶ所では押せる所が重なるので、ここだけ） */
 .ops-table .btn--outline,
 .ops-table .btn--text,
 .ops-actions .btn--outline,
 .ops-actions .btn--text,
 .ops-head__row .btn--outline,
-.ops-head__row .btn--text {
+.ops-head__row .btn--text,
+.ops-sec__head .btn--outline,
+.ops-sec__head .btn--text {
     margin-block: -10px;
 }
 

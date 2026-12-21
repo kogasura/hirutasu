@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 use App\Domain\Audit\ActorType;
 use App\Models\AuditLog;
+use App\Models\Kitchen;
 use App\Models\Operator;
 use App\Models\Site;
+use App\Models\SiteQr;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
@@ -41,6 +46,44 @@ function sitesAudits(): array
     return AuditLog::query()->where('target_type', 'site')->orderBy('id')->get()->all();
 }
 
+/**
+ * 現場の一覧の表の行（現場名・状態・担当店舗・住所の字）。DOM から読む。
+ *
+ * @return list<list<string>>
+ */
+function sitesRows(TestResponse $response): array
+{
+    $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+    $rows = [];
+
+    foreach ($dom->querySelectorAll('.ops-table tbody tr') as $tr) {
+        $cells = [];
+        foreach ($tr->querySelectorAll('th, td') as $cell) {
+            $cells[] = trim((string) $cell->textContent);
+        }
+        $rows[] = $cells;
+    }
+
+    return $rows;
+}
+
+/**
+ * 現場の詳細の「現場の情報」の項目（項目名 => 字）。DOM から読む。
+ *
+ * @return array<string, string>
+ */
+function sitesInfo(TestResponse $response): array
+{
+    $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+    $items = [];
+
+    foreach ($dom->querySelectorAll('section[aria-labelledby="site-info"] .ops-dl > div') as $row) {
+        $items[trim((string) $row->querySelector('dt')?->textContent)] = trim((string) preg_replace('/\s+/u', ' ', (string) $row->querySelector('dd')?->textContent));
+    }
+
+    return $items;
+}
+
 beforeEach(function (): void {
     $this->operator = Operator::factory()->create();
 });
@@ -50,17 +93,45 @@ describe('一覧', function (): void {
         $this->actingAs($this->operator, 'operator');
     });
 
-    it('現場名・都道府県・加算額・止めているかを出す', function (): void {
-        Site::factory()->create(['name' => '大阪の現場', 'prefecture' => 27, 'markup' => 1200]);
-        Site::factory()->create(['name' => '札幌の現場', 'prefecture' => 1, 'markup' => 0, 'stopped_at' => now()]);
+    it('表に現場名・状態・担当店舗・住所を出し、現場名から詳細へ行ける。担当店舗は QR が有効な店だけを、割り当てた順で縮める', function (): void {
+        $none = Site::factory()->create(['name' => '大阪の現場', 'prefecture' => 27, 'address' => '北区梅田 1-1']);
+        $one = Site::factory()->create(['name' => '札幌の現場', 'prefecture' => 1, 'address' => '中央区 2-2', 'stopped_at' => now()]);
+        $many = Site::factory()->create(['name' => '木曽の現場', 'prefecture' => 20, 'address' => '木曽郡木曽町 3-3']);
+
+        // 止めた QR の店は数えない
+        SiteQr::factory()->create(['site_id' => $none->id, 'kitchen_id' => Kitchen::factory()->create(['name' => '止めた弁当'])->id, 'token_hash' => null]);
+        SiteQr::factory()->create(['site_id' => $one->id, 'kitchen_id' => Kitchen::factory()->create(['name' => '三村商店'])->id]);
+        foreach (['先の弁当', '次の弁当', '後の弁当'] as $name) {
+            SiteQr::factory()->create(['site_id' => $many->id, 'kitchen_id' => Kitchen::factory()->create(['name' => $name])->id]);
+        }
 
         $response = $this->get('/ops/sites')->assertOk();
 
-        $response->assertSeeInOrder([
-            '大阪の現場', '大阪府', '加算額 <span class="num">1,200</span> 円',
-            '札幌の現場', '北海道', '加算額 <span class="num">0</span> 円', '止めています',
-        ], false);
-        expect(substr_count((string) $response->getContent(), '止めています'))->toBe(1);
+        expect(sitesRows($response))->toBe([
+            ['大阪の現場', '稼働', 'なし', '大阪府北区梅田 1-1'],
+            ['札幌の現場', '停止', '三村商店', '北海道中央区 2-2'],
+            ['木曽の現場', '稼働', '先の弁当、ほか 2 店', '長野県木曽郡木曽町 3-3'],
+        ]);
+        $response->assertSee('href="'.route('ops.sites.show', $many).'"', false)
+            ->assertSee('href="'.route('ops.sites.create').'"', false);
+    });
+
+    it('現場が増えても、引くクエリの数は増えない', function (): void {
+        $count = function (): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->get('/ops/sites')->assertOk();
+            DB::disableQueryLog();
+
+            return count(DB::getQueryLog());
+        };
+
+        SiteQr::factory()->create();
+        $one = $count();
+
+        SiteQr::factory()->count(3)->create();
+
+        expect($count())->toBe($one);
     });
 });
 
@@ -104,6 +175,24 @@ describe('作る', function (): void {
         ['10000', 10000],
     ]);
 
+    it('「やめる」は、作る画面では一覧へ、直す画面では詳細へ戻る', function (): void {
+        $site = Site::factory()->create();
+        $cancel = function (string $url): ?string {
+            $dom = HTMLDocument::createFromString((string) $this->get($url)->assertOk()->getContent(), LIBXML_NOERROR);
+
+            foreach ($dom->querySelectorAll('form a') as $link) {
+                if (trim((string) $link->textContent) === 'やめる') {
+                    return $link->getAttribute('href');
+                }
+            }
+
+            return null;
+        };
+
+        expect($cancel('/ops/sites/create'))->toBe(route('ops.sites.index'))
+            ->and($cancel('/ops/sites/'.$site->id.'/edit'))->toBe(route('ops.sites.show', $site));
+    });
+
     it('入力が違えば断り、行も監査も作らない', function (string $field, mixed $value): void {
         $this->from('/ops/sites/create')
             ->post('/ops/sites', sitesInput([$field => $value]))
@@ -123,16 +212,30 @@ describe('詳細', function (): void {
         $this->actingAs($this->operator, 'operator');
     });
 
-    it('中身と、止める操作と、店と QR の場所を出す', function (): void {
-        $site = Site::factory()->create(['name' => '福岡の現場', 'prefecture' => 40, 'address' => '博多区 1-1', 'markup' => 300, 'delivery_note' => '詰所に渡す']);
+    it('上から担当店舗・現場の情報・止める操作の順に出し、情報は状態・住所・申し送り・加算額。見出しの横に「直す」', function (): void {
+        $site = Site::factory()->create(['name' => '福岡の現場', 'prefecture' => 40, 'address' => '博多区 1-1', 'markup' => 1200, 'delivery_note' => '詰所に渡す']);
 
-        $this->get('/ops/sites/'.$site->id)
-            ->assertOk()
-            ->assertSeeInOrder(['福岡の現場', '福岡県', '博多区 1-1', '詰所に渡す', '300', '動いています'])
-            ->assertSee('/ops/sites/'.$site->id.'/edit', false)
-            ->assertSee('action="'.url('/ops/sites/'.$site->id.'/stop').'"', false)
-            ->assertDontSee('/resume', false)
-            ->assertSee('割り当てた店と QR');
+        $response = $this->get('/ops/sites/'.$site->id)->assertOk();
+
+        expect(sitesInfo($response))->toBe([
+            '状態' => '稼働',
+            '住所' => '福岡県博多区 1-1',
+            '配達の申し送り' => '詰所に渡す',
+            '加算額' => '1 食 1,200 円',
+        ]);
+        $response->assertSeeInOrder(['<h2 class="section-label" id="site-kitchens">担当店舗</h2>', '>現場の情報</h2>', 'action="'.url('/ops/sites/'.$site->id.'/stop').'"'], false)
+            ->assertSee('href="'.url('/ops/sites/'.$site->id.'/edit').'"', false)
+            ->assertDontSee('/resume', false);
+    });
+
+    it('止めた現場は状態を「停止」と出し、再開する操作を出す（申し送りが無ければ「なし」）', function (): void {
+        $site = Site::factory()->create(['delivery_note' => null, 'markup' => 0, 'stopped_at' => now()]);
+
+        $response = $this->get('/ops/sites/'.$site->id)->assertOk();
+
+        expect(sitesInfo($response))->toMatchArray(['状態' => '停止', '配達の申し送り' => 'なし', '加算額' => '1 食 0 円']);
+        $response->assertSee('action="'.url('/ops/sites/'.$site->id.'/resume').'"', false)
+            ->assertDontSee('action="'.url('/ops/sites/'.$site->id.'/stop').'"', false);
     });
 });
 

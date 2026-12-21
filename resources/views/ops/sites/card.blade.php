@@ -5,7 +5,7 @@
     札の URL の字は https:// を外して短くする（手で打つ字を減らす）。QR の中身は https:// のついた URL のまま。
     QR は App\Support\Qr\QrSvg が作ったインラインの svg 要素（style 属性・script・外の参照を持たない・CSP に当たらない）。
     自分で作った SVG なので {!! !!} で生のまま出す（利用者の入力は入らない。URL はマスの形にだけなる）。
-    layouts は変えない決まりなので、print.css は本文の中の link で読む（HTML の link rel="stylesheet" は body の中に置ける）。
+    print.css は、この画面でだけ本文の中の link で読む（HTML の link rel="stylesheet" は body の中に置ける）。サイドメニューと見出しの頭を刷らないのは ops.css。
 --}}
 @extends('layouts.ops')
 
