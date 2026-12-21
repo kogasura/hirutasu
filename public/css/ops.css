@@ -190,13 +190,18 @@ body:has(> .ops-shell) {
     margin: 0;
     overflow-wrap: anywhere;
 }
+/* 複数行の字（紹介文）は、改行と行頭の字下げをそのまま見せる */
+.ops-pre {
+    white-space: pre-wrap;
+}
 
 /* 字のボタンを横に並べる（表の操作の列など）。知らせ（.notice）は次の行に出す */
 .ops-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--s1) var(--s5);
+    /* 縦の間は 24px: 字のボタン（押せる高さ 44px・行は 24px）が折り返したときに、押せる所を重ねない */
+    gap: var(--s5);
 }
 .ops-actions > .notice {
     flex-basis: 100%;
@@ -259,10 +264,11 @@ body:has(> .ops-shell) {
 .ops-main .req {
     display: none;
 }
-.ops-main .input {
+/* 複数行の欄（textarea）は外す（紹介文は .input--intro の高さのまま） */
+.ops-main .input:not(textarea) {
     height: var(--tap);
 }
-/* 短い値の欄（都道府県・加算額）は 200px まで */
+/* 短い値の欄（都道府県・加算額・電話・写真の上限）は 200px まで */
 .ops-main .ops-input-short {
     width: 200px;
     max-width: 100%;
@@ -308,9 +314,11 @@ body:has(> .ops-shell) {
     }
 }
 
-/* 表・操作の並び・見出しの右と横の中では、字のボタンで行の高さを広げない（縦に並ぶ所では押せる所が重なるので、ここだけ） */
+/* 表・項目の一覧・操作の並び・見出しの右と横の中では、字のボタンで行の高さを広げない（縦に並ぶ所では押せる所が重なるので、ここだけ） */
 .ops-table .btn--outline,
 .ops-table .btn--text,
+.ops-dl .btn--outline,
+.ops-dl .btn--text,
 .ops-actions .btn--outline,
 .ops-actions .btn--text,
 .ops-head__row .btn--outline,

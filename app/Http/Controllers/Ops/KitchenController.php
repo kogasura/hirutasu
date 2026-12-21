@@ -5,27 +5,40 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Ops;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Ops\KitchenRequest;
 use App\Models\Kitchen;
 use App\Models\Operator;
+use App\Services\Ops\KitchenAdmin;
 use App\Services\Ops\KitchenDirectory;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Validation\ValidationException;
 
 /**
- * 運営者の店の一覧・詳細・オーナーの連絡先（設計書 §13-2・§6-1 O-16）。
+ * 運営者の店の一覧・詳細・オーナーの連絡先・店の情報を直す（設計書 §13-2・§6-1 O-16・O-23・admin-design K-1〜K-24）。
+ * 直す（update）は KitchenAdmin が書き、店の詳細へ戻す（PRG）。
  */
 final class KitchenController extends Controller
 {
+    /** 店の情報を直した後の知らせを出す所の名前（ops/kitchens/show の「お店の情報」） */
+    public const string NOTICE = 'kitchen-info';
+
     public function __construct(private readonly KitchenDirectory $directory) {}
 
     public function index(): View
     {
-        return view('ops.kitchens.index', ['kitchens' => $this->directory->paginate()]);
+        $kitchens = $this->directory->paginate();
+
+        return view('ops.kitchens.index', [
+            'kitchens' => $kitchens,
+            'siteCounts' => $this->directory->activeSiteCounts($kitchens->items()),
+        ]);
     }
 
     public function show(Kitchen $kitchen): View
     {
-        return view('ops.kitchens.show', ['kitchen' => $kitchen, 'contact' => null]);
+        return $this->showView($kitchen, null);
     }
 
     /**
@@ -33,8 +46,42 @@ final class KitchenController extends Controller
      */
     public function ownerContact(#[CurrentUser('operator')] Operator $operator, Kitchen $kitchen): View
     {
-        $contact = $this->directory->revealOwnerContact($operator, $kitchen);
+        return $this->showView($kitchen, $this->directory->revealOwnerContact($operator, $kitchen));
+    }
 
-        return view('ops.kitchens.show', ['kitchen' => $kitchen, 'contact' => $contact]);
+    public function edit(Kitchen $kitchen): View
+    {
+        return view('ops.kitchens.edit', ['kitchen' => $kitchen]);
+    }
+
+    public function update(#[CurrentUser('operator')] Operator $operator, KitchenRequest $request, KitchenAdmin $admin, Kitchen $kitchen): RedirectResponse
+    {
+        try {
+            $admin->update($kitchen, $request->profile(), $request->imageQuota(), $operator);
+        } catch (ValidationException $e) {
+            // 写真の上限が今の写真の数より少ないときも、直す画面へ入力を残して戻す
+            throw $e->redirectTo(route('ops.kitchens.edit', $kitchen));
+        }
+
+        return redirect()->route('ops.kitchens.show', $kitchen)->with('notice', [
+            'for' => self::NOTICE,
+            'text' => '保存しました',
+            'tone' => 'ok',
+        ]);
+    }
+
+    /**
+     * 店の詳細。$contact はオーナーの氏名と電話（見る操作の返事のときだけ・それ以外は null）。
+     *
+     * @param  array{name: string|null, phone: string|null}|null  $contact
+     */
+    private function showView(Kitchen $kitchen, ?array $contact): View
+    {
+        return view('ops.kitchens.show', [
+            'kitchen' => $kitchen,
+            'qrs' => $this->directory->activeQrsOf($kitchen),
+            'imageCount' => KitchenAdmin::imageCount($kitchen),
+            'contact' => $contact,
+        ]);
     }
 }

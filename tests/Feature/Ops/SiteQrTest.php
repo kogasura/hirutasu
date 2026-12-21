@@ -23,7 +23,7 @@ use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
-// 現場に店を割り当てて QR を出す・止める・札（設計書 §6-1 O-2・O-3・O-4・O-1b・D-38・D-39・§10-3）。
+// 現場に店を割り当てて QR を出す・止める・札（設計書 §6-1 O-2・O-3・O-4・O-1b・D-38・D-84・§10-3）。
 
 /**
  * 掲載中（APPROVED・公開・削除なし）の店。over で一部を替える。
@@ -39,22 +39,6 @@ function siteQrPublishedKitchen(array $over = []): Kitchen
         'published_at' => now(),
         ...$over,
     ]);
-}
-
-/**
- * 取り決め・許可・保険の 5 列（O-21）がそろった値。
- *
- * @return array<string, mixed>
- */
-function siteQrRecords(): array
-{
-    return [
-        'agreement_version' => '2026-12',
-        'agreement_signed_at' => '2026-11-20',
-        'permit_no' => '長野 第 123 号',
-        'permit_expires_on' => now()->addYear()->toDateString(),
-        'insurance_confirmed_at' => '2026-11-21',
-    ];
 }
 
 /**
@@ -120,7 +104,6 @@ describe('出す', function (): void {
         $this->kitchen = siteQrPublishedKitchen();
     });
 
-    // launched=false（外の beforeEach）・5 列は空でも出せる
     it('行を作り、ハッシュだけを持ち、監査を 1 行書いて、札の画面に URL を出す', function (): void {
         $response = $this->post('/ops/sites/'.$this->site->id.'/qrs', ['kitchen_id' => (string) $this->kitchen->id]);
 
@@ -295,36 +278,18 @@ describe('出す', function (): void {
     });
 });
 
-describe('関門（D-39）', function (): void {
-    beforeEach(function (): void {
+describe('販売を始めた後（D-84）', function (): void {
+    it('launched=true でも、取り決め・許可・保険を見ずに QR を出す', function (): void {
         $this->actingAs($this->operator, 'operator');
-        $this->site = Site::factory()->create();
-    });
-
-    it('販売を始めた後（launched=true）は、5 列がそろい許可が期限内なら出せる', function (): void {
         config(['hirutasu.launched' => true]);
-        $kitchen = siteQrPublishedKitchen(siteQrRecords());
+        $site = Site::factory()->create();
+        $kitchen = siteQrPublishedKitchen();
 
-        siteQrIssue($this->site, $kitchen->id)->assertOk();
+        siteQrIssue($site, $kitchen->id)->assertOk()->assertSessionHasNoErrors();
 
-        expect(SiteQr::query()->count())->toBe(1)
+        expect(SiteQr::query()->sole()->kitchen_id)->toBe($kitchen->id)
             ->and(siteQrAudits())->toHaveCount(1);
     });
-
-    it('販売を始めた後（launched=true）は、5 列がそろわない・許可が切れた店を断り、足りない物を出す', function (array $over, string $label): void {
-        config(['hirutasu.launched' => true]);
-        $kitchen = siteQrPublishedKitchen([...siteQrRecords(), ...$over]);
-
-        siteQrIssue($this->site, $kitchen->id)
-            ->assertRedirect('/ops/sites/'.$this->site->id)
-            ->assertSessionHasErrors(['kitchen_id' => '取り決め・許可・保険がそろっていないので出せません（'.$label.'）']);
-
-        expect(SiteQr::query()->count())->toBe(0)
-            ->and(siteQrAudits())->toBe([]);
-    })->with([
-        '営業許可の期限が切れた' => [['permit_expires_on' => '2020-03-31'], '営業許可の期限が切れています'],
-        '保険を確かめた日' => [['insurance_confirmed_at' => null], '保険を確かめた日'],
-    ]);
 });
 
 describe('止める', function (): void {
