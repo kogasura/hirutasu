@@ -15,7 +15,7 @@ Artisan::command('inspire', function () {
 /*
 | 定期実行（設計書 §9-6）。cron が cron/schedule.sh で 1 分ごとに schedule:run を呼ぶ。
 | スケジューラは同じ時刻のタスクを定義の順に 1 つずつ動かす。
-| 後で足す締め（hirutasu:cutoff）は、queue:work と片付け（hirutasu:order-sweep）より後に定義する。
+| 締め（hirutasu:cutoff）は、queue:work と片付け（hirutasu:order-sweep）より後に定義する。
 | メンテナンスの間は動かさない（evenInMaintenanceMode を付けない）。
 | withoutOverlapping のロックの期限は間隔より短くする（既定の 24 時間だと、止まったときに丸 1 日飛ぶ）。
 | withoutOverlapping は全部のスケジュールに付ける。デプロイはこのロックで動いているタスクを見る
@@ -32,13 +32,23 @@ Schedule::command('queue:work --stop-when-empty --max-time=50')
     });
 
 // 期限切れの片付けと返金の拾い直し（S-2・D-40）。決済画面の期限 10 分をこちらから閉じるので毎分。
-// 外に出して、ほかのタスク（後で足す締め）を待たせない。50 秒で打ち切る（ロックの 2 分より短く）
+// 外に出して、ほかのタスク（締め）を待たせない。50 秒で打ち切る（ロックの 2 分より短く）
 Schedule::command('hirutasu:order-sweep')
     ->everyMinute()
     ->runInBackground()
     ->withoutOverlapping(2)
     ->onSuccess(function (Heartbeat $heartbeat): void {
         $heartbeat->beat('order-sweep');
+    });
+
+// 締めと発注の知らせ（S-1）。締切を過ぎて注文が確定した日を、遅れ 1 分以内で締めて送るので毎分。
+// 外に出して、ほかのタスクを待たせない。50 秒で打ち切る（ロックの 2 分より短く）。日ごとの失敗では心拍を止めない
+Schedule::command('hirutasu:cutoff')
+    ->everyMinute()
+    ->runInBackground()
+    ->withoutOverlapping(2)
+    ->onSuccess(function (Heartbeat $heartbeat): void {
+        $heartbeat->beat('cutoff');
     });
 
 // 失敗したジョブを 30 日で片付ける（設計書 §10-5）
@@ -71,7 +81,7 @@ Artisan::command('hirutasu:cache-prune', function (): void {
     $this->info("期限の切れた cache の行を {$deleted} 行消しました。");
 })->purpose('期限の切れた database の cache の行を消す');
 
-// 外に出して、毎時 0 分のほかのタスク（後で足す締め）を待たせない
+// 外に出して、毎時 0 分のほかのタスク（締め）を待たせない
 Schedule::command('hirutasu:cache-prune')
     ->hourly()
     ->runInBackground()
