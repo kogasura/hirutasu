@@ -23,6 +23,7 @@ use App\Models\Site;
 use App\Models\SiteQr;
 use App\Services\Ops\ReceiptCodes;
 use App\Services\Order\AcceptingDays;
+use App\Services\Order\CutoffDispatcher;
 use App\Services\Order\ReceiptSequence;
 use App\Support\Kitchen\KitchenContext;
 use App\Support\StateWrites;
@@ -57,8 +58,8 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
 
     private const string KITCHEN_NAME = '三村商店';
 
-    /** Stripe のアカウントの控え（見本の印。Stripe は呼ばない） */
-    private const string STRIPE_ACCOUNT = 'acct_hirutasu_sample';
+    /** Stripe のアカウントの控え（見本の印。Stripe は呼ばない。発注の知らせはこの印の注文を数えない） */
+    private const string STRIPE_ACCOUNT = CutoffDispatcher::SAMPLE_STRIPE_ACCOUNT;
 
     /**
      * 見本の現場（[名前, 都道府県, 住所, 加算額]）。止めた状態で作る。注文は上から順に回して割り当てる。

@@ -90,3 +90,24 @@ it('hirutasu:cache-prune は期限の切れた cache の行だけを消し、毎
         ->and($event->expression)->toBe('0 * * * *')
         ->and($event->runInBackground)->toBeTrue();
 });
+
+it('hirutasu:cutoff を毎分・外に出して・重ねずに（ロック 2 分）、queue:work と order-sweep より後に動かし、成功したら cutoff の心拍を打つ', function (): void {
+    $event = scheduledEvent('hirutasu:cutoff');
+
+    expect($event->command)->toEndWith('hirutasu:cutoff')
+        ->and($event->expression)->toBe('* * * * *')
+        ->and($event->runInBackground)->toBeTrue()
+        ->and($event->withoutOverlapping)->toBeTrue()
+        ->and($event->expiresAt)->toBe(2)
+        ->and($event->evenInMaintenanceMode)->toBeFalse();
+
+    $commands = array_map(static fn (Event $e): string => (string) $e->command, array_values(app(Schedule::class)->events()));
+    $position = static fn (string $needle): int|string|null => array_key_first(array_filter($commands, static fn (string $c): bool => str_contains($c, $needle)));
+    expect($position('hirutasu:cutoff'))->toBeGreaterThan($position('queue:work'))
+        ->and($position('hirutasu:cutoff'))->toBeGreaterThan($position('hirutasu:order-sweep'))
+        ->and(config('hirutasu.heartbeats'))->toHaveKey('cutoff', 10);
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-23 00:00:00', 'UTC'));
+    $event->finish(app(), 0);
+    expect(DB::table('cron_heartbeats')->where('name', 'cutoff')->value('last_success_at'))->toBe('2026-12-23 00:00:00.000000');
+});
