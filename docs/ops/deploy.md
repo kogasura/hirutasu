@@ -219,5 +219,7 @@ gh variable set DEPLOY_SSH_PORT --body 2222
 
 前の版に戻すときは、前のコードで同じ手順を流す。migration は戻さない（Expand-Contract で、前の版のコードも新しい DB で動く形にしてある・§16-3）。
 
+例外: `kitchens` の取り決め・許可・保険の 5 列を消した後（#173）は、戻せるのは 5 列を使うコードを外した版（#171）以降まで。それより前の版に戻すと、取り決めの保存が 500 になり、`HIRUTASU_LAUNCHED=true` なら QR を出せない（注文する側は影響なし）。
+
 - Actions から戻すときは、`main` で戻したいコミットを `git revert` して（PR を通す）、`main` から出す。Actions は `main` のほかからは出さない。
 - revert を待てないときは、手元から `scripts/deploy/build.sh <前のコミット> <出力>` で作って `deploy.sh` で当てる（上の「手元から出す」・今の作業ツリーの `build.sh` はどのコミットでも作れる）。`deploy.yml` と `scripts/deploy/` が入る前のコミットも、この形で出す。
