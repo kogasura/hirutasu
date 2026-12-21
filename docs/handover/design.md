@@ -352,9 +352,9 @@ stateDiagram-v2
 |---|---|---|---|
 | O-1 | 届け先（現場）を作る | 現場名・都道府県・住所・配達の申し送り。会社の拠点・チャネルにはぶら下げない | 【決定 D-07】・Atlas の項目は BGA:294・AB:614 |
 | O-1b | 現場を止める・再開する | `sites.stoppedAt`。止めた現場の QR はメニューと新しい注文を受けない（公開の入口だけで見る）。払い済み・止めた後に届いた支払いは Q-20 | 【決定 D-07】（新しく作る）・Q-20 |
-| O-2 | 現場に kitchen を割り当て、QR を発行する | QR は現場 × kitchen で 1 枚。URL は発行の応答でだけ返し、DB はハッシュだけ持つ（D-86 で、暗号化した URL も持つ形に替える）。再発行は「止める」→ 同じ組に出し直すの 2 回の操作（D-86 で 1 回の操作に替える）で、古い QR は無効のまま（同じ組の有効な QR があるうちは出すのを断る）。停止は現場 × kitchen ごと・常に安全側（柵の外でもできる）。発行の前の関門（`kitchens` の 5 列を見る・D-39）は D-84 でなくした。`HIRUTASU_LAUNCHED` がどちらでも、5 列を見ずに発行する（トライアルの QR は販売を始める前に止める・D-32）。割り当ての画面と一覧の出し方は `docs/admin-design.md` §5-4【決定 D-86】 | 【引継】AB:514・AB:602・BGA:315-345・関門をなくしたのは【決定 D-84】 |
+| O-2 | 現場に kitchen を割り当て、QR を発行する | QR は現場 × kitchen で 1 枚。トークンは、引くためのハッシュと、札を後から開くための暗号文で DB に持つ（平文は置かない・§10-3）。出し直しは 1 回の操作で、同じ行に新しいトークンを書き、前の QR は使えなくなる。監査は `site_qr.stopped` と `site_qr.issued`（`reissued: true`）の 2 行。止めた現場・公開でない店の QR の出し直しは断り、何も変えない。同じ組に有効な QR があるうちは、出すのを断る。停止は現場 × kitchen ごと・常に安全側（柵の外でもできる）。発行の前の関門（`kitchens` の 5 列を見る・D-39）は D-84 でなくした。`HIRUTASU_LAUNCHED` がどちらでも、5 列を見ずに発行する（トライアルの QR は販売を始める前に止める・D-32）。割り当ての画面と一覧の出し方は `docs/admin-design.md` §5-4【決定 D-86】 | 【引継】AB:514・AB:602・BGA:315-345・関門をなくしたのは【決定 D-84】 |
 | O-3 | 割り当てられる店 | 掲載中（APPROVED・公開・削除なし）の店だけ。都道府県では絞らない（K-8 は D-38 で外した）。割り当ては運営者が決める | 【引継】AB:614・都道府県は【決定 D-38】 |
-| O-4 | QR の札の印刷 | 札は A5【決定 D-41】。札に サービス名・現場名・店名・QR・URL。札を出している間は次の発行を押せない。札を後から何度でも開けるようにする【決定 D-86】 | 【引継】AB:614 |
+| O-4 | QR の札の印刷 | 札は A5【決定 D-41】。札に サービス名・現場名・店名・QR・URL。有効で暗号文を持つ QR の札は、後から何度でも開ける（`/ops/sites/{site}/qrs/{qr}/card`・開いても監査は書かない）。止めた QR と、暗号文の列を足す前に出した QR の札は開けない（出し直すと開ける）【決定 D-86】 | 【引継】AB:614 |
 | O-5 | 現場ごとの加算額 | 0〜10,000 円・既定 0・現場に 1 つ。QR の売値にだけ効く。運営の取り分で、売値の一部。作業員の画面・領収書・取り決めに「加算額」「配達料」と出さない | 【決定 D-08】・【引継】GC:28・AB:527・持ち方は Q-09・出し方は【方針 D-28】 |
 | O-6 | 店を止める・再開する | `APPROVED ⇄ SUSPENDED`。止めた店は QR のメニューに出ない。締め切った注文は店に送る。写真の配信は 404（P-12） | 【決定 D-09】（新しく作る）・細部は Q-20 |
 | O-7 | オーナーのログインを止める | 店を止めることとは別の操作。止めたら `loginVersion` を上げ、今のセッションも次の要求で切る（§11-4 の 9） | 【v4 案】v4:937 |
@@ -772,7 +772,7 @@ flowchart LR
 
 | キー | 意味 | 本番 | 秘密 | 出典 |
 |---|---|---|---|---|
-| `APP_KEY` | セッション・クッキーの暗号（Laravel） | 必須 | ○ | Laravel |
+| `APP_KEY` | セッション・クッキーの暗号（Laravel）・QR のトークンの暗号文（`site_qrs`・D-86）。替えると、前に出した QR の札は開けなくなる（QR はハッシュで動き続け、出し直せば開ける） | 必須 | ○ | Laravel |
 | `APP_ENV` / `APP_DEBUG` | `production` / `false`。本番で `APP_DEBUG=true` なら起動で止める | 必須 | — | Laravel |
 | `APP_URL` | 正のドメイン。決済画面の戻り先・メールのリンク | 必須 | — | ENV:73（Atlas は `APP_BASE_URL`） |
 | `DB_CONNECTION` / `DB_HOST` / `DB_PORT` / `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD` | DB の接続 | 必須 | パスワードは ○ | Laravel |
@@ -847,7 +847,7 @@ erDiagram
 | `kitchen_accounts`（ログイン） | `id`・`kitchenId`・`email`・`password`（ハッシュ）・`ownerNameEnc`・`ownerPhoneEnc`・`rememberToken`・`loginVersion`（O-7）・`consentVersion`・`consentAt`・`disabledAt`・`deletedAt`・`lastLoginAt` | guard `kitchen`。1 店にオーナー 1 人・消していない行でメールが一意を、生成列と一意で守る（`activeKitchenKey = IF(deletedAt IS NULL, kitchenId, NULL)`・`activeEmailKey = IF(deletedAt IS NULL, email, NULL)`）。1 ログインに店は 1 つ。メールは平文（ログインに使う。`notifyEmail` と同じ扱い）【おすすめ（未決）】。`kitchenId`・`disabledAt`・`deletedAt` は `$fillable` に入れない（P-9）。`consentVersion`・`consentAt` は K-1 の同意の記録【方針 D-29】 | 【v4 案】v4:323-345・v4:440 を Laravel の認証に合わせた |
 | `kitchen_signups`（登録のリンク） | `id`・`email`・`tokenHash`（一意）・`consentVersion`・`consentAt`・`expiresAt`・`usedAt`・`createdAt` | 登録で 1 行（同意のチェックの後だけ・K-1【方針 D-29】）。期限 24 時間【おすすめ（未決）・§19 U-21】。使ったら `usedAt`。期限から 1 日を過ぎた行は、使った行も使っていない行も片付けで消す（同意の写しは `kitchen_accounts` にある） | v4:741-748 の考え |
 | `sites`（届け先＝現場） | `id`・`name`・`prefecture`・`address`・`deliveryNote`・`markup`（CHECK `BETWEEN 0 AND 10000`）・`stoppedAt`・`createdAt` | 運営者が作る。会社のチャネルにぶら下げない。`stoppedAt` で止める（O-1b・扱いは Q-20）。使える期間は Q-24 | Atlas `DropOffPoint`（SCH:978-1012）から会社の列を外す |
-| `site_qrs`（QR） | `id`・`siteId`・`kitchenId`・`receiptCode`（受取番号の記号・4 字まで・`ascii_bin`・null 可＝前の版のコードは書かない・D-80）・`tokenHash`（null＝停止・一意・`ascii_bin`）・`issuedAt` | 一意 `(siteId, kitchenId)`・`(siteId, receiptCode)`・`(kitchenId, receiptCode)`。記号は QR を出すときに配り（`App\Services\Ops\ReceiptCodes`・現場と店の行を `FOR UPDATE` で握って決める）、もうある記号は変えない。字は I・O・Q・S・Z・B を除く 20 字で、読み分けやすい 10 字（A C F H K M R T X Y）から配る。1 文字を使い切ったら 2 文字（AA）。トークンは乱数だけで 16 字（小文字と数字から 0 o 1 l を除いた 32 種・80 bit）。照合とレート制限（`guest_qr`）の前に小文字にそろえる。16 字にする前に出した 32 字の base64url も、そのまま照合する。DB はハッシュだけ（D-86 で、暗号化した URL も持つ形に替える） | Atlas `GuestQr`（SCH:1230-1244）・`guest-token.ts` |
+| `site_qrs`（QR） | `id`・`siteId`・`kitchenId`・`receiptCode`（受取番号の記号・4 字まで・`ascii_bin`・null 可＝前の版のコードは書かない・D-80）・`tokenHash`（null＝停止・一意・`ascii_bin`）・`tokenEncrypted`（列は `token_encrypted`・TEXT・null＝停止か、この列を足す前に出した QR・D-86）・`issuedAt` | 一意 `(siteId, kitchenId)`・`(siteId, receiptCode)`・`(kitchenId, receiptCode)`。記号は QR を出すときに配り（`App\Services\Ops\ReceiptCodes`・現場と店の行を `FOR UPDATE` で握って決める）、もうある記号は変えない。字は I・O・Q・S・Z・B を除く 20 字で、読み分けやすい 10 字（A C F H K M R T X Y）から配る。1 文字を使い切ったら 2 文字（AA）。トークンは乱数だけで 16 字（小文字と数字から 0 o 1 l を除いた 32 種・80 bit）。照合とレート制限（`guest_qr`）の前に小文字にそろえる。16 字にする前に出した 32 字の base64url も、そのまま照合する。DB に持つのはハッシュと暗号文で、平文は置かない。暗号文は Laravel の暗号化（`APP_KEY`・`encrypted` の cast）。持つのはトークンだけで、URL は札を開くたびに組む。止めると両方を NULL にする（D-86） | Atlas `GuestQr`（SCH:1230-1244）・`guest-token.ts` |
 | `menu_items` | `id`・`kitchenId`・`name`・`unitPrice`（CHECK `>= 0`）・`taxCategory`（`REDUCED`／`STANDARD`・既定 `REDUCED`・CHECK）・`isDaily`（アプリは見ない・D-53）・`sortOrder`・`dailyLimit`（1 日の上限の個数・NULL 可・CHECK `>= 0`・D-65）・`deletedAt` | soft delete。`dailyLimit` は NULL＝上限なし・0＝売り切れ（§6-5）。品目の「休み」を持つなら列を足す（Q-43）。率は区分 × お弁当の日で決める（§6-5）【方針 D-28】 | SCH:881-906 |
 | `menu_item_images` | `id`・`menuItemId`（一意）・`publicKey`（24 バイトの乱数・一意）・`contentType`・`byteSize` | 中身はファイル（§9-9 の案 B・Q-25）。CHECK: `contentType IN ('image/jpeg','image/png','image/webp')`・`byteSize > 0 AND byteSize <= 1048576`。新しく保存するのは JPEG だけ | SCH:914-929・migration `20261126150000` |
 | `daily_menus` | `id`・`menuItemId`・`serviceDate`・`name` | 一意 `(menuItemId, serviceDate)`。日替わりを戻すときのために残し、アプリは読まず書かない（D-53） | SCH:939-954 |
@@ -1200,9 +1200,9 @@ sequenceDiagram
 | パスワードの再設定 | `/ops/forgot` | — |
 | 運営者 | `/ops/operators` | 招待・止める（§11-5） |
 | （ホームは D-82 でなくした） | `/ops` | 現場の一覧へ送る。行き先とログアウトはサイドメニューに並べる。ログインの後も現場の一覧を開く |
-| 店の一覧・詳細 | `/ops/kitchens` | 状態・登録の知らせ（O-8）・止める／再開（O-6）・ログインを止める（O-7）・オーナーの氏名と電話（O-16）・写真の数と上限・担当現場（QR が有効な現場・D-86）・店の情報を直す（`/ops/kitchens/{kitchen}/edit`・O-23） |
+| 店の一覧・詳細 | `/ops/kitchens` | 状態・登録の知らせ（O-8）・止める／再開（O-6）・ログインを止める（O-7）・オーナーの氏名と電話（O-16）・写真の数と上限・担当現場（QR が有効な現場・D-86）・見出しの右に「現場に紐づける」（`/ops/kitchens/{kitchen}/qrs/create`・公開の店だけ・D-86）・店の情報を直す（`/ops/kitchens/{kitchen}/edit`・O-23） |
 | 現場の一覧・作る／直す | `/ops/sites` | 一覧は表: 現場名（詳細へ）・状態（稼働／停止）・担当店舗（QR が有効な店。2 店からは「先頭の店、ほか n 店」・無ければ「なし」）・住所。見出しの右に「現場を作る」。作る／直すの項目は 現場名・都道府県・住所・申し送り（任意）・加算額で、欄は縦に 1 列・幅 560px まで（O-1・O-1b・`docs/admin-design.md` S-1〜S-5・S-20〜S-22） |
-| 現場の詳細 | `/ops/sites/<id>` | 上から 担当店舗の表（店・受取番号の記号（D-80）・注文（可／不可（理由））・QR を止める）と「割り当てて QR を出す」の選択欄（D-86 で別の画面に替える）、現場の情報（状態（稼働／停止）・住所・申し送り・加算額・直す）、現場を止める／再開（O-5）。止めた紐づけは `?stopped=1` のときだけ表に出す。再発行は止めてから出し直す（D-86 で 1 回の操作に替える）。札の印刷は QR を出した返事だけ（D-86 で後から開ける形に替える）（O-2・O-4・`docs/admin-design.md` S-10〜S-19） |
+| 現場の詳細 | `/ops/sites/<id>` | 上から 担当店舗の表（店・受取番号の記号（D-80）・注文（可／不可（理由））・QR の操作（札を刷る・出し直す・止める。出し直すと止めるは 2 回押す））、現場の情報（状態（稼働／停止）・住所・申し送り・加算額・直す）、現場を止める／再開（O-5）。見出しの右に「店を紐づける」（`/ops/sites/{site}/qrs/create`・店を 1 つ選んで出す）。止めた現場と、紐づけられる公開の店が無いときは出さず、理由を担当店舗の下に書く。止めた紐づけは `?stopped=1` のときだけ表に出す。「札を刷る」は暗号文を持つ QR にだけ出す（O-2・O-4・`docs/admin-design.md` S-10〜S-19） |
 | 店の日の進み | `/ops/kitchens/<店>/days/<日>` | 手で締める・発注の送り直し・一括返金はその下の POST（一括返金は 2 回押しと監査）（`docs/plan/url-design.md` の F） |
 | 注文の一覧 | `/ops/orders` | 絞りは `?date=&kitchen=&site=`（`docs/plan/url-design.md` の F）・O-9・一括返金（O-10）・手で締める（O-17）・発注の送り直し（O-18）・締めずに返金（O-19）・返金の失敗（O-20）・領収書（O-22） |
 | 注文の領収書 | `/ops/orders/<注文の id>/receipt` | O-22。G-4 の領収書と同じ部品（`g/partials/receipt`）。PAID だけに出す。試験の注文（`livemode=false`）も開き、領収書の上に「試験の注文です（お金は動いていません）」の印をはっきり出す（印刷でも刷る・PR-15 の通し試験で O-22 を確かめるため・M3 の計画 A-7）。作業員の G-4 は今のまま、試験の注文に領収書を出さない。開いたら監査に 1 行（`order.receipt_viewed`・`OPERATOR`・metadata なし・試験の注文も同じ）。無い注文と領収書の無い注文（PAID でない）は一律 404 で監査を書かない。M3 は 1 件を開く口だけ（一覧からのリンクは M4 の O-9） |
@@ -1232,7 +1232,7 @@ sequenceDiagram
 - G-01 の数量・合計・申込みの内容は Alpine で計算。「決済へ」は普通の POST。JS が読めなくても注文できる。
 - 写真は canvas で長い辺 1200px の JPEG にし、input に入れ直して 1 回の multipart で送る（K-7）。
 - 営業日は日の画面の `<x-toggle-form>` で 1 日ずつ保存する（1 日ずつ POST・監査も 1 日ずつ）。カレンダーのマスはリンクだけ（D-63）。
-- QR の発行は POST の応答で札を描く。トークンの URL はその応答だけ（`no-store`）（D-86 で、URL を暗号化して持ち、札を後から開ける形に替える）。札の URL の字は `https://` を外す（QR の中身は https のまま）。
+- QR を出す・出し直す POST は、札の画面（GET・`no-store`）へ送る（PRG）。札の URL と QR は、開くたびに暗号文のトークンから作る（D-86）。札の URL の字は `https://` を外す（QR の中身は https のまま）。
 
 **部品**（最初に作る。画面ごとの独自の書き方を許さない）
 - `<x-action-form>`・`<x-toast>`（弁当屋の画面の知らせ）・`<x-notice>`（運営者の画面の知らせ。`<x-action-form>` の `notice` で form の下に出す）・`<x-toggle-form>`（その場で保存）・`<x-confirm-twice>`（2 回押させる・4 秒で戻る・K-11）・写真の部品・完了画面の読み直し。

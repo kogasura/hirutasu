@@ -7,8 +7,8 @@ namespace App\Http\Requests\Ops;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * 現場に店を割り当てて QR を出すときの入力（設計書 §6-1 O-2・O-3）。
- * 受けるのは選んだ店の id だけ。掲載中の店か・出せるかは SiteQrIssuer が tx の中で引き直して確かめる。
+ * 現場に店を紐づけて QR を出すときの入力（設計書 §6-1 O-2・O-3・admin-design QR-1・QR-2）。店の側から紐づけるときは KitchenAssignRequest。
+ * 受けるのは選んだ店の id だけ。公開の店か・出せるかは SiteQrIssuer が tx の中で引き直して確かめる。
  */
 final class SiteAssignRequest extends FormRequest
 {
