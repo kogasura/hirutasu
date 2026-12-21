@@ -20,6 +20,7 @@ use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -217,8 +218,9 @@ it('締切の 1 秒前は締めない。PENDING が残っていれば締切か�
     expect(dayStatus($this->day))->toBe('DISPATCHED');
 });
 
-it('店ごとに、その店の注文だけを、その店の宛先へ 1 通ずつ送る', function (): void {
+it('店ごとに、その店の注文だけを、その店の宛先へ 1 通ずつ、間を 0.6 秒空けて送る', function (): void {
     Mail::fake();
+    Sleep::fake();
     $other = Kitchen::factory()->create(['name' => '別の店', 'notify_email' => 'other@example.test']);
     $otherItem = MenuItem::factory()->create(['kitchen_id' => $other->id, 'name' => '幕の内弁当']);
     $otherDay = cutoffDay($other);
@@ -233,6 +235,8 @@ it('店ごとに、その店の注文だけを、その店の宛先へ 1 通ず�
         && ! $mail->hasTo('other@example.test') && $mail->total === 1 && ! str_contains($mail->render(), '幕の内弁当'));
     Mail::assertSent(DayOrdersMail::class, fn (DayOrdersMail $mail): bool => $mail->hasTo('other@example.test')
         && ! $mail->hasTo('kitchen@example.test') && $mail->total === 2 && ! str_contains($mail->render(), '唐揚げ弁当'));
+    // 時計は止めてあるので、2 通目の前に 0.6 秒をまるごと待つ（Resend の件数の上限）
+    Sleep::assertSequence([Sleep::for(600_000)->microseconds()]);
 });
 
 it('数える注文が無い日（:dataset）は締めて SKIPPED にし、メールを送らない', function (string $status, array $overrides): void {

@@ -29,6 +29,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Sleep;
 use Throwable;
 
 /**
@@ -49,6 +50,7 @@ use Throwable;
  *
  * 見本の注文（stripe_account_id が SAMPLE_STRIPE_ACCOUNT・D-70）は数えない。外した件数は監査に残す。
  * メール・監査・ログ・アラートに注文者の情報・金額・決済の ID・宛先を出さない。
+ * 送る間は 0.6 秒以上空ける（Resend の件数の上限・既定は毎秒 2 件。超えると 429 で送れず、自動では送り直さないため）。
  * 50 件ずつ、締切の古い順に引く。打ち切りの時刻を過ぎたら次の日を始めない。1 日の失敗で全体を止めない。
  */
 #[UnscopedAccess(reason: '締めは店の文脈を張らず、全部の店の締切を過ぎたお弁当の日を引き、行の kitchen_id で絞る（§6-4 S-1・§11-2 の 3）')]
@@ -76,6 +78,12 @@ final class CutoffDispatcher
 
     private const string TOO_LATE = 'TOO_LATE';
 
+    /** 送る間に空ける時（マイクロ秒）。Resend の既定の上限（毎秒 2 件）を超えないため */
+    private const int SEND_GAP_MICROSECONDS = 600_000;
+
+    /** この回で前に送り始めた時刻 */
+    private ?CarbonImmutable $lastSendAt = null;
+
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
@@ -88,6 +96,7 @@ final class CutoffDispatcher
     public function run(CarbonImmutable $now, CarbonImmutable $deadline): array
     {
         $result = ['closed' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0, 'waiting' => 0, 'tooLate' => 0, 'stale' => 0, 'aborted' => false];
+        $this->lastSendAt = null;
         $result['stale'] = $this->failStale($now);
 
         foreach ($this->due($now) as $day) {
@@ -220,6 +229,8 @@ final class CutoffDispatcher
      */
     private function send(int $dayId, int $kitchenId, string $date, Collection $orders, CarbonImmutable $now): bool
     {
+        $this->keepGap();
+
         try {
             $kitchen = Kitchen::query()->withTrashed()->whereKey($kitchenId)->firstOrFail();
             $pending = Mail::to($kitchen->notify_email);
@@ -264,6 +275,24 @@ final class CutoffDispatcher
         });
 
         return true;
+    }
+
+    /**
+     * 前に送り始めてから 0.6 秒たっていなければ、足りない分だけ待つ。送り始めの時刻を覚える。
+     */
+    private function keepGap(): void
+    {
+        if ($this->lastSendAt !== null) {
+            $elapsed = (int) $this->lastSendAt->diffInMicroseconds(CarbonImmutable::now());
+            // 時計が戻っても待ちすぎない
+            $wait = min(self::SEND_GAP_MICROSECONDS, self::SEND_GAP_MICROSECONDS - $elapsed);
+
+            if ($wait > 0) {
+                Sleep::usleep($wait);
+            }
+        }
+
+        $this->lastSendAt = CarbonImmutable::now();
     }
 
     /**
