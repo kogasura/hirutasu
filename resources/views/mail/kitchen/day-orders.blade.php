@@ -19,7 +19,7 @@
 @endforeach
 
 @endforeach
-店の画面でも同じ数を見られます。
+店の画面でも見られます。
 {!! $kitchenUrl !!}
 
 このメールは送信専用です。

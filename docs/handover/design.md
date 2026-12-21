@@ -165,6 +165,7 @@
 | D-84 | 2026-12-20 | 取り決め・営業許可・保険の記録（O-21）をなくす（D-39 を替えた）。運営者の画面の欄と直す画面、QR の発行の関門（O-2）、`kitchens` の 5 列と値まで消す。消すのは 2 段: 先に列を使うコードを外して出し、その後で列を消す migration を出す。写真の枠（`imageQuota`）は残す。要るようになったら改めて足す（ユーザーの決定）。`docs/admin-design.md` §6-1 |
 | D-85 | 2026-12-20 | 運営者が店の情報を直せるようにする。項目は弁当屋の「お店の情報」と同じ 7 つ（店の名前・発注の知らせの宛先・電話・都道府県・所在地・営業時間・紹介文）。データも同じ（`kitchens` の同じ行）で、どちらから直しても両方に出る。入力の決まりは弁当屋の画面と同じ。直したら監査に 1 行残す（中身は書かない）。写真の枠もこの画面で直す。締切・休みの日・メニュー・店の登録は運営者の画面に入れない。運営者の権限は分けない（ユーザーの決定）。`docs/admin-design.md` §5-6b |
 | D-86 | 2026-12-20 | QR の札を、後から何度でも開いて刷れるようにする。そのために QR の URL を、ハッシュに加えて暗号化して DB に持つ（O-2 の「URL は発行の応答でだけ返し、DB はハッシュだけ持つ」を替えた）。前に出した QR は札を開けず、出し直すと刷れる（勝手には出し直さない）。止めた QR の札は開けない。出し直しは 1 回の操作にする（O-2 の「2 回の操作」を替えた）。止めた紐づけは普段は一覧に出さず、「止めたものも見る」で出す。「店を紐づける」は別の画面にし、店の詳細からも紐づけられる。QR は現場 × 店で 1 枚、加算額は現場に 1 つのまま（ユーザーの決定）。`docs/admin-design.md` §5-4・§6 |
+| D-87 | 2026-12-21 | 店への発注の知らせ（K-14）は、締めでその日の注文が確定したときに、店 × お弁当の日で 1 通送る。注文者は受取番号だけで示し、名前は載せない（ユーザーの決定）。締めと発注の知らせは M4 から前倒しで作った。確定の決め方・間隔・注文の無い日・宛先などの細部は実装の判断で、ユーザーへの報告の前（§6-4 S-1・§12-2・`docs/plan/kitchen-cutoff-mail.md`） |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -274,7 +275,7 @@ flowchart TD
   G3 --> G4[Webhook で PAID<br/>受取番号]
   G4 --> G5{締切の前?}
   G5 -- はい・取り消す --> G6[取消・全額返金]
-  G5 -- 締切 --> C1[自動の締め<br/>15 分ごと]
+  G5 -- 締切 --> C1[自動の締め<br/>毎分]
   C1 --> C2[店へ発注の知らせ]
   C2 --> K4[承知した]
   K4 --> K5[作り終えた]
@@ -319,7 +320,7 @@ stateDiagram-v2
 - 「掲載中」＝削除されていない・`publishedAt` あり・`APPROVED`。止めても `publishedAt` は触らない（v4:539-545）。
 - 店が公開を外す・出し直すのは `publishedAt` の切り替えだけ（K-16・D-62 で廃止。店の側では切り替えない）。`kitchen_submit`（`DRAFT → APPROVED`）とは別の経路。最初の「お店を始める」が `APPROVED` と `publishedAt` を同時に立てる。後で立て直す口は無い（D-62）。
 
-**お弁当の日（サイクル）の状態**【引継・`backend/src/apps/bento/cycle.ts:70-72`】: `OPEN` → `CLOSED` → `DISPATCHED`（発注を確定した）だけ。逆へ戻さない。今 `CLOSED` に進める処理はまだ無い（締めは M4。店の「承知しました」も進めない・D-74）。
+**お弁当の日（サイクル）の状態**【引継・`backend/src/apps/bento/cycle.ts:70-72`】: `OPEN` → `CLOSED` → `DISPATCHED`（発注を確定した）だけ。逆へ戻さない。`CLOSED` に進めるのは締め（S-1）だけで、`DISPATCHED` は発注の知らせを送れたときだけ（送れなかった日は `CLOSED` のまま）。店の「承知しました」は進めない（D-74）。
 
 **注文の状態**【引継・`backend/prisma/migrations/20261028120000_bento_guest_order` の CHECK】
 
@@ -392,7 +393,7 @@ stateDiagram-v2
 | K-11 | 承知しました → 作成完了 → 配達完了 | 3 段。「今日」と「明日」に、締切の後で支払い済みの注文がある日だけ「進み具合」を出す。承知は今日から先の日、作り終えた・届けたは今日の日だけ。届けたは現場ごとで、「今日」の「配達先ごと」の面で押す（支払い済みの注文がある現場だけ・違えば 404）。取り消せるのは次の段へ進む前だけ（届けたは現場ごと）・2 回押し（1 回目で「もう一度押すと取り消します」・4 秒で戻る）。押した直後の知らせの「取り消す」は 1 回で戻す（D-77）。順に合わない操作と、日をまたいだ古い画面からの操作は断って知らせる。承知の知らせに食数、届けた知らせに現場の名前を出す（全部届けたら「全部の配達が終わりました」）。監査は `service_day.accepted`・`accept_undone`・`cooked`・`cook_undone`・`delivered`・`delivery_undone`。書くのは `App\Services\Kitchen\DayProgress` | 【決定 D-74】・【引継】H-06・AB:830-843 |
 | K-12 | 届け先の画面 | 「n か所のうち m か所目」・届ける数・注文（受取番号・品目・数）・申し送り・住所・「届けました」・次へ | 【引継】AB:823 |
 | K-13 | 道案内 | Google マップの URL だけ。届け先ごとの道案内は「地図で開く」として「今日」「明日」に置いた（D-75）。全部を回る方はまだ無く、形は弁当屋に聞いてから決める（D-75）。Atlas は作り終えた後に「全部を回る道案内」（4 か所ずつに分ける） | 【引継】H-07・AB:929-944 |
-| K-14 | 発注の知らせ | 締めの後にメール（受取番号・品目・数） | 【決定 D-25・Q-18】 |
+| K-14 | 発注の知らせ | 締めでその日の注文が確定したときに、店 × お弁当の日で 1 通のメール（受取番号・品目・数。注文者の名前は載せない）。中身と宛先は §12-2、締めは S-1 | 【決定 D-25・Q-18・D-87】 |
 | K-15 | （D-69 で外した）月の個数 | 持たない（理由は D-69） | 【決定 D-69】（前は 引継・AB:181） |
 | K-16 | 公開を出す・外す | 【D-62 で廃止】店の側では `publishedAt` を切り替えない。止めたい日は休業日（K-9）、やめるときは運営が QR の紐付けを外す。`publishedAt` は「お店を始める」で立てる（K-2） | 【廃止 D-62】（前は おすすめ・v4:963・v4:543-545） |
 | K-17 | 注文の締切 | お店の画面の「注文の締切」のカードで決まりと次のお弁当の日の締切を見せ、「編集する」から開く締切を編集する画面で「当日」「前日」「2 日前」と 6:00〜20:00 の 30 分ごとの時刻を選ぶ（画面は §13-2）。変えた締切は PAID・PENDING の注文が無い日から効く（§6-5） | 【決定 D-67】 |
@@ -413,7 +414,7 @@ stateDiagram-v2
 
 | # | 機能 | 値・決まり | 出典・しるし |
 |---|---|---|---|
-| S-1 | 自動の締めと発注の知らせ | 15 分ごと。送らない側の柵を全部持つ（下の 7 つ） | 【引継】VJ・CS:7-22 |
+| S-1 | 自動の締めと発注の知らせ | 1 分ごと（`hirutasu:cutoff`・§9-6）。締切を過ぎ、その日の PENDING が 0 になったら `OPEN → CLOSED` にして注文を確定する（締切ちょうどは締めの側）。PENDING が残っても締切から 20 分で締める（受付終了の直前に作った決済画面が閉じる 16 分に余裕 4 分）。締めた後に届いた支払いは、今の道（`day_not_open`）で取り消して返金する。数えるのは PAID の注文で、見本の注文（`stripeAccountId='acct_hirutasu_sample'`・D-70）は数えない。数える注文が無い日は締めて `SKIPPED` にし、送らない。判定は `App\Domain\ServiceDay\DispatchWindow`、流れは `App\Services\Order\CutoffDispatcher`。監査は `service_day.closed`（`detail` は数えた注文の数・食数・見本の注文の数）と `service_day.dispatched`。送らない側の柵は下 | 【引継】CS:7-22・確定の決め方・間隔・注文の無い日・見本を数えないことは【おすすめ（未決）・D-87】（Atlas は 15 分ごと・VJ） |
 | S-2 | 期限切れの片付け・返金の拾い直し | 1 分ごと。期限（10 分）を過ぎた PENDING は、先に決済画面を閉じて（`checkout.sessions.expire`）から状態を見る。支払い済みなら PAID で受ける。金額か通貨が合わずに受けなかった注文（監査 `order.payment_amount_mismatch` あり）は次の回から拾わない（受けなかったときの監査とアラートが出続けないため・後は人が決める）。依頼が通らなかった返金（CANCELED・`refundStatus=PENDING`・`refundId` なし）は 5 分後に依頼し直す。`FAILED` は拾わない（O-20）。頼めない注文（`paymentIntentId` が無い・`stripeAccountId` が今のアカウントと違う）も拾わない（頼んだときのアラートが出続けないため・ユーザーの決定 2026-11-30）。決済画面の ID が無い PENDING（作成の tx2 の前に落ちた）は Stripe を呼ばずに EXPIRED にする。決済画面が今の鍵から見えない（Stripe の `resource_missing`・鍵やアカウントを替えた後の残り）PENDING も EXPIRED にする（Atlas の `missing` と同じ・毎分呼んで失敗し続けないため）。ほかのアカウントや mode で払われていても見えないので、EXPIRED にしたら運営にアラート（注文 ID だけ・PII と決済の ID を出さない）を出して人が見る。アラートは EXPIRED にした回だけで、同じ注文で繰り返さない。取り消して返金を頼んだ物は、コマンドの出力で支払い済みと分けて数える。50 件ずつ・時刻で打ち切る。既に完了・期限切れで断られた `expire` は握って状態を引き直す。まだ開いている・完了なのに未払いの物は触らない。片付かなかった注文は `updatedAt` を進めて列の後ろへ回す（詰まった 1 件で時間を使い切らない）。最後の受けは Stripe の期限（31 分）と `checkout.session.expired` の Webhook | 【引継】AB:648・`bento-guest-sweep.ts:6・17-18・199-201`・`stripe-gateway.ts:108-114`・`backend/src/server/bento-guest-sweep.ts:51-58`・間隔と期限は【決定 D-40】（Atlas は 15 分ごと・期限から 10 分後） |
 | S-3 | 記録の整理（`hirutasu:retention`） | お弁当の日から 200 日で完了画面のトークンを NULL にする。日に 1 回（UTC 18:45＝JST 03:45）。監査 1 行（件数だけ）。§10-5 | 【方針 D-30】・Atlas の呼び名の段（H-05・AB:630）は D-42 で外した |
 | S-4 | お弁当の日を用意する | 誰がどう開くかは Q-02 | Q-02 |
@@ -422,13 +423,13 @@ stateDiagram-v2
 
 **締めの「送らない側の柵」**【引継・CS:7-22】
 
-1. お弁当の日が今日（JST）より前は対象にしない（`serviceDateFloorJst`・CS:276-279）
-2. 締切から 12 時間を過ぎたら自動では送らない（`MAX_LATE_HOURS`・CS:255）
-3. お弁当の日の正午（JST）を過ぎても送らない（`pastServiceDayNoonJst`・CS:268-270）
-4. 監査が書けなければ確定しない
-5. 合計が合わない日は飛ばす（誤発注を送らない）
-6. メールは tx の外。送る前に「試した」印（UNKNOWN）を書き、読んだときの状態を条件に楽観ロックで更新する（`backend/src/server/routers/bento/internals.ts:1401-1476`）
-7. 確定だけ済んで送れていない発注は 15 分待って拾い直す（`RECOVERY_GRACE_MINUTES`・CS:101）。一度試した発注は二度と自動では送らない。送れなければ人が動く（アラート → O-18）（`frontend/src/app/api/cron/bento-cutoff/route.ts:339-341`）。柵 2・3 で送らなかった日は OPEN のまま残る（CS:81）。運営者が O-17 で締めるか O-19 で返金する
+1. お弁当の日が今日（JST）より前は対象にしない（候補に入れない。アラートも出さない）（`serviceDateFloorJst`・CS:276-279）
+2. 締切から 12 時間を過ぎたら自動では送らない（12 時間ちょうどは過ぎた側）（`MAX_LATE_HOURS`・CS:255）
+3. お弁当の日の正午（JST）を過ぎても送らない（正午ちょうどは過ぎた側）（`pastServiceDayNoonJst`・CS:268-270）。締切＋20 分が正午より前の日にだけ当てる（当日の昼より後に締める店では、締切ちょうどでも正午を過ぎているため。その店は柵 2 だけで見る）【おすすめ（未決）】。柵 2・3 に当たった日は締めずに（OPEN のまま）`dispatches` に `TOO_LATE` を書き、アラートを 1 回だけ出す（Atlas は印もアラートも無い・CS:81）。運営者が O-17 で締めるか O-19 で返金する（どちらもまだ無い。今の手当ては `docs/ops/cutoff.md`）
+4. 監査が書けなければ確定しない（締め・印・監査を 1 つの tx で書く）
+5. （外した）合計が合わない日は飛ばす。数と明細を同じ問い合わせから作るので、比べる相手が無い
+6. メールは tx の外で `sendNow`（キューに積まない・§9-7）。送る前に、締めと同じ tx で「試した」印（`UNKNOWN`）を書き、送った後は `mailStatus='UNKNOWN'` を条件に `SENT`／`FAILED` に更新する。`serviceDayId` の一意が二重を止める（`backend/src/server/routers/bento/internals.ts:1401-1476`）
+7. 一度試した発注は二度と自動では送らない。送れなければ `FAILED` にしてアラート → 人（O-18）（`frontend/src/app/api/cron/bento-cutoff/route.ts:339-341`）。締めと印が 1 つの tx なので「確定だけ済んで送れていない」日はできず、Atlas の 15 分待つ拾い直し（CS:101）は持たない。`UNKNOWN` のまま 15 分を過ぎた行（送る途中で止まった）は `FAILED` にしてアラートを 1 回出す（届いているかもしれないので送り直さない）
 
 - 締めで店へ送る対象は掲載中かを見ず、「そのお弁当の日の注文から導かれる店か」で見る。締めの前に店を止めても、締め切った注文は送る【引継・v4:532-533・v3:1609・CS:633-642】。
 
@@ -675,7 +676,7 @@ flowchart LR
 
 | コマンド（案） | 間隔 | 中身 | Atlas の元 |
 |---|---|---|---|
-| `hirutasu:cutoff` | 15 分ごと | 自動の締め・発注の知らせ（§6-4 S-1） | `/api/cron/bento-cutoff`（作り直す） |
+| `hirutasu:cutoff` | 1 分ごと（`runInBackground()`・`withoutOverlapping(2)`・50 秒で打ち切る・心拍 `cutoff`） | 自動の締め・発注の知らせ（§6-4 S-1） | `/api/cron/bento-cutoff`（作り直す） |
 | `hirutasu:order-sweep` | 1 分ごと（`runInBackground()`・`withoutOverlapping(2)`・心拍 `order-sweep`・D-40） | 期限切れの片付け・返金の拾い直し（S-2） | `/api/cron/bento-guest-sweep` |
 | `hirutasu:retention` | 毎日 03:45（JST） | 記録の整理（完了画面のトークン 200 日・S-3・§10-5） | `/api/cron/bento-guest-nickname-purge`（`hirutasu:nickname-purge` を替えた） |
 | `hirutasu:kitchen-signups-prune` | 毎日 04:40（JST・`runInBackground()`・`withoutOverlapping(10)`・心拍なし） | 期限から 1 日を過ぎた登録の行を消す（§10-3） | — |
@@ -684,13 +685,14 @@ flowchart LR
 | `queue:work --stop-when-empty --max-time=50` | 1 分ごと（`runInBackground()`） | メールの送り出し・返金の依頼（取消・一括返金）（§9-7・§12-1） | — |
 | お弁当の日の用意 | 決め方次第（Q-02） | S-4 | — |
 
-- 締めの間隔は Atlas の値【引継・VJ】。片付けは、決済画面の期限 10 分をこちらから閉じるので 1 分ごと【決定 D-40】。締めは 5 分ごとにもできる（今は 15 分ごと）。
-- 各コマンドに `withoutOverlapping(<分>)` を付け、ロックの期限を間隔より短くする（締めと記録の整理は 14 分。片付けと `queue:work` は 2 分）。既定の 24 時間だと、プロセスが止められたときにロックが残り、締めが丸 1 日飛ぶ。戻し方（`~/web/hirutasu/` で `/usr/local/php/8.5/bin/php artisan schedule:clear-cache`）を手順書に書く。打ち切りの時刻はロックの期限より短くする（片付けは 50 件 × 最悪 20.5 秒で 2 分を越えうるので、件数でなく時刻で打ち切る。目安は 50 秒）。
-- 同じ時刻のタスクは既定で 1 つずつ順に動く。`queue:work` と片付けは `runInBackground()` で外に出し、締めを待たせない。`routes/console.php` では片付けと `queue:work` を締めより前に定義する（定義の順に動く・`ScheduleRunCommand.php:118-138`）。
+- 片付けは、決済画面の期限 10 分をこちらから閉じるので 1 分ごと【決定 D-40】。締めも 1 分ごと（確定から送るまでの遅れを 1 分以内にする・D-87。Atlas は 15 分ごと・VJ）【おすすめ（未決）】。
+- 締めは、日ごとの失敗（送れなかった・送れる時を過ぎた）では成功で終わり、件数とアラートで知らせる（心拍を止めない）。全体が落ちたときだけ失敗にする（片付けと同じ）。
+- 各コマンドに `withoutOverlapping(<分>)` を付け、ロックの期限を間隔より短くする（記録の整理は 14 分。締め・片付け・`queue:work` は 2 分）。既定の 24 時間だと、プロセスが止められたときにロックが残り、締めが丸 1 日飛ぶ。戻し方（`~/web/hirutasu/` で `/usr/local/php/8.5/bin/php artisan schedule:clear-cache`）を手順書に書く。打ち切りの時刻はロックの期限より短くする（片付けは 50 件 × 最悪 20.5 秒で 2 分を越えうるので、件数でなく時刻で打ち切る。目安は 50 秒）。
+- 同じ時刻のタスクは既定で 1 つずつ順に動く。`queue:work`・片付け・締めは `runInBackground()` で外に出し、ほかを待たせない。`routes/console.php` では片付けと `queue:work` を締めより前に定義する（定義の順に動く・`ScheduleRunCommand.php:118-138`）。
 - スケジューラは artisan を別のプロセスで起こす（`proc_open` が要る・C-2）。
 - HTTP の cron の口と `CRON_SECRET` は持たない（CLI で呼ぶので外から叩けない）。止まったまま気づかない事故（Atlas は 12 日間・2026-08-17 発覚・PE:9-11）は、心拍と外形監視で受ける。
 - 各コマンドに打ち切りの時刻の計算を持つ【引継・`backend/src/platform/cron/deadline.ts`】。CLI は `max_execution_time=0` だが、1 回の処理は C-12 の `ulimit`（CPU 時間 180 秒など）に収める。cron で動くときの上限は未確認。
-- 心拍: 各コマンドが成功したら `cron_heartbeats` に時刻を書く【引継・`cron-heartbeat.ts`】。`/health` は心拍が古ければ 503 を返す（どれが古いかは返さない）。外形監視が `/health` を 5 分ごとに見て、503 ならメールを送る（Q-40）。「古い」の線は、片付けと `queue:work` は 5 分、締めは 30 分、記録の整理は 26 時間【おすすめ（未決）】。Atlas は普通のリクエストの中で見たので、気づくのが遅れた（`cron-heartbeat.ts:18-22`）。
+- 心拍: 各コマンドが成功したら `cron_heartbeats` に時刻を書く【引継・`cron-heartbeat.ts`】。`/health` は心拍が古ければ 503 を返す（どれが古いかは返さない）。外形監視が `/health` を 5 分ごとに見て、503 ならメールを送る（Q-40）。「古い」の線は、片付けと `queue:work` は 5 分、締めは 10 分、記録の整理は 26 時間【おすすめ（未決）】。Atlas は普通のリクエストの中で見たので、気づくのが遅れた（`cron-heartbeat.ts:18-22`）。
 - Atlas 専用の 2 本（`/api/cron/alerts`・`/api/cron/stale-participation`）は持ち込まない。
 
 ### 9-7. メール（Resend）
@@ -700,7 +702,7 @@ flowchart LR
 - 送るもの: 店への発注の知らせ・登録の知らせ（運営者へ）・登録と再設定のメール（kitchen・運営者へ）・注文完了のメール（注文者へ・D-79）・運用アラート（§12-2）。
 - キュー（`database`）に積み、cron の `queue:work` が送る。登録の返事を先に返す（§11-4）のも、これで満たす。1 通 10 秒で打ち切る【引継・ENV:65】。
 - cron が 1 分ごとに打てないとき（C-5）は `dispatch(...)->afterResponse()` で返事の後に送る（`litespeed_finish_request()` がある。効くかは M0 で確かめる・C-14・§19 U-43）。
-- 送れなかったジョブは `failed_jobs` に残る。残ったらアラートを出す。発注の知らせは、キューに任せず §6-4 の柵 6・7 の形（送る前に `UNKNOWN` を書く）を守る。
+- 送れなかったジョブは `failed_jobs` に残る。残ったらアラートを出す。発注の知らせはキューに積まない。クラス（`App\Mail\Kitchen\DayOrdersMail`）は `QueuedMailable` を継ぐが、締めが tx の外で `sendNow` で同期に送る（§6-4 の柵 6・7）。
 
 ### 9-8. Stripe
 
@@ -857,7 +859,7 @@ erDiagram
 | `order_lines`（明細） | `id`・`orderId`・`menuItemId`・`name`・`unitPrice`（店の価格）・`salePrice`（売値）・`taxCategory`・`taxRate`・`quantity`・`createdAt`（追記だけなので `updatedAt` は持たない） | CHECK: `quantity >= 1`・`unitPrice >= 0`・**`salePrice >= unitPrice`**・`taxRate IN (1,8,10)`・`taxCategory IN ('REDUCED','STANDARD')`。`ON DELETE CASCADE`。店の価格・売値・区分・率を写して固める（取り分と税率ごとの合計を後から同じ値で出せる）。追記だけ（更新を止めるテストを置く）【方針 D-28】 | Atlas `GuestOrderLine`（SCH:1313-1327） |
 | （D-74 で外した）`kitchen_day_progress` | — | 作らない（`service_days` の `acceptedAt`・`cookedAt` に持つ。押した人は監査に残る） | 【実装の判断】 |
 | `kitchen_deliveries`（届けた） | `serviceDayId`・`kitchenId`・`siteId`・`deliveredAt`・`deliveredBy` | 書くときに「そのお弁当の日に、この店が届ける届け先か」（支払い済みの注文があるか）を確かめる。複合 FK を 2 本（お弁当の日・QR）と、`deliveredBy` → `kitchen_accounts`。一意 `(serviceDayId, siteId)`。取り消すと行を消す | Atlas `SupplierDelivery`（SCH:1166-1183）・`20261124120000_bento_supplier_progress:110-130`・v4:469 |
-| `dispatches`（発注の知らせ） | `serviceDayId`（一意）・`mailStatus`（`UNKNOWN`・`SENT`・`FAILED`）・`attemptedAt`・`dispatchedAt` | 送る前に `UNKNOWN` を書く。読んだときの状態を条件に更新する（二重発注を防ぐ）。成功だけ `dispatchedAt` | `internals.ts:1401-1476` の規律 |
+| `dispatches`（発注の知らせ） | `id`・`serviceDayId`（一意）・`kitchenId`・`mailStatus`（`UNKNOWN`・`SENT`・`FAILED`・`SKIPPED`・`TOO_LATE`・`utf8mb4_0900_bin`）・`attemptedAt`・`dispatchedAt`（`SENT` のときだけ）・`createdAt`・`updatedAt` | お弁当の日 1 つに 1 行。締め（`OPEN → CLOSED`）と同じ tx で、送る前に `UNKNOWN` を書く（数える注文が無い日は `SKIPPED`、柵 2・3 の日は `TOO_LATE`・§6-4）。送った後は `mailStatus='UNKNOWN'` を条件に更新する（二重発注を防ぐ）。CHECK: `mailStatus IN (5 値)`・`(mailStatus = 'SENT') = (dispatchedAt IS NOT NULL)`。複合 FK `(serviceDayId, kitchenId)` → `service_days(id, kitchenId)`（restrict）。モデルは作らず、`CutoffDispatcher`（`#[UnscopedAccess]`）が `DB::table` で `kitchenId` を付けて読み書きする | `internals.ts:1401-1476` の規律 |
 | `audit_logs`（監査） | `id`・`actorType`（`OPERATOR`・`KITCHEN_OWNER`・`GUEST`・`WEBHOOK`・`CRON`）・`actorId`（null 可）・`action`・`targetType`・`targetId`・`metadata`（JSON: `event`・`eventId`・`detail`）・`createdAt` | 実行者を 1 つの人の表に縛らない（AB:605）。1 つにするか分けるかは Q-28。`metadata` に PII（電話・メール）と IP を書かない（テストで固める）【方針 D-30】 | `backend/src/server/bento-guest-payment.ts:80-123`・SCH:641-660 |
 | `cron_heartbeats` | `name`・`lastSuccessAt` | 定期実行ごとに 1 行 | `cron-heartbeat.ts` |
 | `sellers`（売り手） | `id`・`legalName`・`tradeName`・`supervisorName`（運営統括責任者）・`representativeName`（法人のときの代表者・null 可）・`addressMode`（`SHOWN`／`ON_REQUEST`）・`noticeAddress`・`noticePhone`（承諾の通知に必ず出す実際の値）・`email`・`invoiceRegistrationNo`（null 可）・`stripeAccountId`・`validFrom`・`createdAt` | 追記だけ（行を書き換えず版を足す・更新を止めるテストを置く）。`/ops/legal` が版を足す（O-12）。画面で変えない `stripeAccountId`・`representativeName` は、使い始める日の時点で効いている版から写す。注文の `stripeAccountId` はこの列から写さず、`.env` の `STRIPE_ACCOUNT_ID` から写す（M3 の計画 A-9）。今日から使う版の `validFrom` は足した時刻（0 時にさかのぼらない）。表記・承諾の通知・領収書はこの表から出す（`operator_settings`（特商法の 4 項目）を置き換えた）【方針 D-27】。トライアル（M5）の間は屋号と連絡先のメールだけの版でよい（`legalName`・`noticeAddress`・`noticePhone` は空でよい）。M6 の前にこの 3 つの版を足す。`HIRUTASU_LAUNCHED=true` で起動するとき、今の版に 3 つが無ければ止める【決定 D-32】 | Atlas `BentoSetting`（SCH:1201-1224）の特商法の部分を作り直す |
@@ -1077,13 +1079,13 @@ sequenceDiagram
 
 | 送るもの | 宛先 | 中身 | 出典・しるし |
 |---|---|---|---|
-| 発注の知らせ | 店の `notifyEmail`（CC あり） | 締めの後。件名と本文は `composeOrderEmail` の QR の節を写す（受取番号順・`<受取番号> 品目×数` の 1 件 1 行・番号の形は §6-5）【決定 D-25・Q-18】。差出人は運営 | 【引継】`backend/src/apps/bento/order-email.ts:84-92,110-162`・`backend/src/server/bento-guest-order-email.ts:60-68` |
+| 発注の知らせ | 店の `notifyEmail` の 1 つ（店の行は消した店も読む）。CC（`notifyEmailsCc`）は書く口が無いので使わない。運営（`OPERATOR_NOTIFY_EMAIL`）へ BCC で同じ物【おすすめ（未決）】 | 締めでその日の注文が確定したときに、店 × お弁当の日で 1 通（D-87・送り方は §6-4 S-1）。text。件名は「【昼タス】ご注文 12/23（水）分・合計 18 食」。【試験】は付けない（トライアルの注文は全部 `livemode=false` なので、付けると「作らなくてよい」と読まれる）【おすすめ（未決）】。本文は「{店名} 御中」・確定の文・お届け（「午前中」）・合計・品目ごとの数（多い順）・現場ごとの見出し（現場名・都道府県＋住所の控え・小計）とその下の 1 件 1 行の `<受取番号> 品目×数`（受取番号を振った順・番号の形は §6-5）・店の画面のリンク（お弁当の日が今日なら `/kitchen`、次のお弁当の日なら `/kitchen/tomorrow`、ほかは `/kitchen`）。注文者の名前と連絡先・金額・決済の ID・申し送りは載せない（D-87）。Atlas の `composeOrderEmail` の QR の節を元にした【決定 D-25・Q-18】。差出人は運営 | 【引継】`backend/src/apps/bento/order-email.ts:84-92,110-162`・`backend/src/server/bento-guest-order-email.ts:60-68` |
 | 登録の知らせ | 運営者（`OPERATOR_NOTIFY_EMAIL`） | 店の名前・日時・id だけ | 【決定 D-09】・v4:942 |
 | 登録・再設定 | kitchen のオーナー | こちらのページのリンク（§11-4） | 【v4 案】v4:736-740 |
 | もう登録がある | 同上 | 「`/kitchen/login` から入る。パスワードを決めていない・忘れたときは `/kitchen/forgot`」 | 【v4 案】v4:735・v4:747 |
 | 運営者の招待・再設定 | 運営者 | こちらのページのリンク（§11-5） | 【おすすめ（未決）】 |
 | 注文完了 | 注文者（Stripe の決済画面で入れたメール。無ければ送らない） | 件名は「【昼タス】受取番号 A-0123・12/18（金）のお弁当」。本文は受取番号（形は §6-5）・お弁当の日・現場・店・品目と数・合計・取消の期限・完了画面のリンク。リンクは Stripe から届く決済画面の `success_url` から取る（DB はトークンのハッシュだけ）。試験の注文は件名の頭に【試験】。PAID にした tx の後に 1 回だけ積む（Webhook と S-2 の片付けの両方・`OrderPaidMailer`）。積めなければ `Log::critical` だけ | 【決定 D-79】 |
-| 運用アラート | `ALERT_EMAIL` | 定期実行の止まり・送れなかった発注・監査の失敗など | 【引継】ENV:62-63 |
+| 運用アラート | `ALERT_EMAIL` | 定期実行の止まり・送れなかった発注・自動で送れる時を過ぎた発注・監査の失敗など | 【引継】ENV:62-63 |
 
 - 登録のメールは、同意のチェックを押した後にだけ送る（K-1）【方針 D-29】。
 - Resend（米国）へ店と注文者のメール（注文者は注文の中身も・D-79）を渡す根拠は、DPA を結んで相当措置の体制を整えること（個人情報保護法 28 条 1 項・3 項）。同意を根拠にしない（CC の宛先の人を覆えない）。DPA は M5 の前に結ぶ（結んだかは未確認）。注文者のメールも L-6・U-67 の確認の対象【方針 D-29】。
@@ -1448,13 +1450,13 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | M1 | kitchen の店づくり | 登録とログイン（§11-4）・はじめの情報・お店の情報・メニュー・日替わり・写真・お店の準備・「お店を始める」・運営者への知らせ・kitchen の状態の遷移（`KitchenLifecycle`）・`kitchens` の取り決め・許可・保険の 5 列（D-84 で消した）・登録の同意のチェック（K-1） | 弁当屋が自分で登録して公開できる。運営者にメールが届く | — |
 | M2 | 運営者 | 最初の運営者のスクリプト・運営者の招待とログイン（§11-5）・現場を止める・オーナーの連絡先を見る・現場・割り当てと QR・札の印刷・加算額・店を止める／再開・オーナーのログインを止める・`sellers` と `/ops/legal`（O-12）・取り決め・許可・保険の記録（O-21）・QR の関門（O-2）（どちらも D-84 でなくした）・**S-1 を Stripe に文面で聞く**（§9-8） | 運営者が現場を作り、店を割り当てて札を刷れる | — |
 | M3 | QR の注文 | お弁当の日・G-01〜G-03・Stripe（テスト鍵）・決済の準備状況（O-13・`/ops/payments`）・Webhook・受取番号・取消・期限切れの片付け・公開ページ・承諾の通知と領収書（G-4・O-22）・`taxCategory` と率の関数（§6-5） | テスト鍵で注文・支払い・取消・期限切れの片付け・止めた店への支払いの返金まで公開の前の本番で通る。10 分で決済画面を閉じること・払っている途中（3D セキュア）で閉じたときの動き（U-84）をテスト鍵で試す | — |
-| M4 | 締めと届け | 自動の締め・発注の知らせ・明日の数／今日の数／今日の届け／届け先・承知 → 作り終えた → 届けた（K-11・D-74 で前倒し）・道案内（配達先ごとは D-75 で前倒し）・運営者の注文一覧・店の進み・一括返金・手で締める・発注の送り直し・返金の失敗の把握・記録の整理（`hirutasu:retention`・§10-5） | 1 日の流れが公開の前の本番で端から端まで通る（cron か、手で `php artisan hirutasu:cutoff`） | — |
+| M4 | 締めと届け | 自動の締め・発注の知らせ（D-87 で前倒し）・明日の数／今日の数／今日の届け／届け先・承知 → 作り終えた → 届けた（K-11・D-74 で前倒し）・道案内（配達先ごとは D-75 で前倒し）・運営者の注文一覧・店の進み・一括返金・手で締める・発注の送り直し・返金の失敗の把握・記録の整理（`hirutasu:retention`・§10-5） | 1 日の流れが公開の前の本番で端から端まで通る（cron か、手で `php artisan hirutasu:cutoff`） | — |
 | M5 | トライアル（お金を動かさない） | 試験の現場と QR・トライアルの `/legal` と `/privacy` の文（氏名を出さない・§9-10）・Resend の DPA・E2E・店と運営者の手順書（画面の確かめ方） | 木曽福島で、テスト鍵（`HIRUTASU_LAUNCHED=false`）のままトライアルを始められる | — |
 | M6 | 販売を始める | 本番の鍵に替える（`HIRUTASU_LAUNCHED=true`・§9-10）・`sellers` に氏名と通知用の住所と電話の版を足す・試験の現場と QR を止める・Webhook の登録（7 イベント）・特商法とプライバシーの文（専門家の答えで直す）・承諾の通知と領収書を出す・QR の関門を効かせる（D-84 でなくした）・`hirutasu:retention --pretend` を本番の試験のデータで 1 回・本番で 1 件注文して取り消す通し試験・販売の手順書・支払の時期と方法・販売者・電子の通知への承諾を、最終確認の画面でどう示すかを専門家の答えで決める（特商法 12 条の 6・13 条。今の形（D-76）で足りるかは未確認） | お金を受けて売れる | M6 の前の専門家の問い（S-1・H-1・H-2・T-1〜T-3・L-1・L-3・L-4・L-5・L-12・L-13・L-14・`ref/m5-decision-2026-11-29.md` §4）。方針（D-27〜D-30）で作り、答えで文と出す項目を直す |
 | M7 | 販売を始めた後 | 月の集計・精算・登録を確かめる仕組み・手数料と広告・店が手を挙げる口・メールプリント | — | — |
 
 - M1 と M2 は並べて進められ、M3 は M1（メニュー）と M2（QR）の両方が要る。
-- M3 の作る順と PR の分け方は `docs/plan/m3.md`。品目ごとの 1 日の上限（D-65）は `docs/plan/menu-daily-limit.md`、上限をメニューで直す（D-66）は `docs/plan/menu-limit-edit.md`、締切をお店で決める（D-67）は `docs/plan/shop-cutoff.md`。
+- M3 の作る順と PR の分け方は `docs/plan/m3.md`。品目ごとの 1 日の上限（D-65）は `docs/plan/menu-daily-limit.md`、上限をメニューで直す（D-66）は `docs/plan/menu-limit-edit.md`、締切をお店で決める（D-67）は `docs/plan/shop-cutoff.md`、締めと発注の知らせ（D-87）は `docs/plan/kitchen-cutoff-mail.md`。
 - M6 の手順書に入れる【方針 D-27〜D-30】: 月 1 回の書き出しと突き合わせ（§10-5）・事務処理規程（2027-02 末まで）・不審請求の対応（§12-1）・取り決めの後に QR を作ること（O-2・O-21。D-84 でシステムの記録と関門はなくした。取り決めを先に結ぶ運用は残し、システムでは見ない）・事業譲渡の前の全部の書き出し。
 - 公開までにユーザーがすること（開業届・口座を分ける・Stripe と保健所と税理士と弁護士に聞く・通知に出す住所と電話・店との取り決め・契約と設定・鍵の控え）は `ref/m5-decision-2026-11-29.md` §4。そこの「M5 の前」は「M6 の前」、「トライアルの間でよいもの」は「販売を始めた後でよいもの」と読み替える（D-32）。バックアップの項目（10〜12・L-18 を含む）は D-36 で要らない。
 - 本番の鍵を入れる前に、公開の前の本番とテスト鍵で M3・M4 を通す（§9-10）。ステージングが無いので、試験も本番のドメイン（`hirutasu.web7.tokyo`・D-26）でする。

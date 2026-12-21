@@ -81,7 +81,7 @@ $PHP artisan migrate:status
 | `RESEND_API_KEY` ★（秘密） | Resend の送信のキー | `re_` で始まる | 空だと止まる。違う値だとメールが送れない | `grep -cE '^RESEND_API_KEY=re_.+' .env` |
 | `MAIL_FROM_ADDRESS` ★ | 差出人 | Resend で確かめたドメインのアドレス | メールの形でない・例の住所（`example.com` など）だと止まる | `$PHP artisan config:show mail.from.address` |
 | `ALERT_EMAIL` ★ | 運用アラートの宛先 | 運営のアドレス | 同上 | `grep -cE '^ALERT_EMAIL=.+@.+' .env` |
-| `OPERATOR_NOTIFY_EMAIL` ★ | 店の登録の知らせの宛先（アラートと別） | 運営のアドレス | 同上 | `grep -cE '^OPERATOR_NOTIFY_EMAIL=.+@.+' .env` |
+| `OPERATOR_NOTIFY_EMAIL` ★ | 店の登録の知らせの宛先と、発注の知らせの BCC（アラートと別） | 運営のアドレス | 同上 | `grep -cE '^OPERATOR_NOTIFY_EMAIL=.+@.+' .env` |
 
 ## Stripe
 
