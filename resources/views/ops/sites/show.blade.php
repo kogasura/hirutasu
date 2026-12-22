@@ -1,5 +1,5 @@
 {{--
-    現場の詳細（設計書 §13-2・O-1・O-1b・O-5・D-90・admin-design S-10〜S-20）。上から 知らせ・「担当店舗」（partials/qrs・店ごとの枠に QR）・「現場の情報」・現場を止める／再開する。
+    現場の詳細（設計書 §13-2・O-1・O-1b・O-5・D-90・admin-design S-10〜S-19・S-23）。上から 知らせ・「担当店舗」（partials/qrs・店ごとの枠に QR）・「現場の情報」・現場を止める／再開する。
     現場の情報は枠の中の項目の一覧（dl）: 状態（稼働／停止）・住所（都道府県から）・配達の申し送り・加算額。見出しの横に「直す」（枠のあるボタン）。
     止める／再開するは、いちばん下の枠のあるボタン（確かめのダイアログ・<x-confirm-dialog>）。緑のボタンは見出しの右の「店を紐づける」（ops.sites.qrs.create）だけにする（§7・S-15）。
     止めた現場と、紐づけられる公開の店が無いときは「店を紐づける」を出さず、担当店舗に理由（$linkBlocked）を書く（S-15）。
@@ -63,7 +63,7 @@
 
     <div class="ops-actions ops-actions--boxed">
         @if ($site->stopped_at !== null)
-            <x-confirm-dialog :action="route('ops.sites.resume', $site)" name="site-resume" label="現場を再開する" title="現場を再開しますか" :target="$site->name" message="再開すると、この現場の QR からまた注文できます。" />
+            <x-confirm-dialog :action="route('ops.sites.resume', $site)" name="site-resume" label="現場を再開する" title="現場を再開しますか" :target="$site->name" message="再開すると、この現場でまた注文を受けられます。" />
         @else
             <x-confirm-dialog :action="route('ops.sites.stop', $site)" name="site-stop" label="現場を止める" title="現場を止めますか" :target="$site->name" message="止めると、この現場の QR から注文できなくなります。" />
         @endif

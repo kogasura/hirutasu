@@ -1,9 +1,9 @@
 {{--
-    現場の詳細の「担当店舗」（設計書 §13-2・O-2・O-3・O-4・D-86・D-90・admin-design S-11〜S-15・S-18〜S-20・QR-6・QR-7）。
+    現場の詳細の「担当店舗」（設計書 §13-2・O-2・O-3・O-4・D-86・D-90・admin-design S-11〜S-15・S-18・S-19・S-23・QR-6・QR-7）。
     ops/sites/show から @include で読む（$site・$qrs・$qrCodes・$showStopped・$linkBlocked を受ける）。
     店ごとに 1 枚の枠: 左に QR（開いたらすぐ見える・D-90）、右に店名（店の詳細へのリンク）・記号（D-80）・注文（可／不可（理由）・SiteQrIssuer::orderLabel）・URL・操作。
     QR と URL は、暗号化したトークンから開くたびに作る（SiteController::show・$qrCodes は QR の id → url と svg）。
-    作れない QR（この列を足す前に出した物・解けない暗号文）は、QR の代わりに「出し直すと表示できます」と書く。出した日は出さない（S-18）。
+    作れない QR（この列を足す前に出した物・解けない暗号文）は、QR の代わりに「出し直すと QR を表示できます」と書く（出し直せない形＝現場が停止・店が停止のときは「QR を表示できません」）。出した日は出さない（S-18）。
     QR は App\Support\Qr\QrSvg が作ったインラインの svg（利用者の入力は入らない）なので、{!! !!} で生のまま出す。
     操作は有効な QR にだけ: 「印刷する」（札の画面へのリンク・QR を作れるときだけ）・「出し直す」「止める」（確かめのダイアログ・<x-confirm-dialog>）。
     止めた紐づけ（QR）は普段は出さない。止めたものが 1 つ以上あるときだけ、下に「止めたものも見る」（?stopped=1）を出し、押すと止めた物も出す（S-19）。
@@ -29,12 +29,19 @@
                     $shop = KitchenDirectory::displayName($qr->kitchen);
                     $active = $qr->token_hash !== null;
                     $code = $qrCodes[$qr->id] ?? null;
+                    $order = SiteQrIssuer::orderLabel($qr, $site, $qr->kitchen);
+                    // 出し直せるのは、注文できる形（現場が稼働・店が公開）のときだけ（SiteQrIssuer::reissue が断る）
+                    $noCode = match (true) {
+                        !$active => '止めた QR',
+                        $order === '可' => '出し直すと QR を表示できます',
+                        default => 'QR を表示できません',
+                    };
                 @endphp
                 <li class="ops-qr">
                     @if ($code !== null)
                         <div class="ops-qr__code" role="img" aria-label="{{ $shop }}の注文の QR">{!! $code['svg'] !!}</div>
                     @else
-                        <p class="ops-qr__code ops-qr__code--none">{{ $active ? '出し直すと QR を表示できます' : '止めた QR' }}</p>
+                        <p class="ops-qr__code ops-qr__code--none">{{ $noCode }}</p>
                     @endif
                     <div class="ops-qr__body">
                         {{-- 消した店の詳細は開けない（404）ので、名前だけ出す --}}
@@ -52,7 +59,7 @@
                             </div>
                             <div>
                                 <dt>注文</dt>
-                                <dd>{{ SiteQrIssuer::orderLabel($qr, $site, $qr->kitchen) }}</dd>
+                                <dd>{{ $order }}</dd>
                             </div>
                             @if ($code !== null)
                                 <div>
