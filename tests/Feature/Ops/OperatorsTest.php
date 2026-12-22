@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Mail;
 
 uses(RefreshDatabase::class);
 
-// ユーザー管理の「運営者」: 一覧・招待・招待の送り直し・停止／再開（設計書 §13-2・§11-5・§4-2・Q-10）。
+// ユーザー管理の「運営者」: 一覧・招待・名前の変更・招待の送り直し・停止／再開（設計書 §13-2・§11-5・§4-2・Q-10）。
 
 /**
  * 正しい招待の入力。over で一部を替える。
@@ -27,6 +27,7 @@ function operatorsInput(array $over = []): array
 {
     return [
         'email' => 'new-ops@hirutasu.example.jp',
+        'display_name' => '運営 次郎',
         ...$over,
     ];
 }
@@ -64,29 +65,25 @@ describe('一覧', function (): void {
         $this->actingAs($this->me, 'operator');
     });
 
-    it('メール・状態（利用中／招待中／停止中）・最後の招待の日（JST）を id の順に出す。自分の行には停止を出さない', function (): void {
-        // 2026-12-01 15:30 UTC は JST で 12-02
-        $this->travelTo('2026-12-01 15:30:00');
-        $this->post('/ops/operators', operatorsInput(['email' => 'b@hirutasu.example.jp']))->assertRedirect();
-        $this->travelTo('2026-12-03 01:00:00');
+    it('メール・ユーザー名・状態（利用中／招待中／停止中）を id の順に出す。再開は停止中の人だけ。停止と最後に招待した日は出さない', function (): void {
+        $invited = operatorsInvited('b@hirutasu.example.jp');
+        $invited->forceFill(['display_name' => '運営 <次郎>'])->save();
         $disabled = Operator::factory()->create(['email' => 'c@hirutasu.example.jp']);
         operatorsDisable($disabled);
-        $invited = Operator::query()->where('email', 'b@hirutasu.example.jp')->sole();
 
         $response = $this->get('/ops/operators')->assertOk();
 
         $response->assertSeeInOrder([
-            '<th scope="row">me@hirutasu.example.jp</th>', '<td class="ops-nowrap">利用中</td>', '<td class="ops-nowrap num">なし</td>',
-            '<th scope="row">b@hirutasu.example.jp</th>', '<td class="ops-nowrap">招待中</td>', '<td class="ops-nowrap num">2026-12-02</td>',
-            '<th scope="row">c@hirutasu.example.jp</th>', '<td class="ops-nowrap">停止中</td>', '<td class="ops-nowrap num">なし</td>',
+            '<th scope="row">me@hirutasu.example.jp</th>', '<td>なし</td>', '<td class="ops-nowrap">利用中</td>', route('ops.operators.edit', $this->me),
+            '<th scope="row">b@hirutasu.example.jp</th>', '<td>運営 &lt;次郎&gt;</td>', '<td class="ops-nowrap">招待中</td>', route('ops.operators.edit', $invited),
+            '<th scope="row">c@hirutasu.example.jp</th>', '<td>なし</td>', '<td class="ops-nowrap">停止中</td>', route('ops.operators.edit', $disabled),
         ], false);
 
-        // 停止は自分以外に、再開は止めた人に。どちらも確かめのダイアログを出してから同じ口へ送る
-        $response->assertDontSee('action="'.route('ops.operators.disable', $this->me).'"', false)
-            ->assertSee('action="'.route('ops.operators.disable', $invited).'"', false)
-            ->assertSee('action="'.route('ops.operators.enable', $disabled).'"', false)
-            ->assertSee('このアカウントを停止しますか')
-            ->assertSee('このアカウントを再開しますか');
+        $response->assertSee('action="'.route('ops.operators.enable', $disabled).'"', false)
+            ->assertSee('このアカウントを再開しますか')
+            ->assertDontSee('action="'.route('ops.operators.enable', $invited).'"', false)
+            ->assertDontSee('停止する')
+            ->assertDontSee('最後に招待した日');
     });
 
     it('20 件ずつ送る', function (): void {
@@ -103,14 +100,14 @@ describe('招待', function (): void {
         $this->actingAs($this->me, 'operator');
     });
 
-    it('行を作り、招待のメールを積み、監査を 1 行書いて一覧へ戻す。表示名を送っても使わない', function (): void {
-        $response = $this->post('/ops/operators', operatorsInput(['email' => ' New-Ops@Hirutasu.Example.JP　', 'display_name' => '運営 次郎']));
+    it('行を作り、招待のメールを積み、監査を 1 行書いて一覧へ戻す。ユーザー名は前後の空白を落として入れる', function (): void {
+        $response = $this->post('/ops/operators', operatorsInput(['email' => ' New-Ops@Hirutasu.Example.JP　', 'display_name' => ' 運営 次郎　']));
 
         $response->assertRedirect('/ops/operators')
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'operator-invite' && $notice['text'] === '招待を送りました');
 
         $invited = Operator::query()->where('email', 'new-ops@hirutasu.example.jp')->sole();
-        expect(DB::table('operators')->where('id', $invited->id)->value('display_name'))->toBeNull()
+        expect($invited->display_name)->toBe('運営 次郎')
             ->and($invited->password_set_at)->toBeNull()
             ->and($invited->disabled_at)->toBeNull();
 
@@ -119,7 +116,7 @@ describe('招待', function (): void {
         Mail::assertQueuedCount(1);
         expect(DB::table('operator_invites')->where('email', 'new-ops@hirutasu.example.jp')->count())->toBe(1);
 
-        // メールを書かない（決まった形と丸ごと比べる）
+        // 名前とメールを書かない（決まった形と丸ごと比べる）
         $audits = operatorsAudits();
         expect($audits)->toHaveCount(1)
             ->and($audits[0]->action)->toBe('operator.invited')
@@ -155,6 +152,51 @@ describe('招待', function (): void {
         Mail::assertNothingQueued();
     })->with([
         'メールの形が違う' => ['email', 'not-an-email'],
+        'ユーザー名が空白だけ' => ['display_name', ' 　'],
+        'ユーザー名が 51 字' => ['display_name', str_repeat('あ', 51)],
+    ]);
+});
+
+describe('名前の変更', function (): void {
+    beforeEach(function (): void {
+        $this->actingAs($this->me, 'operator');
+    });
+
+    it('ユーザー名を変え、監査を 1 行書いて一覧へ戻す。同じ名前なら監査を重ねない。ほかの人は変えない', function (): void {
+        $target = Operator::factory()->create(['email' => 'target@hirutasu.example.jp']);
+
+        $this->get('/ops/operators/'.$target->id.'/edit')->assertOk()->assertSee('target@hirutasu.example.jp');
+
+        $this->put('/ops/operators/'.$target->id, ['display_name' => ' 運営 三郎　'])->assertRedirect('/ops/operators');
+        $this->get('/ops/operators')->assertOk()->assertSee('運営 三郎')->assertSee('名前を変更しました');
+
+        $this->put('/ops/operators/'.$target->id, ['display_name' => '運営 三郎'])->assertRedirect('/ops/operators');
+
+        // 名前とメールを書かない
+        $audits = operatorsAudits();
+        expect($target->refresh()->display_name)->toBe('運営 三郎')
+            ->and($this->me->refresh()->display_name)->toBeNull()
+            ->and($audits)->toHaveCount(1)
+            ->and($audits[0]->action)->toBe('operator.renamed')
+            ->and($audits[0]->actor_type)->toBe(ActorType::Operator)
+            ->and($audits[0]->actor_id)->toBe($this->me->id)
+            ->and($audits[0]->target_id)->toBe((string) $target->id)
+            ->and($audits[0]->metadata)->toBeNull();
+    });
+
+    it('入力が違えば断り、名前も監査も変えない', function (string $name): void {
+        $edit = '/ops/operators/'.$this->me->id.'/edit';
+
+        $this->from($edit)
+            ->put('/ops/operators/'.$this->me->id, ['display_name' => $name])
+            ->assertRedirect($edit)
+            ->assertSessionHasErrors('display_name');
+
+        expect($this->me->refresh()->display_name)->toBeNull()
+            ->and(operatorsAudits())->toBe([]);
+    })->with([
+        '空' => [''],
+        '改行が入っている' => ["運営\n三郎"],
     ]);
 });
 
@@ -210,7 +252,7 @@ describe('送り直し', function (): void {
                 && $notice['text'] === $text
                 && $notice['tone'] === 'alert');
 
-        // 断りの字は、その行の『再開する』の下に出る
+        // 断りの字は、その行の操作の下に出る
         $this->get('/ops/operators')->assertOk()->assertSee($text);
 
         Mail::assertNothingQueued();
@@ -294,6 +336,8 @@ describe('停止・再開', function (): void {
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'operator-'.$target->id && $notice['text'] === '再開しました');
 
         expect($target->refresh()->disabled_at)->toBeNull();
+        // 利用中に戻った行にも知らせが出る
+        $this->get('/ops/operators')->assertOk()->assertSee('再開しました');
 
         $this->post('/ops/operators/'.$target->id.'/enable')->assertRedirect('/ops/operators');
 
