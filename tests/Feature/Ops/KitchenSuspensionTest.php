@@ -159,7 +159,7 @@ describe('止める・再開', function (): void {
         expect(ksusState($kitchen))->toBe($before)
             ->and(ksusAudits())->toBe([]);
     })->with([
-        'DRAFT を止める' => [KitchenStatus::Draft, '/suspend', 'この店は止められません'],
+        'DRAFT を止める' => [KitchenStatus::Draft, '/suspend', 'この店は停止できません'],
         'REJECTED を再開する' => [KitchenStatus::Rejected, '/resume', 'この店は再開できません'],
     ]);
 });

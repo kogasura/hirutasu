@@ -27,7 +27,7 @@ final class KitchenSuspensionController extends Controller
         try {
             $changed = $this->suspension->suspend($kitchen, $operator);
         } catch (InvalidKitchenTransition) {
-            return self::backToShow($kitchen, 'この店は止められません', 'alert');
+            return self::backToShow($kitchen, 'この店は停止できません', 'alert');
         }
 
         return self::backToShow($kitchen, $changed ? '店を停止しました' : 'もう停止しています', 'quiet');
