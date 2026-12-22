@@ -5,13 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Ops;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Ops\KitchenAssignRequest;
 use App\Http\Requests\Ops\SiteAssignRequest;
 use App\Models\Kitchen;
 use App\Models\Operator;
 use App\Models\Site;
 use App\Models\SiteQr;
-use App\Services\Ops\KitchenDirectory;
 use App\Services\Ops\SiteQrIssuer;
 use App\Support\Qr\QrSvg;
 use DomainException;
@@ -22,7 +20,7 @@ use Illuminate\Http\Response;
 
 /**
  * 現場と店を紐づけて QR を出す・出し直す・止める・QR の札（設計書 §13-2・§6-1 O-2・O-4・D-86・admin-design §5-4・S-13・S-14）。
- * 書くのは SiteQrIssuer。紐づけるのは現場の側（sites/{site}/qrs）からも店の側（kitchens/{kitchen}/qrs）からも同じ道を通す。
+ * 書くのは SiteQrIssuer。紐づけるのは現場の側（sites/{site}/qrs）からだけ（D-106）。
  * 出した・出し直した後は札の画面（GET）へ送る（PRG）。札は暗号化して持つトークンから、開くたびに URL と QR を作る。
  * 断ったときは、紐づける画面（出し直しは現場の詳細）へ戻して理由を出す。止めた後は現場の詳細へ戻す。
  */
@@ -51,28 +49,6 @@ final class SiteQrController extends Controller
         }
 
         return redirect()->route('ops.sites.qrs.card', [$site, $qr]);
-    }
-
-    /** 店を現場に紐づける画面（QR-3）。公開でない店は、選ぶ欄の代わりに理由を出す */
-    public function createForKitchen(Kitchen $kitchen): View
-    {
-        return view('ops.kitchens.link', [
-            'kitchen' => $kitchen,
-            'sites' => KitchenDirectory::isPublished($kitchen) ? $this->issuer->assignableSites($kitchen) : null,
-        ]);
-    }
-
-    public function issueForKitchen(#[CurrentUser('operator')] Operator $operator, KitchenAssignRequest $request, Kitchen $kitchen): RedirectResponse
-    {
-        try {
-            $qr = $this->issuer->issue($request->siteId(), $kitchen->id, $operator);
-        } catch (DomainException $e) {
-            return redirect()->route('ops.kitchens.qrs.create', $kitchen)
-                ->withInput($request->only('site_id'))
-                ->withErrors(['site_id' => $e->getMessage()]);
-        }
-
-        return redirect()->route('ops.sites.qrs.card', [$qr->site_id, $qr]);
     }
 
     /**

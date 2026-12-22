@@ -28,7 +28,7 @@ use Illuminate\Testing\TestResponse;
 uses(RefreshDatabase::class);
 
 // 現場に店を紐づけて QR を出す・出し直す・止める・札（設計書 §6-1 O-2・O-3・O-4・O-1b・D-38・D-84・D-86・§10-3・admin-design §5-4・S-11〜S-15）。
-// 紐づける画面（現場から・店から）は SiteQrLinkTest。
+// 紐づける画面は SiteQrLinkTest。
 
 /**
  * 公開（APPROVED・公開・削除なし）の店。over で一部を替える。

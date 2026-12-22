@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
-use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\Operator;
 use App\Models\Site;
@@ -15,7 +14,7 @@ use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
-// 店と現場を紐づける画面（現場から・店から）と、詳細の見出しの右の入口（admin-design QR-1〜QR-3・S-15・K-12・D-86）。
+// 店と現場を紐づける画面（現場から）と、詳細の見出しの右の入口（admin-design QR-1・QR-2・S-15・D-86・D-106）。
 // 出す中身（行・記号・監査・札）は SiteQrTest で見る。ここは選べる物・行き先・断り。
 
 /**
@@ -153,87 +152,6 @@ describe('現場から', function (): void {
     });
 });
 
-describe('店から', function (): void {
-    beforeEach(function (): void {
-        $this->kitchen = siteQrLinkKitchen('三村商店');
-        $this->path = '/ops/kitchens/'.$this->kitchen->id.'/qrs/create';
-    });
-
-    it('選べるのは、稼働している現場で、この店の有効な QR がまだ無いものだけ。選んで出すと、現場からと同じ中身で札へ', function (): void {
-        $free = Site::factory()->create(['name' => 'あおばの現場']);
-        $stoppedQr = Site::factory()->create(['name' => 'いちょうの現場']);
-        SiteQr::factory()->create(['site_id' => $stoppedQr->id, 'kitchen_id' => $this->kitchen->id, 'token_hash' => null]);
-        SiteQr::factory()->create(['site_id' => Site::factory()->create(['name' => 'もう紐づけた現場'])->id, 'kitchen_id' => $this->kitchen->id]);
-        // ほかの店に紐づいていても選べる
-        SiteQr::factory()->create(['site_id' => $free->id]);
-        Site::factory()->create(['name' => '止めた現場', 'stopped_at' => now()]);
-
-        $response = $this->get($this->path)->assertOk();
-
-        $dom = siteQrLinkDom($response);
-        expect(trim((string) $dom->querySelector('h1')?->textContent))->toBe('三村商店を現場に紐づける')
-            ->and($dom->querySelector('.ops-back')?->getAttribute('href'))->toBe(route('ops.kitchens.show', $this->kitchen))
-            ->and(trim((string) $dom->querySelector('.ops-back')?->textContent))->toBe('三村商店へ戻る')
-            // 店の側の画面なので、メニューは「店」
-            ->and(trim((string) $dom->querySelector('.ops-side [aria-current="page"]')?->textContent))->toBe('店')
-            ->and(siteQrLinkForm($response))->toBe([
-                'action' => route('ops.kitchens.qrs.store', $this->kitchen),
-                'choices' => ['あおばの現場' => (string) $free->id, 'いちょうの現場' => (string) $stoppedQr->id],
-                'checked' => null,
-                'error' => null,
-            ]);
-
-        $this->from($this->path)->post('/ops/kitchens/'.$this->kitchen->id.'/qrs', ['site_id' => (string) $free->id])
-            ->assertSessionHasNoErrors();
-
-        $qr = SiteQr::query()->where('site_id', $free->id)->where('kitchen_id', $this->kitchen->id)->sole();
-        expect($qr->hasCard())->toBeTrue()
-            ->and(AuditLog::query()->where('target_type', 'site_qr')->sole()->metadata)
-            ->toEqual(['detail' => ['siteId' => $free->id, 'kitchenId' => $this->kitchen->id, 'reissued' => false]]);
-        $this->get(route('ops.sites.qrs.card', [$free, $qr]))->assertOk()->assertSee('あおばの現場');
-    });
-
-    it('断ったら何も書かず、この画面へ戻して理由を出す', function (Closure $siteId, string $message): void {
-        $id = $siteId($this);
-        $before = SiteQr::query()->pluck('token_hash', 'id')->all();
-
-        $this->from($this->path)->post('/ops/kitchens/'.$this->kitchen->id.'/qrs', ['site_id' => (string) $id])
-            ->assertRedirect($this->path)
-            ->assertSessionHasErrors(['site_id' => $message]);
-
-        expect(SiteQr::query()->pluck('token_hash', 'id')->all())->toBe($before)
-            ->and(AuditLog::query()->where('target_type', 'site_qr')->count())->toBe(0);
-    })->with([
-        '止めた現場' => [fn (): int => Site::factory()->create(['stopped_at' => now()])->id, '止めた現場には QR を出せません'],
-        'もう有効な QR がある' => [fn ($test): int => SiteQr::factory()->create(['kitchen_id' => $test->kitchen->id])->site_id, 'もう紐づけてあります'],
-        '無い現場の id' => [fn (): int => Site::query()->max('id') + 1, '現場を選んでください'],
-    ]);
-
-    it('公開でない店は、画面に理由を出して選ばせず、送っても断る', function (): void {
-        $hidden = siteQrLinkKitchen('準備中の弁当', ['published_at' => null]);
-        $site = Site::factory()->create();
-
-        $response = $this->get('/ops/kitchens/'.$hidden->id.'/qrs/create')->assertOk()->assertSee('公開でない店には QR を出せません');
-        expect(siteQrLinkForm($response))->toBeNull();
-
-        $this->from('/ops/kitchens/'.$hidden->id.'/qrs/create')->post('/ops/kitchens/'.$hidden->id.'/qrs', ['site_id' => (string) $site->id])
-            ->assertSessionHasErrors(['site_id' => '公開でない店には QR を出せません']);
-
-        expect(SiteQr::query()->count())->toBe(0);
-    });
-
-    it('消した店・数でない店の id は 404', function (): void {
-        $gone = siteQrLinkKitchen('消した弁当', ['deleted_at' => now()]);
-        $site = Site::factory()->create();
-
-        $this->get('/ops/kitchens/'.$gone->id.'/qrs/create')->assertNotFound();
-        $this->post('/ops/kitchens/'.$gone->id.'/qrs', ['site_id' => (string) $site->id])->assertNotFound();
-        $this->get('/ops/kitchens/abc/qrs/create')->assertNotFound();
-
-        expect(SiteQr::query()->count())->toBe(0);
-    });
-});
-
 describe('詳細の見出しの右', function (): void {
     it('現場の詳細に「店を紐づける」。止めた現場・紐づけられる店が無いときは出さず、担当店舗に理由を書く', function (): void {
         $site = Site::factory()->create();
@@ -267,13 +185,16 @@ describe('詳細の見出しの右', function (): void {
         expect(siteQrLinkHeadAction($this->get('/ops/sites/'.$site->id)->assertOk())['text'])->toBe('店を紐づける');
     });
 
-    it('店の詳細の「現場に紐づける」は、公開の店にだけ出す', function (): void {
-        $published = siteQrLinkKitchen('三村商店');
-        $hidden = siteQrLinkKitchen('準備中の弁当', ['published_at' => null]);
+    it('店の側からは紐づけられない: 公開の店の詳細に「現場に紐づける」は無く、店の側の URL は開くのも送るのも 404（D-106）', function (): void {
+        $kitchen = siteQrLinkKitchen('あおい弁当');
+        $site = Site::factory()->create();
 
-        expect(siteQrLinkHeadAction($this->get('/ops/kitchens/'.$published->id)->assertOk()))
-            ->toBe(['text' => '現場に紐づける', 'href' => route('ops.kitchens.qrs.create', $published), 'fills' => 1])
-            ->and(siteQrLinkHeadAction($this->get('/ops/kitchens/'.$hidden->id)->assertOk()))
-            ->toBe(['text' => null, 'href' => null, 'fills' => 0]);
+        $response = $this->get('/ops/kitchens/'.$kitchen->id)->assertOk()->assertDontSee('紐づける');
+        expect(siteQrLinkHeadAction($response))->toBe(['text' => null, 'href' => null, 'fills' => 0]);
+
+        $this->get('/ops/kitchens/'.$kitchen->id.'/qrs/create')->assertNotFound();
+        $this->post('/ops/kitchens/'.$kitchen->id.'/qrs', ['site_id' => (string) $site->id])->assertNotFound();
+
+        expect(SiteQr::query()->count())->toBe(0);
     });
 });
