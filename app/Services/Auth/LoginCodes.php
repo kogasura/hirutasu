@@ -27,7 +27,7 @@ use Throwable;
 /**
  * 新しい端末の確認コード（D-105・設計書 §11-4 の 12・§11-5 の 8）。店のオーナーと運営者の両方。
  * パスワードが合ったが、まだ入っていない状態を「待ち」と呼び、guard ごとにセッションへ置く（login_code.<guard>）。
- * 待ちに置くのは、アカウントの id・（店は）ログインの版・パスワードのハッシュの印・乱数の id・暗号にしたコード・期限・送った時。
+ * 待ちに置くのは、アカウントの id・ログインの版・パスワードのハッシュの印・乱数の id・暗号にしたコード・期限・送った時。
  * メールアドレスとコードの平文は置かない。
  *
  * - 1 つの待ちにコードは 1 つ。送り直しは同じコードを送る。ログインし直しても、生きた待ちがあれば使い直す。
@@ -38,7 +38,7 @@ use Throwable;
  * - 数えは DB の tx の中で呼ばない（cache の置き場が database なので、戻すと数えも戻る）。
  * 時刻は PHP の UTC の今（CarbonImmutable）で決める（テストの travel が効く）。
  *
- * @phpstan-type Pending array{account_id: int, version: int|null, password_mark: string, challenge: string, code: string, expires_at: int, sent_at: int}
+ * @phpstan-type Pending array{account_id: int, version: int, password_mark: string, challenge: string, code: string, expires_at: int, sent_at: int}
  */
 final class LoginCodes
 {
@@ -122,7 +122,7 @@ final class LoginCodes
         $now = self::now();
         $session->put(self::SESSION_KEY.$guard->value, [
             'account_id' => $account->id,
-            'version' => $account instanceof KitchenAccount ? $account->login_version : null,
+            'version' => $account->login_version,
             'password_mark' => $this->passwordMark($account),
             'challenge' => Tokens::generate(),
             'code' => Crypt::encryptString($code),
@@ -311,14 +311,14 @@ final class LoginCodes
     }
 
     /**
-     * 待ちが、このアカウントの物か（id・店の版・パスワードの印がそろう）。
+     * 待ちが、このアカウントの物か（id・ログインの版・パスワードの印がそろう）。
      *
      * @param  Pending  $pending
      */
     private function belongsTo(array $pending, KitchenAccount|Operator $account): bool
     {
         return $pending['account_id'] === $account->id
-            && $pending['version'] === ($account instanceof KitchenAccount ? $account->login_version : null)
+            && $pending['version'] === $account->login_version
             && hash_equals($pending['password_mark'], $this->passwordMark($account));
     }
 
@@ -336,11 +336,10 @@ final class LoginCodes
     private static function alive(Session $session, LoginGuard $guard): ?array
     {
         $value = $session->get(self::SESSION_KEY.$guard->value);
-        $version = is_array($value) ? ($value['version'] ?? null) : null;
 
         if (! is_array($value)
             || ! is_int($value['account_id'] ?? null)
-            || ! (is_int($version) || $version === null)
+            || ! is_int($value['version'] ?? null)
             || ! is_string($value['password_mark'] ?? null)
             || ! is_string($value['challenge'] ?? null)
             || ! is_string($value['code'] ?? null)
@@ -355,7 +354,7 @@ final class LoginCodes
 
         return [
             'account_id' => $value['account_id'],
-            'version' => $version,
+            'version' => $value['version'],
             'password_mark' => $value['password_mark'],
             'challenge' => $value['challenge'],
             'code' => $value['code'],

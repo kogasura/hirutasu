@@ -42,7 +42,7 @@ final class TrustedDevices
 
     /**
      * この端末を信じる。1 つの tx で、アカウントの行を握って見直し、古い行を消し、行を足し、監査を 1 行書く。
-     * 握った後に、止めた・消した・（店は）ログインの版が渡した物と違う・（運営者は）パスワードをまだ決めていない、
+     * 握った後に、止めた・消した・ログインの版が渡した物と違う・（運営者は）パスワードをまだ決めていない、
      * のどれかなら何もせず null を返す。
      *
      * @param  string  $via  self::VIA_* のどれか
@@ -169,7 +169,8 @@ final class TrustedDevices
 
         return $locked !== null
             && $locked->disabled_at === null
-            && $locked->password_set_at !== null;
+            && $locked->password_set_at !== null
+            && $locked->login_version === $account->login_version;
     }
 
     /** この時刻より前に最後に使った行は、期限が切れている */

@@ -364,6 +364,27 @@ it('待ちの間にログインを止めたら、正しいコードでも入れ�
     expect(TrustedDevice::query()->count())->toBe(0);
 });
 
+it('運営者: コードを待っている間に止めて戻されたら、そのコードでは入れない', function (): void {
+    $operator = Operator::factory()->create(['email' => LC_OPS_EMAIL]);
+    lcLogin($this, LoginGuard::Operator, LC_OPS_EMAIL)->assertRedirect(route('public.ops.login.code'));
+    $pending = session()->all();
+
+    // 別の運営者が、別のブラウザで止めて戻す
+    session()->flush();
+    $this->actingAs(Operator::factory()->create(), 'operator');
+    $this->post(route('ops.operators.disable', $operator))->assertSessionHas('notice.text', '停止しました');
+    $this->post(route('ops.operators.enable', $operator))->assertSessionHas('notice.text', '再開しました');
+
+    session()->flush();
+    session()->put($pending);
+    Auth::forgetGuards();
+    lcCode($this, LoginGuard::Operator, lcSentCode(LC_OPS_EMAIL))
+        ->assertRedirect(route('public.ops.login'))
+        ->assertSessionHasErrors(['email' => 'もう一度ログインしてください']);
+    $this->assertGuest('operator');
+    expect(TrustedDevice::query()->count())->toBe(0);
+});
+
 it('待ちの間にパスワードが変わったら、正しいコードでも入れない', function (): void {
     $operator = Operator::factory()->create(['email' => LC_OPS_EMAIL]);
     lcLogin($this, LoginGuard::Operator, LC_OPS_EMAIL)->assertRedirect(route('public.ops.login.code'));
