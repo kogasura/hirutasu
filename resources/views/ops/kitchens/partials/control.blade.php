@@ -1,5 +1,5 @@
 {{--
-    店の詳細の止める操作（設計書 §6-1 O-6・O-7・admin-design K-16・K-17・D-101）。ops/kitchens/show から @include で読む（$kitchen・$shopName・$owner を受ける）。
+    店の詳細の止める操作（設計書 §6-1 O-6・O-7・admin-design K-16・K-17・D-103）。ops/kitchens/show から @include で読む（$kitchen・$shopName・$owner を受ける）。
     店を停止／再開は、始めている店（APPROVED）と止めた店（SUSPENDED）にだけ出す。
     ログインを停止／再開は、店を止めることとは別の操作。オーナーのログインがあるときだけ出す（今の状態は「アカウントと連絡先」に出す）。
     どれも枠のあるボタンで、確かめのダイアログ（<x-confirm-dialog>）を開く。停止のダイアログは主のボタンを赤にし、何が止まるかを書く。

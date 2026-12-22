@@ -1,5 +1,5 @@
 {{--
-    店の詳細の「担当現場」（admin-design K-11・D-101）。ops/kitchens/show から @include で読む（$kitchen・$qrs を受ける）。
+    店の詳細の「担当現場」（admin-design K-11・D-103）。ops/kitchens/show から @include で読む（$kitchen・$qrs を受ける）。
     表: 現場（現場の詳細へのリンク）・住所（都道府県から）。記号と「注文 可」は出さない。
     注文できない行にだけ、現場の名前の下に「注文不可（理由）」を書く（SiteQrIssuer::orderLabel）。
     出すのは QR が有効な行だけ（KitchenDirectory::activeQrsOf）。止めたものを見る切り替えは、店の側には作らない。
