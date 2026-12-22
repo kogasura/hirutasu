@@ -38,16 +38,17 @@ final class OperatorInvitation
      * 運営者の行を作り、招待のメールをキューに積む。
      *
      * @param  Operator|null  $invitedBy  招いた運営者。コマンドからなら null
+     * @param  string|null  $displayName  ユーザー名。コマンドからなら null（後から画面で決める）
      *
      * @throws InvalidArgumentException メールの形が違うとき
      * @throws InvitationRefused メールが運営者かオーナーで使われているとき
      */
-    public function invite(string $email, ?Operator $invitedBy): Operator
+    public function invite(string $email, ?Operator $invitedBy, ?string $displayName = null): Operator
     {
         $email = self::normalizeEmail($email);
 
         try {
-            $operator = DB::transaction(function () use ($email, $invitedBy): Operator {
+            $operator = DB::transaction(function () use ($email, $invitedBy, $displayName): Operator {
                 // 同じメールで 2 つのロールを作らない（設計書 §4-2）
                 if (Operator::emailTaken($email) || KitchenAccount::emailTaken($email)) {
                     throw new InvitationRefused;
@@ -57,6 +58,7 @@ final class OperatorInvitation
                 // 誰にも知らせない乱数。cast がハッシュにするので、このパスワードでは入れない
                 $operator->forceFill([
                     'email' => $email,
+                    'display_name' => $displayName,
                     'password' => Str::random(64),
                 ]);
                 $operator->save();

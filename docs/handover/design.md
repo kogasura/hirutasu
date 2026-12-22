@@ -172,6 +172,7 @@
 | D-91 | 2026-12-22 | 運営者が、お店のユーザー（オーナー）を招待できるようにする（ユーザーの決定）。同じ日の打合せの合意: お店のアカウントは運営の管理画面から登録し、メールと店名を入れると案内が届き、お店の人がパスワードを決めてログインする。D-09 の入口に招待を足した物で、店とログインができるのは、お店の人がパスワードを決めたとき。主担当の判断: 店名は任意・期限 72 時間・同じメールへは 60 秒あける・登録済みのメールは断る・同意はパスワードを決める画面で取る・「招待中」の表の出し方。自分で登録する入口（`/kitchen/signup`）は変えていない（閉じるかは Q-50）。§11-4 の 11・`docs/admin-design.md` A-10・A-11 |
 | D-92 | 2026-12-22 | 今は 1 現場に 1 店の前提にし、担当店舗（QR が有効な店）が 1 つでもある現場の詳細では「店を紐づける」を出さない。運営者の画面の「配達の申し送り」を「備考」にする（ユーザーの決定）。変えたのは現場の詳細のボタンと字だけ。紐づける画面の URL・店の詳細の「現場に紐づける」からは 2 店目も紐づけられ、DB の形と列の名前（`sites.delivery_note`）も変えていない。§13-2・`docs/admin-design.md` S-15・S-16・S-20 |
 | D-93 | 2026-12-22 | 現場の詳細の QR に「出し直す」「止める」を置かない。QR が漏れても、払わないと注文できないため（ユーザーの決定）。主担当の判断: 画面に出せない QR（暗号文が無い・解けない）は、出し直すほかに出す道が無いので、現場が稼働・店が公開のときだけ「出し直す」を残す。出し直しと停止の route とサービスは残す。画面から担当店舗を外す操作は無くなった（D-62 の「QR の紐付けを外す」も画面ではできない）。注文を止めるのは、現場を止める（O-1b）か店を止める（O-6）。検索エンジン除けは前からの `noindex` のまま（§9-10）。§13-2・`docs/admin-design.md` S-11・S-13・S-14 |
+| D-94 | 2026-12-22 | 運営者のユーザー名を決められるようにする。運営者の一覧の「最後に招待した日」の列をなくす。運営者の一覧の「停止する」のボタンは一旦なくす（ユーザーの決定）。D-88 でやめた「表示名」の列（`operators.display_name`）を「ユーザー名」として使い直し、列は消さない。主担当の判断: 招待ではユーザー名を必須・50 字までにすること、後から変える画面、停止中の人の「再開する」と止める口（`POST /ops/operators/{operator}/disable`）を残すこと、お店のタブの「停止する」は変えないこと、ユーザー名を運営者の一覧と変える画面のほかに出さないこと。§11-5・§13-2・`docs/admin-design.md` A-1・A-12 |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -849,7 +850,7 @@ erDiagram
 
 | 表 | 主な列 | 決まり | 出典 |
 |---|---|---|---|
-| `operators`（運営者） | `id`・`email`（一意）・`password`（ハッシュ）・`passwordSetAt`・`rememberToken`・`displayName`・`disabledAt`・`lastLoginAt`・`createdAt` | guard `operator`。`displayName` は読み書きをやめた（D-88）。NULL を許す形にしてあり、列は次の PR で消す。最初の 1 人は artisan、後は招待（§11-5）。招待は使えないパスワード（乱数のハッシュ）で作り、再設定と別の broker（`operator_invites`・期限 72 時間）でリンクを送る。`passwordSetAt` はパスワードを決めたときに立てる。`disabledAt` は `$fillable` に入れない。人数・権限分けは Q-10 | 新しく作る（v4 の `platform_operators` は使わない・A4） |
+| `operators`（運営者） | `id`・`email`（一意）・`password`（ハッシュ）・`passwordSetAt`・`rememberToken`・`displayName`・`disabledAt`・`lastLoginAt`・`createdAt` | guard `operator`。`displayName` はユーザー名（50 字・null 可・D-94）。null は、コマンドで作った人と、ユーザー名の欄が無い間に招待した人。最初の 1 人は artisan、後は招待（§11-5）。招待は使えないパスワード（乱数のハッシュ）で作り、再設定と別の broker（`operator_invites`・期限 72 時間）でリンクを送る。`passwordSetAt` はパスワードを決めたときに立てる。`disabledAt` は `$fillable` に入れない。人数・権限分けは Q-10 | 新しく作る（v4 の `platform_operators` は使わない・A4） |
 | `kitchens`（店） | `id`・`name`・`status`（5 値）・`approvedVia`（`AUTO`／`OPERATOR`）・`publishedAt`・`suspendedAt`・`notifyEmail`（必須）・`notifyEmailsCc`（JSON）・`prefecture`・`address`・`phone`・`hours`・`closedDaysText`（D-63 で画面から外した・列は残す）・`intro`・営業する曜日（Q-04）・締切の決まり `cutoffDaysBefore`・`cutoffMinute`（§6-5・D-67）・`imageQuota`・`deletedAt`・`createdAt` | オーナーがパスワードを決めたときに `DRAFT` で作る（店名は空。招待に店名があればその店名・`notifyEmail` はログインのメール・§11-4）。CHECK: `status IN (5 値)`・`publishedAt IS NULL OR status IN ('APPROVED','SUSPENDED')`・`cutoffDaysBefore BETWEEN 0 AND 2`・`cutoffMinute BETWEEN 360 AND 1200 AND MOD(cutoffMinute, 30) = 0`。状態と写真の枠の列は `$fillable` に入れず、`KitchenLifecycle` だけが書く（Q-27。写真の枠は運営者の「店の情報を直す」も書く・O-23）。`publishedAt` を立て直せるのは `APPROVED` だけ（アプリで止める）。取り決め・許可・保険の 5 列（`permitNo`・`permitExpiresOn`・`agreementVersion`・`agreementSignedAt`・`insuranceConfirmedAt`）は D-84 で消した | Atlas `Supplier`（SCH:815-861）を作り直す・v4:499-509 |
 | （D-38 で外した）`kitchen_delivery_prefectures` | — | 作らない（K-8 を外した） | 【決定 D-38】 |
 | `kitchen_accounts`（ログイン） | `id`・`kitchenId`・`email`・`password`（ハッシュ）・`ownerNameEnc`・`ownerPhoneEnc`・`rememberToken`・`loginVersion`（O-7）・`consentVersion`・`consentAt`・`disabledAt`・`deletedAt`・`lastLoginAt` | guard `kitchen`。1 店にオーナー 1 人・消していない行でメールが一意を、生成列と一意で守る（`activeKitchenKey = IF(deletedAt IS NULL, kitchenId, NULL)`・`activeEmailKey = IF(deletedAt IS NULL, email, NULL)`）。1 ログインに店は 1 つ。メールは平文（ログインに使う。`notifyEmail` と同じ扱い）【おすすめ（未決）】。`kitchenId`・`disabledAt`・`deletedAt` は `$fillable` に入れない（P-9）。`consentVersion`・`consentAt` は K-1 の同意の記録【方針 D-29】 | 【v4 案】v4:323-345・v4:440 を Laravel の認証に合わせた |
@@ -1000,10 +1001,11 @@ P-1〜P-4・P-6・P-14 は Atlas で起きた・塞いだこと。P-5・P-7〜P-
 【決定 D-25・Q-10】。公開の登録の口を作らない。
 
 1. **最初の 1 人**: `~/web/hirutasu/` で `/usr/local/php/8.5/bin/php artisan hirutasu:create-operator`（SSH の既定の `php` は 8.2）を、承認を得てから本人が SSH で流す。使えないパスワードで行を作り、招待の broker（`operator_invites`・期限 72 時間）でリンクを送る。監査に 1 行書く。
-2. **2 人目から**: 有効な運営者が画面から招待する。1 と同じく行を作り、招待の broker のリンクを Resend で送る。オーナーと同じメールは招待できない（§4-2）。期限切れは招待し直す。
+2. **2 人目から**: 有効な運営者が画面から招待する。入れるのはメールとユーザー名（どちらも必須・D-94）。1 と同じく行を作り、招待の broker のリンクを Resend で送る。オーナーと同じメールは招待できない（§4-2）。期限切れは招待し直す。
 3. **パスワードを決める**: リンクは `/ops/welcome?token=…&email=…`。§11-4 の 5 と同じ。
 4. **再設定**: `/ops/forgot`。返事は §11-4 の 7 と同じ。
-5. **止める**: `operators.disabledAt`。止めた運営者は運営者の組に入れない。最後の 1 人は止められない。数えるのは `passwordSetAt` がある止めていない運営者（招待だけの人を数えると締め出されうる）。招待中の人を止めると招待のリンク（`operator_invites` の token）も消す。戻した後は送り直す。
+5. **止める**: `operators.disabledAt`。止めた運営者は運営者の組に入れない。最後の 1 人は止められない。数えるのは `passwordSetAt` がある止めていない運営者（招待だけの人を数えると締め出されうる）。招待中の人を止めると招待のリンク（`operator_invites` の token）も消す。戻した後は送り直す。今は画面に「停止する」を出さない（口は残す・D-94）。
+6. **ユーザー名を変える**【決定 D-94】: 有効な運営者が、自分もほかの運営者も変えられる。監査は `operator.renamed`（名前とメールは書かない）。変わりが無ければ書かない。
 
 ---
 
@@ -1210,7 +1212,7 @@ sequenceDiagram
 | ログイン | `/ops/login` | スクリプトか招待で作ったアカウント。見出しと題は「運営者ログイン」。いちばん下に「お店の方のログインはこちら」（`/kitchen/login`）。ログインの前の画面は、白い地の中央の 1 列にロゴを置く（D-89・`docs/admin-design.md` L-8） |
 | 招待を受ける・パスワードを決める | `/ops/welcome` | POST でリンクを確かめる → パスワード（§11-5） |
 | パスワードの再設定 | `/ops/forgot` | — |
-| ユーザー管理（運営者） | `/ops/operators` | サイドメニューは「ユーザー管理」。見出しの下にタブ「運営者」「お店」。表はメール・状態（利用中／招待中／停止中）・最後に招待した日・操作で、20 件ずつ。招待（欄はメールだけ）・送り直す・停止／再開（確かめのダイアログ）（§11-5・D-88・`docs/admin-design.md` A-1・A-5・A-9） |
+| ユーザー管理（運営者） | `/ops/operators` | サイドメニューは「ユーザー管理」。見出しの下にタブ「運営者」「お店」。表はメール・ユーザー名・状態（利用中／招待中／停止中）・操作で、20 件ずつ。招待（メール・ユーザー名）・名前を変更（`/ops/operators/{operator}/edit`）・送り直す・再開（確かめのダイアログ）。「停止する」は今は出さない（§11-5・D-88・D-94・`docs/admin-design.md` A-1・A-5・A-9・A-12） |
 | ユーザー管理（お店） | `/ops/kitchen-accounts` | 店のアカウントの表（メール・店名・状態（利用中／停止中）・操作）。絞り込み（メール・店名の部分一致・状態）と 20 件ずつのページ送り。停止／再開は O-7 と同じ働きで、口は `POST /ops/kitchen-accounts/{kitchenAccount}/disable`・`/enable`（一覧へ戻す・確かめのダイアログ）。その下に「招待中」の表と「招待する」（メール・店名）。口は `POST /ops/kitchen-accounts/invitations`・`/invitations/{signup}/resend`（D-88・D-91・`docs/admin-design.md` A-6〜A-11） |
 | （ホームは D-82 でなくした） | `/ops` | 現場の一覧へ送る。行き先とログアウトはサイドメニューに並べる。ログインの後も現場の一覧を開く |
 | 店の一覧・詳細 | `/ops/kitchens` | 状態・登録の知らせ（O-8）・止める／再開（O-6）・ログインを止める（O-7）・オーナーの氏名と電話（O-16）・写真の数と上限・担当現場（QR が有効な現場・D-86）・見出しの右に「現場に紐づける」（`/ops/kitchens/{kitchen}/qrs/create`・公開の店だけ・D-86）・店の情報を直す（`/ops/kitchens/{kitchen}/edit`・O-23）。一覧は表の上に絞り込み（店名・住所の部分一致・状態・担当現場）と 20 件ずつのページ送り（`docs/admin-design.md` K-1・K-7） |

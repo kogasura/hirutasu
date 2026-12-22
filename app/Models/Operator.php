@@ -26,6 +26,7 @@ use SensitiveParameter;
  *
  * @property int $id
  * @property string $email
+ * @property string|null $display_name ユーザー名。まだ決めていない人は null
  * @property string $password
  * @property CarbonImmutable|null $password_set_at
  * @property CarbonImmutable|null $disabled_at
