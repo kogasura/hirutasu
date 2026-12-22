@@ -79,7 +79,7 @@
                                 <svg class="ico lp-fig__qr">
                                     <use href="#i-qr" />
                                 </svg>
-                                <span class="lp-fig__cap">ご注文はこちら</span>
+                                <span class="lp-fig__cap">注文の QR</span>
                             @elseif ($figure === 'pick')
                                 <span class="lp-fig__name">日替わり弁当</span>
                                 <span class="lp-fig__qty">
@@ -93,7 +93,7 @@
                                     <span>食</span>
                                 </span>
                             @elseif ($figure === 'pay')
-                                <span class="lp-fig__cap">合計（税込）</span>
+                                <span class="lp-fig__cap">内容と合計を確認</span>
                                 <span class="lp-fig__pay">決済へ</span>
                             @else
                                 <span class="lp-fig__cap">受取番号</span>

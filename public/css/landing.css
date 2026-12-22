@@ -1,5 +1,5 @@
 /* トップの画面（サービスの紹介・D-102）だけの CSS。welcome.blade.php が @section('styles') で読む（ほかの画面は読まない）。
-   接頭辞は lp-。色・字・余白は base.css の token からだけ取る（広い画面の h1 の 40px と、図の受取番号の 44px・QR の線の太さだけ例外）。字は全部 --text-1（灰にしない）。
+   接頭辞は lp-。色・字・余白は base.css の token からだけ取る（広い画面の h1 の 40px と、図の受取番号の 44px・QR の線の太さだけ例外）。字は全部 --text-1（灰にしない。状態とボタンの字は除く）。
    スマホは 1 列。広い画面（768px 以上）は横に並べる（この画面だけ PC の幅でも読める形にする）。 */
 .lp {
     width: 100%;
@@ -176,6 +176,11 @@
     line-height: 1.4;
     text-align: center;
 }
+.lp-fig__cap,
+.lp-fig__no,
+.lp-fig__paid {
+    white-space: nowrap;
+}
 .lp-fig__cap {
     font-size: var(--fs-16);
 }
@@ -282,7 +287,13 @@
         grid-template-columns: repeat(3, 1fr);
     }
     .lp-steps {
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(2, 1fr);
         gap: var(--s5);
+    }
+}
+/* 図 4 つを横 1 列に並べるのは、列が図の中身より狭くならない幅から */
+@media (min-width: 1024px) {
+    .lp-steps {
+        grid-template-columns: repeat(4, 1fr);
     }
 }
