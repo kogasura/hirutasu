@@ -47,7 +47,7 @@ describe('公開の後（launched が true）', function (): void {
         config(['hirutasu.launched' => true]);
     });
 
-    it('お店の登録の画面だけは、ヘッダも <meta> も noindex を付けない', function (): void {
+    it('お店の登録の画面は、ヘッダも <meta> も noindex を付けない', function (): void {
         $this->get('/kitchen/signup')->assertOk()
             ->assertSee('<form', false)
             ->assertHeaderMissing('X-Robots-Tag')

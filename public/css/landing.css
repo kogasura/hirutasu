@@ -1,5 +1,5 @@
 /* トップの画面（サービスの紹介・D-102）だけの CSS。welcome.blade.php が @section('styles') で読む（ほかの画面は読まない）。
-   接頭辞は lp-。色・字・余白は base.css の token からだけ取る。字は全部 --text-1（灰にしない）。
+   接頭辞は lp-。色・字・余白は base.css の token からだけ取る（広い画面の h1 の 40px だけ例外）。字は全部 --text-1（灰にしない）。
    スマホは 1 列。広い画面（768px 以上）は横に並べる（この画面だけ PC の幅でも読める形にする）。 */
 .lp {
     width: 100%;
@@ -28,6 +28,10 @@
 .lp ul,
 .lp ol {
     list-style: none;
+}
+/* 試験中の帯（公開の前だけ）: 枠の左右の余白を打ち消して、枠の幅いっぱいに出す */
+.lp-trial {
+    margin: 0 calc(-1 * var(--s4));
 }
 .lp-head {
     display: flex;
@@ -125,15 +129,13 @@
     font-weight: 700;
     line-height: 1.5;
 }
-.lp-card .btn {
-    margin-top: auto;
-}
 .lp-card p + .btn {
     margin-top: var(--s3);
 }
 .lp-card__ico {
     width: 32px;
     height: 32px;
+    stroke-width: 1.3125; /* 32px でも見える線の太さを 1.75 にそろえる */
     color: var(--key-900);
 }
 
@@ -196,6 +198,9 @@
 @media (min-width: 768px) {
     .lp {
         padding: 0 var(--s6) var(--s6);
+    }
+    .lp-trial {
+        margin: 0 calc(-1 * var(--s6));
     }
     .lp-hero {
         flex-direction: row;

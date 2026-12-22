@@ -21,6 +21,12 @@
 @endsection
 
 @section('body')
+    {{-- 公開の前は、注文の画面と同じ「試験中」の帯を出す（D-32・§9-10） --}}
+    @unless (config('hirutasu.launched') === true)
+        <p class="g-trial lp-trial"><svg class="ico ico--sm" aria-hidden="true">
+                <use href="#i-alert" />
+            </svg>試験中（お金は動きません）</p>
+    @endunless
     <header class="lp-head">
         <img src="{{ \App\Support\Assets::url('images/logo-compact.svg') }}" alt="{{ $brand }}" width="98" height="32">
         <a class="lp-head__login" href="{{ route('public.kitchen.login') }}">お店の方のログイン</a>
@@ -85,11 +91,11 @@
                 </li>
                 <li class="lp-card">
                     <h3>現場の会社の方</h3>
-                    <p>現場に QR を貼るだけで始められます。注文の取りまとめも、集金も要りません。</p>
+                    <p>現場での準備は、QR を貼るだけです。注文の取りまとめも、集金も要りません。</p>
                 </li>
                 <li class="lp-card">
                     <h3>お店の方</h3>
-                    <p>注文は締切でまとまり、現場ごとの数をメールでお知らせします。代金は前払いです。</p>
+                    <p>注文は締切でまとまり、現場ごとの数をメールでお知らせします。代金は、注文する方が前払いします。集金は要りません。</p>
                     <x-button variant="outline" :href="route('public.kitchen.login')">ログイン</x-button>
                 </li>
             </ul>

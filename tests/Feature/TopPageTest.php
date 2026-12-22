@@ -17,6 +17,14 @@ describe('トップの画面', function (): void {
             ->assertSee('css/landing.css', false);
     });
 
+    it('公開の前は「試験中」の帯を出し、公開の後は出さない', function (): void {
+        $this->get('/')->assertOk()->assertSee('試験中（お金は動きません）');
+
+        config(['hirutasu.launched' => true]);
+
+        $this->get('/')->assertOk()->assertDontSee('試験中');
+    });
+
     it('運営者の入口（/ops）へのリンクを出さない', function (): void {
         $html = (string) $this->get('/')->assertOk()->getContent();
 
