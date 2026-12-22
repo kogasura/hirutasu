@@ -170,7 +170,7 @@ describe('今のセッション', function (): void {
     it('止めて戻した後は、止める前の「ログインしたまま」の cookie でも入れない', function (): void {
         $recaller = Auth::guard('kitchen')->getRecallerName();
         $this->get('/kitchen/login')->assertOk();
-        $login = $this->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password', 'remember' => '1'])
+        $login = $this->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password'])
             ->assertRedirect('/kitchen');
 
         // 先に確かめる: cookie だけで入り直せる（セッションを捨てても入れる）
@@ -205,7 +205,7 @@ describe('今のセッション', function (): void {
         session()->flush();
         Auth::forgetGuards();
         $this->get('/kitchen/login')->assertOk();
-        $login = $this->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password', 'remember' => '1'])
+        $login = $this->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password'])
             ->assertRedirect('/kitchen');
         $cookie = $login->getCookie($recaller);
         expect($cookie)->not->toBeNull();
