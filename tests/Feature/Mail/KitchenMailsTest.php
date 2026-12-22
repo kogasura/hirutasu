@@ -8,8 +8,8 @@ use Symfony\Component\Mime\Email;
 
 uses(RefreshDatabase::class);
 
-// 店のオーナーへのメール（登録のリンク・もう登録がある・再設定）。設計書 §11-4・§12-2。
-// 店と運営者の 6 つのメールに共通の決まり（差出人と text）を、ここで確かめる（キューと暗号は MailableQueueTest）。dataset は tests/Datasets/AuthMails.php。
+// 店のオーナーへのメール（登録のリンク・招待・もう登録がある・再設定）。設計書 §11-4・§12-2。
+// 店と運営者の 7 つのメールに共通の決まり（差出人と text）を、ここで確かめる（キューと暗号は MailableQueueTest）。dataset は tests/Datasets/AuthMails.php。
 
 it('差出人は config の mail.from で、text だけで送り、本文に渡したリンクがそのまま 1 行で入る', function (Closure $make, string $to, array $plain, array $links): void {
     config(['mail.from.address' => 'noreply@hirutasu.example.jp']);

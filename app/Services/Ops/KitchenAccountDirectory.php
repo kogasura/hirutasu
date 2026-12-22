@@ -6,8 +6,11 @@ namespace App\Services\Ops;
 
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
+use App\Models\KitchenSignup;
+use App\Models\Operator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * 運営者が見る店のアカウント（オーナーのログイン）の一覧（ユーザー管理の「お店」）。
@@ -50,5 +53,25 @@ final class KitchenAccountDirectory
     public function hasAny(): bool
     {
         return KitchenAccount::query()->whereHas('kitchen')->exists();
+    }
+
+    /**
+     * まだ受け取っていない招待（新しい順）。期限の切れた物も、片付け（KitchenSignupPruner）で消えるまで出す。
+     * 送り直しなどで止めた前の行は出さない（同じメールの、いちばん新しい招待だけ）。
+     * 自分で登録し直してアカウントができたメールと、運営者にあるメールも出さない。
+     *
+     * @return Collection<int, KitchenSignup>
+     */
+    public function pendingInvitations(): Collection
+    {
+        $latest = KitchenSignup::query()->selectRaw('MAX(id)')->whereNotNull('invited_by_operator_id')->groupBy('email');
+
+        return KitchenSignup::query()
+            ->whereIn('id', $latest)
+            ->whereNull('used_at')
+            ->whereNotIn('email', KitchenAccount::query()->select('email'))
+            ->whereNotIn('email', Operator::query()->select('email'))
+            ->orderByDesc('id')
+            ->get();
     }
 }

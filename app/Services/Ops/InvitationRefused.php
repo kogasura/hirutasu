@@ -7,7 +7,7 @@ namespace App\Services\Ops;
 use DomainException;
 
 /**
- * 運営者を招待できないときの例外（設計書 §11-5・§4-2）。
+ * 運営者とお店を招待できないときの例外（設計書 §11-4・§11-5・§4-2）。
  * メールが使われているときは、運営者とオーナーのどちらに当たったかを文に出さない。
  */
 final class InvitationRefused extends DomainException

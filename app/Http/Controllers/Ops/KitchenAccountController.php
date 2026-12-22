@@ -46,6 +46,7 @@ final class KitchenAccountController extends Controller
             'accounts' => $accounts,
             'strayNotice' => self::strayNotice($request, array_map(fn (KitchenAccount $account): int => $account->id, $accounts->items())),
             'hasAccounts' => $accounts->total() > 0 || $this->directory->hasAny(),
+            'invitations' => $this->directory->pendingInvitations(),
             'filters' => $filters,
             'filtered' => implode('', $filters) !== '',
             'listQuery' => $listQuery,
