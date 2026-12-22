@@ -75,7 +75,7 @@ describe('止める・再開', function (): void {
         $this->post("/ops/kitchens/{$kitchen->id}/suspend")
             ->assertRedirect("/ops/kitchens/{$kitchen->id}")
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'kitchen-suspension'
-                && $notice['text'] === '店を止めました'
+                && $notice['text'] === '店を停止しました'
                 && $notice['tone'] === 'quiet');
 
         expect(ksusState($kitchen))->toBe([
@@ -121,14 +121,14 @@ describe('止める・再開', function (): void {
             ->and(ksusState($other)['status'])->toBe(KitchenStatus::Suspended);
     });
 
-    it('止めてある店をもう一度止めると「もう止めてあります」と出し、行も監査も書かない', function (): void {
+    it('止めてある店をもう一度止めると「もう停止しています」と出し、行も監査も書かない', function (): void {
         $kitchen = ksusKitchen(KitchenStatus::Suspended);
         $before = ksusState($kitchen);
         $this->travelTo(CarbonImmutable::parse('2026-12-10 05:00:00', 'UTC'));
 
         $this->post("/ops/kitchens/{$kitchen->id}/suspend")
             ->assertRedirect("/ops/kitchens/{$kitchen->id}")
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'kitchen-suspension' && $notice['text'] === 'もう止めてあります');
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'kitchen-suspension' && $notice['text'] === 'もう停止しています');
 
         expect(ksusState($kitchen))->toBe($before)
             ->and(ksusAudits())->toBe([]);
@@ -159,7 +159,7 @@ describe('止める・再開', function (): void {
         expect(ksusState($kitchen))->toBe($before)
             ->and(ksusAudits())->toBe([]);
     })->with([
-        'DRAFT を止める' => [KitchenStatus::Draft, '/suspend', 'この店は止められません'],
+        'DRAFT を止める' => [KitchenStatus::Draft, '/suspend', 'この店は停止できません'],
         'REJECTED を再開する' => [KitchenStatus::Rejected, '/resume', 'この店は再開できません'],
     ]);
 });
