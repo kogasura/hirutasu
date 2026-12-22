@@ -71,6 +71,11 @@ body:has(> .ops-entry) {
     background: var(--gray-50);
     font-weight: 700;
 }
+/* フォーカスの輪が、隣の今のページの灰の地に隠れないように前に出す */
+.ops-side__link:focus-visible {
+    position: relative;
+    z-index: var(--z-raise);
+}
 
 /* ---- 中身: 見出しの頭（戻る・h1・主な操作）とまとまりを、余白で区切る ---- */
 .ops-main {
@@ -135,7 +140,7 @@ body:has(> .ops-entry) {
 /* ---- 表: 余白 12×16px・行の下に灰の線・見出しの下だけ黒の線・見出しに地の色を付けない ---- */
 /* 狭い幅では列を潰さず、表の枠の中だけで横に送る（画面は横にはみ出さない） */
 /* position: 中の絶対配置（読み上げ用の .sr）を枠の中で切り、画面の幅を広げさせない。
-   padding と負の margin: overflow は縦も切るので、フォーカスの枠（外へ 6px）の分の余白を取る */
+   padding と負の margin: overflow は縦も切るので、フォーカスの枠（外へ 4px）の分の余白を取る */
 .ops-table-wrap {
     position: relative;
     margin: -6px;
@@ -266,6 +271,9 @@ body:has(> .ops-entry) {
     flex-direction: column;
     gap: var(--s4);
     min-width: 0;
+}
+.ops-qr__state {
+    margin: 0;
 }
 .ops-qr__shop {
     margin: 0;

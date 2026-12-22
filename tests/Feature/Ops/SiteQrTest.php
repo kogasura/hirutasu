@@ -93,9 +93,9 @@ function siteQrGuestStatus(string $token): int
 }
 
 /**
- * 現場の詳細の「担当店舗」の表の行（店・記号・注文の字と、QR の操作）と、表の下の切り替えのリンクの字。DOM から読む。
+ * 現場の詳細の「担当店舗」の枠（店・注文できない理由の字と、QR の操作）と、表の下の切り替えのリンクの字。DOM から読む。
  *
- * @return array{rows: list<array{shop: string, code: string, order: string, card: string|null, forms: list<string>}>, toggle: string|null}
+ * @return array{rows: list<array{shop: string, state: string|null, card: string|null, forms: list<string>}>, toggle: string|null}
  */
 function siteQrDetail(TestResponse $response): array
 {
@@ -104,15 +104,13 @@ function siteQrDetail(TestResponse $response): array
     $rows = [];
 
     foreach ($section?->querySelectorAll('li.ops-qr') ?? [] as $item) {
-        $values = $item->querySelectorAll('dd');
         $forms = [];
         foreach ($item->querySelectorAll('form') as $form) {
             $forms[] = (string) $form->getAttribute('action');
         }
         $rows[] = [
             'shop' => trim((string) $item->querySelector('h3')?->textContent),
-            'code' => trim((string) $values->item(0)?->textContent),
-            'order' => trim((string) $values->item(1)?->textContent),
+            'state' => $item->querySelector('.ops-qr__state') !== null ? trim((string) $item->querySelector('.ops-qr__state')->textContent) : null,
             'card' => $item->querySelector('a.ops-qr__print')?->getAttribute('href'),
             'forms' => $forms,
         ];
@@ -495,8 +493,8 @@ describe('現場の詳細', function (): void {
         ]);
         // 「止める」は置かない。「出し直す」は、QR を画面に出せない QR にだけ出す（D-93）
         $activeRows = [
-            ['shop' => '出している弁当', 'code' => 'H', 'order' => '可', 'card' => url(siteQrCardPath($active)), 'forms' => []],
-            ['shop' => '前からの弁当', 'code' => 'M', 'order' => '可', 'card' => null, 'forms' => [url('/ops/sites/'.$this->site->id.'/qrs/'.$legacy->id.'/reissue')]],
+            ['shop' => '出している弁当', 'state' => null, 'card' => url(siteQrCardPath($active)), 'forms' => []],
+            ['shop' => '前からの弁当', 'state' => null, 'card' => null, 'forms' => [url('/ops/sites/'.$this->site->id.'/qrs/'.$legacy->id.'/reissue')]],
         ];
 
         $response = $this->get('/ops/sites/'.$this->site->id)->assertOk();
@@ -510,7 +508,7 @@ describe('現場の詳細', function (): void {
         expect(siteQrDetail($this->get('/ops/sites/'.$this->site->id.'?stopped=1')->assertOk()))->toBe([
             'rows' => [
                 ...$activeRows,
-                ['shop' => '止めた弁当', 'code' => 'K', 'order' => '不可（QR が停止）', 'card' => null, 'forms' => []],
+                ['shop' => '止めた弁当', 'state' => '注文不可（QR が停止）', 'card' => null, 'forms' => []],
             ],
             'toggle' => '有効なものだけ見る',
         ]);
@@ -555,7 +553,7 @@ describe('現場の詳細', function (): void {
         expect(siteQrDetail($this->get('/ops/sites/'.$this->site->id)->assertOk())['toggle'])->toBeNull();
     });
 
-    it('注文の列は、現場が止まっていれば「不可（現場が停止）」、店が公開でなければ「不可（店が停止）」（現場が先）', function (): void {
+    it('注文できない QR には理由を書く。現場が止まっていれば「注文不可（現場が停止）」、店が公開でなければ「注文不可（店が停止）」（現場が先）。注文できる QR には書かない', function (): void {
         $listed = siteQrPublishedKitchen(['name' => '公開の弁当']);
         SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => $listed->id]);
         foreach ([
@@ -566,13 +564,13 @@ describe('現場の詳細', function (): void {
             SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen(['name' => $name, ...$over])->id]);
         }
 
-        $orders = fn (): array => array_column(siteQrDetail($this->get('/ops/sites/'.$this->site->id)->assertOk())['rows'], 'order', 'shop');
+        $orders = fn (): array => array_column(siteQrDetail($this->get('/ops/sites/'.$this->site->id)->assertOk())['rows'], 'state', 'shop');
 
         expect($orders())->toBe([
-            '公開の弁当' => '可',
-            '公開していない弁当' => '不可（店が停止）',
-            '止めた弁当' => '不可（店が停止）',
-            '消した弁当' => '不可（店が停止）',
+            '公開の弁当' => null,
+            '公開していない弁当' => '注文不可（店が停止）',
+            '止めた弁当' => '注文不可（店が停止）',
+            '消した弁当' => '注文不可（店が停止）',
         ]);
 
         // 「出し直す」は、出し直せる形（注文が「可」）の QR にだけ出す（D-93）
@@ -582,7 +580,7 @@ describe('現場の詳細', function (): void {
 
         $this->site->forceFill(['stopped_at' => now()])->save();
 
-        expect(array_unique($orders()))->toBe(['公開の弁当' => '不可（現場が停止）'])
+        expect(array_unique($orders()))->toBe(['公開の弁当' => '注文不可（現場が停止）'])
             ->and(array_filter($forms()))->toBe([]);
     });
 });
