@@ -18,12 +18,16 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
- * 運営者の一覧・招待・名前の変更・招待の送り直し・停止／再開（設計書 §13-2・§11-5）。画面はユーザー管理。
- * 招待と送り直しは OperatorInvitation、名前の変更・停止・再開は OperatorAdmin が書く。どれも書いた後に一覧へ戻す（PRG）。
+ * 運営者の一覧・招待・詳細・名前の変更・招待の送り直し・停止／再開（設計書 §13-2・§11-5）。画面はユーザー管理。
+ * 招待と送り直しは OperatorInvitation、名前の変更・停止・再開は OperatorAdmin が書く。
+ * 書いた後は、招待は一覧へ、ほかは詳細へ戻す（PRG）。
  * 断ったときの文は Service の文をそのまま出す（メールは文に入らない）。
  */
 final class OperatorController extends Controller
 {
+    /** 詳細での操作の後の知らせを出す所の名前（ops/operators/show のいちばん上） */
+    public const string NOTICE = 'operator';
+
     public function __construct(
         private readonly OperatorAdmin $admin,
         private readonly OperatorInvitation $invitation,
@@ -47,19 +51,26 @@ final class OperatorController extends Controller
                 ->withInput($request->only(['email', 'display_name']));
         }
 
-        return self::backToIndex('operator-invite', '招待を送りました');
+        return redirect()->route('ops.operators.index')->with('notice', [
+            'for' => 'operator-invite',
+            'text' => '招待を送りました',
+            'tone' => 'ok',
+        ]);
     }
 
-    public function edit(Operator $operator): View
+    public function show(#[CurrentUser('operator')] Operator $me, Operator $operator): View
     {
-        return view('ops.operators.edit', ['operator' => $operator]);
+        return view('ops.operators.show', [
+            'operator' => $operator,
+            'isMe' => $operator->is($me),
+        ]);
     }
 
     public function update(#[CurrentUser('operator')] Operator $me, OperatorRenameRequest $request, Operator $operator): RedirectResponse
     {
         $this->admin->rename($operator, $request->displayName(), $me);
 
-        return self::backToIndex('operator-'.$operator->id, '名前を変更しました');
+        return self::backToDetail($operator, '名前を変更しました');
     }
 
     public function resendInvite(#[CurrentUser('operator')] Operator $me, Operator $operator): RedirectResponse
@@ -67,16 +78,10 @@ final class OperatorController extends Controller
         try {
             $this->invitation->resend($operator, $me);
         } catch (InvitationRefused $e) {
-            // 送り直しのボタンは招待中の行にだけある。止めた人・パスワードを決めた人への断りは、その行の操作の下に出す
-            $operator->refresh();
-            $for = $operator->disabled_at === null && $operator->password_set_at === null
-                ? 'operator-resend-'.$operator->id
-                : 'operator-'.$operator->id;
-
-            return self::backToIndex($for, $e->getMessage(), 'alert');
+            return self::backToDetail($operator, $e->getMessage(), 'alert');
         }
 
-        return self::backToIndex('operator-resend-'.$operator->id, '招待を送り直しました');
+        return self::backToDetail($operator, '招待を送り直しました');
     }
 
     public function disable(#[CurrentUser('operator')] Operator $me, Operator $operator): RedirectResponse
@@ -84,24 +89,24 @@ final class OperatorController extends Controller
         try {
             $this->admin->disable($operator, $me);
         } catch (DomainException $e) {
-            return self::backToIndex('operator-'.$operator->id, $e->getMessage(), 'alert');
+            return self::backToDetail($operator, $e->getMessage(), 'alert');
         }
 
-        return self::backToIndex('operator-'.$operator->id, '停止しました', 'quiet');
+        return self::backToDetail($operator, '停止しました', 'quiet');
     }
 
     public function enable(#[CurrentUser('operator')] Operator $me, Operator $operator): RedirectResponse
     {
         $this->admin->enable($operator, $me);
 
-        return self::backToIndex('operator-'.$operator->id, '再開しました');
+        return self::backToDetail($operator, '再開しました');
     }
 
-    /** 一覧へ戻し、for と同じ名前の場所に知らせを出す */
-    private static function backToIndex(string $for, string $text, string $tone = 'ok'): RedirectResponse
+    /** 詳細へ戻し、知らせを出す */
+    private static function backToDetail(Operator $operator, string $text, string $tone = 'ok'): RedirectResponse
     {
-        return redirect()->route('ops.operators.index')->with('notice', [
-            'for' => $for,
+        return redirect()->route('ops.operators.show', $operator)->with('notice', [
+            'for' => self::NOTICE,
             'text' => $text,
             'tone' => $tone,
         ]);
