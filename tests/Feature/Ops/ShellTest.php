@@ -36,9 +36,9 @@ it('サイドメニューに 5 つの行き先とログアウトを並べ、今�
         '現場' => route('ops.sites.index'),
         '店' => route('ops.kitchens.index'),
         'ユーザー管理' => route('ops.operators.index'),
-        '特商法の表記' => route('ops.legal.index'),
-        '決済の準備' => route('ops.payments.index'),
     ]);
+    // 特商法の表記と決済の準備は、今はメニューに出さない（画面は URL で開ける）
+    expect((string) $nav->textContent)->not->toContain('特商法')->not->toContain('決済');
 
     $selected = $nav->querySelectorAll('[aria-current="page"]');
     expect($selected)->toHaveCount(1)
@@ -55,7 +55,7 @@ it('サイドメニューに 5 つの行き先とログアウトを並べ、今�
 })->with([
     '一覧の画面' => ['/ops/operators', 'ユーザー管理'],
     'ユーザー管理のお店の画面も同じ項目' => ['/ops/kitchen-accounts', 'ユーザー管理'],
-    '入力の画面は元の一覧の項目' => ['/ops/legal/create', '特商法の表記'],
+    '入力の画面は元の一覧の項目' => ['/ops/sites/create', '現場'],
 ]);
 
 it('ユーザー管理の 2 つの画面は、見出しが「ユーザー管理」で、切り替えの今いる方にだけ aria-current を付ける', function (string $uri, string $current): void {
