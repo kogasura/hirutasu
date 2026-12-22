@@ -14,7 +14,7 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 
 /**
- * お店の招待と、招待の送り直し（ユーザー管理の「お店」）。どちらも POST の後に一覧へ戻す（PRG）。
+ * お店の招待と、招待の送り直し（店の「アカウントと招待」）。どちらも POST の後に一覧へ戻す（PRG）。
  * 断ったときの文は Service の文をそのまま出す（メールは文に入らない）。招待を断ったときは、エラーの見える「招待する」の節へ戻す。
  */
 final class KitchenInvitationController extends Controller

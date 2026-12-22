@@ -1,5 +1,5 @@
 {{--
-    ユーザー管理の「運営者」（GET /ops/operators・設計書 §13-2・§11-5・admin-design A-1）。見出しは「ユーザー管理」、その下に切り替え（partials/user-tabs）。
+    ユーザー管理（運営者のアカウント・GET /ops/operators・設計書 §13-2・§11-5・admin-design A-1）。見出しは「ユーザー管理」。
     表: メール・ユーザー名（無い人は「なし」）・状態（利用中／招待中／停止中・字だけ）・操作。id の順に 20 件ずつ（<x-ops-pager>）。絞り込みは置かない。
     操作は枠のある小さいボタン。どの人にも「名前を変更」。招待中の人には「招待を送り直す」。停止中の人には「再開する」。再開は確かめのダイアログ（<x-confirm-dialog>）を出してから送る。
     「停止する」は今は出さない（ユーザーの決定 2026-12-22・route は残してある）。招待の欄はメールとユーザー名。
@@ -20,8 +20,6 @@
 @section('heading', 'ユーザー管理')
 
 @section('content')
-    @include('ops.partials.user-tabs')
-
     <div class="ops-table-wrap">
         <table class="ops-table">
             <thead>

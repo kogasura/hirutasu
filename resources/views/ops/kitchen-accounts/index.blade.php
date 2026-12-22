@@ -1,5 +1,5 @@
 {{--
-    ユーザー管理の「お店」（GET /ops/kitchen-accounts）。店のアカウント（オーナーのログイン）の一覧。見出しは「ユーザー管理」、その下に切り替え（partials/user-tabs）。
+    店の「アカウントと招待」（GET /ops/kitchen-accounts）。店のアカウント（オーナーのログイン）の一覧。見出しは店の一覧と同じ「店」、その下に切り替え（partials/kitchen-tabs）。
     表: メール（ログインのメール）・店名（店の詳細へのリンク・KitchenDirectory::displayName）・状態（利用中／停止中）・操作（停止する／再開する）。
     新しい順に 20 件ずつ（<x-ops-pager>）。表の上に絞り込み（<x-ops-filter>・メールと店名は部分一致・状態）。決まりは KitchenAccountDirectory::paginate と ListSearch。
     オーナーの氏名と電話は出さない。停止・再開は確かめのダイアログ（<x-confirm-dialog>）を出してから送り、一覧の条件（$listQuery）を付けて同じ一覧へ戻る。
@@ -12,11 +12,11 @@
 @use('App\Domain\Time\JstDate')
 @use('App\Services\Ops\KitchenDirectory')
 
-@section('title', 'ユーザー管理（お店）')
-@section('heading', 'ユーザー管理')
+@section('title', '店（アカウントと招待）')
+@section('heading', '店')
 
 @section('content')
-    @include('ops.partials.user-tabs')
+    @include('ops.partials.kitchen-tabs')
 
     @if (!$hasAccounts)
         <p class="lead">お店のアカウントはまだありません</p>
