@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
 /**
- * お店の招待（ユーザー管理の「お店」）。
+ * お店の招待（店の「アカウントと招待」）。
  * 登録の行（kitchen_signups）を同意なしで作り、/kitchen/welcome のリンクをメールで送る。
  * 受け取り（同意・パスワード・店とログインを作る）は KitchenOnboarding。
  * token・メール・店名は、ログ・監査・戻り値に出さない。

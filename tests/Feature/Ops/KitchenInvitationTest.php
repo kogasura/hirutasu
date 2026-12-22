@@ -20,7 +20,7 @@ use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
-// ユーザー管理の「お店」: お店の招待・送り直し・「招待中」の表と、招待を受け取ってログインするまで。
+// 店の「アカウントと招待」: お店の招待・送り直し・「招待中」の表と、招待を受け取ってログインするまで。
 
 const KITCHEN_INVITE_TO = 'new-shop@shop.example.test';
 const KITCHEN_INVITE_PASSWORD = 'abcdefghijkl';

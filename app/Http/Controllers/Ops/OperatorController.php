@@ -18,7 +18,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
- * 運営者の一覧・招待・名前の変更・招待の送り直し・停止／再開（設計書 §13-2・§11-5）。画面はユーザー管理の「運営者」。
+ * 運営者の一覧・招待・名前の変更・招待の送り直し・停止／再開（設計書 §13-2・§11-5）。画面はユーザー管理。
  * 招待と送り直しは OperatorInvitation、名前の変更・停止・再開は OperatorAdmin が書く。どれも書いた後に一覧へ戻す（PRG）。
  * 断ったときの文は Service の文をそのまま出す（メールは文に入らない）。
  */
