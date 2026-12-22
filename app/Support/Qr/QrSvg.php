@@ -14,7 +14,7 @@ use InvalidArgumentException;
 use RuntimeException;
 
 /**
- * URL を QR の SVG の字にする（設計書 §6-1 O-4・§8）。札（ops/sites/card）に、インラインの svg 要素として埋める。
+ * URL を QR の SVG の字にする（設計書 §6-1 O-4・§8）。札（ops/sites/card）と現場の詳細（ops/sites/partials/qrs・D-90）に、インラインの svg 要素として埋める。
  * 純粋なクラス（DB も Facade も使わない）。ファイルに書かない・キャッシュしない（URL のトークンを残さない）。
  * 誤り訂正は Q（札の汚れに強く・16 字のトークンの URL なら 4 型のまま・docs/plan/url-design.md §3 の H）。
  * 余白は 4 マス（QR の決まりの静かな所）。色は黒と白の 2 色だけ。

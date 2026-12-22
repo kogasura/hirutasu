@@ -59,7 +59,7 @@ class SiteQr extends Model
     }
 
     /**
-     * 札を開ける QR か（有効で、暗号化したトークンを持つ）。暗号を解かずに見る（一覧の行ごとに解かない）。
+     * 札を開ける QR か（有効で、暗号化したトークンを持つ）。暗号を解かずに見る（解いて確かめるのは SiteQrIssuer::cardUrl）。
      */
     public function hasCard(): bool
     {

@@ -13,10 +13,12 @@ use App\Models\SiteQr;
 use App\Services\Ops\ListSearch;
 use App\Services\Ops\SiteAdmin;
 use App\Services\Ops\SiteQrIssuer;
+use App\Support\Qr\QrSvg;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 /**
  * 現場の一覧・作る・直す・止める／再開（設計書 §13-2・§6-1 O-1・O-1b・O-5）。
@@ -68,14 +70,32 @@ final class SiteController extends Controller
     }
 
     /**
-     * 止めた紐づけ（QR）は、?stopped=1 のときだけ表に出す（admin-design S-19）。ほかの値は無いのと同じに扱う。
+     * 現場の詳細。有効な QR は、暗号化して持つトークンから URL と QR の SVG を開くたびに作って載せる（D-90・札の画面と同じ作り方）。
+     * 作れない QR（暗号化したトークンを持たない・解けない）は載せない（画面は「出し直すと QR を表示できます」と書く）。
+     * 止めた紐づけ（QR）は、?stopped=1 のときだけ出す（admin-design S-19）。ほかの値は無いのと同じに扱う。
+     * QR と注文の URL を載せるので、返事は残させない（no-store）。監査は書かない（札の画面と同じ・admin-design QR-6）。
      */
-    public function show(Request $request, Site $site): View
+    public function show(Request $request, Site $site, SiteQrIssuer $issuer): Response
     {
-        return view('ops.sites.show', [
-            'site' => $site,
-            'showStopped' => $request->query('stopped') === '1',
-        ]);
+        $qrs = $issuer->qrsOf($site);
+        $qrCodes = [];
+
+        foreach ($qrs as $qr) {
+            $url = $issuer->cardUrl($qr);
+
+            if ($url !== null) {
+                $qrCodes[$qr->id] = ['url' => $url, 'svg' => QrSvg::render($url)];
+            }
+        }
+
+        return response()
+            ->view('ops.sites.show', [
+                'site' => $site,
+                'qrs' => $qrs,
+                'qrCodes' => $qrCodes,
+                'showStopped' => $request->query('stopped') === '1',
+            ])
+            ->header('Cache-Control', 'no-store, private');
     }
 
     public function edit(Site $site): View
