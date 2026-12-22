@@ -87,6 +87,23 @@ function opsKitchenInfo(TestResponse $response, string $section = 'kitchen-info'
     return $items;
 }
 
+/**
+ * 店の詳細の畳んだ「その他の操作」の中の form の送り先（出た順）。
+ *
+ * @return list<string>
+ */
+function opsKitchenFolded(TestResponse $response): array
+{
+    $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+    $actions = [];
+
+    foreach ($dom->querySelectorAll('details.ops-more form') as $form) {
+        $actions[] = (string) $form->getAttribute('action');
+    }
+
+    return $actions;
+}
+
 /** その店の写真を count 枚作る（品目ごとに 1 枚） */
 function opsKitchenImages(Kitchen $kitchen, int $count): void
 {
@@ -201,7 +218,7 @@ describe('詳細', function (): void {
         $this->actingAs($this->operator, 'operator');
     });
 
-    it('上から担当現場・お店の情報・アカウントと連絡先・止める操作の順に出す。担当現場は有効な QR の行だけで、記号と「可」は出さず、注文できない行にだけ理由を出す。取り決めの欄・登録した日・緑のボタンは無い', function (): void {
+    it('上からお店の情報・アカウントと連絡先・担当現場・畳んだ「その他の操作」の順に出し、止める操作は畳みの中だけに置く。担当現場は有効な QR の行だけで、記号と「可」は出さず、注文できない行にだけ理由を出す。取り決めの欄・登録した日・緑のボタンは無い', function (): void {
         $kitchen = opsKitchen(KitchenStatus::Approved, [
             'name' => 'おんたけ弁当',
             'notify_email' => 'order@ontake.example.jp',
@@ -250,11 +267,14 @@ describe('詳細', function (): void {
         expect($dom->querySelector('section[aria-labelledby="kitchen-sites"] a')?->getAttribute('href'))->toBe(route('ops.sites.show', $open))
             ->and($dom->querySelector('section[aria-labelledby="kitchen-info"] .ops-sec__head a')?->getAttribute('href'))->toBe(route('ops.kitchens.edit', $kitchen))
             ->and($dom->querySelector('section[aria-labelledby="kitchen-account"] form')?->getAttribute('action'))->toBe(route('ops.kitchens.owner_contact', $kitchen))
-            // 緑のボタンは見出しの右の「現場に紐づける」だけ（K-12・SiteQrLinkTest で見る）。確かめのダイアログの中は数えない
-            ->and($dom->querySelectorAll('.ops-main .btn--fill')->length - $dom->querySelectorAll('dialog .btn--fill')->length)->toBe(1);
+            // 緑のボタンは無い。確かめのダイアログの中は数えない
+            ->and($dom->querySelectorAll('.ops-main .btn--fill')->length - $dom->querySelectorAll('dialog .btn--fill')->length)->toBe(0)
+            // 止める操作は、初めは閉じている畳みの中（D-106）
+            ->and(opsKitchenFolded($response))->toBe([route('ops.kitchens.suspend', $kitchen), route('ops.kitchens.owner_login.disable', $kitchen)])
+            ->and($dom->querySelector('.ops-main details.ops-more')?->hasAttribute('open'))->toBeFalse()
+            ->and(trim((string) $dom->querySelector('.ops-main details.ops-more > summary')?->textContent))->toBe('その他の操作');
 
-        $response->assertSeeInOrder(['id="kitchen-sites"', 'id="kitchen-info"', 'id="kitchen-account"', 'action="'.route('ops.kitchens.suspend', $kitchen).'"'], false)
-            ->assertSee('action="'.route('ops.kitchens.owner_login.disable', $kitchen).'"', false)
+        $response->assertSeeInOrder(['id="kitchen-info"', 'id="kitchen-account"', 'id="kitchen-sites"', '<details class="ops-more">'], false)
             ->assertDontSee('取り決め')
             ->assertDontSee('営業許可')
             ->assertDontSee('保険')
@@ -277,10 +297,18 @@ describe('詳細', function (): void {
             '紹介文' => 'なし',
         ])->and(opsKitchenInfo($response, 'kitchen-account'))->toMatchArray(['ログイン' => '停止中']);
         $response->assertSee('担当現場はありません')
-            ->assertSee('action="'.route('ops.kitchens.owner_login.enable', $kitchen).'"', false)
             // 店を止める／再開は、始めている店と止めた店にだけ
             ->assertDontSee('action="'.route('ops.kitchens.suspend', $kitchen).'"', false)
             ->assertDontSee('action="'.route('ops.kitchens.resume', $kitchen).'"', false);
+        expect(opsKitchenFolded($response))->toBe([route('ops.kitchens.owner_login.enable', $kitchen)]);
+    });
+
+    it('止めた店の「店を再開」も同じ畳みの中に出し、出す操作が無い店（準備中でオーナーのログインが無い）では畳みごと出さない', function (): void {
+        $suspended = opsKitchen(KitchenStatus::Suspended);
+        $draft = opsKitchen(KitchenStatus::Draft);
+
+        expect(opsKitchenFolded($this->get("/ops/kitchens/{$suspended->id}")->assertOk()))->toBe([route('ops.kitchens.resume', $suspended)]);
+        $this->get("/ops/kitchens/{$draft->id}")->assertOk()->assertDontSee('その他の操作')->assertDontSee('<details', false);
     });
 
     it('GET ではオーナーの連絡先を出さず、監査も書かない', function (): void {

@@ -1,8 +1,8 @@
 {{--
-    紐づける画面（ops/sites/link・ops/kitchens/link）の、1 つを選んで「紐づけて QR を出す」form（admin-design QR-1〜QR-3・見本 Link・LinkSite）。
+    紐づける画面（ops/sites/link）の、1 つを選んで「紐づけて QR を出す」form（admin-design QR-1・QR-2・見本 Link）。
     選ぶ物は radio の並び（1 行 44px）。初めは選ばない（押し違いで QR を出さない）。断って戻ったときは、選んだ物を選んだままにする。
     エラーは並びの下に「＊」で出し、fieldset の aria-describedby で結ぶ。送るボタンの横に「やめる」。
-    渡す物: $action（POST の先）・$name（kitchen_id か site_id）・$legend（並びの名前）・$choices（id → 字）・$cancelUrl
+    渡す物: $action（POST の先）・$name（kitchen_id）・$legend（並びの名前）・$choices（id → 字）・$cancelUrl
 --}}
 @php
     $error = $errors->first($name);

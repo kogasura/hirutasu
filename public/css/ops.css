@@ -7,7 +7,7 @@
    - 緑（.btn--fill）は、その画面でいちばん大事なボタン 1 つだけ。副のボタン（outline）と字のボタン（text）は、黒の下線の字にする（赤にしない）。
    - 状態は字だけで書く（.state の点と色を消す）。カードの枠と地の色を使わない（.list の箱を消す）。
    - 例外: 現場の詳細は、店ごとの枠（.ops-qr）と情報の枠（.ops-panel）を細い灰の線で囲み、操作は枠のあるボタン（.ops-actions--boxed）にする（D-90）。
-   - 例外: 店の詳細も、情報の枠（.ops-panel）と枠のあるボタン（.ops-actions--boxed）を使う（D-103）。
+   - 例外: 店の詳細も、情報の枠（.ops-panel）と枠のあるボタン（.ops-actions--boxed）を使う（D-103）。停止と再開は、いちばん下の「その他の操作」（.ops-more）に畳む（D-106）。
    - 例外: 確かめのダイアログの、気を付けてほしい操作（現場・店・ログインの停止）の主のボタンだけは赤（.btn--danger・D-100）。
    - 狭い幅の専用の形は作らない。折り返して、横にはみ出さなければよい。
    - 色は base.css の token からだけ取る。字を灰にしない。ダークの指定を書かない。 */
@@ -397,6 +397,18 @@ body:has(> .ops-entry) {
 .ops-main .ops-actions--boxed .btn--outline:hover,
 .ops-main .ops-actions--boxed .btn--outline.btn--busy:hover {
     background: var(--gray-50);
+}
+
+/* ---- 畳んだ操作（店の詳細の「その他の操作」・<details>・D-106）: ボタンに見せず、開く印の付いた小さい普通の字にする。押せる高さは 44px、幅は字の分だけ ---- */
+.ops-more > summary {
+    width: fit-content;
+    padding-block: 11px;
+    font-size: var(--fs-14);
+    line-height: 22px;
+    cursor: pointer;
+}
+.ops-more[open] > summary {
+    margin-bottom: var(--s3);
 }
 
 /* ---- 確かめのダイアログ（<x-confirm-dialog>・<dialog> を showModal で開く）: 白の地・黒の枠。後ろは暗くする ---- */

@@ -30,7 +30,7 @@ use Illuminate\Support\Facades\DB;
  * 札を後から開くための APP_KEY の暗号文（token_encrypted・SiteQr の encrypted の cast）で持つ（D-86・QR-6）。平文は置かない。
  * 監査の metadata にトークンもハッシュも書かない。止めると両方を消す（QR-8）。
  * 止めた QR（token_hash が NULL）の組にもう一度出すと、同じ行に新しいトークンを書く（古い URL は使えないまま）。
- * 現場からも店からも、出すのは issue の 1 つの道（決まりを 2 つ書かない）。
+ * 出すのは issue の 1 つの道（決まりを 2 つ書かない）。
  */
 final class SiteQrIssuer
 {
@@ -248,21 +248,6 @@ final class SiteQrIssuer
     {
         return self::published(Kitchen::query())
             ->whereNotIn('id', SiteQr::query()->where('site_id', $site->id)->whereNotNull('token_hash')->select('kitchen_id'))
-            ->orderBy('name')
-            ->orderBy('id')
-            ->get();
-    }
-
-    /**
-     * 店を紐づけられる現場（QR-3）。稼働している現場のうち、この店の有効な QR がまだ無い現場。
-     *
-     * @return Collection<int, Site>
-     */
-    public function assignableSites(Kitchen $kitchen): Collection
-    {
-        return Site::query()
-            ->whereNull('stopped_at')
-            ->whereNotIn('id', SiteQr::query()->where('kitchen_id', $kitchen->id)->whereNotNull('token_hash')->select('site_id'))
             ->orderBy('name')
             ->orderBy('id')
             ->get();
