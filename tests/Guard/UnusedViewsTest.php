@@ -21,7 +21,6 @@ declare(strict_types=1);
 const UNUSED_VIEWS_EXEMPT = [
     'errors.404' => 'Laravel が HTTP の状態の番号で選ぶ（見つからない・abort(404)）',
     'errors.419' => 'Laravel が HTTP の状態の番号で選ぶ（CSRF のトークンの期限切れ）',
-    'errors.429' => 'Laravel が HTTP の状態の番号で選ぶ（レート制限）',
     'errors.500' => 'Laravel が HTTP の状態の番号で選ぶ（例外）',
     'errors.503' => 'Laravel が HTTP の状態の番号で選ぶ（メンテナンス中）',
 ];

@@ -67,6 +67,9 @@ return [
             // 接続ごとに `SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED` を流す。
             // 値はそのまま SQL に入るので、MySQL の書き方（空白区切り）で書く。
             'isolation_level' => 'READ COMMITTED',
+
+            // Laravel が SQL に埋める値（メールなど）を ? のまま出す（ログに残るため）。MySQL 自身の文（Duplicate entry など）に入る値は残る。
+            'mask_bindings_in_exception_messages' => true,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
