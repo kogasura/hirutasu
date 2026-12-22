@@ -80,7 +80,7 @@
 ## 5. トップの画面
 
 - 議論の時点（2026-12-01）の状態: `feat/top-page` のブランチはあるが、コミットは 0 件。`welcome.blade.php` は見出しだけ。route（`routes/public/home.php`・`throttle:anon_ip`・名前 `public.home`）の形はこのままでよい。
-- 中身（決定どおり）: 短い案内「現場の QR からご注文ください」・お店の方の入口（ログイン `route('public.kitchen.login')`・登録 `route('public.kitchen.signup')`）・表記とプライバシーへのリンク（route 名で書く。I で URL が替わっても直さずに済む）。
+- 中身（決定どおり）: 短い案内「現場の QR からご注文ください」・お店の方の入口（ログイン `route('public.kitchen.login')`・登録 `route('public.kitchen.signup')`。登録は入口を開けたときだけ・設計書 §11-4・D-101）・表記とプライバシーへのリンク（route 名で書く。I で URL が替わっても直さずに済む）。
 - 足す物:
   - 検索に載せない印は、トップだけでなく B（SecurityHeaders の `X-Robots-Tag`）で付ける。B を同じ PR か直前に入れる。トップの Feature テストで、公開の後（launched=true）もヘッダが出ることを確かめる。
   - 404 の画面にトップへのリンクを 1 つ（C）。
@@ -99,7 +99,7 @@
    - 確かめは `grep -c '^SESSION_ENCRYPT' ~/hirutasu/.env` の形（値を出さない）。
    - (a) 確かめて、false の行があれば消すか true にする（本番の `.env` の変更。この 1 回の承認）。**おすすめ。** 無いと、A を出した時に ProductionEnvCheck で止まる。
    - (b) ユーザーが自分で確かめて直す。
-3. **公開（M6）の後、お店の登録の画面（`/kitchen/signup`）は検索に載せますか。** → (b) に決まった（D-49）。
+3. **公開（M6）の後、お店の登録の画面（`/kitchen/signup`）は検索に載せますか。** → (b) に決まった（D-49）。入口を閉じている間は 404 なので載らない（D-101）。
    - (a) 載せない。全部 noindex。**おすすめ。** 1 か所で付けられて単純。店はチラシ・声かけ・トップから来る。
    - (b) 登録の画面だけ載せる（「昼タス」で探した店が入口に着ける）。B に例外を 1 つ足す。
    - トップは決定どおり載せない。

@@ -14,6 +14,11 @@ use Illuminate\Testing\TestResponse;
 
 const SEARCH_INDEXING_META = '<meta name="robots" content="noindex">';
 
+// 登録の画面は、自分で登録する入口を開けたときだけある（hirutasu.kitchen_self_signup・D-101）
+beforeEach(function (): void {
+    config(['hirutasu.kitchen_self_signup' => true]);
+});
+
 /**
  * ヘッダと <meta> の両方に noindex が付いていることを確かめる。
  */

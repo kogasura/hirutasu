@@ -13,11 +13,12 @@ use App\Services\Audit\AuditLogger;
 use App\Services\Kitchen\KitchenSignupService;
 use App\Support\Crypto\Tokens;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
 /**
- * お店の招待（店の「アカウントと招待」）。
+ * お店の招待と、まだ受け取っていない招待の一覧（店の一覧の「お店を招待」と「招待中」）。
  * 登録の行（kitchen_signups）を同意なしで作り、/kitchen/welcome のリンクをメールで送る。
  * 受け取り（同意・パスワード・店とログインを作る）は KitchenOnboarding。
  * token・メール・店名は、ログ・監査・戻り値に出さない。
@@ -78,6 +79,26 @@ final class KitchenInvitation
         }, self::TX_ATTEMPTS);
 
         self::send($signup->email, $token);
+    }
+
+    /**
+     * まだ受け取っていない招待（新しい順）。期限の切れた物も、片付け（KitchenSignupPruner）で消えるまで出す。
+     * 送り直しなどで止めた前の行は出さない（同じメールの、いちばん新しい招待だけ）。
+     * 自分で登録し直してアカウントができたメールと、運営者にあるメールも出さない。
+     *
+     * @return Collection<int, KitchenSignup>
+     */
+    public function pendingInvitations(): Collection
+    {
+        $latest = KitchenSignup::query()->selectRaw('MAX(id)')->whereNotNull('invited_by_operator_id')->groupBy('email');
+
+        return KitchenSignup::query()
+            ->whereIn('id', $latest)
+            ->whereNull('used_at')
+            ->whereNotIn('email', KitchenAccount::query()->select('email'))
+            ->whereNotIn('email', Operator::query()->select('email'))
+            ->orderByDesc('id')
+            ->get();
     }
 
     /**

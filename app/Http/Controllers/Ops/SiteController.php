@@ -117,7 +117,7 @@ final class SiteController extends Controller
     {
         $changed = $this->admin->stop($site, self::operator($request));
 
-        return self::backToShow($site, $changed ? '現場を止めました' : 'もう止めてあります', 'quiet');
+        return self::backToShow($site, $changed ? '現場を停止しました' : 'もう停止しています', 'quiet');
     }
 
     public function resume(Request $request, Site $site): RedirectResponse

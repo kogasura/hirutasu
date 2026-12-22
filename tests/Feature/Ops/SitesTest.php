@@ -296,7 +296,7 @@ describe('詳細', function (): void {
         $this->actingAs($this->operator, 'operator');
     });
 
-    it('上から担当店舗・現場の情報・止める操作の順に出し、情報は状態・住所・備考・加算額。見出しの横に「直す」', function (): void {
+    it('上から担当店舗・現場の情報・止める操作の順に出し、情報は状態・住所・備考・加算額。見出しの横に「修正」', function (): void {
         $site = Site::factory()->create(['name' => '福岡の現場', 'prefecture' => 40, 'address' => '博多区 1-1', 'markup' => 1200, 'delivery_note' => '詰所に渡す']);
 
         $response = $this->get('/ops/sites/'.$site->id)->assertOk();
@@ -362,7 +362,7 @@ describe('止める・再開', function (): void {
 
         $this->post('/ops/sites/'.$site->id.'/stop')
             ->assertRedirect('/ops/sites/'.$site->id)
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'site' && $notice['text'] === '現場を止めました');
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'site' && $notice['text'] === '現場を停止しました');
 
         expect($site->refresh()->stopped_at?->utc()->format('Y-m-d H:i:s'))->toBe('2026-12-10 03:04:05');
 
