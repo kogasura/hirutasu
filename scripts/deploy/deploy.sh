@@ -418,7 +418,7 @@ run_migrate() {
         if [ "$rc" -eq "$MIGRATE_LOCKED_RC" ]; then
             if [ "$waited" -ge "$MIGRATE_LOCK_WAIT" ]; then
                 echo "!! 前の migrate が ${MIGRATE_LOCK_WAIT} 秒待っても終わらず、まだ当てていない migration があります（ロックを持ったまま）。" >&2
-                echo "   前の migrate がまだ動いています。終わってから Deploy を流し直してください。" >&2
+                echo "   前の migrate がまだ動いています。終わってからデプロイを流し直してください。" >&2
                 return "$rc"
             fi
             echo "?? まだ当てていない migration があります。前の migrate が終わるのを待ちます（${waited} / ${MIGRATE_LOCK_WAIT} 秒）。" >&2
@@ -923,7 +923,7 @@ retry_dropped remote "rm -rf $release" || cleanup_rc=$?
 release_made=0
 if [ "$cleanup_rc" -ne 0 ]; then
     echo "?? 一時フォルダ $release_show を消せませんでした（終了コード $cleanup_rc）。本番は開いて新しい版です。残っていれば手で消してください。" >&2
-    # ジョブは緑になるので、Actions の画面にも出す（ログを開かなくても気づけるように）
+    # Actions の中で流したときは、Actions の画面にも出す（今は Actions から出さない・D-111。戻すときのために残す）
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
         echo "::warning title=一時フォルダが残っているかもしれません::$release_show を消せませんでした（終了コード $cleanup_rc）。本番は開いて新しい版です。docs/ops/deploy.md の「止まったとき」を見てください。"
     fi
