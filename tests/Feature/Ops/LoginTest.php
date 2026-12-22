@@ -117,6 +117,17 @@ it('失敗はどれも同じ文で、入れない（:dataset）', function (Clos
     '招待しただけの人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'password_set_at' => null]), 'ops@hirutasu.example.jp', 'password'],
 ]);
 
+it('DB の照合が同じと見る別の字のメールは、正しいパスワードでも同じ文で入れない', function (): void {
+    $operator = Operator::factory()->create(['email' => 'operator@example.test']);
+    $this->withCookies(TrustedDeviceCookie::for($operator));
+
+    opsLogin('ōperator@example.test', 'password')
+        ->assertRedirect(route('public.ops.login'))
+        ->assertSessionHasErrors(['email' => LoginRequest::FAILED]);
+
+    $this->assertGuest('operator');
+});
+
 it('同じメールと IP で 1 分に上限の回数を超えると 429 で断る', function (): void {
     Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
     $limit = config()->integer('hirutasu.rate_limits.login');

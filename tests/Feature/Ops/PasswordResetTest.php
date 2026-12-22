@@ -6,8 +6,10 @@ use App\Auth\DeviceCookie;
 use App\Auth\LoginGuard;
 use App\Http\Controllers\Ops\LinkPage;
 use App\Mail\Ops\PasswordResetMail;
+use App\Models\AuditLog;
 use App\Models\Operator;
 use App\Support\StateWrites;
+use Carbon\CarbonInterval;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -24,6 +27,8 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     Mail::fake();
+    // 断りの最短の待ち（0.5 秒）を本当に眠らない
+    Sleep::fake();
 });
 
 /**
@@ -82,6 +87,15 @@ it('返事はいつも同じで、メールはパスワードを決めた有効�
     '招待しただけの人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'password_set_at' => null]), 'ops@hirutasu.example.jp', false],
     '止めた人' => [fn () => Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'disabled_at' => now()]), 'ops@hirutasu.example.jp', false],
 ]);
+
+it('DB の照合が同じと見る別の字のメールは断り、メールを送らない', function (): void {
+    Operator::factory()->create(['email' => 'ops@example.test']);
+
+    opsForgot('ōps@example.test')->assertSessionHasErrors(['email' => 'メールの形が違います。']);
+
+    Mail::assertNothingOutgoing();
+    expect(DB::table('operator_password_reset_tokens')->count())->toBe(0);
+});
 
 it('同じメールの再設定は 1 時間に上限の回数を超えると 429 で断る', function (): void {
     $limit = config()->integer('hirutasu.rate_limits.password_email');
@@ -158,6 +172,12 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
         ->and($row->disabled_at)->toBeNull()
         ->and(DB::table('operator_password_reset_tokens')->count())->toBe(0);
 
+    // 監査は 1 行。メールは書かない
+    $log = AuditLog::query()->where('action', 'operator.password_reset')->sole();
+    expect($log->actor_id)->toBe($operator->id)
+        ->and($log->target_id)->toBe((string) $operator->id)
+        ->and($log->metadata)->toBeNull();
+
     // 知らせはログインの画面に出る
     $this->get('/ops/login')->assertOk()->assertSee('パスワードを決めました');
 
@@ -200,6 +220,20 @@ it('だめな token・使った token・期限の切れた token・止めた人�
 
         return $link;
     }],
+]);
+
+it('メールの有無に関わらず、すぐに断らずに最短の時間まで待つ（:dataset）', function (string $url, string $email): void {
+    Operator::factory()->create(['email' => 'ops@example.test']);
+    opsForgot('ops@example.test');
+    $link = ['url' => '/ops/reset', 'token' => str_repeat('0', 64), 'email' => $email];
+
+    opsLinkPost($url, $link, ['password' => 'new-password-1']);
+
+    Sleep::assertSlept(fn (CarbonInterval $duration): bool => $duration->totalMilliseconds > 250, 1);
+})->with([
+    '無いメール・決める' => ['/ops/reset', 'nobody@example.test'],
+    '無いメール・確かめる' => ['/ops/reset/check', 'nobody@example.test'],
+    '有る運営者＋でたらめな token' => ['/ops/reset', 'ops@example.test'],
 ]);
 
 it('再設定の token があっても、招待しただけの人は再設定で決められない', function (): void {

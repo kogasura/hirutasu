@@ -15,13 +15,14 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Timebox;
 use LogicException;
 use SensitiveParameter;
 
 /**
  * メールのリンクから、運営者のパスワードを決める（設計書 §11-5 の 3・4）。
  * - complete: 招待（operator_invites・72 時間）から、はじめて決める。password_set_at を立て、監査に 1 行書く。
- * - reset: 再設定（operators・60 分）から、決め直す。
+ * - reset: 再設定（operators・60 分）から、決め直す。監査に 1 行書く。
  * どちらも broker の reset で token を確かめ、パスワードを書き、token を消すまでを 1 つの tx でする。
  * 止めた運営者（disabled_at）は決められない（provider が引かない・行の鍵の後にも見る）。
  * 状態の列（disabled_at）は書かない。ログインはさせない。
@@ -34,6 +35,12 @@ final class OperatorPasswordSetup
 
     /** 再設定の broker（config/auth.php） */
     public const string RESET_BROKER = 'operators';
+
+    /**
+     * リンクを断るまでの最短の時間（マイクロ秒）。待ち時間でメールの有無を出さない。
+     * token のハッシュ（bcrypt）の比べだけで約 0.2 秒掛かるので、それより長く取る。
+     */
+    private const int TIMEBOX_MICROSECONDS = 500000;
 
     public function __construct(
         private readonly AuditLogger $audit,
@@ -106,14 +113,14 @@ final class OperatorPasswordSetup
             $operator->forceFill(['login_version' => $operator->login_version + 1]);
 
             return true;
-        }, null);
+        }, 'operator.password_reset');
     }
 
     /**
      * broker の reset を tx の中で呼ぶ。パスワードを書く前に行の鍵を取り、token・止めていないか・accept を見直す。
      *
      * @param  callable(Operator): bool  $accept  鍵を取った行を見て、書いてよければ true（行に足す値もここで入れる）
-     * @param  string|null  $auditAction  監査に書く action。null なら書かない
+     * @param  string  $auditAction  監査に書く action
      * @return Operator|null 書いたら、その運営者（書いた後の行）
      */
     private function apply(
@@ -122,52 +129,58 @@ final class OperatorPasswordSetup
         #[SensitiveParameter] string $token,
         #[SensitiveParameter] string $password,
         callable $accept,
-        ?string $auditAction,
+        string $auditAction,
     ): ?Operator {
-        $broker = self::broker($brokerName);
+        // tx の外で待つ（待つ間に行の鍵を持たない）
+        return (new Timebox)->call(function (Timebox $timebox) use ($brokerName, $email, $token, $password, $accept, $auditAction): ?Operator {
+            $broker = self::broker($brokerName);
 
-        // 無いメールなら、ハッシュを作らずに断る
-        if ($broker->getUser(['email' => $email]) === null) {
-            return null;
-        }
+            // 無いメールなら、ハッシュを作らずに断る
+            if ($broker->getUser(['email' => $email]) === null) {
+                return null;
+            }
 
-        /** @var Operator|null $done */
-        $done = null;
+            /** @var Operator|null $done */
+            $done = null;
 
-        DB::transaction(function () use ($broker, $email, $token, $password, $accept, $auditAction, &$done): void {
-            $broker->reset(
-                ['email' => $email, 'token' => $token, 'password' => $password],
-                function (CanResetPassword $user) use ($broker, $token, $password, $accept, $auditAction, &$done): void {
-                    if (! $user instanceof Operator) {
-                        throw new LogicException('運営者の broker の利用者の形が違います。');
-                    }
+            DB::transaction(function () use ($broker, $email, $token, $password, $accept, $auditAction, &$done): void {
+                $broker->reset(
+                    ['email' => $email, 'token' => $token, 'password' => $password],
+                    function (CanResetPassword $user) use ($broker, $token, $password, $accept, $auditAction, &$done): void {
+                        if (! $user instanceof Operator) {
+                            throw new LogicException('運営者の broker の利用者の形が違います。');
+                        }
 
-                    $target = Operator::query()->lockForUpdate()->find($user->id);
+                        $target = Operator::query()->lockForUpdate()->find($user->id);
 
-                    // 同じ token が同時に 2 回使われたら、後の側は鍵を待つ間に先の側が token を消している。
-                    // 確かめた後に止められたときも断る（token は broker が消す）
-                    if ($target === null
-                        || ! $broker->tokenExists($target, $token)
-                        || $target->disabled_at !== null
-                        || ! $accept($target)) {
-                        return;
-                    }
+                        // 同じ token が同時に 2 回使われたら、後の側は鍵を待つ間に先の側が token を消している。
+                        // 確かめた後に止められたときも断る（token は broker が消す）
+                        if ($target === null
+                            || ! $broker->tokenExists($target, $token)
+                            || $target->disabled_at !== null
+                            || ! $accept($target)) {
+                            return;
+                        }
 
-                    // ハッシュは token を確かめた後に作る。cast はハッシュの値をそのまま持つ
-                    $target->forceFill(['password' => Hash::make($password)]);
-                    $target->save();
+                        // ハッシュは token を確かめた後に作る。cast はハッシュの値をそのまま持つ
+                        $target->forceFill(['password' => Hash::make($password)]);
+                        $target->save();
 
-                    if ($auditAction !== null) {
                         // token・メール・パスワードは metadata に書かない
                         $this->audit->write(ActorType::Operator, $target->id, $auditAction, 'operator', $target->id);
-                    }
 
-                    $done = $target;
-                },
-            );
-        });
+                        $done = $target;
+                    },
+                );
+            });
 
-        return $done;
+            // 決められたときは待たない
+            if ($done !== null) {
+                $timebox->returnEarly();
+            }
+
+            return $done;
+        }, self::TIMEBOX_MICROSECONDS);
     }
 
     /**
@@ -176,9 +189,12 @@ final class OperatorPasswordSetup
     private static function linkValid(string $brokerName, array $credentials, #[SensitiveParameter] string $token): bool
     {
         $broker = self::broker($brokerName);
-        $operator = $broker->getUser($credentials);
 
-        return $operator !== null && $broker->tokenExists($operator, $token);
+        return (new Timebox)->call(static function () use ($broker, $credentials, $token): bool {
+            $operator = $broker->getUser($credentials);
+
+            return $operator !== null && $broker->tokenExists($operator, $token);
+        }, self::TIMEBOX_MICROSECONDS);
     }
 
     /** getUser と tokenExists は契約（Contracts の PasswordBroker）に無いので、具象の型にそろえる */

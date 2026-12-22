@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Kitchen;
 
+use App\Domain\Audit\ActorType;
 use App\Models\KitchenAccount;
+use App\Services\Audit\AuditLogger;
 use App\Services\Auth\TrustedDevices;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Contracts\Auth\CanResetPassword;
@@ -19,7 +21,7 @@ use SensitiveParameter;
  * broker の reset で token を確かめ、パスワードを書き、token を消すまでを 1 つの tx でする（OperatorPasswordSetup と同じ形）。
  * パスワードを書く前に行の鍵を取り、token と止めていないかを見直す。
  * 書くときは「ログインしたまま」の cookie を作り直し、ログインの版を上げてほかの端末のセッションを切り（O-7）、
- * 信じた端末を全部消す。リンクを開いた端末を信じるのは呼ぶ側（tx の外・別の tx）。
+ * 信じた端末を全部消し、監査に 1 行書く。リンクを開いた端末を信じるのは呼ぶ側（tx の外・別の tx）。
  * 止めたログインと消したログインは、provider（active_eloquent）が引かないので決められない。ログインはさせない。
  */
 final class OwnerPasswordReset
@@ -27,7 +29,10 @@ final class OwnerPasswordReset
     /** broker の名前（config/auth.php） */
     private const string BROKER = 'kitchen_accounts';
 
-    public function __construct(private readonly TrustedDevices $devices) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly TrustedDevices $devices,
+    ) {}
 
     /**
      * 決め直す。決めたら、そのアカウント（書いた後の行）。token が違う・期限が切れた・止めてあるときは null（何も書かない）。
@@ -65,6 +70,16 @@ final class OwnerPasswordReset
                     $target->save();
 
                     $this->devices->forgetAll($target);
+
+                    // token・メール・パスワードは metadata に書かない
+                    $this->audit->write(
+                        ActorType::KitchenOwner,
+                        $target->id,
+                        'kitchen_account.password_reset',
+                        'kitchen_account',
+                        $target->id,
+                        ['detail' => ['kitchenId' => $target->kitchen_id]],
+                    );
 
                     $done = $target;
                 },

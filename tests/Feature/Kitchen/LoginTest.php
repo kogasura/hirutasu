@@ -111,6 +111,18 @@ it('入れないときは、メールがあってもなくても同じ文で戻�
     'メールが無い' => ['nobody@hirutasu.example.jp', 'password'],
 ]);
 
+it('DB の照合が同じと見る別の字のメールは、正しいパスワードでも同じ文で入れない', function (): void {
+    $account = KitchenAccount::factory()->create(['email' => 'owner@example.test']);
+    $this->withCookies(TrustedDeviceCookie::for($account));
+
+    // 途中に見えない字（U+200B）
+    kitchenLoginPost($this, ['email' => "ow\u{200B}ner@example.test", 'password' => 'password'])
+        ->assertRedirect(route('public.kitchen.login'))
+        ->assertSessionHasErrors(['email' => KITCHEN_LOGIN_FAILED]);
+
+    $this->assertGuest('kitchen');
+});
+
 it('止めたアカウントは、正しいパスワードでも同じ文で入れない', function (): void {
     $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
     kitchenDisable($account);
