@@ -864,7 +864,7 @@ erDiagram
 
 | 表 | 主な列 | 決まり | 出典 |
 |---|---|---|---|
-| `operators`（運営者） | `id`・`email`（一意）・`password`（ハッシュ）・`passwordSetAt`・`rememberToken`・`displayName`・`disabledAt`・`lastLoginAt`・`createdAt` | guard `operator`。`displayName` はユーザー名（50 字・null 可・D-94）。null は、コマンドで作った人と、ユーザー名の欄が無い間に招待した人。最初の 1 人は artisan、後は招待（§11-5）。招待は使えないパスワード（乱数のハッシュ）で作り、再設定と別の broker（`operator_invites`・期限 72 時間）でリンクを送る。`passwordSetAt` はパスワードを決めたときに立てる。`disabledAt` は `$fillable` に入れない。人数・権限分けは Q-10 | 新しく作る（v4 の `platform_operators` は使わない・A4） |
+| `operators`（運営者） | `id`・`email`（一意）・`password`（ハッシュ）・`passwordSetAt`・`rememberToken`・`loginVersion`（§11-5 の 7）・`displayName`・`disabledAt`・`lastLoginAt`・`createdAt` | guard `operator`。`displayName` はユーザー名（50 字・null 可・D-94）。null は、コマンドで作った人と、ユーザー名の欄が無い間に招待した人。最初の 1 人は artisan、後は招待（§11-5）。招待は使えないパスワード（乱数のハッシュ）で作り、再設定と別の broker（`operator_invites`・期限 72 時間）でリンクを送る。`passwordSetAt` はパスワードを決めたときに立てる。`disabledAt` は `$fillable` に入れない。人数・権限分けは Q-10 | 新しく作る（v4 の `platform_operators` は使わない・A4） |
 | `kitchens`（店） | `id`・`name`・`status`（5 値）・`approvedVia`（`AUTO`／`OPERATOR`）・`publishedAt`・`suspendedAt`・`notifyEmail`（必須）・`notifyEmailsCc`（JSON）・`prefecture`・`address`・`phone`・`hours`・`closedDaysText`（D-63 で画面から外した・列は残す）・`intro`・営業する曜日（Q-04）・締切の決まり `cutoffDaysBefore`・`cutoffMinute`（§6-5・D-67）・`imageQuota`・`deletedAt`・`createdAt` | オーナーがパスワードを決めたときに `DRAFT` で作る（店名は空。招待に店名があればその店名・`notifyEmail` はログインのメール・§11-4）。CHECK: `status IN (5 値)`・`publishedAt IS NULL OR status IN ('APPROVED','SUSPENDED')`・`cutoffDaysBefore BETWEEN 0 AND 2`・`cutoffMinute BETWEEN 360 AND 1200 AND MOD(cutoffMinute, 30) = 0`。状態と写真の枠の列は `$fillable` に入れず、`KitchenLifecycle` だけが書く（Q-27。写真の枠は運営者の「店の情報を直す」も書く・O-23）。`publishedAt` を立て直せるのは `APPROVED` だけ（アプリで止める）。取り決め・許可・保険の 5 列（`permitNo`・`permitExpiresOn`・`agreementVersion`・`agreementSignedAt`・`insuranceConfirmedAt`）は D-84 で消した | Atlas `Supplier`（SCH:815-861）を作り直す・v4:499-509 |
 | （D-38 で外した）`kitchen_delivery_prefectures` | — | 作らない（K-8 を外した） | 【決定 D-38】 |
 | `kitchen_accounts`（ログイン） | `id`・`kitchenId`・`email`・`password`（ハッシュ）・`ownerNameEnc`・`ownerPhoneEnc`・`rememberToken`・`loginVersion`（O-7）・`consentVersion`・`consentAt`・`disabledAt`・`deletedAt`・`lastLoginAt` | guard `kitchen`。1 店にオーナー 1 人・消していない行でメールが一意を、生成列と一意で守る（`activeKitchenKey = IF(deletedAt IS NULL, kitchenId, NULL)`・`activeEmailKey = IF(deletedAt IS NULL, email, NULL)`）。1 ログインに店は 1 つ。メールは平文（ログインに使う。`notifyEmail` と同じ扱い）【おすすめ（未決）】。`kitchenId`・`disabledAt`・`deletedAt` は `$fillable` に入れない（P-9）。`consentVersion`・`consentAt` は K-1 の同意の記録【方針 D-29】 | 【v4 案】v4:323-345・v4:440 を Laravel の認証に合わせた |
@@ -943,7 +943,7 @@ erDiagram
 |---|---|---|
 | 公開 | 注文者・登録の入口・Webhook・写真の配信・`/health` | トークン（QR・完了画面・登録のリンク）のハッシュで引く。ログインを見ない |
 | オーナー | kitchen のオーナー | guard `kitchen` → `kitchen_accounts` の有効な行（`disabledAt`・`deletedAt` が null）→ `kitchenId`。middleware が文脈に張る |
-| 運営者 | 運営者 | guard `operator` → `operators` の有効な行 |
+| 運営者 | 運営者 | guard `operator` → `operators` の有効な行 → ログインの版の照らし（§11-5 の 7） |
 
 - v4 の「sub だけ」の組は無い（店の行はパスワードを決めたときに作る・§4-2・§11-4）。
 - 店の id を **入力で受けない**。行の id を受ける route は店の文脈で絞って引き、無ければ 404【v4 案・v4:414・v4:572-574・v4:880】。
@@ -1031,11 +1031,11 @@ P-1〜P-4・P-6・P-14 は Atlas で起きた・塞いだこと。P-5・P-7〜P-
 1. **最初の 1 人**: `~/web/hirutasu/` で `/usr/local/php/8.5/bin/php artisan hirutasu:create-operator`（SSH の既定の `php` は 8.2）を、承認を得てから本人が SSH で流す。使えないパスワードで行を作り、招待の broker（`operator_invites`・期限 72 時間）でリンクを送る。監査に 1 行書く。
 2. **2 人目から**: 有効な運営者が画面から招待する。入れるのはメールとユーザー名（どちらも必須・D-94）。1 と同じく行を作り、招待の broker のリンクを Resend で送る。オーナーと同じメールは招待できない（§4-2）。期限切れは招待し直す。
 3. **パスワードを決める**: リンクは `/ops/welcome?token=…&email=…`。§11-4 の 5 と同じ。決めたら、リンクを開いた端末を信じる（via `invite`・§11-4 の 12）。
-4. **再設定**: `/ops/forgot`。返事は §11-4 の 7 と同じ。パスワードを書く tx で信じた端末を全部消し、通ったら確認コードの数えとこのブラウザの待ちを消し、リンクを開いた端末だけを信じ直す（via `reset`）。
-5. **止める**: `operators.disabledAt`。止めた運営者は運営者の組に入れない。最後の 1 人は止められない。数えるのは `passwordSetAt` がある止めていない運営者（招待だけの人を数えると締め出されうる）。招待中の人を止めると招待のリンク（`operator_invites` の token）も消す。戻した後は送り直す。画面の「停止する」は、利用中の人の詳細にだけ出す。自分の詳細には出さない（D-99）。止めると、その人の信じた端末も同じ tx で全部消す（戻しても戻らない・D-105）。
+4. **再設定**: `/ops/forgot`。返事は §11-4 の 7 と同じ。パスワードを書く tx で `loginVersion` を上げ（7）、信じた端末を全部消し、通ったら確認コードの数えとこのブラウザの待ちを消し、リンクを開いた端末だけを信じ直す（via `reset`）。
+5. **止める**: `operators.disabledAt`。止めた運営者は運営者の組に入れない。最後の 1 人は止められない。数えるのは `passwordSetAt` がある止めていない運営者（招待だけの人を数えると締め出されうる）。招待中の人を止めると招待のリンク（`operator_invites` の token）も消す。戻した後は送り直す。画面の「停止する」は、利用中の人の詳細にだけ出す。自分の詳細には出さない（D-99）。止めると、同じ tx で `loginVersion` を上げ（7）、その人の信じた端末も全部消す（戻しても戻らない・D-105）。
 6. **ユーザー名を変える**【決定 D-94・D-99】: 有効な運営者が、詳細ページで、自分もほかの運営者も変えられる。監査は `operator.renamed`（名前とメールは書かない）。変わりが無ければ書かない。
-7. **ログイン**: 「ログインしたまま」を使わない。セッション（`SESSION_LIFETIME`・既定 120 分）が切れたら入り直す（D-95・D-105 でも変えていない）。新しい端末なら確認コードを聞く（8）。
-8. **新しい端末の確認コード**【決定 D-105】: §11-4 の 12 と同じ。違う所: コードの画面は `/ops/login/code`。入った後は現場の一覧。信じた端末が延びるのはパスワードで入った時だけ（remember を使わないため）。
+7. **ログイン**: 「ログインしたまま」を使わない。セッション（`SESSION_LIFETIME`・既定 120 分）が切れたら入り直す（D-95・D-105 でも変えていない）。新しい端末なら確認コードを聞く（8）。要求のたびに、セッションに写した版を今の `loginVersion` と照らし、違えば切って `/ops/login` へ送る（`App\Auth\OperatorLoginVersion`・middleware `ops.login_version`）。版の無いセッションは版 0 とみなす。
+8. **新しい端末の確認コード**【決定 D-105】: §11-4 の 12 と同じ。違う所: コードの画面は `/ops/login/code`。入った後は現場の一覧。信じた端末が延びるのはパスワードで入った時だけ（remember を使わないため）。コードの待ちと端末を信じる時に `loginVersion` は見ない（止めているかは見る。待ちはパスワードの印も見る）。
 
 ---
 
