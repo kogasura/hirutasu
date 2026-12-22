@@ -30,8 +30,9 @@
     list-style: none;
 }
 /* 試験中の帯（公開の前だけ）: 枠の左右の余白を打ち消して、枠の幅いっぱいに出す */
-.lp-trial {
+.lp .lp-trial {
     margin: 0 calc(-1 * var(--s4));
+    padding: var(--s2) var(--s4);
 }
 .lp-head {
     display: flex;
@@ -199,7 +200,7 @@
     .lp {
         padding: 0 var(--s6) var(--s6);
     }
-    .lp-trial {
+    .lp .lp-trial {
         margin: 0 calc(-1 * var(--s6));
     }
     .lp-hero {
