@@ -43,6 +43,7 @@ docker compose run --rm app php artisan db:seed --class=SampleOrdersSeeder
 ```
 
 見本専用の店（`sample-shop@example.test`／`password`）に、今日と明日のうち、まだ見本の注文が無い日の分を足す。ログインは http://127.0.0.1:8000/kitchen/login。何度流しても、同じ日の分は増えない。
+新しい端末（ブラウザ）で入ると、パスワードの後に 6 桁の確認コードを聞く（D-100）。手元はメールを送らず、`storage/logs/laravel.log` に本文が出る。
 次の日に流すと、今日の数は前の日に「明日」として入れた分のまま。明日の生姜焼き弁当の「残り 3 食」は、流してから 10 分の間だけ（決済中の 1 件の期限が切れると 5 食に戻る）。
 
 本番の見せる店（三村商店・id 2）にも、見本の PAID の注文を入れる seeder がある（設計書 D-70）。サーバーでの artisan なので、流す前にユーザーの承認を得る。

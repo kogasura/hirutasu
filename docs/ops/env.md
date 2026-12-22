@@ -33,13 +33,14 @@ $PHP artisan migrate:status
 | `APP_NAME` | メールの差出人の名前・キャッシュの前置き | `hirutasu` | 既定の `Laravel` になる | `$PHP artisan config:show app.name` |
 | `APP_MAINTENANCE_DRIVER` | `artisan down` の印の置き場 | 書かない（既定の `file`） | — | `$PHP artisan config:show app.maintenance.driver` |
 | `HIRUTASU_LAUNCHED` ★ | 公開の前か後か（§9-10） | 公開の前は `false`・公開の後は `true`（引用符なし） | 無い・`true`/`false` 以外だと止まる | `$PHP artisan config:show hirutasu.launched` |
+| `LOGIN_CODE_ENABLED` | 新しい端末の確認コード（D-100）の切る口 | 書かない（既定は入）。メールが止まった時だけ `false`（`docs/ops/login-code.md`） | `false` だと、新しい端末でもパスワードだけで入る | `$PHP artisan config:show hirutasu.login_code.enabled` |
 
 ## PII の鍵
 
 | キー | 意味 | 本番の値の形 | 無い・違うと | 確かめ方 |
 |---|---|---|---|---|
 | `PII_ENCRYPTION_KEY` ★（秘密） | オーナーの氏名と電話の暗号 | 32 byte の base64（`base64:` を付けない） | 空・base64 でない・32 byte でない・下と同じ、のどれでも止まる。失うと暗号にした PII が戻せない | 起動の確かめ（`migrate:status`） |
-| `PII_INDEX_KEY` ★（秘密） | トークンのハッシュ（QR・完了画面・写真・登録のリンク） | 32 byte の base64（上と別の値） | 上と同じ。失うと発行した QR が全部効かなくなる | 同上 |
+| `PII_INDEX_KEY` ★（秘密） | トークンのハッシュ（QR・完了画面・写真・登録のリンク・信じた端末の cookie） | 32 byte の base64（上と別の値） | 上と同じ。失うと発行した QR が全部効かなくなり、信じた端末も全部効かなくなる（次のログインで確認コードを聞く） | 同上 |
 
 ## DB
 
