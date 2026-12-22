@@ -4,14 +4,14 @@
   お店の方の入口はログインだけ（登録は置かない・ユーザーの決定 2026-12-22）。運営者の入口（/ops/login）も置かない。
   この画面だけの例外: 説明文を書く・PC の幅でも読める形にする（CSS は css/landing.css・この画面でだけ読む）。
   検索に載せない印は SearchIndexing が決める（公開の後は、この画面には付けない）。
-  名前は $brand の 1 か所で替える（ロゴの絵と <title> は別）。一番上の絵は案内の資料の表紙の絵、画面の絵は手元の見本の店の物（images/landing/）。
+  名前は $brand の 1 か所で替える（ロゴの絵と <title> は別）。一番上の絵は案内の資料の表紙の絵（images/landing/）。注文の流れは画面の写真ではなく図で描く（見本の名前・日付・値段を出さない）。
   リンクは route 名で書く（URL が替わっても直さずに済む）。
 --}}
 @extends('layouts.app')
 
 @php
     $brand = '昼タス';
-    $steps = [['現場の QR を読む', 'スマホのカメラで読むと、注文のページが開きます。アプリは要りません。', '注文のページの最初の画面。現場の名前と、お弁当の日が出ている'], ['お弁当を選ぶ', '食べたいお弁当と数を選びます。', 'お弁当の一覧で、カツ丼を 1 食選んだ画面'], ['決済する', '内容と合計を確かめて、前払いで決済します。', '申込みの内容と合計、決済へのボタンの画面'], ['受取番号で受け取る', '画面の受取番号を見せて、現場で受け取ります。', '支払い済みの印と、受取番号が大きく出ている画面']];
+    $steps = [['qr', '現場の QR を読む', 'スマホのカメラで読むと、注文のページが開きます。アプリは要りません。'], ['pick', 'お弁当を選ぶ', '食べたいお弁当と数を選びます。'], ['pay', '決済する', '内容と合計を確かめて、前払いで決済します。'], ['receive', '受取番号で受け取る', '画面の受取番号を見せて、現場で受け取ります。']];
 @endphp
 
 @section('frame', 'lp')
@@ -71,15 +71,44 @@
         <section class="lp-sec" aria-labelledby="lp-flow">
             <h2 id="lp-flow">ご注文の流れ</h2>
             <ol class="lp-steps">
-                @foreach ($steps as [$title, $text, $alt])
+                @foreach ($steps as [$figure, $title, $text])
                     <li class="lp-step">
-                        <img class="lp-phone" src="{{ \App\Support\Assets::url('images/landing/step-' . $loop->iteration . '.webp') }}" alt="{{ $alt }}" width="320" height="452" loading="lazy">
+                        {{-- 段の図（画面の写真ではなく、要る所だけを大きく描いた物）。飾りなので読み上げない。押せる物は置かない --}}
+                        <div class="lp-fig" aria-hidden="true">
+                            @if ($figure === 'qr')
+                                <svg class="ico lp-fig__qr">
+                                    <use href="#i-qr" />
+                                </svg>
+                                <span class="lp-fig__cap">注文の QR</span>
+                            @elseif ($figure === 'pick')
+                                <span class="lp-fig__name">日替わり弁当</span>
+                                <span class="lp-fig__qty">
+                                    <span class="lp-fig__key"><svg class="ico">
+                                            <use href="#i-minus" />
+                                        </svg></span>
+                                    <span class="lp-fig__count num">1</span>
+                                    <span class="lp-fig__key"><svg class="ico">
+                                            <use href="#i-plus" />
+                                        </svg></span>
+                                    <span>食</span>
+                                </span>
+                            @elseif ($figure === 'pay')
+                                <span class="lp-fig__cap">内容と合計を確認</span>
+                                <span class="lp-fig__pay">決済へ</span>
+                            @else
+                                <span class="lp-fig__cap">受取番号</span>
+                                <span class="lp-fig__no num">A-0001</span>
+                                <span class="lp-fig__paid"><svg class="ico ico--sm">
+                                        <use href="#i-check" />
+                                    </svg>支払い済み</span>
+                            @endif
+                        </div>
                         <h3><span class="lp-step__no num">{{ $loop->iteration }}</span>{{ $title }}</h3>
                         <p>{{ $text }}</p>
                     </li>
                 @endforeach
             </ol>
-            <p class="lp-small">画面は見本です。お弁当の種類・値段・締切は、現場ごとの注文のページでご確認ください。</p>
+            <p class="lp-small">お弁当の種類・値段・締切は、現場ごとの注文のページでご確認ください。</p>
         </section>
 
         <section class="lp-sec" aria-labelledby="lp-for">
