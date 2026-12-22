@@ -123,6 +123,7 @@
 | お店が自分で登録する入口を閉じる（トップの「お店の登録」を出さない・`/kitchen/signup` と `/kitchen/signup/sent` は 404・`config/hirutasu.php` の `kitchen_self_signup`・D-101） | 作った | #191 |
 | 店の詳細を見やすく作り直す（担当現場は現場と住所の表・お店の情報とアカウントと連絡先を枠で分ける・停止と再開は確かめのダイアログ・D-103・`docs/admin-design.md` §7・K-10〜K-17） | 作った | #193 |
 | トップをサービスの紹介のページにする（`public/css/landing.css`・`public/images/landing/`・お店の方の入口はログインだけ・公開の後は検索に載せる・D-102） | 作った | #192 |
+| トップの「ご注文の流れ」を、画面の写真から図に替える（大きく読める・見本の名前と日付を出さない） | 作った | （この PR） |
 | 新しい端末で入るときだけメールの確認コード（お店と運営・信じた端末は最後に使ってから 1 年・10 台まで・`trusted_devices` の migration 1 本・切る口 `LOGIN_CODE_ENABLED`・D-105・手順は `docs/ops/login-code.md`） | 作った。出すときは `docs/ops/login-code.md` の「出すとき」の順。iPhone の Safari でコードが出るか（U-86）と Resend の同期送信の待ち時間（U-87）は未確認 | #195 |
 
 ## M3 QR の注文
