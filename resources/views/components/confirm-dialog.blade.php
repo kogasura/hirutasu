@@ -1,11 +1,11 @@
 {{--
-  確かめてから送る操作（運営者のユーザー管理と店の「アカウントと招待」の停止・再開、現場の詳細の QR の出し直す、現場を止める・再開する）。行のボタン（variant=outline・.ops-actions--boxed の中で枠のある小さいボタンになる）を押すと、確かめのダイアログ（<dialog>・showModal）を開く。
+  確かめてから送る操作（運営者のユーザー管理と店の「アカウントと招待」の停止・再開、現場の詳細の QR の出し直す、現場を停止・現場を再開）。行のボタン（variant=outline・.ops-actions--boxed の中で枠のある小さいボタンになる）を押すと、確かめのダイアログ（<dialog>・showModal）を開く。
   ダイアログ: 見出し（title）・対象（target・メールなど 1 行）・文（message）・主のボタン（label と同じ字）と「やめる」。
   主のボタンで form を送る。Esc と「やめる」で閉じ、フォーカスは行のボタンへ戻す。開いたときのフォーカスは「やめる」。
   動きは public/js/app.js の confirmDialog。JS が読めない・showModal の無いブラウザでは、行のボタンが 1 回で送る。
   form・CSRF・送っている間の止め（主のボタンが「送っています」）・知らせは <x-action-form> と同じ。
   name: 1 つの画面の中で重ならない名前（見出しの id に使う）。
-  danger: 取り返しに気を付けてほしい操作（現場を停止）で渡すと、ダイアログの主のボタンを赤にする（.btn--danger・ops.css・D-98）。行のボタンは変えない。
+  danger: 取り返しに気を付けてほしい操作（現場を停止）で渡すと、ダイアログの主のボタンを赤にする（.btn--danger・ops.css・D-100）。行のボタンは変えない。
 --}}
 @props(['action', 'name', 'label', 'title', 'target', 'message', 'notice' => null, 'danger' => false])
 <x-action-form :action="$action" :notice="$notice" {{ $attributes }}>
