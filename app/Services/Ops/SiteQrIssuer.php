@@ -169,13 +169,24 @@ final class SiteQrIssuer
     /**
      * 現場ごとの担当店舗の名前（admin-design S-3・現場の一覧の列）。QR が有効な店を、紐づけた順（site_qrs の id の順・
      * 現場の詳細の表と同じ順）に並べる。消した店も入れる（QR の行は有効なまま残り、詳細の表にも出るので、数を合わせる）。
-     * 現場の数によらず、引くのは QR と店の 2 本だけ。
+     * 引くのは渡した現場（一覧の出すページの行）の分だけ。現場の数によらず、引くのは QR と店の 2 本だけ。
      *
+     * @param  iterable<Site>  $sites
      * @return array<int, list<string>> 現場の id → 店名（担当店舗が無い現場は入らない）
      */
-    public function activeKitchenNamesBySite(): array
+    public function activeKitchenNamesBySite(iterable $sites): array
     {
+        $ids = [];
+        foreach ($sites as $site) {
+            $ids[] = $site->id;
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
         $qrs = SiteQr::query()
+            ->whereIn('site_id', $ids)
             ->whereNotNull('token_hash')
             ->with(['kitchen' => fn ($query) => $query->withTrashed()])
             ->orderBy('id')
@@ -190,6 +201,28 @@ final class SiteQrIssuer
         }
 
         return $names;
+    }
+
+    /**
+     * 現場の一覧の「担当店舗」の絞り込みの選択肢。どこかの現場に有効な QR がある店（消した店も・一覧の列と同じ）を、
+     * 名前の順（同じ名前は id の順）に並べる。
+     *
+     * @return array<int, string> 店の id → 店名
+     */
+    public function assignedKitchenOptions(): array
+    {
+        $kitchens = Kitchen::withTrashed()
+            ->whereIn('id', SiteQr::query()->whereNotNull('token_hash')->select('kitchen_id'))
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get();
+
+        $options = [];
+        foreach ($kitchens as $kitchen) {
+            $options[$kitchen->id] = KitchenDirectory::displayName($kitchen);
+        }
+
+        return $options;
     }
 
     /**
