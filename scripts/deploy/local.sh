@@ -54,8 +54,13 @@ stop() {
     exit 1
 }
 
-# 行の頭に時刻を付ける（メンテナンスの長さを後で読むため）。子のスクリプトの出力にも付く
-exec > >(while IFS= read -r line; do printf '%s %s\n' "$(date '+%H:%M:%S')" "$line"; done) 2>&1
+# 行の頭に時刻を付ける（メンテナンスの長さを後で読むため）。子のスクリプトの出力にも付く。
+# 時刻を付ける係は INT・TERM・HUP を無視し、書き手が全部閉じるまで読む（係が先に死ぬと、deploy.sh の後始末の
+# 最初の echo が SIGPIPE で落ち、メンテナンスを解く artisan up に届かない）
+exec > >(
+    trap '' INT TERM HUP
+    while IFS= read -r line || [ -n "$line" ]; do printf '%s %s\n' "$(date '+%H:%M:%S')" "$line"; done
+) 2>&1
 
 for tool in git gh docker ssh curl flock timeout; do
     command -v "$tool" >/dev/null 2>&1 || stop "$tool がありません。"

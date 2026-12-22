@@ -566,7 +566,8 @@ EOF
 }
 trap on_exit EXIT
 trap 'exit 130' INT
-trap 'exit 143' TERM
+# HUP も受ける（手元の端末から流すので、端末が切れたときも後始末をする・D-98）
+trap 'exit 143' TERM HUP
 
 # /health の版が、いま当てた REVISION と同じかを確かめる（OPcache が古いコードを持っていないか・C-14）。
 # /health の無い前の版（404）を出したときは警告だけにする。

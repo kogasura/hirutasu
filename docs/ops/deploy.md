@@ -40,7 +40,7 @@ scripts/deploy/local.sh --force     # 版が同じ・docs だけの変更でも�
 
 要る物: `git`・`gh`・`docker`・`ssh`・`curl`・`flock`。宛先は `~/.ssh/config` の `lolipop-yuuki` から読む。鍵は ssh-agent に入れておく。
 
-1. ロックを取る。ほかの `local.sh` が動いていれば止まる（別の worktree とも重ならない。Actions の Deploy とは重なりうるので、同時に流さない）。
+1. ロックを取る。ほかの `local.sh` が動いていれば止まる（別の worktree とも重ならない。これが動いている間に Actions の Deploy を起こすと重なるので、起こさない）。
 2. main の先頭を取る。`scripts/deploy`・`compose.yaml`・`docker` が origin/main の先頭と違うフォルダなら止まる（未コミットの変更・足したファイルも見る。送って当てる直前にももう一度見る）。Actions の Deploy が動いている間も止まる（始めと、送って当てる直前）。
 3. `/health` の `revision`（本番の版）と main の先頭を比べて、出すかを決める（下の「飛ばすとき」）。
 4. main の先頭が検査済みかを見る（下の「検査済みと見るとき」）。検査済みでなければ止まる。
