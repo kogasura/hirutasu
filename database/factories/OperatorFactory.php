@@ -32,7 +32,6 @@ class OperatorFactory extends Factory
             'password' => static::$password ??= Hash::make('password'),
             'password_set_at' => now(),
             'remember_token' => Str::random(10),
-            'display_name' => '運営 一郎',
         ];
     }
 }

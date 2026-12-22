@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Domain\Audit\ActorType;
-use App\Domain\Text\JpText;
 use App\Mail\Ops\InviteMail;
 use App\Models\AuditLog;
 use App\Models\KitchenAccount;
@@ -66,11 +65,10 @@ function expectNothingInvited(int $operators): void
 }
 
 it('使えないパスワードで行を作り、監査を 1 行書き、招待のメールを積み、token はハッシュで持つ', function (): void {
-    $operator = app(OperatorInvitation::class)->invite('ops@hirutasu.example.jp', '運営 花子', null);
+    $operator = app(OperatorInvitation::class)->invite('ops@hirutasu.example.jp', null);
 
     $row = Operator::query()->findOrFail($operator->id);
     expect($row->email)->toBe('ops@hirutasu.example.jp')
-        ->and($row->display_name)->toBe('運営 花子')
         ->and($row->password_set_at)->toBeNull()
         ->and($row->disabled_at)->toBeNull()
         // 平文ではなくハッシュで持ち、空や決まった字では入れない
@@ -122,7 +120,7 @@ it('運営者かオーナーにあるメールは、大小や前後の空白が�
     $before = Operator::query()->count();
 
     try {
-        app(OperatorInvitation::class)->invite($input, '運営 花子', null);
+        app(OperatorInvitation::class)->invite($input, null);
         $this->fail('断られませんでした。');
     } catch (InvitationRefused $e) {
         expect($e)->toBeInstanceOf(DomainException::class)
@@ -136,7 +134,7 @@ it('運営者かオーナーにあるメールは、大小や前後の空白が�
 ]);
 
 it('形の違うメールと ASCII でないメールを断る', function (string $input): void {
-    expect(fn () => app(OperatorInvitation::class)->invite($input, '運営 花子', null))
+    expect(fn () => app(OperatorInvitation::class)->invite($input, null))
         ->toThrow(InvalidArgumentException::class, 'メールの形が違います。');
 
     expectNothingInvited(0);
@@ -145,30 +143,13 @@ it('形の違うメールと ASCII でないメールを断る', function (strin
     '日本語のドメイン' => ['ops@昼タス.jp'],
 ]);
 
-it('表示名は前後の空白を落として 1〜50 字だけ受ける', function (string $name, bool $accepted): void {
-    $invite = fn () => app(OperatorInvitation::class)->invite('ops@hirutasu.example.jp', $name, null);
-
-    if ($accepted) {
-        $invite();
-        expect(Operator::query()->sole()->display_name)->toBe(JpText::trim($name));
-
-        return;
-    }
-
-    expect($invite)->toThrow(InvalidArgumentException::class, '表示名は 1〜50 字にしてください。');
-    expectNothingInvited(0);
-})->with([
-    '50 字と前後の空白' => [' '.str_repeat('運', 50).'　', true],
-    '51 字' => [str_repeat('運', 51), false],
-]);
-
 it('tx の中で落ちたら、行も監査も token も残らず、メールも積まない', function (): void {
     // 監査の行を書くところで落とす（運営者の行は先に足してある）
     AuditLog::creating(static function (): never {
         throw new RuntimeException('監査を書けませんでした。');
     });
 
-    expect(fn () => app(OperatorInvitation::class)->invite('ops@hirutasu.example.jp', '運営 花子', null))
+    expect(fn () => app(OperatorInvitation::class)->invite('ops@hirutasu.example.jp', null))
         ->toThrow(RuntimeException::class, '監査を書けませんでした。');
 
     expectNothingInvited(0);
@@ -180,14 +161,13 @@ it('同じメールの招待が同時に走り、一意の制約に当たった�
         DB::table('operators')->insert([
             'email' => 'race@hirutasu.example.jp',
             'password' => 'x',
-            'display_name' => '運営 先',
             'created_at' => now(),
             'updated_at' => now(),
         ]);
     });
 
     try {
-        app(OperatorInvitation::class)->invite('race@hirutasu.example.jp', '運営 花子', null);
+        app(OperatorInvitation::class)->invite('race@hirutasu.example.jp', null);
         $this->fail('断られませんでした。');
     } catch (InvitationRefused $e) {
         expect($e->getMessage())->toBe('このメールは使えません。')
@@ -200,7 +180,7 @@ it('同じメールの招待が同時に走り、一意の制約に当たった�
 
 it('resend はパスワードを決めていない人に token を作り直して送り、前のリンクは使えなくなり、監査を 1 行書く', function (): void {
     $service = app(OperatorInvitation::class);
-    $operator = $service->invite('ops@hirutasu.example.jp', '運営 花子', null);
+    $operator = $service->invite('ops@hirutasu.example.jp', null);
     $first = invitationLinkOf(queuedInvitesTo('ops@hirutasu.example.jp')[0])['token'];
 
     $this->travel(61)->seconds();
@@ -232,7 +212,7 @@ it('resend はパスワードを決めていない人に token を作り直し�
 it('resend は前に送ってから 60 秒の内なら断り、60 秒たてば送る', function (): void {
     $this->freezeTime();
     $service = app(OperatorInvitation::class);
-    $operator = $service->invite('ops@hirutasu.example.jp', '運営 花子', null);
+    $operator = $service->invite('ops@hirutasu.example.jp', null);
     $token = invitationLinkOf(queuedInvitesTo('ops@hirutasu.example.jp')[0])['token'];
 
     $this->travel(59)->seconds();

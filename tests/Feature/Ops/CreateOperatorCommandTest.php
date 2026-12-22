@@ -22,7 +22,6 @@ beforeEach(function (): void {
 it('artisan で最初の運営者を招待し、出力にリンクも token も出さない', function (): void {
     $code = Artisan::call('hirutasu:create-operator', [
         'email' => 'first@hirutasu.example.jp',
-        '--name' => '運営 一郎',
     ]);
     $output = Artisan::output();
 
@@ -31,7 +30,6 @@ it('artisan で最初の運営者を招待し、出力にリンクも token も�
 
     $operator = Operator::query()->sole();
     expect($operator->email)->toBe('first@hirutasu.example.jp')
-        ->and($operator->display_name)->toBe('運営 一郎')
         ->and($operator->password_set_at)->toBeNull();
 
     $log = AuditLog::query()->sole();
@@ -46,7 +44,7 @@ it('artisan で最初の運営者を招待し、出力にリンクも token も�
 it('有効な運営者がいれば断り、行もメールも作らない', function (): void {
     Operator::factory()->create();
 
-    $this->artisan('hirutasu:create-operator', ['email' => 'first@hirutasu.example.jp', '--name' => '運営 一郎'])
+    $this->artisan('hirutasu:create-operator', ['email' => 'first@hirutasu.example.jp'])
         ->expectsOutput('有効な運営者がもういます。2 人目からは画面で招待してください。')
         ->assertFailed();
 
@@ -59,14 +57,14 @@ it('有効な運営者がいれば断り、行もメールも作らない', func
 it('同じメールで招待しただけの人がいれば、行を作らずに招待を送り直す', function (): void {
     $operator = Operator::factory()->create(['email' => 'taken@hirutasu.example.jp', 'password_set_at' => null]);
 
-    $code = Artisan::call('hirutasu:create-operator', ['email' => ' TAKEN@hirutasu.example.jp', '--name' => '運営 一郎']);
+    $code = Artisan::call('hirutasu:create-operator', ['email' => ' TAKEN@hirutasu.example.jp']);
     $output = Artisan::output();
 
     expect($code)->toBe(0)
         ->and(trim($output))->toBe('招待のメールを積みました。');
 
-    // 行は増やさず、表示名も変えない
-    expect(Operator::query()->sole()->display_name)->toBe($operator->display_name);
+    // 行は増やさない
+    expect(Operator::query()->sole()->id)->toBe($operator->id);
 
     $log = AuditLog::query()->sole();
     expect($log->action)->toBe('operator.invite_resent')
@@ -86,7 +84,7 @@ it('同じメールの人を止めてあれば、送り直さずに断る', func
         'disabled_at' => now(),
     ]);
 
-    $code = Artisan::call('hirutasu:create-operator', ['email' => 'taken@hirutasu.example.jp', '--name' => '運営 一郎']);
+    $code = Artisan::call('hirutasu:create-operator', ['email' => 'taken@hirutasu.example.jp']);
 
     expect($code)->toBe(1)
         ->and(trim(Artisan::output()))->toBe('このメールは使えません。');
@@ -100,7 +98,7 @@ it('同じメールの人を止めてあれば、送り直さずに断る', func
 it('オーナーと同じメールは断り、メールを出力に出さない', function (): void {
     KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
 
-    $code = Artisan::call('hirutasu:create-operator', ['email' => 'OWNER@hirutasu.example.jp', '--name' => '運営 一郎']);
+    $code = Artisan::call('hirutasu:create-operator', ['email' => 'OWNER@hirutasu.example.jp']);
     $output = Artisan::output();
 
     expect($code)->toBe(1)
@@ -124,5 +122,5 @@ it('断られたときは理由だけを出し、メールを出力に出さな�
     expect(Operator::query()->count())->toBe(1);
     Mail::assertNothingQueued();
 })->with([
-    '形の違うメール' => [['email' => 'not-an-email', '--name' => '運営 一郎'], 'メールの形が違います。'],
+    '形の違うメール' => [['email' => 'not-an-email'], 'メールの形が違います。'],
 ]);

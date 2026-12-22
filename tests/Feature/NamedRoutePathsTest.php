@@ -17,7 +17,7 @@ it('運営者の招待のリンクは /ops/welcome?token=…&email=…（@ は %
     $me = Operator::factory()->create(['email' => 'me@hirutasu.example.jp']);
 
     $this->actingAs($me, 'operator')
-        ->post('/ops/operators', ['email' => 'new-ops@hirutasu.example.jp', 'display_name' => '運営 次郎'])
+        ->post('/ops/operators', ['email' => 'new-ops@hirutasu.example.jp'])
         ->assertRedirect('/ops/operators');
 
     Mail::assertQueued(InviteMail::class, fn (InviteMail $mail): bool => $mail->hasTo('new-ops@hirutasu.example.jp')

@@ -5,7 +5,8 @@
     @section('action'): 見出しの右に置く、その画面でいちばん大事な操作 1 つ（L-7・無くてよい）。
     @section('back_url') と @section('back_label'): 詳細・入力の画面で、見出しの上に「（back_label）へ戻る」のリンクを出す（L-6）。
 
-    サイドメニュー（L-2）: 現場・店 ／ 運営者・特商法の表記・決済の準備 ／ ログアウト（POST・CSRF）。まとまりの見出しは付けない。
+    サイドメニュー（L-2）: 現場・店 ／ ユーザー管理・特商法の表記・決済の準備 ／ ログアウト（POST・CSRF）。まとまりの見出しは付けない。
+    ユーザー管理は運営者のアカウント（ops.operators.*）とお店のアカウント（ops.kitchen_accounts.*）の 2 つの画面の項目。
     今いる所（L-3）は route の名前の頭で決め、aria-current="page" を付ける。詳細・入力の画面は元の一覧の項目になる。
     どの頭にも当たらない画面（注文の領収書 ops.orders.receipt）は、どれも選ばない。
     ログインの前の画面は layouts.ops-entry（サイドメニューを出さない・L-8）。
@@ -17,14 +18,14 @@
 {{-- 長い行を折らない設定で 1 行に詰まるので外す --}}
 {{-- blade-formatter-disable --}}
 @php
-    // 行き先（route の名前・今いる所を決める route の名前の頭・字）。まとまりごとに間を空ける
+    // 行き先（route の名前・今いる所を決める route の名前の頭（1 つか複数）・字）。まとまりごとに間を空ける
     $opsMenu = [
         [
             ['route' => 'ops.sites.index', 'current' => 'ops.sites.*', 'label' => '現場'],
             ['route' => 'ops.kitchens.index', 'current' => 'ops.kitchens.*', 'label' => '店'],
         ],
         [
-            ['route' => 'ops.operators.index', 'current' => 'ops.operators.*', 'label' => '運営者'],
+            ['route' => 'ops.operators.index', 'current' => ['ops.operators.*', 'ops.kitchen_accounts.*'], 'label' => 'ユーザー管理'],
             ['route' => 'ops.legal.index', 'current' => 'ops.legal.*', 'label' => '特商法の表記'],
             ['route' => 'ops.payments.index', 'current' => 'ops.payments.*', 'label' => '決済の準備'],
         ],

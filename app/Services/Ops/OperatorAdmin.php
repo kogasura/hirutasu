@@ -12,6 +12,7 @@ use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Auth\Passwords\PasswordBroker;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use LogicException;
@@ -20,7 +21,7 @@ use LogicException;
  * 運営者の一覧と、止める・戻す（設計書 §11-5 の 5・§4-2・Q-10）。招待と送り直しは OperatorInvitation。
  * 止めた運営者は、次の要求でログインしていない扱いになる（ActiveEloquentUserProvider が止めた行を返さない）。
  * 招待中の人を止めると、招待のリンク（operator_invites の token）も消す。戻した後は送り直す。
- * 監査の metadata にメールと表示名を書かない。
+ * 監査の metadata にメールを書かない。
  */
 final class OperatorAdmin
 {
@@ -33,34 +34,47 @@ final class OperatorAdmin
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * 運営者の一覧（id の順）と、それぞれの最後に招待を送った時刻。
+     * 運営者の一覧。id の順に 20 件ずつ（ListSearch::paginate・絞り込みは無い）。
      *
-     * @return list<array{operator: Operator, state: 'active'|'invited'|'disabled', lastInvitedAt: CarbonImmutable|null}>
+     * @return LengthAwarePaginator<int, Operator>
      */
-    public function list(): array
+    public function paginate(mixed $page): LengthAwarePaginator
     {
-        // 招待の日は監査から引く（招待の token の行は、パスワードを決めると消える）
-        $lastInvited = AuditLog::query()
+        return ListSearch::paginate(Operator::query()->orderBy('id'), $page, []);
+    }
+
+    /**
+     * 運営者ごとの、最後に招待を送った時刻。招待の日は監査から引く（招待の token の行は、パスワードを決めると消える）。
+     * 招待を送っていない人は入らない。運営者の数によらず、引くのは 1 本だけ。
+     *
+     * @param  iterable<Operator>  $operators
+     * @return array<int, CarbonImmutable> 運営者の id → 時刻
+     */
+    public function lastInvitedAt(iterable $operators): array
+    {
+        $ids = [];
+        foreach ($operators as $operator) {
+            $ids[] = (string) $operator->id;
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $times = [];
+        $logs = AuditLog::query()
             ->selectRaw('target_id, MAX(created_at) AS created_at')
             ->where('target_type', 'operator')
             ->whereIn('action', self::INVITE_ACTIONS)
+            ->whereIn('target_id', $ids)
             ->groupBy('target_id')
-            ->get()
-            ->mapWithKeys(fn (AuditLog $log): array => [(string) $log->target_id => $log->created_at]);
+            ->get();
 
-        $rows = [];
-
-        foreach (Operator::query()->orderBy('id')->get() as $operator) {
-            $at = $lastInvited->get((string) $operator->id);
-
-            $rows[] = [
-                'operator' => $operator,
-                'state' => self::state($operator),
-                'lastInvitedAt' => $at instanceof CarbonImmutable ? $at : null,
-            ];
+        foreach ($logs as $log) {
+            $times[(int) $log->target_id] = $log->created_at;
         }
 
-        return $rows;
+        return $times;
     }
 
     /**
@@ -68,7 +82,7 @@ final class OperatorAdmin
      *
      * @return 'active'|'invited'|'disabled'
      */
-    private static function state(Operator $operator): string
+    public static function state(Operator $operator): string
     {
         return match (true) {
             $operator->disabled_at !== null => 'disabled',

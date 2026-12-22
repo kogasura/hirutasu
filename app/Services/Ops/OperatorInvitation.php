@@ -32,9 +32,6 @@ final class OperatorInvitation
     /** パスワードを決める画面の route */
     private const string WELCOME_ROUTE = 'public.ops.welcome';
 
-    /** 表示名の長さ（operators.display_name） */
-    private const int DISPLAY_NAME_MAX = 50;
-
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
@@ -42,16 +39,15 @@ final class OperatorInvitation
      *
      * @param  Operator|null  $invitedBy  招いた運営者。コマンドからなら null
      *
-     * @throws InvalidArgumentException メールの形か表示名の長さが違うとき
+     * @throws InvalidArgumentException メールの形が違うとき
      * @throws InvitationRefused メールが運営者かオーナーで使われているとき
      */
-    public function invite(string $email, string $displayName, ?Operator $invitedBy): Operator
+    public function invite(string $email, ?Operator $invitedBy): Operator
     {
         $email = self::normalizeEmail($email);
-        $displayName = self::normalizeDisplayName($displayName);
 
         try {
-            $operator = DB::transaction(function () use ($email, $displayName, $invitedBy): Operator {
+            $operator = DB::transaction(function () use ($email, $invitedBy): Operator {
                 // 同じメールで 2 つのロールを作らない（設計書 §4-2）
                 if (Operator::emailTaken($email) || KitchenAccount::emailTaken($email)) {
                     throw new InvitationRefused;
@@ -62,7 +58,6 @@ final class OperatorInvitation
                 $operator->forceFill([
                     'email' => $email,
                     'password' => Str::random(64),
-                    'display_name' => $displayName,
                 ]);
                 $operator->save();
 
@@ -176,22 +171,5 @@ final class OperatorInvitation
         }
 
         return $email;
-    }
-
-    /**
-     * 前後の空白を落とし、1〜50 字かを確かめる。
-     *
-     * @throws InvalidArgumentException
-     */
-    private static function normalizeDisplayName(string $displayName): string
-    {
-        $displayName = JpText::trim($displayName);
-        $length = mb_strlen($displayName, 'UTF-8');
-
-        if ($length < 1 || $length > self::DISPLAY_NAME_MAX) {
-            throw new InvalidArgumentException('表示名は 1〜50 字にしてください。');
-        }
-
-        return $displayName;
     }
 }
