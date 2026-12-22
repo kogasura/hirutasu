@@ -253,6 +253,20 @@ describe('詳細の見出しの右', function (): void {
             ->and($reason($response))->toBe('止めた現場には QR を出せません');
     });
 
+    it('担当店舗が 1 つあれば、ほかに紐づけられる店があっても「店を紐づける」を出さない（理由も書かない）。QR を止めるとまた出す', function (): void {
+        $site = Site::factory()->create();
+        $qr = SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => siteQrLinkKitchen('あおい弁当')->id]);
+
+        // 公開の店が担当店舗だけのとき（紐づけられる店が無い形）でも、理由は書かない
+        $this->get('/ops/sites/'.$site->id)->assertOk()->assertDontSee('紐づけられる公開の店がありません');
+
+        siteQrLinkKitchen('ほかの弁当');
+        expect(siteQrLinkHeadAction($this->get('/ops/sites/'.$site->id)->assertOk())['text'])->toBeNull();
+
+        $qr->forceFill(['token_hash' => null])->save();
+        expect(siteQrLinkHeadAction($this->get('/ops/sites/'.$site->id)->assertOk())['text'])->toBe('店を紐づける');
+    });
+
     it('店の詳細の「現場に紐づける」は、公開の店にだけ出す', function (): void {
         $published = siteQrLinkKitchen('三村商店');
         $hidden = siteQrLinkKitchen('準備中の弁当', ['published_at' => null]);

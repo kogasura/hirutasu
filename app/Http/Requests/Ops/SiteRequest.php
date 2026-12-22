@@ -14,7 +14,7 @@ use Illuminate\Validation\Rule;
  * 現場を作る・直すときの入力（設計書 §6-1 O-1・O-5・§10-3）。
  * 長さは sites の列に合わせる。申し送りは Atlas と同じ 1,000 字まで。加算額は 0〜10,000 円の整数。
  * 現場名は 1 行の名前なので、制御文字・改行・向きを変える字を断る（ZWJ は通す）。
- * 申し送りの正しくない UTF-8 は落とさずにそのまま確かめ、「配達の申し送りに使えない字が入っています」で断る（黙って空にしない）。
+ * 申し送りの正しくない UTF-8 は落とさずにそのまま確かめ、「備考に使えない字が入っています」で断る（黙って空にしない）。
  */
 final class SiteRequest extends FormRequest
 {
@@ -22,7 +22,7 @@ final class SiteRequest extends FormRequest
     private const array TRIMMED_FIELDS = ['name', 'address', 'delivery_note', 'markup', 'prefecture'];
 
     /** 申し送りに正しくない UTF-8 があるときの字 */
-    private const string DELIVERY_NOTE_INVALID = '配達の申し送りに使えない字が入っています';
+    private const string DELIVERY_NOTE_INVALID = '備考に使えない字が入っています';
 
     /** 1 行の名前で断る字（制御文字・行と段の区切り・向きを変える字） */
     private const string FORBIDDEN_IN_NAME = '/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
@@ -65,8 +65,8 @@ final class SiteRequest extends FormRequest
             'address.required' => '住所を入れてください',
             'address.string' => '住所を入れてください',
             'address.max' => '住所は 255 字までにしてください',
-            'delivery_note.string' => '申し送りを字で入れてください',
-            'delivery_note.max' => '申し送りは 1,000 字までにしてください',
+            'delivery_note.string' => '備考を字で入れてください',
+            'delivery_note.max' => '備考は 1,000 字までにしてください',
             'markup.required' => '加算額を入れてください',
             'markup.numeric' => '加算額は 0〜10,000 円の整数で入れてください',
             'markup.integer' => '加算額は 0〜10,000 円の整数で入れてください',
@@ -121,7 +121,7 @@ final class SiteRequest extends FormRequest
     }
 
     /**
-     * 申し送りが正しい UTF-8 か。違えば「配達の申し送りに使えない字が入っています」で断る。
+     * 申し送りが正しい UTF-8 か。違えば「備考に使えない字が入っています」で断る。
      */
     private static function utf8Rule(): Closure
     {
