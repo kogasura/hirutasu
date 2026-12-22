@@ -33,7 +33,7 @@ beforeEach(function (): void {
  */
 function opsInvite(string $email = 'ops@hirutasu.example.jp'): array
 {
-    $operator = app(OperatorInvitation::class)->invite($email, '運営 花子', null);
+    $operator = app(OperatorInvitation::class)->invite($email, null);
 
     $mails = Mail::queued(InviteMail::class, fn (InviteMail $mail): bool => $mail->hasTo($email))->values();
     expect($mails)->toHaveCount(1);

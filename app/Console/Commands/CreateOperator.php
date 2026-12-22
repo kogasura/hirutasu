@@ -20,8 +20,7 @@ use InvalidArgumentException;
 final class CreateOperator extends Command
 {
     protected $signature = 'hirutasu:create-operator
-        {email : 招待する人のメール}
-        {--name= : 運営者の表示名（1〜50 字）}';
+        {email : 招待する人のメール}';
 
     protected $description = '最初の運営者を招待する';
 
@@ -39,13 +38,6 @@ final class CreateOperator extends Command
         }
 
         $email = $this->argument('email');
-        $name = $this->option('name');
-
-        if (! is_string($name)) {
-            $this->error('--name で表示名を渡してください。');
-
-            return self::FAILURE;
-        }
 
         // 照合順序が大小を区別しないので、前後の空白だけ落として引く（Operator::emailTaken と同じ）
         $pending = Operator::query()
@@ -56,7 +48,7 @@ final class CreateOperator extends Command
 
         try {
             if ($pending === null) {
-                $invitation->invite($email, $name, null);
+                $invitation->invite($email, null);
             } else {
                 $invitation->resend($pending, null);
             }

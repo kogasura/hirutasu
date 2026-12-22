@@ -1,7 +1,7 @@
 /*
  * 昼タスの画面の動き（共通の部品）。Alpine.data() の登録だけを置く（設計書 §13-3）。
  * x-data には名前だけを書く。属性には式を書かず、ここの名前だけを書く（CSP 版の Alpine で動かす）。
- * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「その場で保存する」「知らせを読み上げさせる」「右上のメニューを閉じる」「写真を縮める」
+ * JS が読めなくても form は普通に送れる。ここで足すのは「二重に送らせない」「2 回押させる」「確かめのダイアログを開く」「その場で保存する」「知らせを読み上げさせる」「右上のメニューを閉じる」「写真を縮める」
  * 「1 日の上限と締切のスクロールで止まった値を選ぶ」「QR の札の印刷を開く」だけ。
  * 画面ごとの大きい部品は別のファイル（menu-sort.js・order.js）。どれも全部の画面で読む。
  * このファイルは Alpine の本体より先に読む（alpine:init の登録が先に要る）。
@@ -199,6 +199,49 @@ document.addEventListener('alpine:init', () => {
             window.clearTimeout(this.timer);
             this.timer = null;
             this.armed = false;
+        },
+    }));
+
+    /*
+     * <x-confirm-dialog>: 行のボタンを押したら送らずに確かめのダイアログ（<dialog>）を開く。主のボタンで外の form を送る
+     * （外の <x-action-form> の submit を通すので、二重の止めも効く）。開いたらフォーカスは「やめる」へ。
+     * Esc（dialog の cancel）と「やめる」で閉じ、閉じたらフォーカスを行のボタンへ戻す。
+     * 主のボタンの字は data-label、送っている間の字は外の <x-action-form> の busyLabel を読む。
+     * showModal の無いブラウザでは開かずに、行のボタンでそのまま送る。
+     */
+    Alpine.data('confirmDialog', () => ({
+        label: '',
+
+        init() {
+            this.label = this.$el.dataset.label ?? '';
+            // 戻るで戻ったとき（bfcache）は閉じた形に戻す
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted && this.$refs.dialog.open) {
+                    this.$refs.dialog.close();
+                }
+            });
+        },
+
+        get confirmText() {
+            return this.busy ? this.busyLabel : this.label;
+        },
+
+        open(event) {
+            const dialog = this.$refs.dialog;
+            if (typeof dialog.showModal !== 'function') {
+                return;
+            }
+            event.preventDefault();
+            dialog.showModal();
+            this.$refs.cancel.focus();
+        },
+
+        cancel() {
+            this.$refs.dialog.close();
+        },
+
+        restoreFocus() {
+            this.$refs.opener.focus();
         },
     }));
 

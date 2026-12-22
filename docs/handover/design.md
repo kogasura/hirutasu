@@ -166,6 +166,7 @@
 | D-85 | 2026-12-20 | 運営者が店の情報を直せるようにする。項目は弁当屋の「お店の情報」と同じ 7 つ（店の名前・発注の知らせの宛先・電話・都道府県・所在地・営業時間・紹介文）。データも同じ（`kitchens` の同じ行）で、どちらから直しても両方に出る。入力の決まりは弁当屋の画面と同じ。直したら監査に 1 行残す（中身は書かない）。写真の枠もこの画面で直す。締切・休みの日・メニュー・店の登録は運営者の画面に入れない。運営者の権限は分けない（ユーザーの決定）。`docs/admin-design.md` §5-6b |
 | D-86 | 2026-12-20 | QR の札を、後から何度でも開いて刷れるようにする。そのために QR の URL を、ハッシュに加えて暗号化して DB に持つ（O-2 の「URL は発行の応答でだけ返し、DB はハッシュだけ持つ」を替えた）。前に出した QR は札を開けず、出し直すと刷れる（勝手には出し直さない）。止めた QR の札は開けない。出し直しは 1 回の操作にする（O-2 の「2 回の操作」を替えた）。止めた紐づけは普段は一覧に出さず、「止めたものも見る」で出す。「店を紐づける」は別の画面にし、店の詳細からも紐づけられる。QR は現場 × 店で 1 枚、加算額は現場に 1 つのまま（ユーザーの決定）。`docs/admin-design.md` §5-4・§6 |
 | D-87 | 2026-12-21 | 店への発注の知らせ（K-14）は、締めでその日の注文が確定したときに、店 × お弁当の日で 1 通送る。注文者は受取番号だけで示し、名前は載せない（ユーザーの決定）。締めと発注の知らせは M4 から前倒しで作った。確定の決め方・間隔・注文の無い日・宛先などの細部は実装の判断で、ユーザーへの報告の前（§6-4 S-1・§12-2・`docs/plan/kitchen-cutoff-mail.md`） |
+| D-88 | 2026-12-22 | 運営者の画面のサイドメニューの「運営者」を「ユーザー管理」にし、運営者のアカウントとお店のアカウント（オーナーのログイン）を管理する。運営者の招待の「表示名」をやめる。止める操作は、確かめのダイアログつきのボタンにする（ユーザー管理の画面）（ユーザーの決定）。タブの形・状態の言葉・お店の絞り込みとページ送り・お店の止め方を O-7 と共にすること、店の詳細・現場・QR の止める操作を 2 回押すままにすることは主担当の判断。`docs/admin-design.md` §5-7 A-1・A-5〜A-9 |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -358,7 +359,7 @@ stateDiagram-v2
 | O-4 | QR の札の印刷 | 札は A5【決定 D-41】。札に サービス名・現場名・店名・QR・URL。有効で暗号文を持つ QR の札は、後から何度でも開ける（`/ops/sites/{site}/qrs/{qr}/card`・開いても監査は書かない）。止めた QR と、暗号文の列を足す前に出した QR の札は開けない（出し直すと開ける）【決定 D-86】 | 【引継】AB:614 |
 | O-5 | 現場ごとの加算額 | 0〜10,000 円・既定 0・現場に 1 つ。QR の売値にだけ効く。運営の取り分で、売値の一部。作業員の画面・領収書・取り決めに「加算額」「配達料」と出さない | 【決定 D-08】・【引継】GC:28・AB:527・持ち方は Q-09・出し方は【方針 D-28】 |
 | O-6 | 店を止める・再開する | `APPROVED ⇄ SUSPENDED`。止めた店は QR のメニューに出ない。締め切った注文は店に送る。写真の配信は 404（P-12） | 【決定 D-09】（新しく作る）・細部は Q-20 |
-| O-7 | オーナーのログインを止める | 店を止めることとは別の操作。止めたら `loginVersion` を上げ、今のセッションも次の要求で切る（§11-4 の 9） | 【v4 案】v4:937 |
+| O-7 | オーナーのログインを止める | 店を止めることとは別の操作。口は店の詳細と、ユーザー管理の「お店」（`/ops/kitchen-accounts`・D-88）。止めたら `loginVersion` を上げ、今のセッションも次の要求で切る（§11-4 の 9） | 【v4 案】v4:937 |
 | O-8 | 店の登録の知らせを受ける | 「お店を始める」で運営者にメール 1 通。本文は店の名前・日時・id だけ（オーナーの電話・メールは載せない）。送れなくても止めない（失敗はアラートへ） | 【決定 D-09】（新しく作る）・中身は【v4 案】v4:942 |
 | O-9 | 注文の一覧 | お弁当の日ごと・受取番号の順。500 件で打ち切り（`truncated`）。返金の失敗（`refundStatus=FAILED`）を目立たせる | 【引継】AB:616・BGA:61・目立たせるのは【おすすめ（未決）】 |
 | O-10 | 配達できなかった日の一括返金 | 発注を確定した日（DISPATCHED）だけ。返金の依頼はキューで 1 件ずつ（§12-1）。依頼し損ねた分の拾い直しは S-2。`FAILED` は O-20 | 【引継】AB:556。キューは【おすすめ（未決）】（Atlas は 3 件ずつ・BGA:67） |
@@ -843,7 +844,7 @@ erDiagram
 
 | 表 | 主な列 | 決まり | 出典 |
 |---|---|---|---|
-| `operators`（運営者） | `id`・`email`（一意）・`password`（ハッシュ）・`passwordSetAt`・`rememberToken`・`displayName`・`disabledAt`・`lastLoginAt`・`createdAt` | guard `operator`。最初の 1 人は artisan、後は招待（§11-5）。招待は使えないパスワード（乱数のハッシュ）で作り、再設定と別の broker（`operator_invites`・期限 72 時間）でリンクを送る。`passwordSetAt` はパスワードを決めたときに立てる。`disabledAt` は `$fillable` に入れない。人数・権限分けは Q-10 | 新しく作る（v4 の `platform_operators` は使わない・A4） |
+| `operators`（運営者） | `id`・`email`（一意）・`password`（ハッシュ）・`passwordSetAt`・`rememberToken`・`displayName`・`disabledAt`・`lastLoginAt`・`createdAt` | guard `operator`。`displayName` は読み書きをやめた（D-88）。NULL を許す形にしてあり、列は次の PR で消す。最初の 1 人は artisan、後は招待（§11-5）。招待は使えないパスワード（乱数のハッシュ）で作り、再設定と別の broker（`operator_invites`・期限 72 時間）でリンクを送る。`passwordSetAt` はパスワードを決めたときに立てる。`disabledAt` は `$fillable` に入れない。人数・権限分けは Q-10 | 新しく作る（v4 の `platform_operators` は使わない・A4） |
 | `kitchens`（店） | `id`・`name`・`status`（5 値）・`approvedVia`（`AUTO`／`OPERATOR`）・`publishedAt`・`suspendedAt`・`notifyEmail`（必須）・`notifyEmailsCc`（JSON）・`prefecture`・`address`・`phone`・`hours`・`closedDaysText`（D-63 で画面から外した・列は残す）・`intro`・営業する曜日（Q-04）・締切の決まり `cutoffDaysBefore`・`cutoffMinute`（§6-5・D-67）・`imageQuota`・`deletedAt`・`createdAt` | オーナーがパスワードを決めたときに `DRAFT` で作る（店名は空・`notifyEmail` はログインのメール・§11-4）。CHECK: `status IN (5 値)`・`publishedAt IS NULL OR status IN ('APPROVED','SUSPENDED')`・`cutoffDaysBefore BETWEEN 0 AND 2`・`cutoffMinute BETWEEN 360 AND 1200 AND MOD(cutoffMinute, 30) = 0`。状態と写真の枠の列は `$fillable` に入れず、`KitchenLifecycle` だけが書く（Q-27。写真の枠は運営者の「店の情報を直す」も書く・O-23）。`publishedAt` を立て直せるのは `APPROVED` だけ（アプリで止める）。取り決め・許可・保険の 5 列（`permitNo`・`permitExpiresOn`・`agreementVersion`・`agreementSignedAt`・`insuranceConfirmedAt`）は D-84 で消した | Atlas `Supplier`（SCH:815-861）を作り直す・v4:499-509 |
 | （D-38 で外した）`kitchen_delivery_prefectures` | — | 作らない（K-8 を外した） | 【決定 D-38】 |
 | `kitchen_accounts`（ログイン） | `id`・`kitchenId`・`email`・`password`（ハッシュ）・`ownerNameEnc`・`ownerPhoneEnc`・`rememberToken`・`loginVersion`（O-7）・`consentVersion`・`consentAt`・`disabledAt`・`deletedAt`・`lastLoginAt` | guard `kitchen`。1 店にオーナー 1 人・消していない行でメールが一意を、生成列と一意で守る（`activeKitchenKey = IF(deletedAt IS NULL, kitchenId, NULL)`・`activeEmailKey = IF(deletedAt IS NULL, email, NULL)`）。1 ログインに店は 1 つ。メールは平文（ログインに使う。`notifyEmail` と同じ扱い）【おすすめ（未決）】。`kitchenId`・`disabledAt`・`deletedAt` は `$fillable` に入れない（P-9）。`consentVersion`・`consentAt` は K-1 の同意の記録【方針 D-29】 | 【v4 案】v4:323-345・v4:440 を Laravel の認証に合わせた |
@@ -1200,7 +1201,8 @@ sequenceDiagram
 | ログイン | `/ops/login` | スクリプトか招待で作ったアカウント |
 | 招待を受ける・パスワードを決める | `/ops/welcome` | POST でリンクを確かめる → パスワード（§11-5） |
 | パスワードの再設定 | `/ops/forgot` | — |
-| 運営者 | `/ops/operators` | 招待・止める（§11-5） |
+| ユーザー管理（運営者） | `/ops/operators` | サイドメニューは「ユーザー管理」。見出しの下にタブ「運営者」「お店」。表はメール・状態（利用中／招待中／停止中）・最後に招待した日・操作で、20 件ずつ。招待（欄はメールだけ）・送り直す・停止／再開（確かめのダイアログ）（§11-5・D-88・`docs/admin-design.md` A-1・A-5・A-9） |
+| ユーザー管理（お店） | `/ops/kitchen-accounts` | 店のアカウントの表（メール・店名・状態（利用中／停止中）・操作）。絞り込み（メール・店名の部分一致・状態）と 20 件ずつのページ送り。停止／再開は O-7 と同じ働きで、口は `POST /ops/kitchen-accounts/{kitchenAccount}/disable`・`/enable`（一覧へ戻す・確かめのダイアログ）（D-88・`docs/admin-design.md` A-6〜A-9） |
 | （ホームは D-82 でなくした） | `/ops` | 現場の一覧へ送る。行き先とログアウトはサイドメニューに並べる。ログインの後も現場の一覧を開く |
 | 店の一覧・詳細 | `/ops/kitchens` | 状態・登録の知らせ（O-8）・止める／再開（O-6）・ログインを止める（O-7）・オーナーの氏名と電話（O-16）・写真の数と上限・担当現場（QR が有効な現場・D-86）・見出しの右に「現場に紐づける」（`/ops/kitchens/{kitchen}/qrs/create`・公開の店だけ・D-86）・店の情報を直す（`/ops/kitchens/{kitchen}/edit`・O-23）。一覧は表の上に絞り込み（店名・住所の部分一致・状態・担当現場）と 20 件ずつのページ送り（`docs/admin-design.md` K-1・K-7） |
 | 現場の一覧・作る／直す | `/ops/sites` | 一覧は表: 現場名（詳細へ）・状態（稼働／停止）・担当店舗（QR が有効な店。2 店からは「先頭の店、ほか n 店」・無ければ「なし」）・住所。表の上に絞り込み（現場名・住所の部分一致・状態・担当店舗）、表の下に 20 件ずつのページ送り。見出しの右に「現場を作る」。作る／直すの項目は 現場名・都道府県・住所・申し送り（任意）・加算額で、欄は縦に 1 列・幅 560px まで（O-1・O-1b・`docs/admin-design.md` S-1〜S-8・S-20〜S-22） |
@@ -1237,7 +1239,7 @@ sequenceDiagram
 - QR を出す・出し直す POST は、札の画面（GET・`no-store`）へ送る（PRG）。札の URL と QR は、開くたびに暗号文のトークンから作る（D-86）。札の URL の字は `https://` を外す（QR の中身は https のまま）。
 
 **部品**（最初に作る。画面ごとの独自の書き方を許さない）
-- `<x-action-form>`・`<x-toast>`（弁当屋の画面の知らせ）・`<x-notice>`（運営者の画面の知らせ。`<x-action-form>` の `notice` で form の下に出す）・`<x-toggle-form>`（その場で保存）・`<x-confirm-twice>`（2 回押させる・4 秒で戻る・K-11）・写真の部品・完了画面の読み直し。
+- `<x-action-form>`・`<x-toast>`（弁当屋の画面の知らせ）・`<x-notice>`（運営者の画面の知らせ。`<x-action-form>` の `notice` で form の下に出す）・`<x-toggle-form>`（その場で保存）・`<x-confirm-twice>`（2 回押させる・4 秒で戻る・K-11）・`<x-confirm-dialog>`（確かめのダイアログ・`<dialog>`。運営者のユーザー管理の停止と再開・D-88）・写真の部品・完了画面の読み直し。
 - 知らせは session の flash `notice`（字・種類・「取り消す」の送り先）で、次の 1 画面にだけ出す。戻せるのは最後に押した 1 つだけ。
 - `<x-toast>` は `layouts.kitchen` に 1 つだけ置き、画面ごとに知らせを置かない（D-77）。触れている間（フォーカス・マウス）は消さず、離れてから 4 秒で消す。フォーカスは移さず、`role="status"` で読み上げる。JS が読めなければ出たまま残る。
 - 押した場所は、下のナビのある画面でだけ sessionStorage（`hirutasu.scroll.v1`・同じタブの中だけ）に控える。60 秒以内に同じ画面へ戻って知らせが出たときだけ、そこへ戻す（D-77）。

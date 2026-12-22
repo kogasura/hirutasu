@@ -31,7 +31,6 @@ use SensitiveParameter;
  * @property CarbonImmutable|null $disabled_at
  * @property CarbonImmutable|null $last_login_at
  * @property string|null $remember_token
- * @property string $display_name
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
