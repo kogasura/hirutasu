@@ -15,6 +15,7 @@ use App\Models\Site;
 use App\Models\SiteQr;
 use Carbon\CarbonImmutable;
 use Dom\HTMLDocument;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -141,6 +142,57 @@ describe('一覧', function (): void {
         SiteQr::factory()->count(3)->create();
 
         expect($count())->toBe($one);
+    });
+
+    it('絞り込みは、店名と住所（都道府県名＋住所）の部分一致・状態・担当現場で効き、条件は全部を満たす物。入れた値はフォームに残す', function (): void {
+        $published = ['published_at' => CarbonImmutable::parse('2026-12-01 01:00:00')];
+        $open = opsKitchen(KitchenStatus::Approved, ['name' => 'おんたけ弁当', 'prefecture' => 20, 'address' => '木曽郡木曽町福島 1-1', 'created_at' => CarbonImmutable::parse('2026-11-04 00:00:00'), ...$published]);
+        $hidden = opsKitchen(KitchenStatus::Approved, ['name' => '下ろした弁当', 'prefecture' => 20, 'address' => '木曽郡上松町 2-2', 'created_at' => CarbonImmutable::parse('2026-11-03 00:00:00')]);
+        // 住所の無い下書きは住所では当たらない
+        opsKitchen(KitchenStatus::Draft, ['name' => '準備中の弁当', 'created_at' => CarbonImmutable::parse('2026-11-02 00:00:00')]);
+        $stopped = opsKitchen(KitchenStatus::Suspended, ['name' => '止めた弁当', 'prefecture' => 27, 'address' => '北区 1-1', 'created_at' => CarbonImmutable::parse('2026-11-01 00:00:00'), ...$published]);
+
+        $site = Site::factory()->create(['name' => '木曽町の現場']);
+        SiteQr::factory()->create(['kitchen_id' => $open->id, 'site_id' => $site->id]);
+        SiteQr::factory()->create(['kitchen_id' => $stopped->id, 'site_id' => $site->id]);
+        // 止めた QR の現場は担当現場に入らない
+        SiteQr::factory()->create(['kitchen_id' => $hidden->id, 'token_hash' => null]);
+
+        $names = fn (string $query): array => array_column(opsKitchenRows($this->get('/ops/kitchens?'.$query)->assertOk()), 0);
+
+        expect($names('name='.urlencode('おんたけ')))->toBe(['おんたけ弁当'])
+            ->and($names('address='.urlencode('長野県木曽郡')))->toBe(['おんたけ弁当', '下ろした弁当'])
+            ->and($names('status=public'))->toBe(['おんたけ弁当'])
+            ->and($names('status=private'))->toBe(['下ろした弁当', '準備中の弁当'])
+            ->and($names('status=suspended'))->toBe(['止めた弁当'])
+            ->and($names('site=none'))->toBe(['下ろした弁当', '準備中の弁当'])
+            ->and($names('site='.$site->id))->toBe(['おんたけ弁当', '止めた弁当'])
+            ->and($names('site='.$site->id.'&address='.urlencode('長野')))->toBe(['おんたけ弁当']);
+
+        $this->get('/ops/kitchens?status=private&site='.$site->id)->assertOk()
+            ->assertSee('<option value="private" selected>非公開</option>', false)
+            ->assertSee('<option value="'.$site->id.'" selected>木曽町の現場</option>', false)
+            ->assertSee('条件に合う店はありません');
+    });
+
+    it('20 件ずつ送り、ページのリンクは条件を引き継ぐ。知らない値は無いのと同じに扱う', function (): void {
+        Kitchen::factory()->count(21)->sequence(fn (Sequence $sequence): array => [
+            'name' => sprintf('木曽の弁当 %02d', $sequence->index + 1),
+            'created_at' => CarbonImmutable::parse('2026-11-01 00:00:00')->addMinutes($sequence->index),
+        ])->create();
+        Kitchen::factory()->create(['name' => '大阪の弁当', 'created_at' => CarbonImmutable::parse('2026-10-01 00:00:00')]);
+
+        $first = $this->get('/ops/kitchens?name='.urlencode('木曽'))->assertOk()->assertSee('全 21 件中 1〜20 件');
+        $next = HTMLDocument::createFromString((string) $first->getContent(), LIBXML_NOERROR)
+            ->querySelector('nav[aria-label="ページ送り"] a[rel="next"]')?->getAttribute('href');
+
+        expect($next)->toBe(route('ops.kitchens.index', ['name' => '木曽', 'page' => 2]))
+            ->and(array_column(opsKitchenRows($this->get((string) $next)->assertOk()), 0))->toBe(['木曽の弁当 01']);
+
+        // 無い現場・知らない状態・配列・変な page は条件なしと同じ（大阪の弁当まで 22 件・1 ページ目）
+        $this->get('/ops/kitchens?site=999999&status=open&name[]=x&page=abc')->assertOk()
+            ->assertSee('全 22 件中 1〜20 件')
+            ->assertDontSee('条件を消す');
     });
 });
 

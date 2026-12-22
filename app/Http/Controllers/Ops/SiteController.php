@@ -9,9 +9,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Ops\SiteRequest;
 use App\Models\Operator;
 use App\Models\Site;
+use App\Models\SiteQr;
+use App\Services\Ops\ListSearch;
 use App\Services\Ops\SiteAdmin;
 use App\Services\Ops\SiteQrIssuer;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -23,11 +26,29 @@ final class SiteController extends Controller
 {
     public function __construct(private readonly SiteAdmin $admin) {}
 
-    public function index(SiteQrIssuer $qrs): View
+    /**
+     * 現場の一覧（id の順・20 件ずつ）。GET の条件（?name=&address=&status=&kitchen=）を全部満たす現場だけを出す。
+     * 絞り込みとページ送りの決まりは ListSearch。知らない値（無い店・知らない状態・配列・長すぎる字）は無いのと同じに扱う。
+     */
+    public function index(Request $request, SiteQrIssuer $qrs): View
     {
+        $kitchenOptions = $qrs->assignedKitchenOptions();
+        $filters = [
+            'name' => ListSearch::text($request->query('name')),
+            'address' => ListSearch::text($request->query('address')),
+            'status' => ListSearch::choice($request->query('status'), ['active', 'stopped']),
+            'kitchen' => ListSearch::choice($request->query('kitchen'), ['none', ...array_map(strval(...), array_keys($kitchenOptions))]),
+        ];
+        $sites = ListSearch::paginate(self::filtered($filters)->orderBy('id'), $request->query('page'), $filters);
+
         return view('ops.sites.index', [
-            'sites' => Site::query()->orderBy('id')->get(),
-            'kitchenNames' => $qrs->activeKitchenNamesBySite(),
+            'sites' => $sites,
+            // 条件に合う現場が無いとき、現場が 1 つも無いのかを分ける
+            'hasSites' => $sites->total() > 0 || Site::query()->exists(),
+            'filters' => $filters,
+            'filtered' => implode('', $filters) !== '',
+            'kitchenNames' => $qrs->activeKitchenNamesBySite($sites->items()),
+            'kitchenOptions' => $kitchenOptions,
         ]);
     }
 
@@ -94,6 +115,35 @@ final class SiteController extends Controller
     private static function prefectures(): array
     {
         return array_combine(Prefecture::codes(), array_map(Prefecture::name(...), Prefecture::codes()));
+    }
+
+    /**
+     * 絞り込みの条件を全部満たす現場。現場名と住所（都道府県名＋住所）は部分一致。
+     * 担当店舗の「なし」は有効な QR が無い現場、店の id はその店の有効な QR がある現場（一覧の担当店舗の列と同じ意味）。
+     *
+     * @param  array{name: string, address: string, status: string, kitchen: string}  $filters
+     * @return Builder<Site>
+     */
+    private static function filtered(array $filters): Builder
+    {
+        $query = Site::query();
+        ListSearch::whereContains($query, 'name', $filters['name']);
+        ListSearch::whereAddressContains($query, $filters['address']);
+
+        match ($filters['status']) {
+            'active' => $query->whereNull('stopped_at'),
+            'stopped' => $query->whereNotNull('stopped_at'),
+            default => null,
+        };
+
+        $assigned = SiteQr::query()->whereNotNull('token_hash')->select('site_id');
+        match ($filters['kitchen']) {
+            '' => null,
+            'none' => $query->whereNotIn('id', $assigned),
+            default => $query->whereIn('id', $assigned->where('kitchen_id', (int) $filters['kitchen'])),
+        };
+
+        return $query;
     }
 
     /** ログインしている運営者。auth:operator の組の route なので、居なければ 403 */

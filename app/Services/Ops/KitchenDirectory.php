@@ -9,10 +9,11 @@ use App\Domain\Kitchen\KitchenStatus;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\Operator;
+use App\Models\Site;
 use App\Models\SiteQr;
 use App\Services\Audit\AuditLogger;
 use App\Support\Database\UnscopedAccess;
-use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -23,22 +24,62 @@ use Illuminate\Support\Facades\DB;
 #[UnscopedAccess(reason: '運営者は全部の店を見る')]
 final class KitchenDirectory
 {
-    /** 一覧の 1 ページの数 */
-    public const int PER_PAGE = 50;
-
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * 店の一覧。新しい順に 50 件ずつ。消した店は出さない。
+     * 店の一覧。新しい順（同じ時刻は id の大きい順）に 20 件ずつ（ListSearch::paginate）。消した店は出さない。
+     * 絞り込みの条件（?name=&address=&status=&site=）を全部満たす店だけを出す。
+     * 店名と住所（都道府県名＋住所）は部分一致。状態は stateLabel と同じ決め方（公開・非公開・停止）。
+     * 担当現場の「なし」は有効な QR が無い店、現場の id はその現場に有効な QR がある店（一覧の現場の列と同じ意味）。
      *
-     * @return Paginator<int, Kitchen>
+     * @param  array{name: string, address: string, status: string, site: string}  $filters
+     * @return LengthAwarePaginator<int, Kitchen>
      */
-    public function paginate(): Paginator
+    public function paginate(array $filters, mixed $page): LengthAwarePaginator
     {
-        return Kitchen::query()
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->simplePaginate(self::PER_PAGE);
+        $query = Kitchen::query();
+        ListSearch::whereContains($query, 'name', $filters['name']);
+        ListSearch::whereAddressContains($query, $filters['address']);
+
+        match ($filters['status']) {
+            'public' => $query->where('status', KitchenStatus::Approved)->whereNotNull('published_at'),
+            'private' => $query->where('status', '!=', KitchenStatus::Suspended)
+                ->where(fn ($q) => $q->where('status', '!=', KitchenStatus::Approved)->orWhereNull('published_at')),
+            'suspended' => $query->where('status', KitchenStatus::Suspended),
+            default => null,
+        };
+
+        $assigned = SiteQr::query()->whereNotNull('token_hash')->select('kitchen_id');
+        match ($filters['site']) {
+            '' => null,
+            'none' => $query->whereNotIn('id', $assigned),
+            default => $query->whereIn('id', $assigned->where('site_id', (int) $filters['site'])),
+        };
+
+        return ListSearch::paginate($query->orderByDesc('created_at')->orderByDesc('id'), $page, $filters);
+    }
+
+    /**
+     * 店の一覧の「担当現場」の絞り込みの選択肢。一覧に出る店（消していない店）の有効な QR がある現場を、
+     * 名前の順（同じ名前は id の順）に並べる。
+     *
+     * @return array<int, string> 現場の id → 現場名
+     */
+    public function assignedSiteOptions(): array
+    {
+        /** @var array<int, string> */
+        return Site::query()
+            ->whereIn('id', SiteQr::query()->whereNotNull('token_hash')->whereHas('kitchen')->select('site_id'))
+            ->orderBy('name')
+            ->orderBy('id')
+            ->pluck('name', 'id')
+            ->all();
+    }
+
+    /** 消していない店が 1 つでもあるか（条件に合う店が無いとき、店が 1 つも無いのかを分ける） */
+    public function hasAny(): bool
+    {
+        return Kitchen::query()->exists();
     }
 
     /**

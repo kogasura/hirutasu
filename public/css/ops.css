@@ -166,6 +166,15 @@ body:has(> .ops-shell) {
 .ops-table .btn {
     white-space: nowrap;
 }
+/* 一覧の行の名前のリンク（現場名・店名）は下線を出さない。hover とフォーカスのときだけ出して、リンクと分かるようにする
+   （フォーカスの枠は共通のまま）。太さは字のリンクの hover と同じ（.ops-main a:not(.btn):hover） */
+.ops-main a.ops-row-link {
+    text-decoration-line: none;
+}
+.ops-main a.ops-row-link:hover,
+.ops-main a.ops-row-link:focus-visible {
+    text-decoration-line: underline;
+}
 /* 短い字の列（状態・記号など）は折らない（切れ目の無い長い名前の列に幅を取られて、1 字ずつ折れないように） */
 .ops-table .ops-nowrap {
     white-space: nowrap;
@@ -193,6 +202,61 @@ body:has(> .ops-shell) {
 /* 複数行の字（紹介文）は、改行と行頭の字下げをそのまま見せる */
 .ops-pre {
     white-space: pre-wrap;
+}
+
+/* ---- 一覧の絞り込み（現場・店の一覧・<x-ops-filter>・GET のフォーム）: 欄を横に並べ、幅が足りないと折り返す ---- */
+.ops-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--s4) var(--s5);
+}
+.ops-filter > .field {
+    flex: 0 1 240px;
+    min-width: 0;
+}
+/* ボタンは欄の高さ（48px）の真ん中にそろえる */
+.ops-filter__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s5);
+    min-height: var(--tap);
+}
+.ops-main .ops-filter__actions > .btn {
+    align-self: center;
+}
+
+/* ---- 一覧のページ送り（現場・店の一覧・<x-ops-pager>）: 件数と、前へ・番号・次へ。押せる所は 44px 四方から。今のページは太字 ---- */
+.ops-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s5);
+}
+.ops-pager__count {
+    margin: 0;
+}
+.ops-pager__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.ops-pager__list a,
+.ops-pager__list span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 var(--s2);
+    border-radius: var(--r-ctl);
+}
+.ops-pager__list [aria-current="page"] {
+    font-weight: 700;
 }
 
 /* 字のボタンを横に並べる（表の操作の列など）。知らせ（.notice）は次の行に出す */

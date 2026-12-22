@@ -10,9 +10,11 @@ use App\Models\Kitchen;
 use App\Models\Operator;
 use App\Services\Ops\KitchenAdmin;
 use App\Services\Ops\KitchenDirectory;
+use App\Services\Ops\ListSearch;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -26,13 +28,28 @@ final class KitchenController extends Controller
 
     public function __construct(private readonly KitchenDirectory $directory) {}
 
-    public function index(): View
+    /**
+     * 店の一覧。GET の条件（?name=&address=&status=&site=）で絞る。決まりは KitchenDirectory::paginate と ListSearch。
+     * 知らない値（無い現場・知らない状態・配列・長すぎる字）は無いのと同じに扱う。
+     */
+    public function index(Request $request): View
     {
-        $kitchens = $this->directory->paginate();
+        $siteOptions = $this->directory->assignedSiteOptions();
+        $filters = [
+            'name' => ListSearch::text($request->query('name')),
+            'address' => ListSearch::text($request->query('address')),
+            'status' => ListSearch::choice($request->query('status'), ['public', 'private', 'suspended']),
+            'site' => ListSearch::choice($request->query('site'), ['none', ...array_map(strval(...), array_keys($siteOptions))]),
+        ];
+        $kitchens = $this->directory->paginate($filters, $request->query('page'));
 
         return view('ops.kitchens.index', [
             'kitchens' => $kitchens,
+            'hasKitchens' => $kitchens->total() > 0 || $this->directory->hasAny(),
+            'filters' => $filters,
+            'filtered' => implode('', $filters) !== '',
             'siteCounts' => $this->directory->activeSiteCounts($kitchens->items()),
+            'siteOptions' => $siteOptions,
         ]);
     }
 

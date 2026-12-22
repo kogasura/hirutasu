@@ -9,6 +9,7 @@ use App\Models\Operator;
 use App\Models\Site;
 use App\Models\SiteQr;
 use Dom\HTMLDocument;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -132,6 +133,89 @@ describe('一覧', function (): void {
         SiteQr::factory()->count(3)->create();
 
         expect($count())->toBe($one);
+    });
+
+    it('絞り込みは、現場名と住所（都道府県名＋住所）の部分一致・状態・担当店舗で効き、条件は全部を満たす物。入れた値はフォームに残す', function (): void {
+        $kiso = Site::factory()->create(['name' => '木曽の現場 ABC', 'prefecture' => 20, 'address' => '木曽郡木曽町 3-3']);
+        Site::factory()->create(['name' => '大阪の現場', 'prefecture' => 27, 'address' => '北区梅田 1-1', 'stopped_at' => now()]);
+        $sapporo = Site::factory()->create(['name' => '札幌の現場', 'prefecture' => 1, 'address' => '中央区 2-2']);
+        $shop = Kitchen::factory()->create(['name' => '三村商店']);
+        SiteQr::factory()->create(['site_id' => $kiso->id, 'kitchen_id' => $shop->id]);
+        SiteQr::factory()->create(['site_id' => $sapporo->id, 'kitchen_id' => $shop->id]);
+        // 止めた QR の店は担当店舗に入らない
+        SiteQr::factory()->create(['site_id' => $sapporo->id, 'kitchen_id' => Kitchen::factory()->create()->id, 'token_hash' => null]);
+
+        $names = fn (string $query): array => array_column(sitesRows($this->get('/ops/sites?'.$query)->assertOk()), 0);
+
+        expect($names('name=abc'))->toBe(['木曽の現場 ABC'])
+            // LIKE の % は字のまま比べる
+            ->and($names('name=%25'))->toBe([])
+            ->and($names('address='.urlencode('長野県木曽')))->toBe(['木曽の現場 ABC'])
+            ->and($names('status=stopped'))->toBe(['大阪の現場'])
+            ->and($names('kitchen=none'))->toBe(['大阪の現場'])
+            ->and($names('kitchen='.$shop->id))->toBe(['木曽の現場 ABC', '札幌の現場'])
+            ->and($names('kitchen='.$shop->id.'&address='.urlencode('中央')))->toBe(['札幌の現場']);
+
+        $this->get('/ops/sites?name='.urlencode('札幌').'&kitchen='.$shop->id)->assertOk()
+            ->assertSee('value="札幌"', false)
+            ->assertSee('<option value="'.$shop->id.'" selected>三村商店</option>', false)
+            ->assertSee('href="'.route('ops.sites.index').'"', false);
+    });
+
+    it('20 件ずつ送り、ページのリンクは条件を引き継ぐ。範囲の外の page は最後のページを出す', function (): void {
+        Site::factory()->count(21)->sequence(fn (Sequence $sequence): array => ['name' => sprintf('木曽の現場 %02d', $sequence->index + 1)])->create();
+        Site::factory()->create(['name' => '大阪の現場']);
+
+        $first = $this->get('/ops/sites?name='.urlencode('木曽'))->assertOk()->assertSee('全 21 件中 1〜20 件');
+        $next = HTMLDocument::createFromString((string) $first->getContent(), LIBXML_NOERROR)
+            ->querySelector('nav[aria-label="ページ送り"] a[rel="next"]')?->getAttribute('href');
+
+        expect(sitesRows($first))->toHaveCount(20)
+            ->and($next)->toBe(route('ops.sites.index', ['name' => '木曽', 'page' => 2]));
+
+        foreach ([(string) $next, '/ops/sites?name='.urlencode('木曽').'&page=9'] as $url) {
+            $response = $this->get($url)->assertOk()
+                ->assertSee('全 21 件中 21〜21 件')
+                ->assertSee('<span aria-current="page">2</span>', false);
+            expect(array_column(sitesRows($response), 0))->toBe(['木曽の現場 21']);
+        }
+
+        // 1 ページに収まるときは、件数だけでページのリンクは出さない
+        $this->get('/ops/sites?name='.urlencode('大阪'))->assertOk()
+            ->assertSee('全 1 件中 1〜1 件')
+            ->assertDontSee('aria-label="ページ送り"', false);
+    });
+
+    it('知らない値（無い店・知らない状態・配列・長すぎる字・変な page）は落とさず、条件が無いのと同じに扱う', function (string $query): void {
+        Site::factory()->create(['name' => '木曽の現場', 'stopped_at' => now()]);
+        Site::factory()->create(['name' => '大阪の現場']);
+
+        $response = $this->get('/ops/sites?'.$query)->assertOk();
+
+        expect(array_column(sitesRows($response), 0))->toBe(['木曽の現場', '大阪の現場']);
+        $response->assertDontSee('条件を消す');
+    })->with([
+        '無い店' => ['kitchen=999999'],
+        '知らない状態' => ['status=all'],
+        '配列' => ['name[]=木曽&status[]=stopped'],
+        '長すぎる字' => ['address='.str_repeat('a', 256)],
+        '数でない page' => ['page=abc'],
+        '大きすぎる page' => ['page='.PHP_INT_MAX],
+    ]);
+
+    it('条件に合う現場が無ければ、フォームを残して「条件に合う現場はありません」。現場が 1 つも無いときは「まだありません」', function (): void {
+        $this->get('/ops/sites?name='.urlencode('福岡'))->assertOk()
+            ->assertSee('現場はまだありません')
+            ->assertDontSee('<form class="ops-filter"', false);
+
+        Site::factory()->create(['name' => '木曽の現場']);
+
+        $response = $this->get('/ops/sites?name='.urlencode('福岡'))->assertOk()
+            ->assertSee('条件に合う現場はありません')
+            ->assertSee('<form class="ops-filter"', false)
+            ->assertDontSee('現場はまだありません');
+
+        expect(sitesRows($response))->toBe([]);
     });
 });
 
