@@ -213,7 +213,7 @@ describe('詳細', function (): void {
             'image_quota' => 100,
             'published_at' => CarbonImmutable::parse('2026-12-01 01:00:00'),
         ]);
-        KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id]);
+        KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id, 'email' => 'owner@ontake.example.jp']);
         opsKitchenImages($kitchen, 2);
         // ほかの店の写真は数えない
         opsKitchenImages(Kitchen::factory()->create(), 3);
@@ -241,6 +241,7 @@ describe('詳細', function (): void {
             '紹介文' => "木曽のお米で作ります。\n  毎朝炊きます。",
             '写真' => '2 枚（上限 100 枚）',
             'オーナー' => '氏名と電話を見る',
+            'ログインのメール' => 'owner@ontake.example.jp',
             'オーナーのログイン' => '入れます',
         ]);
 
