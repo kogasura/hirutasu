@@ -549,6 +549,40 @@ describe('期限切れの片付け', function (): void {
     });
 });
 
+describe('払われない注文が続いたときの知らせ', function (): void {
+    it('同じ現場 × 店で 9 件までは知らせず、10 件目の期限切れで 1 通だけ積み、11 件目では増えない', function (): void {
+        $first = sweepRow(sweepOrder(['checkout_session_id' => null]));
+        $same = ['checkout_session_id' => null, ...array_intersect_key($first, array_flip(['service_day_id', 'site_id', 'kitchen_id', 'site_name_snapshot']))];
+
+        for ($i = 2; $i <= 9; $i++) {
+            sweepOrder($same);
+        }
+
+        // 別の現場 × 店の期限切れは、合わせて数えない
+        sweepOrder(['checkout_session_id' => null]);
+
+        $this->artisan('hirutasu:order-sweep')->expectsOutputToContain('期限切れ 10 件')->assertSuccessful();
+        Mail::assertNothingQueued();
+
+        $this->travel(1)->minutes();
+        sweepOrder($same);
+        $this->artisan('hirutasu:order-sweep')->expectsOutputToContain('期限切れ 1 件')->assertSuccessful();
+
+        $kitchen = Kitchen::query()->whereKey($first['kitchen_id'])->sole()->name;
+        Mail::assertQueued(AlertMail::class, 1);
+        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => $mail->hasTo('alert@hirutasu.example.jp')
+            && str_contains($mail->alertSubject, $first['site_name_snapshot'])
+            && str_contains($mail->alertSubject, $kitchen)
+            && str_contains($mail->alertBody, '直近 60 分に 10 件')
+            && str_contains($mail->alertBody, '12/8（火）10:21'));
+
+        $this->travel(1)->minutes();
+        sweepOrder($same);
+        $this->artisan('hirutasu:order-sweep')->expectsOutputToContain('期限切れ 1 件')->assertSuccessful();
+        Mail::assertQueued(AlertMail::class, 1);
+    });
+});
+
 describe('返金の拾い直し', function (): void {
     it('依頼し損ねた返金（取消から 5 分）を 1 回頼み直し、結果と監査を書く（CRON）', function (): void {
         $id = refundDueOrder(['payment_intent_id' => 'pi_test_sweep_retry']);

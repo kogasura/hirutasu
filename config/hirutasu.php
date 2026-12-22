@@ -5,7 +5,7 @@ declare(strict_types=1);
 return [
 
     /*
-    | レート制限（1 分あたりの回数・設計書 §6-5。登録と再設定は 1 時間あたり・§11-4）。名前は route の throttle:<名前> に書く。
+    | レート制限（1 分あたりの回数・設計書 §6-5。登録と再設定は 1 時間あたり・§11-4、注文の作成は 10 分あたり）。名前は route の throttle:<名前> に書く。
     | 名前の定義（キーの作り方）は AppServiceProvider の boot。値は Atlas の policies.ts から写した。
     | トークンとメールのキーは Tokens::hash の HMAC にしてから数える（生の値を cache に置かない）。
     | メールは前後の空白を落として小文字にしてから HMAC にする。入力に無ければ空のメールとして数える。
@@ -17,6 +17,10 @@ return [
         // QR トークンごと（menu・create）。現場の全員が同じ QR を使う。
         // 30 人が同じ 1 分に 5 回ずつ（150 回）の 8 倍にし、第三者の連打で全員が止まらないようにする。
         'guest_qr' => 1200,
+
+        // 注文の作成（POST /g/{token}）の IP ごと。10 分に 20 回（メニューを見る GET は数えない）。
+        // 払わない注文（PENDING）は 10 分のあいだ品目の 1 日の上限に数える（D-65）ので、送り続けて売り切れにされるのを止める。
+        'order_create_ip' => 20,
 
         // 完了画面のトークン（注文 1 件）ごと（status・cancel）。
         // 決済から戻った後の自動の読み直し（2 秒おきに 1 分で 30 回）を下回らない天井。
@@ -136,6 +140,15 @@ return [
     */
     'alert_email' => env('ALERT_EMAIL'),
     'operator_notify_email' => env('OPERATOR_NOTIFY_EMAIL'),
+
+    /*
+    | 払われずに期限切れになった注文が続いたときの、運営への知らせ（App\Services\Order\OrderSweeper）。
+    | 同じ現場 × 店で、直近 window_minutes 分に count 件以上になったら 1 通送る。次の 1 通まで window_minutes 分あける。
+    */
+    'unpaid_alert' => [
+        'count' => 10,
+        'window_minutes' => 60,
+    ],
 
     /*
     | 心拍を見る定期実行の名前と、古いとみなす線（分）。/health が見る（設計書 §9-6）。

@@ -35,6 +35,10 @@ final class RateLimits
         RateLimiter::for('guest_qr', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('guest_qr'))
             ->by(self::tokenKey($request, qr: true)));
 
+        // 注文の作成の IP ごと（10 分）。ログインした要求も数える
+        RateLimiter::for('order_create_ip', fn (Request $request): Limit => Limit::perMinutes(10, self::rateLimit('order_create_ip'))
+            ->by((string) $request->ip()));
+
         // 完了画面のトークンごと（status・cancel）
         RateLimiter::for('guest_order', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('guest_order'))
             ->by(self::tokenKey($request)));
@@ -102,7 +106,7 @@ final class RateLimits
     }
 
     /**
-     * その名前の回数（1 分か 1 時間あたり）。要求のたびに config から読む。
+     * その名前の回数（1 分・10 分・1 時間のどれかあたり）。要求のたびに config から読む。
      */
     private static function rateLimit(string $name): int
     {
