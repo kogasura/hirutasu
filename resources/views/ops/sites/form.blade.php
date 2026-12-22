@@ -14,8 +14,8 @@
     $prefectureCurrent = is_scalar($prefectureCurrent) ? (string) $prefectureCurrent : '';
 @endphp
 
-@section('title', $editing ? '現場を直す' : '現場を作る')
-@section('heading', $editing ? '現場を直す' : '現場を作る')
+@section('title', $editing ? '現場の修正' : '現場を作る')
+@section('heading', $editing ? '現場の修正' : '現場を作る')
 @section('back_url', $cancelUrl)
 @section('back_label', $editing ? $site->name : '現場の一覧')
 

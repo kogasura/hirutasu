@@ -362,7 +362,7 @@ describe('止める・再開', function (): void {
 
         $this->post('/ops/sites/'.$site->id.'/stop')
             ->assertRedirect('/ops/sites/'.$site->id)
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'site' && $notice['text'] === '現場を止めました');
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'site' && $notice['text'] === '現場を停止しました');
 
         expect($site->refresh()->stopped_at?->utc()->format('Y-m-d H:i:s'))->toBe('2026-12-10 03:04:05');
 

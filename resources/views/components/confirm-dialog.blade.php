@@ -5,8 +5,9 @@
   動きは public/js/app.js の confirmDialog。JS が読めない・showModal の無いブラウザでは、行のボタンが 1 回で送る。
   form・CSRF・送っている間の止め（主のボタンが「送っています」）・知らせは <x-action-form> と同じ。
   name: 1 つの画面の中で重ならない名前（見出しの id に使う）。
+  danger: 取り返しに気を付けてほしい操作（現場を停止）で渡すと、ダイアログの主のボタンを赤にする（.btn--danger・ops.css・D-98）。行のボタンは変えない。
 --}}
-@props(['action', 'name', 'label', 'title', 'target', 'message', 'notice' => null])
+@props(['action', 'name', 'label', 'title', 'target', 'message', 'notice' => null, 'danger' => false])
 <x-action-form :action="$action" :notice="$notice" {{ $attributes }}>
     <div class="ops-confirm" x-data="confirmDialog" data-label="{{ $label }}">
         <x-button type="submit" variant="outline" x-ref="opener" x-on:click="open">{{ $label }}</x-button>
@@ -15,7 +16,7 @@
             <p class="ops-dialog__target">{{ $target }}</p>
             <p class="ops-dialog__text">{{ $message }}</p>
             <div class="ops-actions">
-                <x-button type="submit" x-bind:aria-busy="busy" x-bind:class="busyClass"><span class="btn__label"><span x-text="confirmText">{{ $label }}</span><span class="btn__sizer" aria-hidden="true">送っています</span></span></x-button>
+                <x-button type="submit" :class="$danger ? 'btn--danger' : null" x-bind:aria-busy="busy" x-bind:class="busyClass"><span class="btn__label"><span x-text="confirmText">{{ $label }}</span><span class="btn__sizer" aria-hidden="true">送っています</span></span></x-button>
                 <x-button variant="text" x-ref="cancel" x-on:click="cancel">やめる</x-button>
             </div>
         </dialog>

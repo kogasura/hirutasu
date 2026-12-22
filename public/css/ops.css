@@ -435,6 +435,13 @@ body:has(> .ops-entry) {
 .ops-dialog::backdrop {
     background: rgba(0, 0, 0, 0.5);
 }
+/* 気を付けてほしい操作（現場を停止）の主のボタンは赤にする（<x-confirm-dialog danger>・白の字と red-900 は 5.9:1・D-98）。
+   送っている間・hover でも赤のまま（components.css の .btn--fill の緑に勝つよう、詳細度を上げている） */
+.ops-dialog .btn--fill.btn--danger,
+.ops-dialog .btn--fill.btn--danger:hover,
+.ops-dialog .btn--fill.btn--danger:active {
+    background: var(--red-900);
+}
 .ops-dialog__title {
     margin: 0 0 var(--s4);
     font-size: var(--t-h2);
