@@ -1,5 +1,5 @@
 {{--
-    店の情報を直す（GET /ops/kitchens/{kitchen}/edit・admin-design K-20〜K-25・設計書 O-23・D-85）。
+    店の修正（店の情報を直す・GET /ops/kitchens/{kitchen}/edit・admin-design K-20〜K-25・設計書 O-23・D-85）。
     項目は弁当屋の「お店の情報を編集」（kitchen/shop-edit）と同じ 7 つと、運営者だけの写真の上限。決まりは Ops\KitchenRequest。
     電話は、お店を始めた後（DRAFT でない店）は必須。DRAFT の店では「（任意）」を付ける。
     欄は縦に 1 列・幅 560px まで。電話・都道府県・写真の上限の欄は短くする（ops.css の .ops-input-short）。
@@ -26,8 +26,8 @@
 @endphp
 {{-- blade-formatter-enable --}}
 
-@section('title', $shopName . 'の情報を直す')
-@section('heading', $shopName . 'の情報を直す')
+@section('title', '店の修正')
+@section('heading', '店の修正')
 @section('back_url', route('ops.kitchens.show', $kitchen))
 @section('back_label', $shopName)
 

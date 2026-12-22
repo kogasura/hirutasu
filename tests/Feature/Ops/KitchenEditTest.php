@@ -87,11 +87,11 @@ beforeEach(function (): void {
 });
 
 describe('直す画面', function (): void {
-    it('今の値の入った 1 つの form を出す。見出しは「（店名）の情報を直す」、「やめる」は店の詳細へ', function (): void {
+    it('今の値の入った 1 つの form を出す。見出しは「店の修正」、「やめる」は店の詳細へ', function (): void {
         $response = $this->actingAs($this->operator, 'operator')
             ->get("/ops/kitchens/{$this->kitchen->id}/edit")
             ->assertOk()
-            ->assertSee('<h1>三村商店の情報を直す</h1>', false)
+            ->assertSee('<h1>店の修正</h1>', false)
             ->assertSee('三村商店へ戻る');
 
         $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
