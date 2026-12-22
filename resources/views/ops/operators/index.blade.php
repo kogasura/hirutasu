@@ -1,7 +1,7 @@
 {{--
     ユーザー管理（運営者のアカウント・GET /ops/operators・設計書 §13-2・§11-5・admin-design A-1）。見出しは「ユーザー管理」。
     表: メール（詳細へのリンク・下線は hover とフォーカスだけ）・ユーザー名（無い人は「なし」）・状態（利用中／招待中／停止中・字だけ）。id の順に 20 件ずつ（<x-ops-pager>）。絞り込みは置かない。
-    名前の変更・停止・再開・招待の送り直しは詳細（ops/operators/show）で行う。招待の欄はメールとユーザー名。
+    名前の変更・停止・再開・招待の送り直しは詳細（ops/operators/show）で行う。表の下の「運営者を招待する」の欄はメールとユーザー名。
 --}}
 @extends('layouts.ops')
 
@@ -34,7 +34,7 @@
     <x-ops-pager :paginator="$operators" />
 
     <section class="ops-sec" aria-labelledby="operators-invite">
-        <h2 class="section-label" id="operators-invite">招待する</h2>
+        <h2 class="section-label" id="operators-invite">運営者を招待する</h2>
         <x-action-form :action="route('ops.operators.store')" submit="招待を送る" notice="operator-invite" class="content">
             <x-field name="email" label="メール" type="email" required maxlength="254" inputmode="email" autocomplete="off" spellcheck="false" />
             <x-field name="display_name" label="ユーザー名" required maxlength="50" autocomplete="off" />

@@ -24,7 +24,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class KitchenController extends Controller
 {
-    /** 店の情報を直した後の知らせを出す所の名前（ops/kitchens/show の「お店の情報」） */
+    /** 店の情報を直した後の知らせを出す所の名前（ops/kitchens/show のいちばん上） */
     public const string NOTICE = 'kitchen-info';
 
     public function __construct(private readonly KitchenDirectory $directory) {}

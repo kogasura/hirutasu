@@ -76,7 +76,7 @@ describe('止める・戻す', function (): void {
         $this->post("/ops/kitchens/{$this->kitchen->id}/owner-login/disable")
             ->assertRedirect("/ops/kitchens/{$this->kitchen->id}")
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'owner-login'
-                && $notice['text'] === 'オーナーのログインを止めました'
+                && $notice['text'] === 'ログインを停止しました'
                 && $notice['tone'] === 'quiet');
 
         $this->owner->refresh();
@@ -103,7 +103,7 @@ describe('止める・戻す', function (): void {
         $this->post("/ops/kitchens/{$this->kitchen->id}/owner-login/enable")
             ->assertRedirect("/ops/kitchens/{$this->kitchen->id}")
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'owner-login'
-                && $notice['text'] === 'オーナーのログインを戻しました'
+                && $notice['text'] === 'ログインを再開しました'
                 && $notice['tone'] === 'ok');
 
         $this->owner->refresh();
@@ -117,10 +117,10 @@ describe('止める・戻す', function (): void {
             ->and($audits[0]->target_id)->toBe((string) $this->owner->id)
             ->and($audits[0]->metadata)->toBe(['detail' => ['kitchenId' => $this->kitchen->id]]);
 
-        // 戻してあるログインを戻すと「もう戻してあります」と出し、版も監査も変えない
+        // 戻してあるログインを戻すと「もう再開してあります」と出し、版も監査も変えない
         $this->post("/ops/kitchens/{$this->kitchen->id}/owner-login/enable")
             ->assertRedirect("/ops/kitchens/{$this->kitchen->id}")
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'owner-login' && $notice['text'] === 'もう戻してあります');
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'owner-login' && $notice['text'] === 'もう再開してあります');
 
         $this->owner->refresh();
         expect($this->owner->disabled_at)->toBeNull()
@@ -128,7 +128,7 @@ describe('止める・戻す', function (): void {
             ->and(olcAudits())->toHaveCount(1);
     });
 
-    it('止めてあるログインをもう一度止めると「もう止めてあります」と出し、行も監査も書かない', function (): void {
+    it('止めてあるログインをもう一度止めると「もう停止しています」と出し、行も監査も書かない', function (): void {
         kitchenDisable($this->owner);
         $this->owner->refresh();
         $before = [$this->owner->disabled_at?->format('Y-m-d H:i:s.u'), $this->owner->login_version, $this->owner->remember_token];
@@ -136,7 +136,7 @@ describe('止める・戻す', function (): void {
 
         $this->post("/ops/kitchens/{$this->kitchen->id}/owner-login/disable")
             ->assertRedirect("/ops/kitchens/{$this->kitchen->id}")
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'owner-login' && $notice['text'] === 'もう止めてあります');
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'owner-login' && $notice['text'] === 'もう停止しています');
 
         $this->owner->refresh();
         expect([$this->owner->disabled_at?->format('Y-m-d H:i:s.u'), $this->owner->login_version, $this->owner->remember_token])->toBe($before)
