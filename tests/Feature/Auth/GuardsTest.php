@@ -32,7 +32,7 @@ describe('guard', function () use ($whoIsLoggedIn): void {
     it('既定の guard は kitchen', function (): void {
         expect(config('auth.defaults.guard'))->toBe('kitchen');
         expect(Auth::guard())->toBe(Auth::guard('kitchen'));
-        expect(config('auth.guards.kitchen'))->toBe(['driver' => 'session', 'provider' => 'kitchen_accounts', 'remember' => 43200]);
+        expect(config('auth.guards.kitchen'))->toBe(['driver' => 'session', 'provider' => 'kitchen_accounts', 'remember' => 525600]);
         expect(config('auth.guards.operator'))->toBe(['driver' => 'session', 'provider' => 'operators', 'remember' => 120]);
         expect(config('auth.providers.kitchen_accounts'))->toBe(['driver' => 'active_eloquent', 'model' => KitchenAccount::class]);
         expect(config('auth.providers.operators'))->toBe(['driver' => 'active_eloquent', 'model' => Operator::class]);
