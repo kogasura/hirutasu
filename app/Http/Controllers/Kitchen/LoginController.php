@@ -17,6 +17,7 @@ use LogicException;
  * 店のオーナーのログインとログアウト（設計書 §11-4 の 9・§13-2）。
  * 止めたログイン（disabled_at）と消したログインは、provider（active_eloquent）が引かないので入れない。
  * 入れないときの文は 1 つだけ（メールがあるかを出さない）。
+ * いつも「ログインしたまま」で入る（切り替えは出さない・cookie の期限は 1 年・D-93）。
  */
 final class LoginController extends Controller
 {
@@ -39,10 +40,10 @@ final class LoginController extends Controller
         // attempt は、メールが無いときもパスワードが違うときと同じだけ待つ（本体の Timebox）
         $credentials = ['email' => $request->email(), 'password' => $request->password()];
 
-        if (! $guard->attempt($credentials, $request->remember())) {
+        if (! $guard->attempt($credentials, true)) {
             return redirect()->route('public.kitchen.login')
                 ->withErrors(['email' => LoginRequest::FAILED])
-                ->withInput($request->only('email', 'remember'));
+                ->withInput($request->only('email'));
         }
 
         // セッションの固定を防ぐ（id を作り直す）

@@ -10,6 +10,7 @@ use Illuminate\Foundation\Http\FormRequest;
 /**
  * 店のオーナーのログインの入力（設計書 §11-4 の 9）。
  * 形は見ない（違えば入れないだけ）。メールの有無が分かる文を出さない。
+ * 「ログインしたまま」は選ばせない（いつも維持する・D-93）。
  */
 final class LoginRequest extends FormRequest
 {
@@ -34,7 +35,6 @@ final class LoginRequest extends FormRequest
         return [
             'email' => ['required', 'string', 'max:254'],
             'password' => ['required', 'string', 'max:255'],
-            'remember' => ['nullable', 'boolean'],
         ];
     }
 
@@ -48,17 +48,11 @@ final class LoginRequest extends FormRequest
             'email.*' => self::FAILED,
             'password.required' => 'パスワードを入れてください',
             'password.*' => self::FAILED,
-            'remember.*' => 'ログインしたままの選び方が違います',
         ];
     }
 
     public function password(): string
     {
         return $this->string('password')->toString();
-    }
-
-    public function remember(): bool
-    {
-        return $this->boolean('remember');
     }
 }

@@ -147,11 +147,12 @@ describe('POST /kitchen/welcome（リンクを確かめる）', function (): voi
 });
 
 describe('POST /kitchen/welcome/password（パスワードを決める）', function (): void {
-    it('店（DRAFT）とログインを作り、used_at を立て、監査を 1 行書き、ログインして /kitchen/setup へ', function (): void {
+    it('店（DRAFT）とログインを作り、used_at を立て、監査を 1 行書き、「ログインしたまま」で /kitchen/setup へ', function (): void {
         $token = welcomeSignup('owner@example.jp');
         $signup = welcomeSignupRow();
 
-        postWelcomePassword($this, $token)->assertRedirect('/kitchen/setup');
+        postWelcomePassword($this, $token)->assertRedirect('/kitchen/setup')
+            ->assertCookie(Auth::guard('kitchen')->getRecallerName());
 
         $kitchen = Kitchen::query()->sole();
         expect($kitchen->status)->toBe(KitchenStatus::Draft)

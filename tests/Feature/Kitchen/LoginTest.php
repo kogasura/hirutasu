@@ -7,6 +7,8 @@ use Carbon\CarbonImmutable;
 use Dom\Element;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -133,6 +135,68 @@ it('ログアウトすると、ログインを外し、セッションを捨て�
     expect(session()->getId())->not->toBe($before)
         ->and(session()->token())->not->toBe($tokenBefore)
         ->and(session()->has('left'))->toBeFalse();
+});
+
+it('「ログインしたまま」の切り替えを出さず、入ると 1 年の「ログインしたまま」の cookie を出す', function (): void {
+    $this->freezeTime();
+    KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+
+    $this->get('/kitchen/login')->assertOk()->assertDontSee('name="remember"', false);
+    $cookie = $this->post('/kitchen/login', ['email' => 'owner@hirutasu.example.jp', 'password' => 'password'])
+        ->assertRedirect('/kitchen')
+        ->getCookie(Auth::guard('kitchen')->getRecallerName(), false);
+
+    expect($cookie)->not->toBeNull()
+        ->and($cookie?->getExpiresTime())->toBe(now()->addDays(365)->getTimestamp());
+});
+
+it('セッションが切れても cookie で入り直せ、同じ中身の cookie を新しい 1 年で出し直す。remember_token は変えない', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-12-01 00:00:00', 'UTC'));
+    $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+    $name = Auth::guard('kitchen')->getRecallerName();
+
+    $value = (string) kitchenLoginPost($this, ['email' => 'owner@hirutasu.example.jp', 'password' => 'password'])
+        ->assertRedirect('/kitchen')
+        ->getCookie($name)?->getValue();
+    expect($value)->not->toBe('');
+    $token = $account->refresh()->remember_token;
+
+    // 200 日後、セッションを捨てて cookie だけで開く
+    $this->travelTo(CarbonImmutable::parse('2027-06-19 00:00:00', 'UTC'));
+    session()->flush();
+    Auth::forgetGuards();
+    $refreshed = $this->withCookie($name, $value)->get('/kitchen')->assertOk()->getCookie($name);
+
+    $this->assertAuthenticatedAs($account, 'kitchen');
+    expect($refreshed?->getValue())->toBe($value)
+        ->and($refreshed?->getExpiresTime())->toBe(now()->addDays(365)->getTimestamp())
+        ->and($account->refresh()->remember_token)->toBe($token);
+
+    // セッションで入れる間は出し直さない（テストでは cookie の積み置きが要求をまたいで残るので、先に空ける）
+    Auth::forgetGuards();
+    Cookie::flushQueuedCookies();
+    $this->get('/kitchen')->assertOk()->assertCookieMissing($name);
+});
+
+it('ログアウトすると「ログインしたまま」の cookie を消し、その cookie では入り直せない', function (): void {
+    KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+    $name = Auth::guard('kitchen')->getRecallerName();
+
+    $value = (string) kitchenLoginPost($this, ['email' => 'owner@hirutasu.example.jp', 'password' => 'password'])
+        ->getCookie($name)?->getValue();
+    expect($value)->not->toBe('');
+
+    Auth::forgetGuards();
+    $forgotten = $this->withCookie($name, $value)->post('/kitchen/logout')
+        ->assertRedirect(route('public.kitchen.login'))
+        ->getCookie($name, false);
+    expect($forgotten)->not->toBeNull()
+        ->and($forgotten?->getExpiresTime())->toBeLessThan(now()->getTimestamp());
+
+    session()->flush();
+    Auth::forgetGuards();
+    $this->withCookie($name, $value)->get('/kitchen')->assertRedirect('/kitchen/login');
+    $this->assertGuest('kitchen');
 });
 
 it('ログインの POST は、同じメールと IP で上限を超えると 429', function (): void {
