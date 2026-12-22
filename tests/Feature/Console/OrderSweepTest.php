@@ -550,29 +550,54 @@ describe('期限切れの片付け', function (): void {
 });
 
 describe('払われない注文が続いたときの知らせ', function (): void {
-    it('同じ現場 × 店で 9 件までは知らせず、10 件目の期限切れで 1 通だけ積み、11 件目では増えない', function (): void {
-        $first = sweepRow(sweepOrder(['checkout_session_id' => null]));
-        $same = ['checkout_session_id' => null, ...array_intersect_key($first, array_flip(['service_day_id', 'site_id', 'kitchen_id', 'site_name_snapshot']))];
+    it('同じ現場 × 店で 9 件までは知らせず、10 件目の期限切れ（Webhook が先に EXPIRED にした物）で 1 通だけ積み、11 件目では増えない', function (): void {
+        // 決済画面を閉じた直後、引き直す前に、Stripe の Webhook が届く注文
+        $raced = 0;
+        sweepGateway($this->stripe, function (string $method, array $args) use (&$raced): void {
+            if ($method !== 'retrieveCheckoutSession') {
+                return;
+            }
+
+            $this->stripe->willReturn('retrieveCheckoutSession', sweepState($args['sessionId'], 'expired'));
+
+            if ($args['sessionId'] === 'cs_test_sweep_webhook') {
+                $payload = (string) json_encode([
+                    'id' => 'evt_test_sweep', 'object' => 'event', 'type' => 'checkout.session.expired', 'livemode' => false,
+                    'data' => ['object' => [
+                        'id' => $args['sessionId'],
+                        'metadata' => ['app' => 'hirutasu', 'env' => 'testing', 'order_id' => (string) $raced],
+                    ]],
+                ]);
+                $this->call('POST', '/stripe/webhook', server: [
+                    'CONTENT_TYPE' => 'application/json',
+                    'HTTP_STRIPE_SIGNATURE' => FakeStripeGateway::signatureFor($payload),
+                ], content: $payload)->assertOk();
+            }
+        });
+
+        $first = sweepRow(sweepOrder(['site_name_snapshot' => '見本の現場']));
+        Kitchen::query()->whereKey($first['kitchen_id'])->update(['name' => '見本の弁当屋']);
+        $same = array_intersect_key($first, array_flip(['service_day_id', 'site_id', 'kitchen_id', 'site_name_snapshot']));
 
         for ($i = 2; $i <= 9; $i++) {
             sweepOrder($same);
         }
 
         // 別の現場 × 店の期限切れは、合わせて数えない
-        sweepOrder(['checkout_session_id' => null]);
+        sweepOrder();
 
         $this->artisan('hirutasu:order-sweep')->expectsOutputToContain('期限切れ 10 件')->assertSuccessful();
         Mail::assertNothingQueued();
 
         $this->travel(1)->minutes();
-        sweepOrder($same);
-        $this->artisan('hirutasu:order-sweep')->expectsOutputToContain('期限切れ 1 件')->assertSuccessful();
+        $raced = sweepOrder([...$same, 'checkout_session_id' => 'cs_test_sweep_webhook']);
+        $this->artisan('hirutasu:order-sweep')->expectsOutputToContain('先に変わっていた 1 件')->assertSuccessful();
 
-        $kitchen = Kitchen::query()->whereKey($first['kitchen_id'])->sole()->name;
+        expect(array_column(sweepAudits($raced), 1))->toBe([ActorType::Webhook]);
         Mail::assertQueued(AlertMail::class, 1);
         Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => $mail->hasTo('alert@hirutasu.example.jp')
-            && str_contains($mail->alertSubject, $first['site_name_snapshot'])
-            && str_contains($mail->alertSubject, $kitchen)
+            && str_contains($mail->alertSubject, '見本の現場')
+            && str_contains($mail->alertSubject, '見本の弁当屋')
             && str_contains($mail->alertBody, '直近 60 分に 10 件')
             && str_contains($mail->alertBody, '12/8（火）10:21'));
 

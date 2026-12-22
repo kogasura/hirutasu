@@ -48,7 +48,7 @@ use Throwable;
  *   - まだ開いている・完了なのに未払い: 触らずに残す（次の回がまた見る。最後の受けは Stripe の期限 31 分と expired の Webhook）。
  * - EXPIRED は status=PENDING を条件に書く。日の行をロックしない（§12-1）。PAID に負けた側は影響行数 0 で何もしない。
  *
- * 払われない注文が続いたときの知らせ: 片付けが EXPIRED にした注文が、同じ現場 × 店で直近 1 時間に 10 件以上
+ * 払われない注文が続いたときの知らせ: 片付けか Webhook が EXPIRED にした注文が、同じ現場 × 店で直近 1 時間に 10 件以上
  * （config の unpaid_alert）になったら、運営にアラートを 1 通出す（1 時間に 1 通まで）。期限切れを片付け終えた後に見る。
  *
  * 返金の拾い直し（CANCELED・refund_status=PENDING・refund_id なし・最後の更新から 5 分）:
@@ -94,7 +94,7 @@ final class OrderSweeper
     {
         $result = ['expired' => 0, 'paid' => 0, 'canceled' => 0, 'left' => 0, 'skipped' => 0, 'failed' => 0, 'refunds' => 0, 'aborted' => false];
         $configured = $this->stripe->isConfigured();
-        $expired = [];
+        $unpaid = [];
 
         foreach ($this->lapsed($now, $configured) as $order) {
             if (self::past($deadline)) {
@@ -106,9 +106,9 @@ final class OrderSweeper
             $settled = $this->settle($order);
             $result[$settled]++;
 
-            if ($settled === 'expired') {
-                // 同じ現場 × 店は 1 回だけ見る
-                $expired["{$order->site_id}:{$order->kitchen_id}"] = $order;
+            if ($settled === 'expired' || $settled === 'skipped') {
+                // 同じ現場 × 店は 1 回だけ見る。skipped は、決済画面を閉じた直後の Webhook が先に EXPIRED にした物を含む
+                $unpaid["{$order->site_id}:{$order->kitchen_id}"] = $order;
             }
 
             if ($settled === 'left' || $settled === 'failed') {
@@ -116,7 +116,7 @@ final class OrderSweeper
             }
         }
 
-        foreach ($expired as $order) {
+        foreach ($unpaid as $order) {
             $this->alertUnpaid($order);
         }
 
@@ -296,8 +296,8 @@ final class OrderSweeper
     }
 
     /**
-     * 同じ現場 × 店で、片付けが期限切れにした注文が続いていれば、運営に知らせる（しきい値と間は config の unpaid_alert）。
-     * 数えるのは監査（order.expired・CRON）の時刻。後から払われた注文（EXPIRED でなくなった）は数えない。
+     * 同じ現場 × 店で、払われずに期限切れになった注文が続いていれば、運営に知らせる（しきい値と間は config の unpaid_alert）。
+     * 数えるのは監査（order.expired・CRON と WEBHOOK）の時刻。決済画面を作れなかった注文（GUEST）と、後から払われた注文（EXPIRED でなくなった）は数えない。
      * 失敗しても片付けを止めない。
      */
     private function alertUnpaid(Order $order): void
@@ -317,21 +317,25 @@ final class OrderSweeper
                     ->where('audit_logs.created_at', '>', $now->subMinutes($minutes)->format(self::FORMAT))
                     ->where('audit_logs.target_type', 'order')
                     ->where('audit_logs.action', 'order.expired')
-                    ->where('audit_logs.actor_type', ActorType::Cron->value))
+                    ->whereIn('audit_logs.actor_type', [ActorType::Cron->value, ActorType::Webhook->value]))
                 ->count();
 
-            if ($count < config()->integer('hirutasu.unpaid_alert.count')
-                || ! Cache::add("order_unpaid_alert:{$order->site_id}:{$order->kitchen_id}", true, $minutes * 60)) {
+            if ($count < config()->integer('hirutasu.unpaid_alert.count')) {
                 return;
             }
 
+            // 名前は印（Cache::add）の前に引く。引けずに落ちたとき、1 通も送らないまま黙らないように（現場の名前は注文の写し）
             $kitchen = Kitchen::query()->withTrashed()->whereKey($order->kitchen_id)->firstOrFail(['id', 'name'])->name;
+
+            if (! Cache::add("order_unpaid_alert:{$order->site_id}:{$order->kitchen_id}", true, $minutes * 60)) {
+                return;
+            }
 
             Alert::send(
                 "払われない注文が続いています（{$order->site_name_snapshot}・{$kitchen}）",
                 "現場「{$order->site_name_snapshot}」の店「{$kitchen}」で、払われずに期限切れになった注文が、直近 {$minutes} 分に {$count} 件ありました（"
                 .JstLabel::shortDateTime($now)." の時点）。\n"
-                ."払う気の無い注文が続くと、その間、お弁当が売り切れに見えます。いたずらが疑わしければ、運営者の画面でこの現場を止めるかを決めてください。\n"
+                ."1 日の上限を決めた品目は、売り切れに見えることがあります。いたずらが疑わしければ、運営者の画面でこの現場を止めるかを決めてください。\n"
                 ."この知らせは、同じ現場と店について {$minutes} 分に 1 通までです。",
             );
         } catch (Throwable $e) {

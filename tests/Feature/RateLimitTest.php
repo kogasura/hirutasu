@@ -69,7 +69,7 @@ function rateLimitUseDatabaseCache(string $table = 'cache'): void
 it('回数は設計書 §6-5 の値', function (): void {
     expect(config('hirutasu.rate_limits'))->toBe([
         'guest_qr' => 1200,
-        'order_create_ip' => 20,
+        'order_create_ip' => 60,
         'guest_order' => 120,
         'anon_ip' => 300,
         'user' => 600,

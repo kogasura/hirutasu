@@ -12,6 +12,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Cache\RateLimiting\Unlimited;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\RateLimiter;
 use Normalizer;
 use RuntimeException;
@@ -35,9 +36,12 @@ final class RateLimits
         RateLimiter::for('guest_qr', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('guest_qr'))
             ->by(self::tokenKey($request, qr: true)));
 
-        // 注文の作成の IP ごと（10 分）。ログインした要求も数える
+        // 注文の作成の IP ごと（10 分）。ログインした要求も数える。429 の画面には、注文ができていないことを出す
         RateLimiter::for('order_create_ip', fn (Request $request): Limit => Limit::perMinutes(10, self::rateLimit('order_create_ip'))
-            ->by((string) $request->ip()));
+            ->by((string) $request->ip())
+            ->response(fn (Request $request, array $headers): Response => response()->view('errors.429', [
+                'lead' => '注文はまだできていません。お金は動いていません。10 分ほど待ってから、もう一度注文してください。',
+            ], 429, $headers)));
 
         // 完了画面のトークンごと（status・cancel）
         RateLimiter::for('guest_order', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('guest_order'))
