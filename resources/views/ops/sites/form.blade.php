@@ -43,7 +43,7 @@
             @endif
         </div>
         <x-field name="address" label="住所" required maxlength="255" autocomplete="off" :value="$site?->address" />
-        <x-field name="delivery_note" label="配達の申し送り" optional maxlength="1000" autocomplete="off" :value="$site?->delivery_note" />
+        <x-field name="delivery_note" label="備考" optional maxlength="1000" autocomplete="off" :value="$site?->delivery_note" />
         <x-field name="markup" label="1 食ごとの加算額（円）" required inputmode="numeric" autocomplete="off" class="num ops-input-short" :value="$site?->markup ?? 0" />
         <x-slot:beside>
             <x-button :href="$cancelUrl" variant="text">やめる</x-button>
