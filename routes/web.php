@@ -33,7 +33,7 @@ foreach (glob(__DIR__.'/kitchen/*.php') ?: [] as $file) {
 foreach (glob(__DIR__.'/ops/*.php') ?: [] as $file) {
     Route::prefix('ops')
         ->name('ops.')
-        ->middleware(['auth:operator', 'throttle:user'])
+        ->middleware(['auth:operator', 'ops.login_version', 'throttle:user'])
         ->group($file);
 }
 
