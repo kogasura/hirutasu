@@ -168,7 +168,7 @@ final class SiteQrIssuer
 
     /**
      * 現場ごとの担当店舗の名前（admin-design S-3・現場の一覧の列）。QR が有効な店を、紐づけた順（site_qrs の id の順・
-     * 現場の詳細の表と同じ順）に並べる。消した店も入れる（QR の行は有効なまま残り、詳細の表にも出るので、数を合わせる）。
+     * 現場の詳細の担当店舗と同じ順）に並べる。消した店も入れる（QR の行は有効なまま残り、詳細の担当店舗にも出るので、数を合わせる）。
      * 引くのは渡した現場（一覧の出すページの行）の分だけ。現場の数によらず、引くのは QR と店の 2 本だけ。
      *
      * @param  iterable<Site>  $sites
@@ -226,7 +226,7 @@ final class SiteQrIssuer
     }
 
     /**
-     * 担当店舗の表の「注文」の列の字（admin-design S-12・§6）。判定は OrderAvailability。
+     * 担当店舗の「注文」の項目の字（admin-design S-12・§6）。判定は OrderAvailability。
      * 店が公開か（APPROVED・公開・消していない）は、published() と KitchenDirectory::isPublished と同じ条件で見る。
      * 店は消した店も引いて渡す（消した店は「店が停止」になる）。
      */

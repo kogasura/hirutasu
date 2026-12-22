@@ -6,6 +6,7 @@
    - 色は白（地）・字（--text-1）・灰（線の --gray-200 と、選んでいるメニューの地の --gray-50）だけ。入力の枠は components.css の .input のまま。表の見出しの下だけ --black。
    - 緑（.btn--fill）は、その画面でいちばん大事なボタン 1 つだけ。副のボタン（outline）と字のボタン（text）は、黒の下線の字にする（赤にしない）。
    - 状態は字だけで書く（.state の点と色を消す）。カードの枠と地の色を使わない（.list の箱を消す）。
+   - 例外: 現場の詳細は、店ごとの枠（.ops-qr）と情報の枠（.ops-panel）を細い灰の線で囲み、操作は枠のあるボタン（.ops-actions--boxed）にする（D-90）。
    - 狭い幅の専用の形は作らない。折り返して、横にはみ出さなければよい。
    - 色は base.css の token からだけ取る。字を灰にしない。ダークの指定を書かない。 */
 
@@ -202,6 +203,81 @@ body:has(> .ops-entry) {
     margin: 0;
     overflow-wrap: anywhere;
 }
+/* 枠の中に置く項目の一覧（現場の詳細の「現場の情報」）: 細い灰の枠で 1 つのまとまりに見せる */
+.ops-panel {
+    padding: var(--s5);
+    border: 1px solid var(--gray-200);
+    border-radius: var(--r-ctl);
+}
+/* 項目名が短い一覧（QR の枠の中）: 項目名の列を狭くする */
+.ops-dl--narrow {
+    grid-template-columns: minmax(64px, max-content) minmax(0, 1fr);
+    gap: var(--s2) var(--s4);
+}
+
+/* ---- 一覧の表のすぐ上の操作（現場の一覧の「新規作成」）: 右に寄せる ---- */
+.ops-toolbar {
+    display: flex;
+    justify-content: flex-end;
+}
+
+/* ---- 現場の詳細の担当店舗（ops/sites/partials/qrs）: 店ごとに 1 枚の枠。左に QR、右に店名・項目・操作。狭い幅では縦に積む ---- */
+.ops-qrs {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.ops-qr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--s5) var(--s6);
+    padding: var(--s5);
+    border: 1px solid var(--gray-200);
+    border-radius: var(--r-ctl);
+}
+/* QR は 180px 四方（svg は枠の幅に合わせる）。出せないときは同じ大きさの枠に理由を書く */
+.ops-qr__code {
+    flex: none;
+    width: 180px;
+    margin: 0;
+}
+.ops-qr__code svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+.ops-qr__code--none {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 180px;
+    padding: var(--s4);
+    border: 1px dashed var(--gray-600);
+    border-radius: var(--r-ctl);
+    text-align: center;
+}
+.ops-qr__body {
+    flex: 1 1 320px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s4);
+    min-width: 0;
+}
+.ops-qr__shop {
+    margin: 0;
+    font-size: var(--fs-18);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+/* URL は長い 1 語なので、どこででも折り返す */
+.ops-qr__url {
+    word-break: break-all;
+}
+
 /* 複数行の字（紹介文）は、改行と行頭の字下げをそのまま見せる */
 .ops-pre {
     white-space: pre-wrap;
@@ -319,7 +395,7 @@ body:has(> .ops-entry) {
     font-weight: 700;
 }
 
-/* ---- 表の行の操作のボタン（ユーザー管理の「停止する」「再開する」「招待を送り直す」・.ops-actions--boxed の中の outline）:
+/* ---- 枠のある操作のボタン（ユーザー管理の「停止する」「再開する」「招待を送り直す」、現場の詳細の「印刷する」「出し直す」「止める」「直す」「現場を止める」・.ops-actions--boxed の中の outline）:
    枠のある小さいボタン（高さ 44px・枠は 1px の字の色・字は太字の黒）。下線の字にしない（「絞り込む」と同じ考え・admin-design §7 の例外）。
    下の「副のボタンは下線の字」と「表の中の字のボタンの margin」より後に効くよう、詳細度を上げている ---- */
 .ops-main .ops-actions--boxed .btn--outline {

@@ -103,17 +103,17 @@ function siteQrDetail(TestResponse $response): array
     $section = $dom->querySelector('section[aria-labelledby="site-kitchens"]');
     $rows = [];
 
-    foreach ($section?->querySelectorAll('tbody tr') ?? [] as $tr) {
-        $cells = $tr->querySelectorAll('th, td');
+    foreach ($section?->querySelectorAll('li.ops-qr') ?? [] as $item) {
+        $values = $item->querySelectorAll('dd');
         $forms = [];
-        foreach ($cells->item(3)?->querySelectorAll('form') ?? [] as $form) {
+        foreach ($item->querySelectorAll('form') as $form) {
             $forms[] = (string) $form->getAttribute('action');
         }
         $rows[] = [
-            'shop' => trim((string) $cells->item(0)?->textContent),
-            'code' => trim((string) $cells->item(1)?->textContent),
-            'order' => trim((string) $cells->item(2)?->textContent),
-            'card' => $cells->item(3)?->querySelector('a')?->getAttribute('href'),
+            'shop' => trim((string) $item->querySelector('h3')?->textContent),
+            'code' => trim((string) $values->item(0)?->textContent),
+            'order' => trim((string) $values->item(1)?->textContent),
+            'card' => $item->querySelector('a.ops-qr__print')?->getAttribute('href'),
             'forms' => $forms,
         ];
     }
@@ -480,12 +480,12 @@ describe('現場の詳細', function (): void {
         $this->site = Site::factory()->create();
     });
 
-    it('担当店舗の表は有効な QR の店だけ（店名・記号・注文・札を刷る・出し直す・止める）。止めたものは「止めたものも見る」で出し、注文は「不可（QR が停止）」', function (): void {
+    it('担当店舗は有効な QR の店だけ（店名・記号・注文・印刷する・出し直す・止める）。止めたものは「止めたものも見る」で出し、注文は「不可（QR が停止）」', function (): void {
         $kitchen = siteQrPublishedKitchen(['name' => '出している弁当']);
         siteQrIssue($this->site, $kitchen->id);
         $active = SiteQr::query()->sole();
         $active->forceFill(['receipt_code' => 'H'])->save();
-        // 暗号文を持たない今ある QR には「札を刷る」を出さない（QR-7）
+        // 暗号文を持たない今ある QR には「印刷する」を出さない（QR-7）
         $legacy = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen(['name' => '前からの弁当'])->id, 'receipt_code' => 'M']);
         SiteQr::factory()->create([
             'site_id' => $this->site->id,
@@ -516,6 +516,30 @@ describe('現場の詳細', function (): void {
                 ['shop' => '止めた弁当', 'code' => 'K', 'order' => '不可（QR が停止）', 'card' => null, 'forms' => []],
             ],
             'toggle' => '有効なものだけ見る',
+        ]);
+    });
+
+    it('開くと有効な QR をそのまま載せる（QR と注文の URL・返事は残させない）。作れない QR と止めた QR には載せない', function (): void {
+        siteQrIssue($this->site, siteQrPublishedKitchen(['name' => '出している弁当'])->id);
+        $token = siteQrCardToken(SiteQr::query()->sole());
+        SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen(['name' => '前からの弁当'])->id]);
+        SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen(['name' => '止めた弁当'])->id, 'token_hash' => null]);
+
+        $response = $this->get('/ops/sites/'.$this->site->id.'?stopped=1')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+
+        $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+        $shown = [];
+        foreach ($dom->querySelectorAll('li.ops-qr') as $item) {
+            $shown[trim((string) $item->querySelector('h3')?->textContent)] = [
+                'qr' => $item->querySelector('.ops-qr__code svg') !== null,
+                'url' => $item->querySelector('.ops-qr__url') !== null ? trim((string) $item->querySelector('.ops-qr__url')->textContent) : null,
+            ];
+        }
+
+        expect($shown)->toBe([
+            '出している弁当' => ['qr' => true, 'url' => 'hirutasu.example.test/g/'.$token],
+            '前からの弁当' => ['qr' => false, 'url' => null],
+            '止めた弁当' => ['qr' => false, 'url' => null],
         ]);
     });
 
@@ -557,17 +581,5 @@ describe('現場の詳細', function (): void {
         $this->site->forceFill(['stopped_at' => now()])->save();
 
         expect(array_unique($orders()))->toBe(['公開の弁当' => '不可（現場が停止）']);
-    });
-
-    it('札の URL と QR は、詳細の画面に出さない', function (): void {
-        siteQrIssue($this->site, siteQrPublishedKitchen()->id);
-        $token = siteQrCardToken(SiteQr::query()->sole());
-
-        $this->get('/ops/sites/'.$this->site->id)
-            ->assertOk()
-            ->assertDontSee($token)
-            ->assertDontSee('/g/', false)
-            ->assertDontSee('qr-card__qr', false)
-            ->assertDontSee('<svg xmlns="http://www.w3.org/2000/svg"', false);
     });
 });
