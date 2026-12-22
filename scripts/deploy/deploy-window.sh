@@ -5,7 +5,7 @@
 #
 # 使い方: [DEPLOY_CUTOFF_TIMES="HH:MM ..."] scripts/deploy/deploy-window.sh
 #   DEPLOY_CUTOFF_TIMES  店の締切の時刻（JST の "HH:MM"・空白か改行で区切る・無くてもよい）。
-#                        local.sh（予備は deploy.yml）が scripts/deploy/cutoff-times.sh で本番から読んで渡す。
+#                        local.sh が scripts/deploy/cutoff-times.sh で本番から読んで渡す。
 #                        形の違う値が 1 つでもあれば、待つ前に止める。
 #   窓の外なら、すぐ 0 で抜ける。
 #   窓の中なら、窓が終わるまで待ってから 0 で抜ける。

@@ -8,8 +8,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # デプロイ（deploy.yml）から同じ検査を呼ぶため
-  workflow_call:
 
 # 読むだけ。書き込みの権限は渡さない
 permissions:

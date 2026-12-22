@@ -88,8 +88,8 @@
 #   migrate 1 本: 3 分・11 分。migrate の段（run_migrate）: 255 で 3 本・88 で 20 本（30 秒 × 20 = 10 分）の migrate 23 本 ＋
 #   30 秒 × 23 ＋ migrate:status 24 回（remote_in_app）= 約 3 時間 21 分・約 11 時間 13 分。up: 10 分・61 本 × 80 秒を足して約 91 分
 #   全部が重なった理屈の上の上限（artisan がある回・hirutasu:deploy-idle が 37 回まわる・/health の 6 回も入れる）は、
-#   約 8 時間 3 分・約 29 時間 9 分。Actions では timeout-minutes（150 分）が先に切る（local.sh に全体の時間切れは無い）
-# DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば、local.sh と Actions が最後に出す）。
+#   約 8 時間 3 分・約 29 時間 9 分（local.sh に全体の時間切れは無い）
+# DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば、local.sh が最後に出す）。
 # 抜けるときに書かないのは、up のやり直しの途中で TERM（キャンセル・時間切れ）が来ても印が残るようにするため。
 
 set -euo pipefail
