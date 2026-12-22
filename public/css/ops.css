@@ -1,5 +1,5 @@
-/* 運営者の画面（/ops・ログインした後）の CSS（docs/admin-design.md §4-1・§7）。
-   layouts/ops.blade.php の骨でだけ、画面の CSS（base.css → components.css → screens.css）の後に読む。ログインの前の画面（layouts/ops-entry）は読まない。
+/* 運営者の画面（/ops）の CSS（docs/admin-design.md §4-1・§7）。
+   運営者の骨（ログインした後の layouts/ops.blade.php と、ログインの前の layouts/ops-entry.blade.php）でだけ、画面の CSS（base.css → components.css → screens.css）の後に読む。
    クラスの頭は ops-。共通の部品（components.css の .btn・.field・.list・.state など）は、.ops-main の中だけで見た目を上書きする
    （弁当屋と注文者の画面は変えない）。
    決まり（admin-design §7）:
@@ -11,7 +11,8 @@
 
 /* ---- 骨: 左にサイドメニュー（240px）、右に中身。幅が足りないと、サイドメニューが上に折り返す ---- */
 /* 地は白（骨の外の body の地 --bg も、画面の下の余りで見えないように白にする） */
-body:has(> .ops-shell) {
+body:has(> .ops-shell),
+body:has(> .ops-entry) {
     background: var(--white);
 }
 .ops-shell {
@@ -477,6 +478,39 @@ body:has(> .ops-shell) {
 }
 .ops-main .state::before {
     display: none;
+}
+
+/* ---- ログインの前の骨（layouts/ops-entry・L-8）: 白い地の画面の中央に、幅 400px の 1 列（ロゴ・見出し・中身）。
+   上下の真ん中には寄せない（画面ごとにロゴの位置が動かないように、上から 48px にそろえる）。
+   中身の見た目はログインした後と同じ（.ops-main の上書きを使う）。狭い幅では左右 16px を空けて縮む ---- */
+.ops-entry {
+    display: flex;
+    justify-content: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: var(--s8) var(--s4);
+    background: var(--white);
+    font-size: var(--fs-16);
+    line-height: 1.7;
+}
+.ops-entry > .ops-main {
+    flex: 0 1 400px;
+    min-height: 0;
+    padding: 0;
+    gap: var(--s6);
+}
+.ops-entry__logo {
+    display: block;
+}
+/* 主のボタン（「ログイン」など）は 1 列の幅いっぱいにする */
+.ops-entry .btn--fill {
+    width: 100%;
+}
+/* いちばん下の別の入口（お店のログインへのリンク）: 灰の線で区切る */
+.ops-entry__foot {
+    display: flex;
+    padding-top: var(--s5);
+    border-top: 1px solid var(--gray-200);
 }
 
 /* ---- 印刷: サイドメニューと見出しの頭（戻る・h1・主な操作）を刷らない（QR の札・領収書は中身だけ・QR-5） ---- */

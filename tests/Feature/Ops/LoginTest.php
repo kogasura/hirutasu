@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Requests\Ops\LoginRequest;
 use App\Models\Operator;
 use Carbon\CarbonImmutable;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Testing\TestResponse;
@@ -30,6 +31,14 @@ function opsLogin(string $email, string $password, array $extra = []): TestRespo
         ...$extra,
     ]);
 }
+
+it('見出しと題は「運営者ログイン」で、お店のログインへのリンクがある', function (): void {
+    $dom = HTMLDocument::createFromString((string) $this->get('/ops/login')->assertOk()->getContent(), LIBXML_NOERROR);
+
+    expect(trim((string) $dom->querySelector('h1')?->textContent))->toBe('運営者ログイン')
+        ->and(trim((string) $dom->querySelector('title')?->textContent))->toBe('運営者ログイン｜昼タス')
+        ->and(trim((string) $dom->querySelector('a[href="'.route('public.kitchen.login').'"]')?->textContent))->toBe('お店の方のログインはこちら');
+});
 
 it('正しいメールとパスワードで入り、last_login_at を立てて現場の一覧へ行く', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);

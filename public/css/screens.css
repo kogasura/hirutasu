@@ -1179,3 +1179,14 @@ a.k-cal__day.is-closed {
 .k-site__orders + form {
     margin-top: var(--s3);
 }
+
+/* ==== 弁当屋の画面: ログイン（kitchen/login）。上にロゴ、その下に見出し「お店のログイン」を縦に並べる ==== */
+.k-login-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s3);
+    padding-top: var(--s5);
+}
+.k-login-head img {
+    display: block;
+}
