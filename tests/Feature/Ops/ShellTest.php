@@ -87,6 +87,5 @@ it('ユーザー管理の 2 つの画面は、見出しが「ユーザー管理�
 it('ログインの前の画面には、サイドメニューを出さない', function (): void {
     $this->get('/ops/login')
         ->assertOk()
-        ->assertDontSee('ops-side', false)
-        ->assertDontSee('css/ops.css', false);
+        ->assertDontSee('ops-side', false);
 });

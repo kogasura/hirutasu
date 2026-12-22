@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Models\KitchenAccount;
 use Carbon\CarbonImmutable;
+use Dom\Element;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -37,6 +39,18 @@ function kitchenLoginWithSession(TestCase $test, string $id): TestCase
 
     return $test->withCookie($name, $id);
 }
+
+it('見出しと題は「お店のログイン」で、運営者のログインへのリンクを出さない', function (): void {
+    $dom = HTMLDocument::createFromString((string) $this->get('/kitchen/login')->assertOk()->getContent(), LIBXML_NOERROR);
+    $opsLinks = array_filter(
+        iterator_to_array($dom->querySelectorAll('a[href]')),
+        fn (Element $link): bool => str_contains((string) $link->getAttribute('href'), '/ops'),
+    );
+
+    expect(trim((string) $dom->querySelector('h1')?->textContent))->toBe('お店のログイン')
+        ->and(trim((string) $dom->querySelector('title')?->textContent))->toBe('お店のログイン｜昼タス')
+        ->and($opsLinks)->toBe([]);
+});
 
 it('正しいメールとパスワードで入り、/kitchen へ行き、last_login_at を書く', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-11-30 01:23:45.678901', 'UTC'));
