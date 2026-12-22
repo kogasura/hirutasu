@@ -20,4 +20,16 @@ describe('トップの画面', function (): void {
 
         expect($html)->not->toContain('/ops');
     });
+
+    it('お店の登録は、入口が閉じている既定では出さず、開けると出す（D-101）', function (): void {
+        $this->get('/')->assertOk()->assertSee('ログイン')
+            ->assertDontSee('お店の登録')
+            ->assertDontSee('/kitchen/signup', false);
+
+        config(['hirutasu.kitchen_self_signup' => true]);
+
+        $this->get('/')->assertOk()
+            ->assertSee('href="'.route('public.kitchen.signup').'"', false)
+            ->assertSee('お店の登録');
+    });
 });
