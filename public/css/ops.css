@@ -7,6 +7,7 @@
    - 緑（.btn--fill）は、その画面でいちばん大事なボタン 1 つだけ。副のボタン（outline）と字のボタン（text）は、黒の下線の字にする（赤にしない）。
    - 状態は字だけで書く（.state の点と色を消す）。カードの枠と地の色を使わない（.list の箱を消す）。
    - 例外: 現場の詳細は、店ごとの枠（.ops-qr）と情報の枠（.ops-panel）を細い灰の線で囲み、操作は枠のあるボタン（.ops-actions--boxed）にする（D-90）。
+   - 例外: 確かめのダイアログの、気を付けてほしい操作（現場を停止）の主のボタンだけは赤（.btn--danger・D-100）。
    - 狭い幅の専用の形は作らない。折り返して、横にはみ出さなければよい。
    - 色は base.css の token からだけ取る。字を灰にしない。ダークの指定を書かない。 */
 
@@ -71,6 +72,11 @@ body:has(> .ops-entry) {
     background: var(--gray-50);
     font-weight: 700;
 }
+/* フォーカスの輪が、隣の今のページの灰の地に隠れないように前に出す */
+.ops-side__link:focus-visible {
+    position: relative;
+    z-index: var(--z-raise);
+}
 
 /* ---- 中身: 見出しの頭（戻る・h1・主な操作）とまとまりを、余白で区切る ---- */
 .ops-main {
@@ -124,7 +130,7 @@ body:has(> .ops-entry) {
     gap: var(--s4);
     min-width: 0;
 }
-/* まとまりの見出しの横に、字のボタン（「直す」など）を並べる */
+/* まとまりの見出しの横に、字のボタンや枠のあるボタン（「修正」など）を並べる */
 .ops-sec__head {
     display: flex;
     flex-wrap: wrap;
@@ -135,7 +141,7 @@ body:has(> .ops-entry) {
 /* ---- 表: 余白 12×16px・行の下に灰の線・見出しの下だけ黒の線・見出しに地の色を付けない ---- */
 /* 狭い幅では列を潰さず、表の枠の中だけで横に送る（画面は横にはみ出さない） */
 /* position: 中の絶対配置（読み上げ用の .sr）を枠の中で切り、画面の幅を広げさせない。
-   padding と負の margin: overflow は縦も切るので、フォーカスの枠（外へ 6px）の分の余白を取る */
+   padding と負の margin: overflow は縦も切るので、フォーカスの枠（外へ 4px）の分の余白を取る */
 .ops-table-wrap {
     position: relative;
     margin: -6px;
@@ -215,7 +221,7 @@ body:has(> .ops-entry) {
     gap: var(--s2) var(--s4);
 }
 
-/* ---- 一覧の表のすぐ上の操作（現場の一覧の「新規作成」）: 右に寄せる ---- */
+/* ---- 一覧の表のすぐ上の操作（現場の一覧の「新規作成」・店の一覧の「お店を招待」）: 右に寄せる ---- */
 .ops-toolbar {
     display: flex;
     justify-content: flex-end;
@@ -266,6 +272,9 @@ body:has(> .ops-entry) {
     flex-direction: column;
     gap: var(--s4);
     min-width: 0;
+}
+.ops-qr__state {
+    margin: 0;
 }
 .ops-qr__shop {
     margin: 0;
@@ -368,34 +377,7 @@ body:has(> .ops-entry) {
     align-self: center;
 }
 
-/* ---- 店の切り替え（お店の一覧／アカウントと招待・ops/partials/kitchen-tabs）: リンクを横に並べ、下に灰の線。
-   今いる方は太字と下の太い黒の線（色に頼らない）。押せる所は 44px の高さ ---- */
-.ops-tabs__list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s5);
-    margin: 0;
-    padding: 0;
-    border-bottom: 1px solid var(--gray-200);
-    list-style: none;
-}
-.ops-main a.ops-tabs__link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin-bottom: -1px;
-    border-bottom: 4px solid transparent;
-    text-decoration-line: none;
-}
-.ops-main a.ops-tabs__link:hover {
-    text-decoration-line: underline;
-}
-.ops-main a.ops-tabs__link[aria-current="page"] {
-    border-bottom-color: var(--text-1);
-    font-weight: 700;
-}
-
-/* ---- 枠のある操作のボタン（ユーザー管理と店の「アカウントと招待」の「停止する」「再開する」「招待を送り直す」、現場の詳細の「印刷する」「出し直す」「直す」「現場を止める」・.ops-actions--boxed の中の outline）:
+/* ---- 枠のある操作のボタン（ユーザー管理の「停止する」「再開する」、ユーザー管理と店の一覧の「招待を送り直す」、現場の詳細の「印刷する」「出し直す」「修正」「現場を停止」・.ops-actions--boxed の中の outline）:
    枠のある小さいボタン（高さ 44px・枠は 1px の字の色・字は太字の黒）。下線の字にしない（「絞り込む」と同じ考え・admin-design §7 の例外）。
    下の「副のボタンは下線の字」と「表の中の字のボタンの margin」より後に効くよう、詳細度を上げている ---- */
 .ops-main .ops-actions--boxed .btn--outline {
@@ -426,6 +408,13 @@ body:has(> .ops-entry) {
 }
 .ops-dialog::backdrop {
     background: rgba(0, 0, 0, 0.5);
+}
+/* 気を付けてほしい操作（現場を停止）の主のボタンは赤にする（<x-confirm-dialog danger>・白の字と red-900 は 5.8:1・D-100）。
+   送っている間・hover でも赤のまま（components.css の .btn--fill の緑に勝つよう、詳細度を上げている） */
+.ops-dialog .btn--fill.btn--danger,
+.ops-dialog .btn--fill.btn--danger:hover,
+.ops-dialog .btn--fill.btn--danger:active {
+    background: var(--red-900);
 }
 .ops-dialog__title {
     margin: 0 0 var(--s4);

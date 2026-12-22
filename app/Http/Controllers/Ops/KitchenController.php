@@ -10,6 +10,7 @@ use App\Models\Kitchen;
 use App\Models\Operator;
 use App\Services\Ops\KitchenAdmin;
 use App\Services\Ops\KitchenDirectory;
+use App\Services\Ops\KitchenInvitation;
 use App\Services\Ops\ListSearch;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\View\View;
@@ -31,8 +32,9 @@ final class KitchenController extends Controller
     /**
      * 店の一覧。GET の条件（?name=&address=&status=&site=）で絞る。決まりは KitchenDirectory::paginate と ListSearch。
      * 知らない値（無い現場・知らない状態・配列・長すぎる字）は無いのと同じに扱う。
+     * 「招待中」の表は、絞り込みとページに関わらず全部出す。
      */
-    public function index(Request $request): View
+    public function index(Request $request, KitchenInvitation $invitation): View
     {
         $siteOptions = $this->directory->assignedSiteOptions();
         $filters = [
@@ -50,6 +52,7 @@ final class KitchenController extends Controller
             'filtered' => implode('', $filters) !== '',
             'siteCounts' => $this->directory->activeSiteCounts($kitchens->items()),
             'siteOptions' => $siteOptions,
+            'invitations' => $invitation->pendingInvitations(),
         ]);
     }
 

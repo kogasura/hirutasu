@@ -1,7 +1,8 @@
 {{--
     現場の詳細の「担当店舗」（設計書 §13-2・O-2・O-3・O-4・D-86・D-90・admin-design S-11〜S-15・S-18・S-19・S-23・QR-6・QR-7）。
     ops/sites/show から @include で読む（$site・$qrs・$qrCodes・$showStopped・$linkBlocked を受ける）。
-    店ごとに 1 枚の枠: 左に QR（開いたらすぐ見える・D-90）、右に店名（店の詳細へのリンク）・記号（D-80）・注文（可／不可（理由）・SiteQrIssuer::orderLabel）・URL・操作。
+    店ごとに 1 枚の枠: 左に QR（開いたらすぐ見える・D-90）、右に店名（店の詳細へのリンク）・URL・操作。記号と「注文 可」は出さない。
+    注文できない形のときだけ「注文不可（理由）」を 1 行で書く（SiteQrIssuer::orderLabel・D-97）。
     QR と URL は、暗号化したトークンから開くたびに作る（SiteController::show・$qrCodes は QR の id → url と svg）。
     作れない QR（この列を足す前に出した物・解けない暗号文）は、QR の代わりに「出し直すと QR を表示できます」と書く（出し直せない形＝現場が停止・店が停止のときは「QR を表示できません」）。出した日は出さない（S-18）。
     QR は App\Support\Qr\QrSvg が作ったインラインの svg（利用者の入力は入らない）なので、{!! !!} で生のまま出す。
@@ -53,22 +54,18 @@
                                 <a href="{{ route('ops.kitchens.show', $qr->kitchen) }}">{{ $shop }}</a>
                             @endif
                         </h3>
-                        <dl class="ops-dl ops-dl--narrow">
-                            <div>
-                                <dt>記号</dt>
-                                <dd>{{ $qr->receipt_code ?? 'なし' }}</dd>
-                            </div>
-                            <div>
-                                <dt>注文</dt>
-                                <dd>{{ $order }}</dd>
-                            </div>
-                            @if ($code !== null)
+                        {{-- 注文できない形のときだけ、理由を 1 行で書く（記号と「注文 可」は出さない・D-97） --}}
+                        @if ($order !== '可')
+                            <p class="ops-qr__state">注文{{ $order }}</p>
+                        @endif
+                        @if ($code !== null)
+                            <dl class="ops-dl ops-dl--narrow">
                                 <div>
                                     <dt>URL</dt>
                                     <dd class="ops-qr__url">{{ Str::chopStart($code['url'], 'https://') }}</dd>
                                 </div>
-                            @endif
-                        </dl>
+                            </dl>
+                        @endif
                         @if ($code !== null)
                             <div class="ops-actions ops-actions--boxed">
                                 <x-button class="ops-qr__print" :href="route('ops.sites.qrs.card', [$site, $qr])" variant="outline">印刷する</x-button>

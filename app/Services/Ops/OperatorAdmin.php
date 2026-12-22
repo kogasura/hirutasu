@@ -58,6 +58,16 @@ final class OperatorAdmin
         };
     }
 
+    /** 状態の字（一覧と詳細で同じ字を出す） */
+    public static function stateLabel(Operator $operator): string
+    {
+        return match (self::state($operator)) {
+            'disabled' => '停止中',
+            'invited' => '招待中',
+            'active' => '利用中',
+        };
+    }
+
     /**
      * ユーザー名を変える。変わらなければ何もしない（監査も書かない）。
      */

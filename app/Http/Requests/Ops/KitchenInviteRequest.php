@@ -9,20 +9,23 @@ use Illuminate\Foundation\Http\FormRequest;
 
 /**
  * お店を招待するときの入力。メール（必須）と店名（任意）。
- * 同じ画面の絞り込みの欄（email・name）にエラーと前の入力が出ないよう、名前を invite_ で分ける。
  * メールの決まりは OperatorInviteRequest と、店名の決まり（50 字まで・使えない字）は SetupRequest と同じ。
  * 検証の前に前後の空白を落とし、メールは小文字にそろえる。
  */
 final class KitchenInviteRequest extends FormRequest
 {
-    /** 「招待する」の節の id（ops/kitchen-accounts/index.blade.php）。form は画面の下にあるので、断ったときはここへ戻す */
-    public const string SECTION_ID = 'kitchen-invite';
-
     /** 店名の長さ */
     private const int NAME_MAX = 50;
 
     /** 1 行の名前で断る字（制御文字・行と段の区切り・向きを変える字） */
     private const string FORBIDDEN_IN_NAME = '/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
+
+    /**
+     * 断ったときの戻り先（親の決まりで型を付けられない）
+     *
+     * @var string
+     */
+    protected $redirectRoute = 'ops.kitchens.invite';
 
     /** 運営者の組の route だけで使う（ログインは auth:operator が見る） */
     public function authorize(): bool
@@ -64,11 +67,6 @@ final class KitchenInviteRequest extends FormRequest
     public function kitchenName(): ?string
     {
         return $this->filled('invite_name') ? $this->string('invite_name')->toString() : null;
-    }
-
-    protected function getRedirectUrl(): string
-    {
-        return parent::getRedirectUrl().'#'.self::SECTION_ID;
     }
 
     protected function prepareForValidation(): void

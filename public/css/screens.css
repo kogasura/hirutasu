@@ -916,9 +916,13 @@ a.k-cal__day.is-open {
 a.k-cal__day.is-open:hover {
     background: var(--key-1000);
 }
-/* フォーカスの枠が右と下の隣のマスに隠れないように、前に出す */
+/* フォーカスの枠が右と下の隣のマスに隠れないように、前に出す。
+   マスの間は白 2px で、輪の内側の白と重なって見えない。隣の緑のマスに乗る黒は緑と 3:1 に届かないので、外に白 2px を足す（D-97） */
 a.k-cal__day:focus-visible {
     z-index: var(--z-raise);
+    box-shadow:
+        var(--focus-ring),
+        0 0 0 6px var(--white);
 }
 a.k-cal__day.is-closed {
     background: var(--surface);
