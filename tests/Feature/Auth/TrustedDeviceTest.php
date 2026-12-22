@@ -24,7 +24,7 @@ use Tests\Support\TrustedDeviceCookie;
 
 uses(RefreshDatabase::class);
 
-// 信じた端末（D-102・設計書 §10-5）。メールのリンクの後に信じる・止める・決め直しで消す・数の上限・「ログインしたまま」で延ばす。
+// 信じた端末（D-105・設計書 §10-5）。メールのリンクの後に信じる・止める・決め直しで消す・数の上限・「ログインしたまま」で延ばす。
 // 新しい端末の確認コードは LoginCodeTest。
 
 beforeEach(function (): void {

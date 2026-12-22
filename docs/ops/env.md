@@ -34,7 +34,7 @@ $PHP artisan migrate:status
 | `APP_NAME` | メールの差出人の名前・キャッシュの前置き | `hirutasu` | 既定の `Laravel` になる | `$PHP artisan config:show app.name` |
 | `APP_MAINTENANCE_DRIVER` | `artisan down` の印の置き場 | 書かない（既定の `file`） | — | `$PHP artisan config:show app.maintenance.driver` |
 | `HIRUTASU_LAUNCHED` ★ | 公開の前か後か（§9-10） | 公開の前は `false`・公開の後は `true`（引用符なし） | 無い・`true`/`false` 以外だと止まる | `$PHP artisan config:show hirutasu.launched` |
-| `LOGIN_CODE_ENABLED` | 新しい端末の確認コード（D-102）の切る口 | 書かない（既定は入）。メールが止まった時だけ `false`（`docs/ops/login-code.md`） | `false` だと、新しい端末でもパスワードだけで入る | `$PHP artisan config:show hirutasu.login_code.enabled` |
+| `LOGIN_CODE_ENABLED` | 新しい端末の確認コード（D-105）の切る口 | 書かない（既定は入）。メールが止まった時だけ `false`（`docs/ops/login-code.md`） | `false` だと、新しい端末でもパスワードだけで入る | `$PHP artisan config:show hirutasu.login_code.enabled` |
 
 ## PII の鍵
 

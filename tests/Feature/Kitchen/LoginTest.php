@@ -16,7 +16,7 @@ use Tests\TestCase;
 uses(RefreshDatabase::class);
 
 // 店のオーナーのログインとログアウト（設計書 §11-4 の 9・§13-2）。
-// 入れることを見るテストは、信じた端末の cookie を付けて送る（新しい端末の確認コードは LoginCodeTest・D-102）。
+// 入れることを見るテストは、信じた端末の cookie を付けて送る（新しい端末の確認コードは LoginCodeTest・D-105）。
 
 /** 入れないときの文（いつも同じ） */
 const KITCHEN_LOGIN_FAILED = 'メールかパスワードが違います';

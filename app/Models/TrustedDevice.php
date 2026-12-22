@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * 信じた端末（設計書 §10-3・D-102）。端末の cookie のトークンの HMAC（token_hash）を持つ。トークンそのものは持たない。
+ * 信じた端末（設計書 §10-3・D-105）。端末の cookie のトークンの HMAC（token_hash）を持つ。トークンそのものは持たない。
  * 持ち主は店のオーナーのログイン（kitchen_account_id）か運営者（operator_id）のどちらか 1 つ（DB の CHECK）。
  * 期限の列は持たない。last_used_at から config の日数（hirutasu.login_code.device_days）の間だけ生きている。
  * 作る・消す・延ばすのは App\Services\Auth\TrustedDevices だけ（一括で埋められる列は無い）。

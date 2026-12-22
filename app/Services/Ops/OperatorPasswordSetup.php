@@ -25,7 +25,7 @@ use SensitiveParameter;
  * どちらも broker の reset で token を確かめ、パスワードを書き、token を消すまでを 1 つの tx でする。
  * 止めた運営者（disabled_at）は決められない（provider が引かない・行の鍵の後にも見る）。
  * 状態の列（disabled_at）は書かない。ログインはさせない。
- * 決め直すときは、同じ tx で信じた端末を全部消す（D-102）。リンクを開いた端末を信じるのは呼ぶ側（tx の外・別の tx）。
+ * 決め直すときは、同じ tx で信じた端末を全部消す（D-105）。リンクを開いた端末を信じるのは呼ぶ側（tx の外・別の tx）。
  */
 final class OperatorPasswordSetup
 {

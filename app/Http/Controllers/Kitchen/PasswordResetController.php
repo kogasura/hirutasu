@@ -31,7 +31,7 @@ use LogicException;
  * 2. リンク（/kitchen/reset?token=…&email=…）を開いただけでは token を使わない。ボタン（POST）で確かめる。
  * 3. 確かめたら token とメールを暗号にして session に置き、パスワードの画面（GET /kitchen/reset）へ。
  * 4. パスワードを決めたら token を消し、ログインの版を上げて（ほかのセッションを切る）、ログインさせずにログインの画面へ。
- *    信じた端末は全部消し、確認コードの数えとこのブラウザの待ちも消し、リンクを開いた端末だけを信じ直す（D-102・App\Services\Kitchen\OwnerPasswordReset）。
+ *    信じた端末は全部消し、確認コードの数えとこのブラウザの待ちも消し、リンクを開いた端末だけを信じ直す（D-105・App\Services\Kitchen\OwnerPasswordReset）。
  * 止めたログインと消したログインは、provider（active_eloquent）が引かないので、メールも送らず、決めることもできない。
  */
 final class PasswordResetController extends Controller

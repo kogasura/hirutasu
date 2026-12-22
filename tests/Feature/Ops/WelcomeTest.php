@@ -119,7 +119,7 @@ it('パスワードを決めると password_set_at が立ち、監査に 1 行�
         ->and($log->target_id)->toBe((string) $operator->id)
         ->and($log->metadata)->toBeNull();
 
-    // 決めたパスワードで入れる（招待のリンクを開いた端末は信じた端末なので、確認コードを聞かない・D-102）
+    // 決めたパスワードで入れる（招待のリンクを開いた端末は信じた端末なので、確認コードを聞かない・D-105）
     $this->get('/ops/login')->assertOk()->assertSee('パスワードを決めました');
     $device = DeviceCookie::name(LoginGuard::Operator);
     $this->withCookie($device, (string) $welcome->getCookie($device)?->getValue())->post('/ops/login', [

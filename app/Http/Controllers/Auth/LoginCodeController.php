@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
 /**
- * 新しい端末の確認コードの画面と操作（D-102）。店（Kitchen\LoginCodeController）と運営（Ops\LoginCodeController）が継ぐ。
+ * 新しい端末の確認コードの画面と操作（D-105）。店（Kitchen\LoginCodeController）と運営（Ops\LoginCodeController）が継ぐ。
  * どれもログインを見ない公開の route。生きた待ち（パスワードが合った印）が無ければ、ログインの画面へ戻す。
  * 待ちを消した断りはログインの画面、待ちが残る断りはコードの画面に出す（LoginFlow::respond）。
  */

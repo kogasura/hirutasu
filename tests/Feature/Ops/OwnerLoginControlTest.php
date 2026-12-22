@@ -38,7 +38,7 @@ function olcAudits(): array
 }
 
 /**
- * ログインの画面を開いてから、パスワードで入る（信じた端末の cookie を付ける。止めると端末は消えるので、毎回作る・D-102）。
+ * ログインの画面を開いてから、パスワードで入る（信じた端末の cookie を付ける。止めると端末は消えるので、毎回作る・D-105）。
  */
 function olcLogin(TestCase $test): void
 {

@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\Password;
  * 返事はいつも同じ（メールがあるか・パスワードを決めた人かを出さない）。
  * 招待しただけ（password_set_at が null）の人には送らない（招待のリンクで決める）。
  * リンクを開いただけ（GET）では token を使わない。ボタン（POST）で確かめ、同じ画面でパスワードを決める。
- * 決めたら、信じた端末を全部消し（Service の tx の中）、確認コードの数えとこのブラウザの待ちも消し、リンクを開いた端末だけを信じ直す（D-102）。
+ * 決めたら、信じた端末を全部消し（Service の tx の中）、確認コードの数えとこのブラウザの待ちも消し、リンクを開いた端末だけを信じ直す（D-105）。
  */
 final class PasswordResetController extends Controller
 {

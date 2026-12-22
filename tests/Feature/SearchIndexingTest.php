@@ -7,7 +7,7 @@ use Illuminate\Testing\TestResponse;
 
 /*
 | 検索に載せない印（X-Robots-Tag と <meta name="robots">）の判定（SearchIndexing・ユーザーの決定 2026-12-01・D-49）。
-| 公開の前は全部の画面に付ける。公開の後は、お店の登録の画面（public.kitchen.signup）だけ付けない。
+| 公開の前は全部の画面に付ける。公開の後は、トップ（public.home・D-102）とお店の登録の画面（public.kitchen.signup）だけ付けない。
 | ヘッダと <meta> が同じ判定で出ることを、公開の前と後の登録の画面と、公開の後のほかの画面で確かめる。
 | エラー画面の公開の後の noindex は UiFoundationTest で見る（ここでは登録の route の上で起きたエラー画面だけを見る）。
 */
@@ -28,16 +28,17 @@ function searchIndexingAssertNoindexBoth(TestResponse $response): void
         ->assertSee(SEARCH_INDEXING_META, false);
 }
 
-/** 登録の画面ではない画面（公開の後も noindex のまま） */
+/** トップでも登録の画面でもない画面（公開の後も noindex のまま） */
 dataset('search_indexing_other_screens', [
-    'トップ' => ['/', 200],
+    'お店のログイン' => ['/kitchen/login', 200],
 ]);
 
 describe('公開の前（launched が true でない）', function (): void {
-    it('お店の登録の画面にも、ヘッダと <meta> の noindex を付ける', function (mixed $launched): void {
+    it('お店の登録の画面とトップにも、ヘッダと <meta> の noindex を付ける', function (mixed $launched): void {
         config(['hirutasu.launched' => $launched]);
 
         searchIndexingAssertNoindexBoth($this->get('/kitchen/signup')->assertOk());
+        searchIndexingAssertNoindexBoth($this->get('/')->assertOk());
     })->with(['true']);
 });
 
@@ -46,9 +47,15 @@ describe('公開の後（launched が true）', function (): void {
         config(['hirutasu.launched' => true]);
     });
 
-    it('お店の登録の画面だけは、ヘッダも <meta> も noindex を付けない', function (): void {
+    it('お店の登録の画面は、ヘッダも <meta> も noindex を付けない', function (): void {
         $this->get('/kitchen/signup')->assertOk()
             ->assertSee('<form', false)
+            ->assertHeaderMissing('X-Robots-Tag')
+            ->assertDontSee('name="robots"', false);
+    });
+
+    it('トップ（サービスの紹介）も、ヘッダも <meta> も noindex を付けない（D-102）', function (): void {
+        $this->get('/')->assertOk()
             ->assertHeaderMissing('X-Robots-Tag')
             ->assertDontSee('name="robots"', false);
     });

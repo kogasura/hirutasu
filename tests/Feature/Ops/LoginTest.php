@@ -15,7 +15,7 @@ uses(RefreshDatabase::class);
 
 // 運営者のログイン・ログアウト（設計書 §11-5・§11-4 の 9）。
 // CSRF の検査（テストの中では本体が外す）は tests/Guard/RouteCoverageTest.php が route の一覧で見る。
-// 入れることを見るテストは、信じた端末の cookie を付けて送る（新しい端末の確認コードは LoginCodeTest・D-102）。
+// 入れることを見るテストは、信じた端末の cookie を付けて送る（新しい端末の確認コードは LoginCodeTest・D-105）。
 
 /**
  * ログインの画面を開いてから（CSRF の token をセッションに入れる）、メールとパスワードを送る。

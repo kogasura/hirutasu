@@ -8,7 +8,7 @@ use App\Domain\Text\JpText;
 use Normalizer;
 
 /**
- * 新しい端末の確認コード（6 桁の数字・D-102）を作る・入力をそろえる・比べる。純粋な関数だけ。
+ * 新しい端末の確認コード（6 桁の数字・D-105）を作る・入力をそろえる・比べる。純粋な関数だけ。
  */
 final class LoginCode
 {

@@ -9,7 +9,7 @@ use App\Http\Controllers\Auth\LoginCodeController as BaseLoginCodeController;
 use Illuminate\View\View;
 
 /**
- * 店のオーナーの、新しい端末の確認コード（D-102・設計書 §11-4 の 12・§13-2）。中身は App\Http\Controllers\Auth\LoginCodeController。
+ * 店のオーナーの、新しい端末の確認コード（D-105・設計書 §11-4 の 12・§13-2）。中身は App\Http\Controllers\Auth\LoginCodeController。
  * 合えば「ログインしたまま」で入る（D-95）。
  */
 final class LoginCodeController extends BaseLoginCodeController

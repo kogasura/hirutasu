@@ -20,7 +20,7 @@ use Illuminate\Http\Request;
  * 運営者のログインとログアウト（設計書 §11-5・§11-4 の 9）。
  * 「ログインしたまま」は使わない（remember は常に false）。
  * 止めた人は provider が引かない。招待しただけ（password_set_at が null）の人も入れない。
- * パスワードが合っても、知らない端末ならメールの確認コードを聞く（D-102・§11-5 の 8・App\Http\Controllers\Auth\LoginFlow）。
+ * パスワードが合っても、知らない端末ならメールの確認コードを聞く（D-105・§11-5 の 8・App\Http\Controllers\Auth\LoginFlow）。
  */
 final class LoginController extends Controller
 {

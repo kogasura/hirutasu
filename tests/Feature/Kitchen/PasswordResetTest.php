@@ -158,7 +158,7 @@ it('正しい token でパスワードを決め、ログインさせずに /kitc
     // token は消える
     expect(DB::table('password_reset_tokens')->count())->toBe(0);
 
-    // ログインの画面に知らせが出て、新しいパスワードで入れる（決め直した端末は信じた端末なので、確認コードを聞かない・D-102）
+    // ログインの画面に知らせが出て、新しいパスワードで入れる（決め直した端末は信じた端末なので、確認コードを聞かない・D-105）
     $this->get('/kitchen/login')->assertOk()->assertSee('パスワードを決めました');
     Auth::forgetGuards();
     $device = DeviceCookie::name(LoginGuard::Kitchen);
