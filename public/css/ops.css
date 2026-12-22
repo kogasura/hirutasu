@@ -239,6 +239,9 @@ body:has(> .ops-shell) {
     font-weight: 700;
     text-decoration-line: none;
 }
+.ops-main .ops-filter .ops-filter__actions > .btn--outline:hover {
+    background: var(--gray-50);
+}
 
 /* ---- 一覧のページ送り（現場・店の一覧・<x-ops-pager>）: 件数と、前へ・番号・次へ。押せる所は 44px 四方から。今のページは太字 ---- */
 .ops-pager {
