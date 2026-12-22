@@ -7,7 +7,7 @@
 
     サイドメニュー（L-2）: 現場・店 ／ ユーザー管理 ／ ログアウト（POST・CSRF）。まとまりの見出しは付けない。
     特商法の表記（ops.legal.*）と決済の準備（ops.payments.*）は、今はメニューに出さない（ユーザーの決定 2026-12-22）。画面は残してあり、URL で開ける。
-    ユーザー管理は運営者のアカウント（ops.operators.*）とお店のアカウント（ops.kitchen_accounts.*）の 2 つの画面の項目。
+    店は、店の一覧と詳細（ops.kitchens.*）と、お店のアカウントと招待（ops.kitchen_accounts.*）の項目。ユーザー管理は運営者のアカウント（ops.operators.*）だけ。
     今いる所（L-3）は route の名前の頭で決め、aria-current="page" を付ける。詳細・入力の画面は元の一覧の項目になる。
     どの頭にも当たらない画面（注文の領収書 ops.orders.receipt・特商法の表記・決済の準備）は、どれも選ばない。
     ログインの前の画面は layouts.ops-entry（サイドメニューを出さない・L-8）。
@@ -23,10 +23,10 @@
     $opsMenu = [
         [
             ['route' => 'ops.sites.index', 'current' => 'ops.sites.*', 'label' => '現場'],
-            ['route' => 'ops.kitchens.index', 'current' => 'ops.kitchens.*', 'label' => '店'],
+            ['route' => 'ops.kitchens.index', 'current' => ['ops.kitchens.*', 'ops.kitchen_accounts.*'], 'label' => '店'],
         ],
         [
-            ['route' => 'ops.operators.index', 'current' => ['ops.operators.*', 'ops.kitchen_accounts.*'], 'label' => 'ユーザー管理'],
+            ['route' => 'ops.operators.index', 'current' => 'ops.operators.*', 'label' => 'ユーザー管理'],
         ],
     ];
 @endphp
