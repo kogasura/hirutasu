@@ -81,7 +81,8 @@ function siteQrLinkHeadAction(TestResponse $response): array
     return [
         'text' => $action !== null ? trim((string) $action->textContent) : null,
         'href' => $action?->getAttribute('href'),
-        'fills' => $dom->querySelectorAll('.btn--fill')->length,
+        // 確かめのダイアログ（開くまで見えない）の中の塗りのボタンは数えない
+        'fills' => $dom->querySelectorAll('.btn--fill')->length - $dom->querySelectorAll('dialog .btn--fill')->length,
     ];
 }
 

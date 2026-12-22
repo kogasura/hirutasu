@@ -1,18 +1,19 @@
 {{--
-    現場の詳細の「担当店舗」（設計書 §13-2・O-2・O-3・O-4・D-86・admin-design S-11〜S-15・S-18・S-19・QR-6・QR-7）。
-    ops/sites/show から @include で読む（$site・$showStopped・$linkBlocked を受ける）。
-    表: 店（店の詳細へのリンク）・記号（D-80）・注文（可／不可（理由）・SiteQrIssuer::orderLabel）・QR の操作。出した日は出さない（S-18）。
-    QR の操作は有効な QR にだけ: 「札を刷る」（札の画面へのリンク・暗号化したトークンを持つ QR だけ・SiteQr::hasCard）・「出し直す」「止める」（2 回押す）。
-    止めた紐づけ（QR）は普段は出さない。止めたものが 1 つ以上あるときだけ、表の下に「止めたものも見る」（?stopped=1）を出し、押すと止めた行も出す（S-19）。
-    QR を止めた後と、出し直せなかったときの知らせは、現場の止める／再開するのボタンの下（notice の site）に出す。
-    紐づけるのは別の画面（ops/sites/link）。紐づけられないとき（$linkBlocked）は、その理由を表の下に書く（S-15）。
+    現場の詳細の「担当店舗」（設計書 §13-2・O-2・O-3・O-4・D-86・D-90・admin-design S-11〜S-15・S-18〜S-20・QR-6・QR-7）。
+    ops/sites/show から @include で読む（$site・$qrs・$qrCodes・$showStopped・$linkBlocked を受ける）。
+    店ごとに 1 枚の枠: 左に QR（開いたらすぐ見える・D-90）、右に店名（店の詳細へのリンク）・記号（D-80）・注文（可／不可（理由）・SiteQrIssuer::orderLabel）・URL・操作。
+    QR と URL は、暗号化したトークンから開くたびに作る（SiteController::show・$qrCodes は QR の id → url と svg）。
+    作れない QR（この列を足す前に出した物・解けない暗号文）は、QR の代わりに「出し直すと表示できます」と書く。出した日は出さない（S-18）。
+    QR は App\Support\Qr\QrSvg が作ったインラインの svg（利用者の入力は入らない）なので、{!! !!} で生のまま出す。
+    操作は有効な QR にだけ: 「印刷する」（札の画面へのリンク・QR を作れるときだけ）・「出し直す」「止める」（確かめのダイアログ・<x-confirm-dialog>）。
+    止めた紐づけ（QR）は普段は出さない。止めたものが 1 つ以上あるときだけ、下に「止めたものも見る」（?stopped=1）を出し、押すと止めた物も出す（S-19）。
+    紐づけるのは別の画面（ops/sites/link）。紐づけられないとき（$linkBlocked）は、その理由を下に書く（S-15）。
 --}}
-@inject('siteQrs', 'App\Services\Ops\SiteQrIssuer')
 @use('App\Services\Ops\KitchenDirectory')
 @use('App\Services\Ops\SiteQrIssuer')
+@use('Illuminate\Support\Str')
 
 @php
-    $qrs = $siteQrs->qrsOf($site);
     $stoppedCount = $qrs->filter(fn($qr) => $qr->token_hash === null)->count();
     $rows = $showStopped ? $qrs : $qrs->filter(fn($qr) => $qr->token_hash !== null);
 @endphp
@@ -22,45 +23,57 @@
     @if ($rows->isEmpty())
         <p class="lead">担当店舗はありません</p>
     @else
-        <div class="ops-table-wrap">
-            <table class="ops-table">
-                <thead>
-                    <tr>
-                        <th scope="col">店</th>
-                        <th class="ops-nowrap" scope="col">記号</th>
-                        <th class="ops-nowrap" scope="col">注文</th>
-                        <th scope="col">QR</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($rows as $qr)
-                        <tr>
-                            {{-- 消した店の詳細は開けない（404）ので、名前だけ出す --}}
-                            <th scope="row">
-                                @if ($qr->kitchen->trashed())
-                                    {{ KitchenDirectory::displayName($qr->kitchen) }}
-                                @else
-                                    <a href="{{ route('ops.kitchens.show', $qr->kitchen) }}">{{ KitchenDirectory::displayName($qr->kitchen) }}</a>
+        <ul class="ops-qrs">
+            @foreach ($rows as $qr)
+                @php
+                    $shop = KitchenDirectory::displayName($qr->kitchen);
+                    $active = $qr->token_hash !== null;
+                    $code = $qrCodes[$qr->id] ?? null;
+                @endphp
+                <li class="ops-qr">
+                    @if ($code !== null)
+                        <div class="ops-qr__code" role="img" aria-label="{{ $shop }}の注文の QR">{!! $code['svg'] !!}</div>
+                    @else
+                        <p class="ops-qr__code ops-qr__code--none">{{ $active ? '出し直すと QR を表示できます' : '止めた QR' }}</p>
+                    @endif
+                    <div class="ops-qr__body">
+                        {{-- 消した店の詳細は開けない（404）ので、名前だけ出す --}}
+                        <h3 class="ops-qr__shop">
+                            @if ($qr->kitchen->trashed())
+                                {{ $shop }}
+                            @else
+                                <a href="{{ route('ops.kitchens.show', $qr->kitchen) }}">{{ $shop }}</a>
+                            @endif
+                        </h3>
+                        <dl class="ops-dl ops-dl--narrow">
+                            <div>
+                                <dt>記号</dt>
+                                <dd>{{ $qr->receipt_code ?? 'なし' }}</dd>
+                            </div>
+                            <div>
+                                <dt>注文</dt>
+                                <dd>{{ SiteQrIssuer::orderLabel($qr, $site, $qr->kitchen) }}</dd>
+                            </div>
+                            @if ($code !== null)
+                                <div>
+                                    <dt>URL</dt>
+                                    <dd class="ops-qr__url">{{ Str::chopStart($code['url'], 'https://') }}</dd>
+                                </div>
+                            @endif
+                        </dl>
+                        @if ($active)
+                            <div class="ops-actions ops-actions--boxed">
+                                @if ($code !== null)
+                                    <x-button class="ops-qr__print" :href="route('ops.sites.qrs.card', [$site, $qr])" variant="outline">印刷する</x-button>
                                 @endif
-                            </th>
-                            <td class="ops-nowrap">{{ $qr->receipt_code ?? 'なし' }}</td>
-                            <td class="ops-nowrap">{{ SiteQrIssuer::orderLabel($qr, $site, $qr->kitchen) }}</td>
-                            <td>
-                                @if ($qr->token_hash !== null)
-                                    <div class="ops-actions">
-                                        @if ($qr->hasCard())
-                                            <x-button :href="route('ops.sites.qrs.card', [$site, $qr])" variant="text">札を刷る</x-button>
-                                        @endif
-                                        <x-confirm-twice :action="route('ops.sites.qrs.reissue', [$site, $qr])" label="出し直す" confirm="もう一度押すと出し直します" variant="text" />
-                                        <x-confirm-twice :action="route('ops.sites.qrs.stop', [$site, $qr])" label="止める" confirm="もう一度押すと止めます" variant="text" />
-                                    </div>
-                                @endif
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
+                                <x-confirm-dialog :action="route('ops.sites.qrs.reissue', [$site, $qr])" :name="'qr-reissue-' . $qr->id" label="出し直す" title="QR を出し直しますか" :target="$shop" message="出し直すと、今の QR は使えなくなります。新しい QR を現場に貼り替えてください。" />
+                                <x-confirm-dialog :action="route('ops.sites.qrs.stop', [$site, $qr])" :name="'qr-stop-' . $qr->id" label="止める" title="QR を止めますか" :target="$shop" message="止めると、この QR から注文できなくなります。" />
+                            </div>
+                        @endif
+                    </div>
+                </li>
+            @endforeach
+        </ul>
     @endif
 
     @if ($stoppedCount > 0)
