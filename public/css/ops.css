@@ -220,7 +220,7 @@ body:has(> .ops-entry) {
     gap: var(--s2) var(--s4);
 }
 
-/* ---- 一覧の表のすぐ上の操作（現場の一覧の「新規作成」）: 右に寄せる ---- */
+/* ---- 一覧の表のすぐ上の操作（現場の一覧の「新規作成」・店の一覧の「お店を招待」）: 右に寄せる ---- */
 .ops-toolbar {
     display: flex;
     justify-content: flex-end;
@@ -376,34 +376,7 @@ body:has(> .ops-entry) {
     align-self: center;
 }
 
-/* ---- 店の切り替え（お店の一覧／アカウントと招待・ops/partials/kitchen-tabs）: リンクを横に並べ、下に灰の線。
-   今いる方は太字と下の太い黒の線（色に頼らない）。押せる所は 44px の高さ ---- */
-.ops-tabs__list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s5);
-    margin: 0;
-    padding: 0;
-    border-bottom: 1px solid var(--gray-200);
-    list-style: none;
-}
-.ops-main a.ops-tabs__link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin-bottom: -1px;
-    border-bottom: 4px solid transparent;
-    text-decoration-line: none;
-}
-.ops-main a.ops-tabs__link:hover {
-    text-decoration-line: underline;
-}
-.ops-main a.ops-tabs__link[aria-current="page"] {
-    border-bottom-color: var(--text-1);
-    font-weight: 700;
-}
-
-/* ---- 枠のある操作のボタン（ユーザー管理と店の「アカウントと招待」の「停止する」「再開する」「招待を送り直す」、現場の詳細の「印刷する」「出し直す」「直す」「現場を止める」・.ops-actions--boxed の中の outline）:
+/* ---- 枠のある操作のボタン（ユーザー管理の「停止する」「再開する」、ユーザー管理と店の一覧の「招待を送り直す」、現場の詳細の「印刷する」「出し直す」「直す」「現場を止める」・.ops-actions--boxed の中の outline）:
    枠のある小さいボタン（高さ 44px・枠は 1px の字の色・字は太字の黒）。下線の字にしない（「絞り込む」と同じ考え・admin-design §7 の例外）。
    下の「副のボタンは下線の字」と「表の中の字のボタンの margin」より後に効くよう、詳細度を上げている ---- */
 .ops-main .ops-actions--boxed .btn--outline {

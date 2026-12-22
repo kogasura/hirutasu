@@ -7,7 +7,7 @@
 
     サイドメニュー（L-2）: 現場・店 ／ ユーザー管理 ／ ログアウト（POST・CSRF）。まとまりの見出しは付けない。
     特商法の表記（ops.legal.*）と決済の準備（ops.payments.*）は、今はメニューに出さない（ユーザーの決定 2026-12-22）。画面は残してあり、URL で開ける。
-    店は、店の一覧と詳細（ops.kitchens.*）と、お店のアカウントと招待（ops.kitchen_accounts.*）の項目。ユーザー管理は運営者のアカウント（ops.operators.*）だけ。
+    店は、店の一覧・詳細・お店の招待（ops.kitchens.*）の項目。ユーザー管理は運営者のアカウント（ops.operators.*）だけ。
     今いる所（L-3）は route の名前の頭で決め、aria-current="page" を付ける。詳細・入力の画面は元の一覧の項目になる。
     どの頭にも当たらない画面（注文の領収書 ops.orders.receipt・特商法の表記・決済の準備）は、どれも選ばない。
     ログインの前の画面は layouts.ops-entry（サイドメニューを出さない・L-8）。
@@ -19,11 +19,11 @@
 {{-- 長い行を折らない設定で 1 行に詰まるので外す --}}
 {{-- blade-formatter-disable --}}
 @php
-    // 行き先（route の名前・今いる所を決める route の名前の頭（1 つか複数）・字）。まとまりごとに間を空ける
+    // 行き先（route の名前・今いる所を決める route の名前の頭・字）。まとまりごとに間を空ける
     $opsMenu = [
         [
             ['route' => 'ops.sites.index', 'current' => 'ops.sites.*', 'label' => '現場'],
-            ['route' => 'ops.kitchens.index', 'current' => ['ops.kitchens.*', 'ops.kitchen_accounts.*'], 'label' => '店'],
+            ['route' => 'ops.kitchens.index', 'current' => 'ops.kitchens.*', 'label' => '店'],
         ],
         [
             ['route' => 'ops.operators.index', 'current' => 'ops.operators.*', 'label' => 'ユーザー管理'],
