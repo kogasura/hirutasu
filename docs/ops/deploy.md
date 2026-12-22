@@ -2,7 +2,7 @@
 
 - 設計書 §9-4。スクリプトは `scripts/deploy/local.sh`（手元から出す。下の物を順に呼ぶ）・`scripts/deploy/should-deploy.sh`（出すかを決める）・`scripts/deploy/already-tested.sh`（PR の CI で検査済みかを決める）・`scripts/deploy/build.sh`（成果物を作る）・`scripts/deploy/cutoff-times.sh`（店の締切の時刻を読む）・`scripts/deploy/deploy-window.sh`（出さない窓を待つ）・`scripts/deploy/deploy.sh`（送って当てる）。予備の Actions は `.github/workflows/deploy.yml`。
 - 本番は 1 台だけ。ステージングは無い（D-24）。
-- **main へのマージでは出ない。** マージの後に、手元の PC から `scripts/deploy/local.sh` で出す（D-98）。出すのに承認は使わない（D-43）。
+- **main へのマージでは出ない。** マージの後に、手元の PC から `scripts/deploy/local.sh` で出す（D-104）。出すのに承認は使わない（D-43）。
 - Actions から出さない理由: Actions からの SSH は、多い回で 2〜3 割が、ホームも `~/web` も見えない別のフォルダに入る。同じ SSH の中で 30 秒待ってからつなぎ直すので、メンテナンス（503）が 22〜39 秒（順調な 17 回）から 47〜326 秒（14 回）に延びた（成功した 31 回のログ）。手元の PC からは、読むだけの SSH 350 本あまりで 0 回（2026-12-22）。Actions からだけ出る原因は未確認。
 - 成果物の一時フォルダは、サーバーのホームの `.hirutasu-release-<版>`（公開の根 `~/web` の外）。送り終わったら、同じ SSH で中に送り終わりの印（`.uploaded`・中身は版）を書く（上書きでは写さない）。送った後と上書きの直前に、新しい SSH で中身（送り終わりの印と `REVISION` が版か・`composer.json` があるか）を確かめる。上書きの `rsync` の SSH でも、`rsync` の前に同じものを見る。通っても落ちても、最後に消す（開けた後に消せなかったときは、下の「止まったとき」）。
 - env の中身は `docs/ops/env.md`。
