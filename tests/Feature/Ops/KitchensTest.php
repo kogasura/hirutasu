@@ -57,7 +57,7 @@ function opsKitchenRows(TestResponse $response, string $scope = ''): array
     foreach ($dom->querySelectorAll(trim($scope.' .ops-table tbody tr')) as $tr) {
         $cells = [];
         foreach ($tr->querySelectorAll('th, td') as $cell) {
-            $cells[] = trim((string) $cell->textContent);
+            $cells[] = trim((string) preg_replace('/\s+/u', ' ', (string) $cell->textContent));
         }
         $rows[] = $cells;
     }
@@ -66,21 +66,21 @@ function opsKitchenRows(TestResponse $response, string $scope = ''): array
 }
 
 /**
- * 店の詳細の「お店の情報」の項目（項目名 => 字）。DOM から読む（紹介文の改行は残す）。
+ * 店の詳細の項目の一覧（section の id で選ぶ・項目名 => 字）。DOM から読む（紹介文の改行は残す）。
  *
  * @return array<string, string>
  */
-function opsKitchenInfo(TestResponse $response): array
+function opsKitchenInfo(TestResponse $response, string $section = 'kitchen-info'): array
 {
     $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
     $items = [];
 
     // 読み上げない字（送るボタンの幅を取る「送っています」）は外す
-    foreach ($dom->querySelectorAll('section[aria-labelledby="kitchen-info"] .ops-dl [aria-hidden="true"]') as $hidden) {
+    foreach ($dom->querySelectorAll('section[aria-labelledby="'.$section.'"] .ops-dl [aria-hidden="true"]') as $hidden) {
         $hidden->remove();
     }
 
-    foreach ($dom->querySelectorAll('section[aria-labelledby="kitchen-info"] .ops-dl > div') as $row) {
+    foreach ($dom->querySelectorAll('section[aria-labelledby="'.$section.'"] .ops-dl > div') as $row) {
         $items[trim((string) $row->querySelector('dt')?->textContent)] = trim((string) $row->querySelector('dd')?->textContent);
     }
 
@@ -201,7 +201,7 @@ describe('詳細', function (): void {
         $this->actingAs($this->operator, 'operator');
     });
 
-    it('上から担当現場・お店の情報・止める操作の順に出す。担当現場は有効な QR の行だけで、注文の可否を出す。取り決めの欄・登録した日・緑のボタンは無い', function (): void {
+    it('上から担当現場・お店の情報・アカウントと連絡先・止める操作の順に出す。担当現場は有効な QR の行だけで、記号と「可」は出さず、注文できない行にだけ理由を出す。取り決めの欄・登録した日・緑のボタンは無い', function (): void {
         $kitchen = opsKitchen(KitchenStatus::Approved, [
             'name' => 'おんたけ弁当',
             'notify_email' => 'order@ontake.example.jp',
@@ -218,8 +218,8 @@ describe('詳細', function (): void {
         // ほかの店の写真は数えない
         opsKitchenImages(Kitchen::factory()->create(), 3);
 
-        $open = Site::factory()->create(['name' => '木曽町の現場']);
-        $stoppedSite = Site::factory()->create(['name' => '旧庁舎の現場', 'stopped_at' => now()]);
+        $open = Site::factory()->create(['name' => '木曽町の現場', 'prefecture' => 20, 'address' => '木曽郡木曽町福島 3-3']);
+        $stoppedSite = Site::factory()->create(['name' => '旧庁舎の現場', 'prefecture' => 20, 'address' => '木曽郡上松町 4-4', 'stopped_at' => now()]);
         SiteQr::factory()->create(['kitchen_id' => $kitchen->id, 'site_id' => $open->id, 'receipt_code' => 'A']);
         SiteQr::factory()->create(['kitchen_id' => $kitchen->id, 'site_id' => $stoppedSite->id, 'receipt_code' => 'B']);
         // 止めた QR とほかの店の QR は出さない
@@ -229,30 +229,31 @@ describe('詳細', function (): void {
         $response = $this->get("/ops/kitchens/{$kitchen->id}")->assertOk();
 
         expect(opsKitchenRows($response, 'section[aria-labelledby="kitchen-sites"]'))->toBe([
-            ['木曽町の現場', 'A', '可'],
-            ['旧庁舎の現場', 'B', '不可（現場が停止）'],
+            ['木曽町の現場', '長野県木曽郡木曽町福島 3-3'],
+            ['旧庁舎の現場 注文不可（現場が停止）', '長野県木曽郡上松町 4-4'],
         ])->and(opsKitchenInfo($response))->toBe([
             '状態' => '公開',
             '店の名前' => 'おんたけ弁当',
-            '発注の知らせの宛先' => 'order@ontake.example.jp',
             '電話' => '0264-00-1234',
             '所在地' => '長野県木曽郡木曽町福島 1-1',
             '営業時間' => '6:00〜14:00',
             '紹介文' => "木曽のお米で作ります。\n  毎朝炊きます。",
             '写真' => '2 枚（上限 100 枚）',
-            'オーナー' => '氏名と電話を見る',
+        ])->and(opsKitchenInfo($response, 'kitchen-account'))->toBe([
             'ログインのメール' => 'owner@ontake.example.jp',
-            'オーナーのログイン' => '入れます',
+            'ログイン' => '利用中',
+            '発注の知らせの宛先' => 'order@ontake.example.jp',
+            'オーナー' => '氏名と電話を見る',
         ]);
 
         $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
         expect($dom->querySelector('section[aria-labelledby="kitchen-sites"] a')?->getAttribute('href'))->toBe(route('ops.sites.show', $open))
             ->and($dom->querySelector('section[aria-labelledby="kitchen-info"] .ops-sec__head a')?->getAttribute('href'))->toBe(route('ops.kitchens.edit', $kitchen))
-            ->and($dom->querySelector('section[aria-labelledby="kitchen-info"] form')?->getAttribute('action'))->toBe(route('ops.kitchens.owner_contact', $kitchen))
-            // 緑のボタンは見出しの右の「現場に紐づける」だけ（K-12・SiteQrLinkTest で見る）
-            ->and($dom->querySelectorAll('.ops-main .btn--fill')->length)->toBe(1);
+            ->and($dom->querySelector('section[aria-labelledby="kitchen-account"] form')?->getAttribute('action'))->toBe(route('ops.kitchens.owner_contact', $kitchen))
+            // 緑のボタンは見出しの右の「現場に紐づける」だけ（K-12・SiteQrLinkTest で見る）。確かめのダイアログの中は数えない
+            ->and($dom->querySelectorAll('.ops-main .btn--fill')->length - $dom->querySelectorAll('dialog .btn--fill')->length)->toBe(1);
 
-        $response->assertSeeInOrder(['id="kitchen-sites"', 'id="kitchen-info"', 'action="'.route('ops.kitchens.suspend', $kitchen).'"'], false)
+        $response->assertSeeInOrder(['id="kitchen-sites"', 'id="kitchen-info"', 'id="kitchen-account"', 'action="'.route('ops.kitchens.suspend', $kitchen).'"'], false)
             ->assertSee('action="'.route('ops.kitchens.owner_login.disable', $kitchen).'"', false)
             ->assertDontSee('取り決め')
             ->assertDontSee('営業許可')
@@ -261,7 +262,7 @@ describe('詳細', function (): void {
             ->assertDontSee('/compliance', false);
     });
 
-    it('準備中の店は「非公開」、空の欄は「なし」、担当現場が無ければそう出し、止めたログインは「止めています」と出す', function (): void {
+    it('準備中の店は「非公開」、空の欄は「なし」、担当現場が無ければそう出し、止めたログインは「停止中」と出す', function (): void {
         $kitchen = opsKitchen(KitchenStatus::Draft, ['name' => '', 'phone' => null, 'prefecture' => null, 'address' => null, 'hours' => null, 'intro' => null]);
         KitchenAccount::factory()->create(['kitchen_id' => $kitchen->id, 'disabled_at' => now()]);
 
@@ -274,8 +275,7 @@ describe('詳細', function (): void {
             '所在地' => 'なし',
             '営業時間' => 'なし',
             '紹介文' => 'なし',
-            'オーナーのログイン' => '止めています',
-        ]);
+        ])->and(opsKitchenInfo($response, 'kitchen-account'))->toMatchArray(['ログイン' => '停止中']);
         $response->assertSee('担当現場はありません')
             ->assertSee('action="'.route('ops.kitchens.owner_login.enable', $kitchen).'"', false)
             // 店を止める／再開は、始めている店と止めた店にだけ
@@ -367,7 +367,7 @@ describe('オーナーの連絡先', function (): void {
             ->assertDontSee('消した 三郎')
             ->assertDontSee('070-5555-6666');
 
-        expect(opsKitchenInfo($response))->toMatchArray(['オーナーの氏名' => 'なし', 'オーナーの電話' => 'なし']);
+        expect(opsKitchenInfo($response, 'kitchen-account'))->toMatchArray(['オーナーの氏名' => 'なし', 'オーナーの電話' => 'なし']);
 
         expect(AuditLog::query()->where('target_id', (string) $left->id)->count())->toBe(1);
     });
