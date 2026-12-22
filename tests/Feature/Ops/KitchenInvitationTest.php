@@ -166,7 +166,8 @@ describe('招待', function (): void {
         $this->travel(59)->seconds();
         kitchenInvite($this)
             ->assertRedirect('/ops/kitchens/invite')
-            ->assertSessionHasErrors(['invite_email' => '少し時間をおいてから送り直してください。']);
+            ->assertSessionHasErrors(['invite_email' => '少し時間をおいてから送り直してください。'])
+            ->assertSessionHasInput(['invite_email' => KITCHEN_INVITE_TO, 'invite_name' => 'テスト弁当']);
 
         expect(KitchenSignup::query()->count())->toBe(1);
         Mail::assertQueuedCount(1);
