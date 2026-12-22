@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Auth\DeviceCookie;
+use App\Auth\LoginGuard;
 use App\Mail\Kitchen\PasswordResetMail;
 use App\Models\KitchenAccount;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -142,7 +144,7 @@ it('正しい token でパスワードを決め、ログインさせずに /kitc
         ->assertSee('minlength="12"', false);
     expect(json_encode(session()->all()))->not->toContain($link['token']);
 
-    $this->post('/kitchen/reset', ['password' => 'new-password-123'])
+    $reset = $this->post('/kitchen/reset', ['password' => 'new-password-123'])
         ->assertRedirect(route('public.kitchen.login'))
         ->assertSessionHas('kitchen_login_notice', 'パスワードを決めました');
 
@@ -156,10 +158,12 @@ it('正しい token でパスワードを決め、ログインさせずに /kitc
     // token は消える
     expect(DB::table('password_reset_tokens')->count())->toBe(0);
 
-    // ログインの画面に知らせが出て、新しいパスワードで入れる
+    // ログインの画面に知らせが出て、新しいパスワードで入れる（決め直した端末は信じた端末なので、確認コードを聞かない・D-105）
     $this->get('/kitchen/login')->assertOk()->assertSee('パスワードを決めました');
     Auth::forgetGuards();
-    $this->post('/kitchen/login', ['email' => $email, 'password' => 'new-password-123'])
+    $device = DeviceCookie::name(LoginGuard::Kitchen);
+    $this->withCookie($device, (string) $reset->getCookie($device)?->getValue())
+        ->post('/kitchen/login', ['email' => $email, 'password' => 'new-password-123'])
         ->assertRedirect('/kitchen');
     $this->assertAuthenticatedAs($account, 'kitchen');
 })->with([

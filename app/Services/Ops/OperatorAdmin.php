@@ -7,6 +7,7 @@ namespace App\Services\Ops;
 use App\Domain\Audit\ActorType;
 use App\Models\Operator;
 use App\Services\Audit\AuditLogger;
+use App\Services\Auth\TrustedDevices;
 use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -20,6 +21,7 @@ use LogicException;
  * 運営者の一覧と、名前の変更・止める・戻す（設計書 §11-5 の 5・§4-2・Q-10）。招待と送り直しは OperatorInvitation。
  * 止めた運営者は、次の要求でログインしていない扱いになる（ActiveEloquentUserProvider が止めた行を返さない）。
  * 招待中の人を止めると、招待のリンク（operator_invites の token）も消す。戻した後は送り直す。
+ * 止めると、その人の信じた端末も消す（D-105）。戻しても端末は戻らない（次のログインでコードを聞く）。
  * 監査の metadata に名前とメールを書かない。
  */
 final class OperatorAdmin
@@ -27,7 +29,10 @@ final class OperatorAdmin
     /** 招待の broker の名前（config/auth.php） */
     private const string INVITE_BROKER = 'operator_invites';
 
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly TrustedDevices $devices,
+    ) {}
 
     /**
      * 運営者の一覧。id の順に 20 件ずつ（ListSearch::paginate・絞り込みは無い）。
@@ -117,6 +122,7 @@ final class OperatorAdmin
             }
 
             $this->setDisabled($target, $by, true);
+            $this->devices->forgetAll($target);
 
             // 止めている間に戻されても、前の招待のリンクを生き返らせない（同じ tx で消す）
             if ($target->password_set_at === null) {

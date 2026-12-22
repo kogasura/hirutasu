@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Auth\DeviceCookie;
+use App\Auth\LoginGuard;
 use App\Domain\Audit\ActorType;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Mail\Kitchen\PasswordResetMail;
@@ -13,6 +15,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Mail;
+use Tests\Support\TrustedDeviceCookie;
 use Tests\TestCase;
 
 uses(RefreshDatabase::class);
@@ -35,11 +38,12 @@ function olcAudits(): array
 }
 
 /**
- * ログインの画面を開いてから、パスワードで入る。
+ * ログインの画面を開いてから、パスワードで入る（信じた端末の cookie を付ける。止めると端末は消えるので、毎回作る・D-105）。
  */
 function olcLogin(TestCase $test): void
 {
     Auth::forgetGuards();
+    $test->withCookies(TrustedDeviceCookie::for(KitchenAccount::query()->where('email', OLC_EMAIL)->sole()));
     $test->get('/kitchen/login')->assertOk();
     $test->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password'])->assertRedirect('/kitchen');
 }
@@ -169,6 +173,7 @@ describe('今のセッション', function (): void {
 
     it('止めて戻した後は、止める前の「ログインしたまま」の cookie でも入れない', function (): void {
         $recaller = Auth::guard('kitchen')->getRecallerName();
+        $this->withCookies(TrustedDeviceCookie::for($this->owner));
         $this->get('/kitchen/login')->assertOk();
         $login = $this->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password'])
             ->assertRedirect('/kitchen');
@@ -201,9 +206,10 @@ describe('今のセッション', function (): void {
         olcOperatorPost($this, $this->operator, "/ops/kitchens/{$this->kitchen->id}/owner-login/disable");
         olcOperatorPost($this, $this->operator, "/ops/kitchens/{$this->kitchen->id}/owner-login/enable");
 
-        // 端末 C: 戻した後に「ログインしたまま」で入る（版 1）
+        // 端末 C: 戻した後に「ログインしたまま」で入る（版 1）。止めたときに信じた端末は消えたので、C の端末を作る
         session()->flush();
         Auth::forgetGuards();
+        $this->withCookies(TrustedDeviceCookie::for($this->owner));
         $this->get('/kitchen/login')->assertOk();
         $login = $this->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'password'])
             ->assertRedirect('/kitchen');
@@ -241,7 +247,8 @@ describe('今のセッション', function (): void {
         parse_str((string) parse_url($mail->resetUrl, PHP_URL_QUERY), $query);
         $this->get($mail->resetUrl)->assertOk();
         $this->post('/kitchen/reset/check', ['token' => $query['token'], 'email' => $query['email']])->assertRedirect(route('public.kitchen.reset'));
-        $this->post('/kitchen/reset', ['password' => 'new-password-123'])->assertRedirect(route('public.kitchen.login'));
+        $reset = $this->post('/kitchen/reset', ['password' => 'new-password-123'])->assertRedirect(route('public.kitchen.login'));
+        $device = DeviceCookie::name(LoginGuard::Kitchen);
 
         expect($this->owner->refresh()->login_version)->toBe(1);
 
@@ -249,9 +256,10 @@ describe('今のセッション', function (): void {
         $this->get('/kitchen')->assertRedirect('/kitchen/login');
         $this->assertGuest('kitchen');
 
-        // 新しいパスワードでログインし直せば入れる
+        // 決め直した端末（リンクを開いた端末は信じた端末になる）で、新しいパスワードでログインし直せば入れる
         Auth::forgetGuards();
-        $this->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'new-password-123'])->assertRedirect('/kitchen');
+        $this->withCookie($device, (string) $reset->getCookie($device)?->getValue())
+            ->post('/kitchen/login', ['email' => OLC_EMAIL, 'password' => 'new-password-123'])->assertRedirect('/kitchen');
         Auth::forgetGuards();
         $this->get('/kitchen')->assertOk();
     });
@@ -279,7 +287,8 @@ describe('今のセッション', function (): void {
         $otherOwner = KitchenAccount::factory()->create(['kitchen_id' => $otherKitchen->id, 'email' => 'other@hirutasu.example.jp']);
 
         Auth::forgetGuards();
-        $this->post('/kitchen/login', ['email' => 'other@hirutasu.example.jp', 'password' => 'password'])->assertRedirect('/kitchen');
+        $this->withCookies(TrustedDeviceCookie::for($otherOwner))
+            ->post('/kitchen/login', ['email' => 'other@hirutasu.example.jp', 'password' => 'password'])->assertRedirect('/kitchen');
 
         olcOperatorPost($this, $this->operator, "/ops/kitchens/{$this->kitchen->id}/owner-login/disable");
 

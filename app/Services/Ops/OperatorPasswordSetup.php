@@ -7,6 +7,7 @@ namespace App\Services\Ops;
 use App\Domain\Audit\ActorType;
 use App\Models\Operator;
 use App\Services\Audit\AuditLogger;
+use App\Services\Auth\TrustedDevices;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Contracts\Auth\CanResetPassword;
@@ -24,6 +25,7 @@ use SensitiveParameter;
  * どちらも broker の reset で token を確かめ、パスワードを書き、token を消すまでを 1 つの tx でする。
  * 止めた運営者（disabled_at）は決められない（provider が引かない・行の鍵の後にも見る）。
  * 状態の列（disabled_at）は書かない。ログインはさせない。
+ * 決め直すときは、同じ tx で信じた端末を全部消す（D-105）。リンクを開いた端末を信じるのは呼ぶ側（tx の外・別の tx）。
  */
 final class OperatorPasswordSetup
 {
@@ -33,7 +35,10 @@ final class OperatorPasswordSetup
     /** 再設定の broker（config/auth.php） */
     public const string RESET_BROKER = 'operators';
 
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly TrustedDevices $devices,
+    ) {}
 
     /**
      * 再設定の相手を引く条件。パスワードを決めた人だけ（止めた人は provider が引かない）。
@@ -66,10 +71,10 @@ final class OperatorPasswordSetup
     }
 
     /**
-     * 招待のリンクから、はじめてパスワードを決める。決めたら true。
-     * token が違う・期限が切れた・止めてある・もう決めてあるときは false（何も書かない）。
+     * 招待のリンクから、はじめてパスワードを決める。決めたら、その運営者（書いた後の行）。
+     * token が違う・期限が切れた・止めてある・もう決めてあるときは null（何も書かない）。
      */
-    public function complete(string $email, #[SensitiveParameter] string $token, #[SensitiveParameter] string $password): bool
+    public function complete(string $email, #[SensitiveParameter] string $token, #[SensitiveParameter] string $password): ?Operator
     {
         return $this->apply(self::INVITE_BROKER, $email, $token, $password, function (Operator $operator): bool {
             // token が残っていても、もう決めた人は断る
@@ -84,13 +89,22 @@ final class OperatorPasswordSetup
     }
 
     /**
-     * 再設定のリンクから、パスワードを決め直す。決めたら true。
-     * token が違う・期限が切れた・止めてある・まだ招待を受けていないときは false（何も書かない）。
+     * 再設定のリンクから、パスワードを決め直す。決めたら、その運営者（書いた後の行）。信じた端末は全部消す。
+     * token が違う・期限が切れた・止めてある・まだ招待を受けていないときは null（何も書かない）。
      */
-    public function reset(string $email, #[SensitiveParameter] string $token, #[SensitiveParameter] string $password): bool
+    public function reset(string $email, #[SensitiveParameter] string $token, #[SensitiveParameter] string $password): ?Operator
     {
-        // 招待しただけの人は、招待のリンクで決める
-        return $this->apply(self::RESET_BROKER, $email, $token, $password, fn (Operator $operator): bool => $operator->password_set_at !== null, null);
+        return $this->apply(self::RESET_BROKER, $email, $token, $password, function (Operator $operator): bool {
+            // 招待しただけの人は、招待のリンクで決める
+            if ($operator->password_set_at === null) {
+                return false;
+            }
+
+            // パスワードを書く同じ tx で消す（決め直した端末だけを、後で呼ぶ側が信じ直す）
+            $this->devices->forgetAll($operator);
+
+            return true;
+        }, null);
     }
 
     /**
@@ -98,6 +112,7 @@ final class OperatorPasswordSetup
      *
      * @param  callable(Operator): bool  $accept  鍵を取った行を見て、書いてよければ true（行に足す値もここで入れる）
      * @param  string|null  $auditAction  監査に書く action。null なら書かない
+     * @return Operator|null 書いたら、その運営者（書いた後の行）
      */
     private function apply(
         string $brokerName,
@@ -106,15 +121,16 @@ final class OperatorPasswordSetup
         #[SensitiveParameter] string $password,
         callable $accept,
         ?string $auditAction,
-    ): bool {
+    ): ?Operator {
         $broker = self::broker($brokerName);
 
         // 無いメールなら、ハッシュを作らずに断る
         if ($broker->getUser(['email' => $email]) === null) {
-            return false;
+            return null;
         }
 
-        $done = false;
+        /** @var Operator|null $done */
+        $done = null;
 
         DB::transaction(function () use ($broker, $email, $token, $password, $accept, $auditAction, &$done): void {
             $broker->reset(
@@ -144,7 +160,7 @@ final class OperatorPasswordSetup
                         $this->audit->write(ActorType::Operator, $target->id, $auditAction, 'operator', $target->id);
                     }
 
-                    $done = true;
+                    $done = $target;
                 },
             );
         });

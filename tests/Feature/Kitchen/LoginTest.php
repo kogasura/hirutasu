@@ -10,11 +10,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Testing\TestResponse;
+use Tests\Support\TrustedDeviceCookie;
 use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
 // 店のオーナーのログインとログアウト（設計書 §11-4 の 9・§13-2）。
+// 入れることを見るテストは、信じた端末の cookie を付けて送る（新しい端末の確認コードは LoginCodeTest・D-105）。
 
 /** 入れないときの文（いつも同じ） */
 const KITCHEN_LOGIN_FAILED = 'メールかパスワードが違います';
@@ -57,6 +59,7 @@ it('見出しと題は「お店のログイン」で、運営者のログイン�
 it('正しいメールとパスワードで入り、/kitchen へ行き、last_login_at を書く', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-11-30 01:23:45.678901', 'UTC'));
     $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for($account));
 
     kitchenLoginPost($this, ['email' => 'owner@hirutasu.example.jp', 'password' => 'password'])
         ->assertRedirect('/kitchen')
@@ -67,7 +70,7 @@ it('正しいメールとパスワードで入り、/kitchen へ行き、last_lo
 });
 
 it('ログインしたらセッションの id を作り直す', function (): void {
-    KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for(KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp'])));
 
     $this->get('/kitchen/login')->assertOk();
     $before = session()->getId();
@@ -122,6 +125,7 @@ it('止めたアカウントは、正しいパスワードでも同じ文で入�
 
 it('ログアウトすると、ログインを外し、セッションを捨てて /kitchen/login へ行く', function (): void {
     $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for($account));
 
     kitchenLoginPost($this, ['email' => 'owner@hirutasu.example.jp', 'password' => 'password'])->assertRedirect('/kitchen');
     $this->assertAuthenticatedAs($account, 'kitchen');
@@ -139,7 +143,7 @@ it('ログアウトすると、ログインを外し、セッションを捨て�
 
 it('「ログインしたまま」の切り替えを出さず、入ると 1 年の「ログインしたまま」の cookie を出す', function (): void {
     $this->freezeTime();
-    KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for(KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp'])));
 
     $this->get('/kitchen/login')->assertOk()->assertDontSee('name="remember"', false);
     $cookie = $this->post('/kitchen/login', ['email' => 'owner@hirutasu.example.jp', 'password' => 'password'])
@@ -153,6 +157,7 @@ it('「ログインしたまま」の切り替えを出さず、入ると 1 年�
 it('セッションが切れても cookie で入り直せ、同じ中身の cookie を新しい 1 年で出し直す。remember_token は変えない', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-12-01 00:00:00', 'UTC'));
     $account = KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for($account));
     $name = Auth::guard('kitchen')->getRecallerName();
 
     $value = (string) kitchenLoginPost($this, ['email' => 'owner@hirutasu.example.jp', 'password' => 'password'])
@@ -180,13 +185,14 @@ it('セッションが切れても cookie で入り直せ、同じ中身の cook
 });
 
 it('別のアカウントの cookie が残るブラウザで、セッションが切れた後に入ると、cookie は入った人の物になる', function (): void {
-    KitchenAccount::factory()->create(['email' => 'a@hirutasu.example.jp']);
+    $a = KitchenAccount::factory()->create(['email' => 'a@hirutasu.example.jp']);
     $b = KitchenAccount::factory()->create(['email' => 'b@hirutasu.example.jp']);
     $name = Auth::guard('kitchen')->getRecallerName();
 
-    $valueA = (string) kitchenLoginPost($this, ['email' => 'a@hirutasu.example.jp', 'password' => 'password'])
+    $valueA = (string) kitchenLoginPost($this->withCookies(TrustedDeviceCookie::for($a)), ['email' => 'a@hirutasu.example.jp', 'password' => 'password'])
         ->getCookie($name)?->getValue();
     expect($valueA)->not->toBe('');
+    $this->withCookies(TrustedDeviceCookie::for($b));
 
     // A の cookie を付けたまま、セッションの無い状態で B として入る（レート制限が先に A の cookie で入り直す）
     session()->flush();
@@ -207,7 +213,7 @@ it('別のアカウントの cookie が残るブラウザで、セッション�
 });
 
 it('ログアウトすると「ログインしたまま」の cookie を消し、その cookie では入り直せない', function (): void {
-    KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for(KitchenAccount::factory()->create(['email' => 'owner@hirutasu.example.jp'])));
     $name = Auth::guard('kitchen')->getRecallerName();
 
     $value = (string) kitchenLoginPost($this, ['email' => 'owner@hirutasu.example.jp', 'password' => 'password'])

@@ -183,6 +183,7 @@
 | D-102 | 2026-12-22 | トップ（`/`）をサービスの紹介のページにする。読む人は、注文する作業員・現場の会社・お店の 3 者。「サービスの紹介だけで、窓口は一旦無しにします。」（問い合わせの窓口は置かない）。公開の後は、トップも検索に載せる（D-49 を変える。公開の前は全部載せない）。「名前は後から変わるかもだけど、一旦「昼タス」で進めます」。お店の方の入口はログインだけ（「登録の画面は移さない。ログイン画面だけ。」）。「資料の絵とかを使用していいよ。」（案内の資料の絵を使う）（ユーザーの決定・「」は原文）。主担当の判断: この画面だけ、説明文を書き（H-12 の例外）、PC の幅でも読める形にする（D-13 の例外）。手数料・料金・対応の地域は書かない。§7・§9-10・§13-2 |
 | D-103 | 2026-12-22 | 運営者の店の詳細が見づらいので改善する（ユーザーの決定）。形と字は主担当の判断で、現場の詳細（D-90・D-97・D-100）にそろえる: 知らせをいちばん上の 1 か所に出すこと、担当現場の表を「現場」「住所」の 2 列にし、注文できない行だけ「注文不可（理由）」と書くこと、「お店の情報」と「アカウントと連絡先」を枠で分けること、操作を枠のあるボタン（「修正」「氏名と電話を見る」「店を停止」「店を再開」「ログインを停止」「ログインを再開」）にすること、停止と再開は 2 回押しをやめて確かめのダイアログにし、停止の主のボタンを赤にすること、オーナーのログインの状態を「利用中」「停止中」と書くこと、直す画面の見出しを「店の修正」にすること、知らせを「店を停止しました」「ログインを停止しました」「ログインを再開しました」「もう停止しています」「もう再開してあります」にすること（D-45 の「もう止めてあります」のうち、店とオーナーのログインを替えた）。オーナーの氏名と電話の出し方と監査は変えない。§13-2・`docs/admin-design.md` §7・K-10〜K-17 |
 | D-104 | 2026-12-22 | デプロイを GitHub Actions でやらず、手元の PC から出すスキルを作って使う（ユーザーの決定）。D-43 の「main へのマージで出す」を変えた。main へのマージでは本番に出ない。マージの後に `scripts/deploy/local.sh`（スキル `/deploy`）で出す。承認を使わないことと、締切の前後 30 分は出さないなどの守りは D-43 のまま（GitHub のメールの知らせは予備の Actions だけ）。主担当の判断: Actions の Deploy は、手で起こす予備として残す。理由は、Actions からの SSH が本番のフォルダの見えない所によく入り、メンテナンスが延びたため（`docs/ops/deploy.md`）。§9-4・§16-1 |
+| D-105 | 2026-12-22 | 「2要素認証で新しい端末で入るときだけにしましょう。お店側も管理者側も」（ユーザーの決定・原文）。パスワードが合っても、信じた端末でなければ、ログインのメールに 6 桁の確認コードを送り、合うまで入れない。主担当の判断: 信じた端末の期限は、お店も運営も最後に使ってから 1 年／信じた端末の一覧と取り消しの画面は作らない（全部消すにはパスワードを決め直す）／メールが止まった時の手当ては config の切る口だけ（既定は入）／6 桁・1 つのコードで 5 回まで・送り直しは 60 秒あける・1 時間 5 通・1 日 20 回まちがえたら止める・端末は 10 台まで／運営のログインの維持（remember）は今のまま使わない。§10-3・§10-5・§11-4 の 12・§11-5 の 8・`docs/ops/login-code.md` |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
 
@@ -375,7 +376,7 @@ stateDiagram-v2
 | O-4 | QR の札の印刷 | 札は A5【決定 D-41】。札に サービス名・現場名・店名・QR・URL。有効で暗号文を持つ QR の札は、後から何度でも開ける（`/ops/sites/{site}/qrs/{qr}/card`・開いても監査は書かない）。止めた QR と、暗号文の列を足す前に出した QR の札は開けない（出し直すと開ける）【決定 D-86】 | 【引継】AB:614 |
 | O-5 | 現場ごとの加算額 | 0〜10,000 円・既定 0・現場に 1 つ。QR の売値にだけ効く。運営の取り分で、売値の一部。作業員の画面・領収書・取り決めに「加算額」「配達料」と出さない | 【決定 D-08】・【引継】GC:28・AB:527・持ち方は Q-09・出し方は【方針 D-28】 |
 | O-6 | 店を止める・再開する | `APPROVED ⇄ SUSPENDED`。止めた店は QR のメニューに出ない。締め切った注文は店に送る。写真の配信は 404（P-12） | 【決定 D-09】（新しく作る）・細部は Q-20 |
-| O-7 | オーナーのログインを止める | 店を止めることとは別の操作。口は店の詳細だけ（D-98）。止めたら `loginVersion` を上げ、今のセッションも次の要求で切る（§11-4 の 9） | 【v4 案】v4:937 |
+| O-7 | オーナーのログインを止める | 店を止めることとは別の操作。口は店の詳細だけ（D-98）。止めたら `loginVersion` を上げ、今のセッションも次の要求で切る（§11-4 の 9）。信じた端末も全部消す（D-105） | 【v4 案】v4:937 |
 | O-8 | 店の登録の知らせを受ける | 「お店を始める」で運営者にメール 1 通。本文は店の名前・日時・id だけ（オーナーの電話・メールは載せない）。送れなくても止めない（失敗はアラートへ） | 【決定 D-09】（新しく作る）・中身は【v4 案】v4:942 |
 | O-9 | 注文の一覧 | お弁当の日ごと・受取番号の順。500 件で打ち切り（`truncated`）。返金の失敗（`refundStatus=FAILED`）を目立たせる | 【引継】AB:616・BGA:61・目立たせるのは【おすすめ（未決）】 |
 | O-10 | 配達できなかった日の一括返金 | 発注を確定した日（DISPATCHED）だけ。返金の依頼はキューで 1 件ずつ（§12-1）。依頼し損ねた分の拾い直しは S-2。`FAILED` は O-20 | 【引継】AB:556。キューは【おすすめ（未決）】（Atlas は 3 件ずつ・BGA:67） |
@@ -538,7 +539,7 @@ Atlas の TypeScript のコードは使えない。引き継ぐのは、決ま�
 | 画像 | GD（JPEG を作り直して EXIF を落とす） | GD の JPEG 対応はある（2026-11-29 に CLI と Web で確認・§9-2 C-2） | 作り直しの筋書きとテストの画像を Atlas から写す（§14） |
 | QR の生成 | `bacon/bacon-qr-code`（`SvgImageBackEnd` で札の QR を SVG で作る。imagick も GD も要らない。中で `ext-xmlwriter`・`ext-iconv` を使う） | 3.1.1（`^3.1`・BSD-2-Clause・2026-11-30 に入れたときの最新）。依存に `dasprid/enum` 1.0.7（BSD-2-Clause） | 運営者の札の画面と現場の詳細で使う（`App\Support\Qr\QrSvg`・誤り訂正 Q・余白 4 マス）。画面を開くたびに作り、インラインの svg 要素で埋める（style 属性・外の参照を持たない・CSP に当たらない）。ファイルに書かない・キャッシュしない。前の案の `chillerlan/php-qrcode` から替えた。サーバーの PHP の CLI と Web の両方に `xmlwriter`・`iconv` がある（2026-11-30 に実測・§9-2 C-2・`docs/ops/server-check.md`） |
 | PII の暗号 | Laravel の Encrypter を `aes-256-gcm` で、PII 専用の鍵（`PII_ENCRYPTION_KEY`・`APP_KEY` と別）で作る | — | 暗号文の形は Atlas と合わせなくてよい（データを引き継がない・D-10） |
-| トークンのハッシュ | `hash_hmac('sha256', …, PII_INDEX_KEY)`。乱数は `random_bytes`（QR は `random_int` で 1 字ずつ・§10-3 `site_qrs`） | — | QR・完了画面・登録のリンク（写真の URL は公開の物なので、`publicKey` を生のまま持つ・§9-9） |
+| トークンのハッシュ | `hash_hmac('sha256', …, PII_INDEX_KEY)`。乱数は `random_bytes`（QR は `random_int` で 1 字ずつ・§10-3 `site_qrs`） | — | QR・完了画面・登録のリンク・信じた端末の cookie（写真の URL は公開の物なので、`publicKey` を生のまま持つ・§9-9） |
 | デザイントークン | `@digital-go-jp/design-tokens` の値を CSS 変数として `:root` に写す | 2.1.0（見本の注記） | npm を使わず値だけ `public/css/base.css` に写す。出典の版を CSS に書く（§19 U-28）。字は `@fontsource/noto-sans-jp` 5.3.1 の woff2（400・700）を `public/fonts/noto-sans-jp/` に置き、`public/css/fonts.css` で読む |
 | テスト | Pest（PHPUnit の上） | — | 全部、本番と同じ版の MySQL 8.4 で走らせる。SQLite を使わない（§14-4） |
 | 静的解析 | Larastan（PHPStan） | レベル 9 から始める【おすすめ（未決）】 | `@phpstan-ignore` には理由を必須にする（Atlas の「`any`・`@ts-ignore` 禁止」に当たる） |
@@ -715,10 +716,10 @@ flowchart LR
 
 - 新しいアカウントと新しい送信ドメイン `hirutasu.web7.tokyo`（DKIM の TXT と `send` の CNAME・C-15）。Resend Forge で送る（送信は us-east-1）【決定 D-44】。
 - API キーは送信だけの権限（Sending access）で、ドメインを絞る（Atlas のキーはアカウント全体の権限だった・DH:37）。
-- 送るもの: 店への発注の知らせ・登録の知らせ（運営者へ）・登録と再設定のメール（kitchen・運営者へ）・注文完了のメール（注文者へ・D-79）・運用アラート（§12-2）。
+- 送るもの: 店への発注の知らせ・登録の知らせ（運営者へ）・登録と再設定のメール（kitchen・運営者へ）・ログインの確認コード（kitchen・運営者へ・D-105）・注文完了のメール（注文者へ・D-79）・運用アラート（§12-2）。
 - キュー（`database`）に積み、cron の `queue:work` が送る。登録の返事を先に返す（§11-4）のも、これで満たす。1 通 10 秒で打ち切る【引継・ENV:65】。
 - cron が 1 分ごとに打てないとき（C-5）は `dispatch(...)->afterResponse()` で返事の後に送る（`litespeed_finish_request()` がある。効くかは M0 で確かめる・C-14・§19 U-43）。
-- 送れなかったジョブは `failed_jobs` に残る。残ったらアラートを出す。発注の知らせはキューに積まない。クラス（`App\Mail\Kitchen\DayOrdersMail`）は `QueuedMailable` を継ぐが、締めが tx の外で `sendNow` で同期に送る（§6-4 の柵 6・7）。
+- 送れなかったジョブは `failed_jobs` に残る。残ったらアラートを出す。発注の知らせはキューに積まない。クラス（`App\Mail\Kitchen\DayOrdersMail`）は `QueuedMailable` を継ぐが、締めが tx の外で `sendNow` で同期に送る（§6-4 の柵 6・7）。ログインの確認コード（`App\Mail\LoginCodeMail`）も同じ形で、tx の外で `sendNow` で送る（送れなければ入れない・コードを `jobs` に残さない・§11-4 の 12）。
 
 ### 9-8. Stripe
 
@@ -795,7 +796,7 @@ flowchart LR
 | `APP_URL` | 正のドメイン。決済画面の戻り先・メールのリンク | 必須 | — | ENV:73（Atlas は `APP_BASE_URL`） |
 | `DB_CONNECTION` / `DB_HOST` / `DB_PORT` / `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD` | DB の接続 | 必須 | パスワードは ○ | Laravel |
 | `PII_ENCRYPTION_KEY` | オーナーの氏名と電話の暗号鍵（base64・32 byte・`APP_KEY` と別） | 必須 | ○ | ENV:32 |
-| `PII_INDEX_KEY` | トークンのハッシュの鍵（base64・32 byte・暗号鍵と別）。QR・完了画面・登録のリンク（写真の `publicKey` は対象外）。失うと発行した QR が全部効かなくなる | 必須 | ○ | ENV:33・`pii-crypto.ts:100-107` |
+| `PII_INDEX_KEY` | トークンのハッシュの鍵（base64・32 byte・暗号鍵と別）。QR・完了画面・登録のリンク・信じた端末の cookie（写真の `publicKey` は対象外）。失うと発行した QR が全部効かなくなり、信じた端末も全部効かなくなる（次のログインで確認コードを聞く） | 必須 | ○ | ENV:33・`pii-crypto.ts:100-107` |
 | `SESSION_DRIVER` / `SESSION_SECURE_COOKIE` | `database` / `true` | 必須 | — | Laravel |
 | `SESSION_COOKIE` / `SESSION_DOMAIN` | `__Host-hirutasu_session` / 空 | 必須 | — | 新規（D-27・§11-1） |
 | `SESSION_ENCRYPT` | `true`（書かなければ `true`。`true` 以外なら起動で止める） | 書かなくてよい | — | 新規（§11-1） |
@@ -809,6 +810,7 @@ flowchart LR
 | `STRIPE_WEBHOOK_SECRET` | Webhook の署名秘密 | 公開の後は必須（公開の前は空でよい） | ○ | ENV:70・M3 の計画 A-10 |
 | `STRIPE_ACCOUNT_ID` | 運営の Stripe のアカウント（`acct_…`）。注文の `stripeAccountId` に写す | 公開の後は必須（公開の前は空でよい） | — | 新規（M3 の計画 A-9・A-10） |
 | `HIRUTASU_LAUNCHED` | `false` は公開の前（テスト鍵だけ・「試験中」の表示・`noindex`）。`true` は公開の後（live 鍵だけ） | 必須 | — | 新規（D-24・§9-10） |
+| `LOGIN_CODE_ENABLED` | 新しい端末の確認コードの切る口（`hirutasu.login_code.enabled`）。`false` でパスワードだけで入る。メールが止まった時だけ切る（`docs/ops/login-code.md`） | 書かない（既定は入） | — | 新規（D-105） |
 
 Atlas から持ち込まない env: Supabase の全部（`NEXT_PUBLIC_SUPABASE_*`・`SUPABASE_SERVICE_ROLE_KEY`・`AUTH_*`・`DATABASE_CA_CERT`・`DIRECT_URL`）・Upstash の全部（`RATELIMIT_MODE`・`UPSTASH_*`）・`CRON_SECRET`・`STRIPE_TENANT_ID`・`STRIPE_TEST_KEY_IN_PRODUCTION`・`VERCEL_ENV`・`RUN_DB_TESTS`・`NEXT_PUBLIC_WS_URL`・`REDIS_URL`。
 
@@ -853,6 +855,8 @@ erDiagram
   service_days ||--o{ kitchen_deliveries : "届け先ごと"
   sites ||--o{ kitchen_deliveries : ""
   service_days ||--o| dispatches : "発注の知らせ"
+  kitchen_accounts ||--o{ trusted_devices : "信じた端末"
+  operators ||--o{ trusted_devices : "信じた端末"
 ```
 
 ### 10-3. 表の案（主な列だけ）
@@ -879,6 +883,7 @@ erDiagram
 | `audit_logs`（監査） | `id`・`actorType`（`OPERATOR`・`KITCHEN_OWNER`・`GUEST`・`WEBHOOK`・`CRON`）・`actorId`（null 可）・`action`・`targetType`・`targetId`・`metadata`（JSON: `event`・`eventId`・`detail`）・`createdAt` | 実行者を 1 つの人の表に縛らない（AB:605）。1 つにするか分けるかは Q-28。`metadata` に PII（電話・メール）と IP を書かない（テストで固める）【方針 D-30】 | `backend/src/server/bento-guest-payment.ts:80-123`・SCH:641-660 |
 | `cron_heartbeats` | `name`・`lastSuccessAt` | 定期実行ごとに 1 行 | `cron-heartbeat.ts` |
 | `sellers`（売り手） | `id`・`legalName`・`tradeName`・`supervisorName`（運営統括責任者）・`representativeName`（法人のときの代表者・null 可）・`addressMode`（`SHOWN`／`ON_REQUEST`）・`noticeAddress`・`noticePhone`（承諾の通知に必ず出す実際の値）・`email`・`invoiceRegistrationNo`（null 可）・`stripeAccountId`・`validFrom`・`createdAt` | 追記だけ（行を書き換えず版を足す・更新を止めるテストを置く）。`/ops/legal` が版を足す（O-12）。画面で変えない `stripeAccountId`・`representativeName` は、使い始める日の時点で効いている版から写す。注文の `stripeAccountId` はこの列から写さず、`.env` の `STRIPE_ACCOUNT_ID` から写す（M3 の計画 A-9）。今日から使う版の `validFrom` は足した時刻（0 時にさかのぼらない）。表記・承諾の通知・領収書はこの表から出す（`operator_settings`（特商法の 4 項目）を置き換えた）【方針 D-27】。トライアル（M5）の間は屋号と連絡先のメールだけの版でよい（`legalName`・`noticeAddress`・`noticePhone` は空でよい）。M6 の前にこの 3 つの版を足す。`HIRUTASU_LAUNCHED=true` で起動するとき、今の版に 3 つが無ければ止める【決定 D-32】 | Atlas `BentoSetting`（SCH:1201-1224）の特商法の部分を作り直す |
+| `trusted_devices`（信じた端末） | `id`・`kitchenAccountId`・`operatorId`（どちらも null 可）・`tokenHash`（一意・`ascii_bin`）・`lastUsedAt`・`createdAt` | 端末の cookie のトークンの HMAC（`PII_INDEX_KEY`）だけを持つ。CHECK で持ち主はどちらか 1 つだけ。外部キーは `ON DELETE CASCADE`。期限の列は持たず、`lastUsedAt` と `hirutasu.login_code.device_days` で生きているかを決める。IP・ユーザーエージェント・端末の名前は持たない。店の持ち物ではない（`BelongsToKitchen` にしない）。書くのは `App\Services\Auth\TrustedDevices` だけ（§10-5・§11-4 の 12） | 新しく作る（D-105） |
 | Laravel の表 | `sessions`・`cache`・`cache_locks`・`jobs`・`failed_jobs`・`password_reset_tokens`（オーナーと運営者で 1 つずつ） | Laravel の既定の migration で作る | Laravel |
 
 ### 10-4. migration の作り
@@ -909,6 +914,7 @@ erDiagram
 | セッション | Laravel の既定 | Laravel の既定の掃除に任せる |
 | cache（database） | 期限まで | `hirutasu:cache-prune`（毎時）。Laravel は同じキーを読んだときにしか消さない |
 | 振込で返金するとき（O-20）に聞いた口座 | 返し終えるまで | 返し終えたら消す |
+| 信じた端末（`trusted_devices`・D-105） | 最後に使ってから 1 年（`hirutasu.login_code.device_days`）。1 アカウント 10 台まで | 定期実行は持たない。次に足すときに、期限切れと 10 台を超える古い行を消す。止める・パスワードを決め直すと全部消す。アカウントの行を消せば CASCADE で消える（soft delete では消えないので、アカウントを消す処理を作るときは `TrustedDevices::forgetAll` も呼ぶ） |
 | バックアップ | 持たない（D-36・§9-14） | — |
 
 - 監査の `metadata` に、電話・メール・IP を入れない（テストで固める）。メールのジョブの中身は `APP_KEY` で暗号にして積む（`QueuedMailable`）。`failed_jobs` の `exception` の文と、Laravel の worker がログに書く例外の文は暗号にならず、送り手の例外の文に宛先が入ると残りうる（Resend が宛先を返すかは未確認）。注文者への注文完了のメール（`OrderPaidMail`・D-79）だけは、送るときの例外を種類だけの物に替えるので、宛先は残らない。
@@ -944,7 +950,7 @@ erDiagram
 - 公開の入口は理由を出し分けず一律 404（止めた現場・QR も・D-42）。QR の入口（`/g/<トークン>`）の条件は、知らないトークン（形の違いを含む）・止めた QR・止めた現場・掲載中でない店（`KitchenDirectory::isPublished`・消した店を含む）・今効いている `sellers` の版が無い、の 5 つ（`App\Services\Guest\GuestAccess`）。完了画面の入口（`/g/order/<トークン>`）の条件は、知らないトークン（形の違いを含む）と 200 日で消したトークン（§10-5）の 2 つ（`App\Services\Guest\GuestOrderView`）。止めた現場・QR・店と消した店の注文も開ける。どれも同じ本文。悪いトークンの一律 404 は `tests/Guard/RouteCoverageTest.php` が `{token}` を持つ公開の GET の route の全部で見る。レート制限はトークンのハッシュをキーに、注文の表を引く前に掛ける（QR の入口と完了画面は、でたらめなトークンを止めるため、その前に IP〔`anon_ip`〕でも数える。ログインした要求は `anon_ip` が数えないので、ユーザー〔`user`〕で数える）【引継・`backend/src/server/bento-guest-access.ts:22-27,47-48`】。
 - 注文者に返すのは本人の注文だけ【引継・BG:9】。
 - POST は全部 CSRF を見る。外すのは `/stripe/webhook` だけ。
-- クッキーの名前は `__Host-hirutasu_session`、`SESSION_DOMAIN` は空（§9-12）【方針 D-27】。オーナーの「ログインしたまま」の cookie は Laravel の名前（`remember_kitchen_…`）で、Path・Domain・Secure・SameSite はセッションの設定に従う（§11-4 の 9）。
+- クッキーの名前は `__Host-hirutasu_session`、`SESSION_DOMAIN` は空（§9-12）【方針 D-27】。オーナーの「ログインしたまま」の cookie は Laravel の名前（`remember_kitchen_…`）で、Path・Domain・Secure・SameSite はセッションの設定に従う（§11-4 の 9）。信じた端末の cookie（D-105）は remember と別の物で、名前はお店 `hirutasu_kitchen_device`・運営 `hirutasu_ops_device`（`session.secure` が true の本番は頭に `__Host-`）。Path `/`・Domain なし・HttpOnly・SameSite=Lax・期限 365 日。中身は乱数のトークンで、`EncryptCookies` が暗号にする。ログアウトしても消さない（`App\Auth\DeviceCookie`）。
 - セッションの中身は暗号にする（`SESSION_ENCRYPT`・§9-12）。Laravel は GET の URL を `_previous.url` に書くので、そのままだと QR・完了画面・招待と再設定のトークンとメールが `sessions` の表に生で残る。
 - QR と長く使うリンクに署名付き URL を使わず、トークンのハッシュで引く（§9-11）【方針 D-27】。
 
@@ -1000,13 +1006,22 @@ P-1〜P-4・P-6・P-14 は Atlas で起きた・塞いだこと。P-5・P-7〜P-
 3. 後の処理: オーナーがもういれば「このメールはもう登録があります。`/kitchen/login` から入ってください。パスワードを忘れたときは `/kitchen/forgot` から決め直してください」を送る。運営者（`operators`）にあれば何もしない（同じメールで両方を作らない・§4-2）。どちらにも無ければ `kitchen_signups` に行（トークンのハッシュ・期限 24 時間）を作り、リンクを送る。
 4. 自前のレート制限を 3 段（IP・メールの HMAC・全体）で掛ける。
 5. **パスワードはリンクを開いた人が決める**。リンクは `/kitchen/welcome?token=…`。開いただけでは使わず、ボタン（POST）でトークンを確かめ、同じ画面でパスワードを決める（メールの安全の検査の GET で使い切られない）。パスワードは 12 字以上・72 バイト以下（bcrypt は 72 バイトより先を捨てる）。運営者も同じ。招待の行（同意がまだ）では、パスワードと同じ画面で同意のチェックも取る。
-6. 決めたら 1 つの tx で `kitchens`（`DRAFT`）と `kitchen_accounts` を作り、`kitchen_signups.usedAt` を立て、ログインさせる。招待の行なら、招待の店名を店に入れ、今の同意の版と時刻を `kitchen_accounts` に書く。監査は `kitchen.signed_up`。次は「はじめの情報」（`/kitchen/setup`）。トークンは 1 回きり。
-7. 再設定は Laravel の Password broker（`/kitchen/forgot`・`password_reset_tokens`）。リンクは `/kitchen/reset?token=…&email=…`。5 と同じくボタン（POST）で使う。メールの形が違う（@ が無いなど）ときは欄の誤りを出す。形が合えば、返事は登録の有無に関わらず同じ（形の誤りでは登録の有無が漏れない）。
+6. 決めたら 1 つの tx で `kitchens`（`DRAFT`）と `kitchen_accounts` を作り、`kitchen_signups.usedAt` を立て、ログインさせる。招待の行なら、招待の店名を店に入れ、今の同意の版と時刻を `kitchen_accounts` に書く。監査は `kitchen.signed_up`。ログインさせた端末を信じた端末にする（via `signup`・12）。次は「はじめの情報」（`/kitchen/setup`）。トークンは 1 回きり。
+7. 再設定は Laravel の Password broker（`/kitchen/forgot`・`password_reset_tokens`）。リンクは `/kitchen/reset?token=…&email=…`。5 と同じくボタン（POST）で使う。メールの形が違う（@ が無いなど）ときは欄の誤りを出す。形が合えば、返事は登録の有無に関わらず同じ（形の誤りでは登録の有無が漏れない）。決め直しは `App\Services\Kitchen\OwnerPasswordReset` が 1 つの tx で行い（行を `lockForUpdate`・token と止めていないかを見直す）、信じた端末を全部消す。通ったら、確認コードの数え（1 日のまちがい・1 時間の送り）とこのブラウザの待ちを消し、リンクを開いた端末だけを信じ直す（via `reset`・12）。
 8. 登録・パスワードのメールは Resend で送る。
-9. ログイン: レート制限（メール × IP）・ログインしたらセッションの id を作り直す・`disabledAt` のあるログインは入れない。ログインを止めたとき（O-7）とパスワードを決め直したときは `loginVersion` を上げ、要求のたびにセッションに写した版と照らして今のセッションも切る（`App\Auth\KitchenLoginVersion`）。クッキーは `Secure`・`HttpOnly`・`SameSite=Lax`（名前は §11-1）。
-   - いつも「ログインしたまま」で入る（画面に切り替えは無い・D-95）。パスワードでのログインと、6 の登録・招待の後のログインで、`remember` の cookie（期限 1 年・`config/auth.php` の `guards.kitchen.remember`）を出す。セッション（`SESSION_LIFETIME`・既定 120 分）が切れた後に cookie で入り直すと、同じ中身の cookie を 1 年の期限で出し直す（`App\Listeners\RefreshKitchenRememberCookie`）。出し直しでは `remember_token` は作り直さない（ほかの端末は切れない）。出し直すのは、受けた cookie がそのとき入った人の物（id と `remember_token` が合う）で、同じ要求でパスワードのログインがまだ cookie を出していないときだけ。ログインを止めたとき・パスワードを決め直したとき・ログアウトでは、cookie でも入れない。ログアウトは Laravel の `logout()` で `remember_token` を作り直すので、ほかの端末の cookie も効かなくなる（その端末のセッションが切れた時点で切れる）。
+9. ログイン: レート制限（メール × IP）・ログインしたらセッションの id を作り直す・`disabledAt` のあるログインは入れない。ログインを止めたとき（O-7）とパスワードを決め直したときは `loginVersion` を上げ、要求のたびにセッションに写した版と照らして今のセッションも切る（`App\Auth\KitchenLoginVersion`）。クッキーは `Secure`・`HttpOnly`・`SameSite=Lax`（名前は §11-1）。パスワードが合っても、信じた端末でなければ確認コードを聞く（12）。
+   - いつも「ログインしたまま」で入る（画面に切り替えは無い・D-95）。パスワードでのログインと、6 の登録・招待の後のログインで、`remember` の cookie（期限 1 年・`config/auth.php` の `guards.kitchen.remember`）を出す。セッション（`SESSION_LIFETIME`・既定 120 分）が切れた後に cookie で入り直すと、同じ中身の cookie を 1 年の期限で出し直す（`App\Listeners\RefreshKitchenRememberCookie`）。出し直しでは `remember_token` は作り直さない（ほかの端末は切れない）。出し直したとき、その端末が信じた端末なら、その期限も延ばす（12）。出し直すのは、受けた cookie がそのとき入った人の物（id と `remember_token` が合う）で、同じ要求でパスワードのログインがまだ cookie を出していないときだけ。ログインを止めたとき・パスワードを決め直したとき・ログアウトでは、cookie でも入れない。ログアウトは Laravel の `logout()` で `remember_token` を作り直すので、ほかの端末の cookie も効かなくなる（その端末のセッションが切れた時点で切れる）。
 10. スタブ認証（`AUTH_MODE=stub`）は持たない。テストは `actingAs($owner, 'kitchen')` で入る。
 11. **運営者の招待**【決定 D-91】: 運営者が店の一覧の「お店を招待」（`/ops/kitchens/invite`・D-98）でメール（必須）と店名（任意）を入れると、`kitchen_signups` に行を作り、`/kitchen/welcome` のリンクを送る。期限は 72 時間。オーナーか運営者で登録済みのメールは断る（§4-2）。同じメールの前の招待から 60 秒は断る。同じメールの使っていない前のリンクは、自分で登録した物も止める。送り直しは新しい行を作り、店名を引き継ぐ。監査は `kitchen.invited` と `kitchen.invite_resent`（対象は `kitchen_signup`・メールと店名は書かない）。
+12. **新しい端末の確認コード**【決定 D-105】: 運営者も同じ流れ（§11-5 の 8・`App\Services\Auth\LoginCodes`・`App\Http\Controllers\Auth\LoginFlow`）。
+   - パスワードが合ったらセッションの id を作り直す。切る口（`hirutasu.login_code.enabled`）が切ってあるか、端末の cookie がこのアカウントの生きた信じた端末なら、そのまま入る（端末の期限は 1 日に 1 回まで延ばす）。
+   - 新しい端末なら入れず、ログインのメールに 6 桁のコードを送り（§12-2）、`/kitchen/login/code` へ送る。待ち（アカウントの id・版・パスワードの印・暗号にしたコード・期限）はセッションの `login_code.<guard>` に置く。メールとコードの平文は置かない。送れなければ入れない（アラートは 10 分に 1 回まで）。
+   - 1 つの待ちにコードは 1 つ。期限は 30 分で延ばさない。送り直し（60 秒あける）とログインし直しは同じコードを送る。
+   - 数えは cache（`RateLimiter`・tx の外）: 1 つのコードで 5 回まで（5 回まちがえたら待ちを消し、ログインからやり直す）・アカウントごとに 1 時間 5 通（送る前に数える。送り直しで超えたら待ちを消す）・1 日 20 回まちがえたら、その日は送らず比べない（届いた 1 回だけアラート・id だけ）。route の `throttle:login_code` は待ちのアカウントごとに 1 分 10 回。
+   - コードが合ったら、アカウントを引き直し（止めた・消した・版やパスワードが変わったなら入れない）、ログインさせ、この端末を信じる（via `code`）。
+   - 信じる: `trusted_devices` に 1 行（§10-3）・端末の cookie（§11-1）・監査 1 行（`kitchen_account.device_trusted`／`operator.device_trusted`・metadata は `{"detail": {"via": …}}` だけ）。1 つの tx でアカウントの行を握り、止めた・版が違うなら信じない。10 台を超えたら最後に使ったのが古い物から消す。
+   - メールのリンクで本人と分かったとき（6・7、§11-5 の 3・4）はコードを聞かず、その端末を信じる。「ログインしたまま」の cookie での入り直しにはコードを聞かない。ログアウトしても信じた端末は残る。
+   - 出した時に入っている端末は切らない。どの端末も、次にパスワードで入るときに 1 回だけコードを聞く。
 
 ### 11-5. 運営者のアカウント
 
@@ -1014,11 +1029,12 @@ P-1〜P-4・P-6・P-14 は Atlas で起きた・塞いだこと。P-5・P-7〜P-
 
 1. **最初の 1 人**: `~/web/hirutasu/` で `/usr/local/php/8.5/bin/php artisan hirutasu:create-operator`（SSH の既定の `php` は 8.2）を、承認を得てから本人が SSH で流す。使えないパスワードで行を作り、招待の broker（`operator_invites`・期限 72 時間）でリンクを送る。監査に 1 行書く。
 2. **2 人目から**: 有効な運営者が画面から招待する。入れるのはメールとユーザー名（どちらも必須・D-94）。1 と同じく行を作り、招待の broker のリンクを Resend で送る。オーナーと同じメールは招待できない（§4-2）。期限切れは招待し直す。
-3. **パスワードを決める**: リンクは `/ops/welcome?token=…&email=…`。§11-4 の 5 と同じ。
-4. **再設定**: `/ops/forgot`。返事は §11-4 の 7 と同じ。
-5. **止める**: `operators.disabledAt`。止めた運営者は運営者の組に入れない。最後の 1 人は止められない。数えるのは `passwordSetAt` がある止めていない運営者（招待だけの人を数えると締め出されうる）。招待中の人を止めると招待のリンク（`operator_invites` の token）も消す。戻した後は送り直す。画面の「停止する」は、利用中の人の詳細にだけ出す。自分の詳細には出さない（D-99）。
+3. **パスワードを決める**: リンクは `/ops/welcome?token=…&email=…`。§11-4 の 5 と同じ。決めたら、リンクを開いた端末を信じる（via `invite`・§11-4 の 12）。
+4. **再設定**: `/ops/forgot`。返事は §11-4 の 7 と同じ。パスワードを書く tx で信じた端末を全部消し、通ったら確認コードの数えとこのブラウザの待ちを消し、リンクを開いた端末だけを信じ直す（via `reset`）。
+5. **止める**: `operators.disabledAt`。止めた運営者は運営者の組に入れない。最後の 1 人は止められない。数えるのは `passwordSetAt` がある止めていない運営者（招待だけの人を数えると締め出されうる）。招待中の人を止めると招待のリンク（`operator_invites` の token）も消す。戻した後は送り直す。画面の「停止する」は、利用中の人の詳細にだけ出す。自分の詳細には出さない（D-99）。止めると、その人の信じた端末も同じ tx で全部消す（戻しても戻らない・D-105）。
 6. **ユーザー名を変える**【決定 D-94・D-99】: 有効な運営者が、詳細ページで、自分もほかの運営者も変えられる。監査は `operator.renamed`（名前とメールは書かない）。変わりが無ければ書かない。
-7. **ログイン**: 「ログインしたまま」を使わない。セッション（`SESSION_LIFETIME`・既定 120 分）が切れたら入り直す（D-95 でも変えていない）。
+7. **ログイン**: 「ログインしたまま」を使わない。セッション（`SESSION_LIFETIME`・既定 120 分）が切れたら入り直す（D-95・D-105 でも変えていない）。新しい端末なら確認コードを聞く（8）。
+8. **新しい端末の確認コード**【決定 D-105】: §11-4 の 12 と同じ。違う所: コードの画面は `/ops/login/code`。入った後は現場の一覧。信じた端末が延びるのはパスワードで入った時だけ（remember を使わないため）。
 
 ---
 
@@ -1109,6 +1125,7 @@ sequenceDiagram
 | お店の招待 | 招待したメール | 件名は「【昼タス】お店の登録のご案内」。text。`/kitchen/welcome` のリンクと期限（72 時間）。店名は載せない（§11-4 の 11） | 【決定 D-91】 |
 | もう登録がある | kitchen のオーナー | 「`/kitchen/login` から入る。パスワードを決めていない・忘れたときは `/kitchen/forgot`」 | 【v4 案】v4:735・v4:747 |
 | 運営者の招待・再設定 | 運営者 | こちらのページのリンク（§11-5） | 【おすすめ（未決）】 |
+| ログインの確認コード | kitchen のオーナー・運営者（ログインのメール。店の `notifyEmail` ではない） | 件名は「【昼タス】ログインの確認コード」（コードは件名に入れない）。text。6 桁のコード・30 分で使えなくなる・送り直しても同じコード・心当たりが無ければ決め直す（`/kitchen/forgot`・`/ops/forgot` のリンク）。キューに積まず `sendNow` で送る（§9-7・§11-4 の 12） | 【決定 D-105】 |
 | 注文完了 | 注文者（Stripe の決済画面で入れたメール。無ければ送らない） | 件名は「【昼タス】受取番号 A-0123・12/18（金）のお弁当」。本文は受取番号（形は §6-5）・お弁当の日・現場・店・品目と数・合計・取消の期限・完了画面のリンク。リンクは Stripe から届く決済画面の `success_url` から取る（DB はトークンのハッシュだけ）。試験の注文は件名の頭に【試験】。PAID にした tx の後に 1 回だけ積む（Webhook と S-2 の片付けの両方・`OrderPaidMailer`）。積めなければ `Log::critical` だけ | 【決定 D-79】 |
 | 運用アラート | `ALERT_EMAIL` | 定期実行の止まり・送れなかった発注・自動で送れる時を過ぎた発注・監査の失敗など | 【引継】ENV:62-63 |
 
@@ -1196,6 +1213,7 @@ sequenceDiagram
 |---|---|---|
 | ログイン | `/kitchen/login` | 上にロゴ、見出しと題は「お店のログイン」（右上の添え字は出さない・D-89）。メール・パスワード。運営者のログインへのリンクは置かない。ログアウトの後は「ログアウトしました」（D-52） |
 | 弁当屋の登録 | `/kitchen/signup` | メールと同意のチェック（K-1）→「メールを送りました」。初めは閉じて 404（§11-4・D-101） |
+| 確認コード | `/kitchen/login/code` | 新しい端末でパスワードが合った後だけ開ける（§11-4 の 12）。上にロゴと見出し「確認コード」。欄は「メールに届いた 6 桁の数字を入れてください」（ⓘ 1 つ）・「ログイン」・字のボタン「コードを送り直す」「ログインの画面へ戻る」（どちらも POST）。メールアドレスは出さない |
 | 登録を続ける・パスワードを決める | `/kitchen/welcome` | POST でリンクを確かめる → パスワード（§11-4）。運営者の招待なら、同意のチェックも出す（取り決めは別のタブで開く・D-91） |
 | パスワードの再設定 | `/kitchen/forgot` | — |
 | はじめの情報 | `/kitchen/setup` | 店名・発注の知らせの宛先・オーナーの氏名と電話 |
@@ -1223,6 +1241,7 @@ sequenceDiagram
 | 画面 | パス（案） | 中身 |
 |---|---|---|
 | ログイン | `/ops/login` | スクリプトか招待で作ったアカウント。見出しと題は「運営者ログイン」。いちばん下に「お店の方のログインはこちら」（`/kitchen/login`）。ログインの前の画面は、白い地の中央の 1 列にロゴを置く（D-89・`docs/admin-design.md` L-8） |
+| 確認コード | `/ops/login/code` | 新しい端末でパスワードが合った後だけ開ける（§11-5 の 8）。骨はログインの前の画面と同じ。欄は「確認コード（6 桁）」（ⓘ 1 つ）・「ログイン」・字のボタン「コードを送り直す」「ログインの画面へ戻る」（どちらも POST） |
 | 招待を受ける・パスワードを決める | `/ops/welcome` | POST でリンクを確かめる → パスワード（§11-5） |
 | パスワードの再設定 | `/ops/forgot` | — |
 | ユーザー管理 | `/ops/operators` | 運営者のアカウントだけ（D-96）。表はメール（詳細へのリンク）・ユーザー名・状態（利用中／招待中／停止中）で、20 件ずつ。招待（メール・ユーザー名）（§11-5・D-88・D-94・D-99・`docs/admin-design.md` A-1） |
@@ -1505,7 +1524,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | Q-07 | 新規の注文の受付終了を締切の何分前にするか | 【決定 D-40】15 分前（決済画面の 10 分＋5 分。D-25 の 40 分を変えた） | 決まった |
 | Q-08 | 現場と kitchen の割り当て方・都道府県の判定・店が手を挙げる口 | 【決定 D-25】運営者が割り当て、手を挙げる口は後で。【決定 D-38】都道府県の判定は持たない | 決まった |
 | Q-09 | 加算額の持ち方 | 【決定 D-25】現場に 1 つ | 決まった |
-| Q-10 | 運営者のアカウント | 【決定 D-25】`operators` の表で別の guard。最初の 1 人は artisan、後は招待。1 人 1 アカウントで監査に人を残す。同じメールで運営者とオーナーを作らない。権限分けと二要素は後（§4-2・§11-5） | 決まった |
+| Q-10 | 運営者のアカウント | 【決定 D-25】`operators` の表で別の guard。最初の 1 人は artisan、後は招待。1 人 1 アカウントで監査に人を残す。同じメールで運営者とオーナーを作らない。権限分けは後。二要素は、新しい端末で入るときだけメールの確認コード（D-105・§11-5 の 8） | 決まった |
 | Q-11 | 運営者の画面もスマホだけか（D-13）・札の印刷 | 【決定 D-25】スマホで作り、札は印刷用のページを出す（§13-2）（D-81 で PC に替えた。札は印刷用のページのまま） | 決まった |
 | Q-12 | 運営は誰か: Stripe のアカウントの持ち主・特商法の販売者・返金の窓口（Atlas は TACT が受け、売り手も TACT・AB:509・AB:617。たたき台は「売り手は誰か」を未決） | 【方針 D-27】トライアルの間の運営はユーザー本人（個人・屋号「昼タス」・D-26）。Stripe の持ち主・販売業者（戸籍上の氏名・出すのは M6 から・D-32）・運営統括責任者・返金の窓口を兼ねる。形 A: 店から店の価格で仕入れ、自分の名で売値で売り、店が現場へ直送する（Connect なし・H-02）。売り手は `sellers`（追記だけ）。QR を出す前に取り決め・営業許可・保険を確かめる（O-2・O-21）。事業譲渡は新しい Stripe アカウントとドメインに替える前提で、今は列 2 本（`sellerId`・`stripeAccountId`）と文だけ。S-1 で断られたら決済を Connect に替える。専門家: S-1（M2 のうち・答えは文面で）・L-1・L-12・L-13・H-1（M6 の前）・L-9・L-16（販売の後）（QR を出す前に確かめる関門は D-84 でなくした） | 方針で進める（S-1 は M2 のうち、ほかは M6 の前） |
 | Q-13 | kitchen への精算 | 【決定 D-25】販売の始めはシステムの外（月末締めで店の価格の合計を払う）。システムは月の集計だけを出し、店ごとの口座の表は後から足せる形にする（v4:1022-1027） | 決まった |
@@ -1640,8 +1659,10 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 | U-83 | M5 の `/privacy` で事業者の氏名と住所を「お求めに応じて遅滞なく回答します」として、個人情報保護法 32 条の公表を満たすか | §9-10・D-32 |
 | U-84 | 決済画面の期限（10 分）で `checkout.sessions.expire` を呼んだとき、払っている途中（3D セキュアなど）だと Stripe が何を返すか（閉じられずに後で払い終わったら PAID として受ける・S-2） | §6-5・D-40 |
 | U-85 | Stripe のアカウントの持ち主と、ユーザーがダッシュボードに入れるか（今は TACT が発行した昼タス専用のアカウントで、ユーザーは入れない・D-27 の「ユーザー個人のアカウント」と食い違う）。M6 の前に確かめる（`rk_live_` の制限付きキー・明細の表記・領収書メールの設定に要る） | §9-8・D-27・D-48 |
+| U-86 | iPhone の Safari で、確認コードの欄（`autocomplete="one-time-code"`）がメールのコードを出すか | §11-4 の 12・§13-2 |
+| U-87 | Resend へ同期（`sendNow`）で送るときの待ち時間（確認コードを送るログインの返事が遅くなる。打ち切りは 10 秒） | §11-4 の 12・§9-7 |
 
-計 85 件。取り下げ 9 件（D-19: U-14〜U-17・U-36・U-37。D-36: U-44・U-74・U-75）。閉じた 10 件（U-05・U-06・U-35・U-39・U-48・U-50・U-51・U-52・U-60・U-73）。開いているのは 66 件。
+計 87 件。取り下げ 9 件（D-19: U-14〜U-17・U-36・U-37。D-36: U-44・U-74・U-75）。閉じた 10 件（U-05・U-06・U-35・U-39・U-48・U-50・U-51・U-52・U-60・U-73）。開いているのは 68 件。
 
 ---
 

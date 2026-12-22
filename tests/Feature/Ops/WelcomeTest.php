@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Auth\DeviceCookie;
+use App\Auth\LoginGuard;
 use App\Domain\Audit\ActorType;
 use App\Http\Controllers\Ops\LinkPage;
 use App\Mail\Ops\InviteMail;
@@ -97,7 +99,7 @@ it('パスワードを決めると password_set_at が立ち、監査に 1 行�
     $operator = $link['operator'];
     $this->freezeTime();
 
-    opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])
+    $welcome = opsLinkPost('/ops/welcome', $link, ['password' => 'first-password'])
         ->assertRedirect(route('public.ops.login'))
         ->assertSessionHas('notice.text', 'パスワードを決めました');
 
@@ -117,9 +119,10 @@ it('パスワードを決めると password_set_at が立ち、監査に 1 行�
         ->and($log->target_id)->toBe((string) $operator->id)
         ->and($log->metadata)->toBeNull();
 
-    // 決めたパスワードで入れる
+    // 決めたパスワードで入れる（招待のリンクを開いた端末は信じた端末なので、確認コードを聞かない・D-105）
     $this->get('/ops/login')->assertOk()->assertSee('パスワードを決めました');
-    $this->post('/ops/login', [
+    $device = DeviceCookie::name(LoginGuard::Operator);
+    $this->withCookie($device, (string) $welcome->getCookie($device)?->getValue())->post('/ops/login', [
         '_token' => session()->token(),
         'email' => 'ops@hirutasu.example.jp',
         'password' => 'first-password',

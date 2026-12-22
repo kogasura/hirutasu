@@ -10,6 +10,10 @@ declare(strict_types=1);
 return [
     ['GET|HEAD', 'ops/login', 'public.ops.login'],
     ['POST', 'ops/login', 'public.ops.login.store'],
+    ['GET|HEAD', 'ops/login/code', 'public.ops.login.code'],
+    ['POST', 'ops/login/code', 'public.ops.login.code.store'],
+    ['POST', 'ops/login/code/resend', 'public.ops.login.code.resend'],
+    ['POST', 'ops/login/code/cancel', 'public.ops.login.code.cancel'],
     ['GET|HEAD', 'ops/forgot', 'public.ops.forgot'],
     ['POST', 'ops/forgot', 'public.ops.forgot.store'],
     ['GET|HEAD', 'ops/reset', 'public.ops.reset'],

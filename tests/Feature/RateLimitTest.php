@@ -82,6 +82,7 @@ it('回数は設計書 §6-5 の値', function (): void {
         'signup_global' => 200,
         'password_email' => 3,
         'password_ip' => 10,
+        'login_code' => 10,
     ]);
 });
 

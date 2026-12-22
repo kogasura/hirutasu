@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Auth\LoginGuard;
 use App\Domain\Text\JpText;
+use App\Services\Auth\LoginCodes;
 use App\Support\Crypto\Tokens;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Cache\RateLimiting\Unlimited;
@@ -88,6 +90,15 @@ final class RateLimits
         // パスワードの再設定の IP ごと（1 時間）
         RateLimiter::for('password_ip', fn (Request $request): Limit => Limit::perHour(self::rateLimit('password_ip'))
             ->by((string) $request->ip()));
+
+        // 確認コードの POST（入れる・送り直す）の、待ちのアカウントごと。待ちが無ければ IP ごと（D-105）
+        RateLimiter::for('login_code', function (Request $request): Limit {
+            $guard = LoginGuard::fromRequest($request);
+            $id = LoginCodes::pendingAccountId($request->session(), $guard);
+
+            return Limit::perMinute(self::rateLimit('login_code'))
+                ->by($id === null ? 'none|'.$request->ip() : $guard->value.'|'.$id);
+        });
     }
 
     /**

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Kitchen;
 
+use App\Http\Controllers\Auth\LoginFlow;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Kitchen\WelcomeRequest;
 use App\Models\KitchenSignup;
+use App\Services\Auth\TrustedDevices;
 use App\Services\Kitchen\KitchenOnboarding;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -52,8 +54,9 @@ final class WelcomeController extends Controller
 
     /**
      * パスワードを決め、店とログインを作ってログインさせる。セッションの id は作り直す。
+     * メールのリンクで本人と分かったので、この端末を信じる（次のログインでコードを聞かない・D-105）。
      */
-    public function password(WelcomeRequest $request, KitchenOnboarding $onboarding): Response|RedirectResponse
+    public function password(WelcomeRequest $request, KitchenOnboarding $onboarding, LoginFlow $flow): Response|RedirectResponse
     {
         $account = $onboarding->complete($request->signupToken(), $request->newPassword(), $request->boolean('consent'));
 
@@ -64,7 +67,7 @@ final class WelcomeController extends Controller
         // login がセッションの id を作り直す。パスワードでのログインと同じく「ログインしたまま」にする（D-95）
         Auth::guard('kitchen')->login($account, true);
 
-        return redirect()->route(self::SETUP_ROUTE);
+        return $flow->trustDevice(redirect()->route(self::SETUP_ROUTE), $account, TrustedDevices::VIA_SIGNUP);
     }
 
     /**
