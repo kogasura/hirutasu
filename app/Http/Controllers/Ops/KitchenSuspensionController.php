@@ -13,11 +13,11 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 
 /**
- * 運営者が店を止める・再開する（設計書 §6-1 O-6）。どちらも 2 回押す。POST の後に店の詳細へ戻す（PRG）。
+ * 運営者が店を止める・再開する（設計書 §6-1 O-6）。どちらも確かめのダイアログを挟む。POST の後に店の詳細へ戻す（PRG）。
  */
 final class KitchenSuspensionController extends Controller
 {
-    /** 知らせを出す form の名前（partials/control.blade.php） */
+    /** 知らせを出す所の名前（ops/kitchens/show のいちばん上） */
     public const string NOTICE = 'kitchen-suspension';
 
     public function __construct(private readonly KitchenSuspension $suspension) {}
@@ -30,7 +30,7 @@ final class KitchenSuspensionController extends Controller
             return self::backToShow($kitchen, 'この店は止められません', 'alert');
         }
 
-        return self::backToShow($kitchen, $changed ? '店を止めました' : 'もう止めてあります', 'quiet');
+        return self::backToShow($kitchen, $changed ? '店を停止しました' : 'もう停止しています', 'quiet');
     }
 
     public function resume(#[CurrentUser('operator')] Operator $operator, Kitchen $kitchen): RedirectResponse
