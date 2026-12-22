@@ -918,7 +918,7 @@ erDiagram
 | 信じた端末（`trusted_devices`・D-105） | 最後に使ってから 1 年（`hirutasu.login_code.device_days`）。1 アカウント 10 台まで | 定期実行は持たない。次に足すときに、期限切れと 10 台を超える古い行を消す。止める・パスワードを決め直すと全部消す。アカウントの行を消せば CASCADE で消える（soft delete では消えないので、アカウントを消す処理を作るときは `TrustedDevices::forgetAll` も呼ぶ） |
 | バックアップ | 持たない（D-36・§9-14） | — |
 
-- 監査の `metadata` に、電話・メール・IP を入れない（テストで固める）。メールのジョブの中身は `APP_KEY` で暗号にして積む（`QueuedMailable`）。`failed_jobs` の `exception` の文と、Laravel の worker がログに書く例外の文は暗号にならず、送り手の例外の文に宛先が入ると残りうる（Resend が宛先を返すかは未確認）。注文者への注文完了のメール（`OrderPaidMail`・D-79）だけは、送るときの例外を種類だけの物に替えるので、宛先は残らない。
+- 監査の `metadata` に、電話・メール・IP を入れない（テストで固める）。メールのジョブの中身は `APP_KEY` で暗号にして積む（`QueuedMailable`）。`failed_jobs` の `exception` の文と、Laravel の worker がログに書く例外の文は暗号にならず、送り手の例外の文に宛先が入ると残りうる（Resend が宛先を返すかは未確認）。注文者への注文完了のメール（`OrderPaidMail`・D-79）だけは、送るときの例外を種類だけの物に替えるので、宛先は残らない。DB のエラーの文は、SQL に渡した値を `?` のまま出す（`config/database.php` の `mask_bindings_in_exception_messages`）。MySQL 自身の文に入る値（一意の重複の `Duplicate entry '値'` など）は残る。
 - レート制限の鍵を HMAC にはしない（既定のハッシュかは U-78）。
 - **お金の動きは Stripe、注文の中身は DB を正にする**。月 1 回、Stripe の手数料の適格請求書・残高レポートと注文の CSV を手元に落とし、決まった名前で残す。始めの数か月は SQL を手で出し、CSV の画面は M7 で作る。事務処理規程（国税庁の見本）は 2027-02 末までに手順書に置く。
 - DB のほかに 7 年以上残すもの: 店との取り決めの写し（紙か PDF）・店への支払いの明細（システムの外）・Stripe の書類。
@@ -1483,7 +1483,7 @@ Atlas の `.claude/rules/`・`CLAUDE.md` から持っていくもの【引継】
 
 - カバレッジの数値目標は置かない。壊したら赤になること（ロックを外す・店の条件を外す・状態の判定を逆にする）を確かめる。Pest の変異テスト（`--mutate`）を Domain と Services に【おすすめ（未決）・PR #2 の Pest v5.3.7 には `pest-plugin-mutate` が入っている。動くかは未確認】。
 - E2E（スマホの画面を通す試験）は Q-36。コミットの前に `composer check`。hook で `git commit` の前に `composer format:check` と `composer analyse` を回してもよい（Atlas の `lint-staged` の代わり）。
-- 版は `composer.lock` で固定。PR #2 は Larastan v3.15.0（PHPStan 2.3.7）・Pest v5.3.7・Pint v1.32.3。3 つとも PHP 8.5 で動いた（PR #2 の `composer check`・§19 U-54）。使っていない物の検査は `shipmonk/dead-code-detector` 1.4.2・`shipmonk/composer-dependency-analyser` 1.8.4・`squizlabs/php_codesniffer` 4.0.4・`slevomat/coding-standard` 8.32.0。
+- 版は `composer.lock` で固定。今は Larastan v3.16.0（PHPStan 2.4.1）・Pest v5.5.0・Pint v1.33.0（PHP 8.5 で動く・§19 U-54）。使っていない物の検査は `shipmonk/dead-code-detector` 1.6.1・`shipmonk/composer-dependency-analyser` 1.8.4・`squizlabs/php_codesniffer` 4.0.4・`slevomat/coding-standard` 8.32.0。
 
 ---
 
