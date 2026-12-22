@@ -54,42 +54,9 @@ it('サイドメニューに 5 つの行き先とログアウトを並べ、今�
         ->and((string) $nav->textContent)->not->toContain('注文');
 })->with([
     '一覧の画面' => ['/ops/operators', 'ユーザー管理'],
-    '店のアカウントと招待の画面は店の項目' => ['/ops/kitchen-accounts', '店'],
+    'お店の招待の画面は店の項目' => ['/ops/kitchens/invite', '店'],
     '入力の画面は元の一覧の項目' => ['/ops/sites/create', '現場'],
 ]);
-
-it('店の 2 つの画面は、見出しが「店」で、切り替えの今いる方にだけ aria-current を付ける', function (string $uri, string $current): void {
-    $html = (string) $this->actingAs(Operator::factory()->create(), 'operator')
-        ->get($uri)
-        ->assertOk()
-        ->getContent();
-    $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-
-    expect(trim((string) $dom->querySelector('h1')?->textContent))->toBe('店');
-
-    $tabs = [];
-    foreach ($dom->querySelectorAll('nav.ops-tabs a') as $link) {
-        $tabs[trim((string) $link->textContent)] = (string) $link->getAttribute('href');
-    }
-    expect($tabs)->toBe([
-        'お店の一覧' => route('ops.kitchens.index'),
-        'アカウントと招待' => route('ops.kitchen_accounts.index'),
-    ]);
-
-    $selected = $dom->querySelectorAll('nav.ops-tabs [aria-current="page"]');
-    expect($selected)->toHaveCount(1)
-        ->and(trim((string) $selected->item(0)?->textContent))->toBe($current);
-})->with([
-    'お店の一覧' => ['/ops/kitchens', 'お店の一覧'],
-    'アカウントと招待' => ['/ops/kitchen-accounts', 'アカウントと招待'],
-]);
-
-it('ユーザー管理（運営者）の画面には、切り替えを出さない', function (): void {
-    $this->actingAs(Operator::factory()->create(), 'operator')
-        ->get('/ops/operators')
-        ->assertOk()
-        ->assertDontSee('ops-tabs', false);
-});
 
 it('ログインの前の画面には、サイドメニューを出さない', function (): void {
     $this->get('/ops/login')

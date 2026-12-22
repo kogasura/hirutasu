@@ -20,7 +20,7 @@ use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
-// 店の「アカウントと招待」: お店の招待・送り直し・「招待中」の表と、招待を受け取ってログインするまで。
+// 店の一覧の「お店を招待」と「招待中」: お店の招待・送り直しと、招待を受け取ってログインするまで。
 
 const KITCHEN_INVITE_TO = 'new-shop@shop.example.test';
 const KITCHEN_INVITE_PASSWORD = 'abcdefghijkl';
@@ -29,7 +29,7 @@ const KITCHEN_INVITE_PASSWORD = 'abcdefghijkl';
 function kitchenInvite(TestCase $test, string $email = KITCHEN_INVITE_TO, ?string $name = 'テスト弁当'): TestResponse
 {
     return $test->actingAs($test->operator, 'operator')
-        ->from('/ops/kitchen-accounts')
+        ->from('/ops/kitchens/invite')
         ->post('/ops/kitchen-accounts/invitations', ['invite_email' => $email, 'invite_name' => $name]);
 }
 
@@ -89,12 +89,28 @@ beforeEach(function (): void {
 });
 
 describe('招待', function (): void {
-    it('同意なしの行（期限 72 時間）を作り、招待のメールを積み、監査を 1 行書いて一覧へ戻す', function (): void {
+    it('店の一覧の「お店を招待」から招待の画面へ行き、送ると一覧へ戻って知らせと「招待中」の行が出る。切り替えは出さない', function (): void {
+        $this->travelTo('2026-12-22 03:00:00');
+        $index = $this->actingAs($this->operator, 'operator')->get('/ops/kitchens')->assertOk()->assertDontSee('アカウントと招待');
+        $button = HTMLDocument::createFromString((string) $index->getContent(), LIBXML_NOERROR)->querySelector('.ops-toolbar a');
+        expect(trim((string) $button?->textContent))->toBe('お店を招待')
+            ->and($button?->getAttribute('href'))->toBe(route('ops.kitchens.invite'));
+
+        $this->get('/ops/kitchens/invite')->assertOk()
+            ->assertSee('action="'.route('ops.kitchen_accounts.invitations.store').'"', false)
+            ->assertSee('店の一覧へ戻る');
+
+        $this->followingRedirects();
+        $response = kitchenInvite($this)->assertOk()->assertSee('招待を送りました');
+        expect(kitchenInviteRows($response))->toBe([[KITCHEN_INVITE_TO, 'テスト弁当', '招待中', '2026-12-25']]);
+    });
+
+    it('同意なしの行（期限 72 時間）を作り、招待のメールを積み、監査を 1 行書いて店の一覧へ戻す', function (): void {
         $this->travelTo('2026-12-22 03:00:00');
 
         kitchenInvite($this, ' New-Shop@Shop.Example.Test　', ' テスト弁当 ')
-            ->assertRedirect('/ops/kitchen-accounts')
-            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'kitchen-invite' && $notice['text'] === '招待を送りました');
+            ->assertRedirect('/ops/kitchens')
+            ->assertSessionHas('notice', fn (array $notice): bool => $notice['for'] === 'kitchen-invitations' && $notice['text'] === '招待を送りました');
 
         $signup = KitchenSignup::query()->sole();
         expect($signup->email)->toBe(KITCHEN_INVITE_TO)
@@ -135,7 +151,7 @@ describe('招待', function (): void {
             : Operator::factory()->create(['email' => KITCHEN_INVITE_TO]);
 
         kitchenInvite($this, strtoupper(KITCHEN_INVITE_TO))
-            ->assertRedirect('/ops/kitchen-accounts#kitchen-invite')
+            ->assertRedirect('/ops/kitchens/invite')
             ->assertSessionHasErrors(['invite_email' => 'このメールは、もう登録されています。']);
 
         expect(KitchenSignup::query()->count())->toBe(0)
@@ -143,13 +159,13 @@ describe('招待', function (): void {
         Mail::assertNothingQueued();
     })->with(['owner', 'operator']);
 
-    it('同じメールに 60 秒の内に続けて送ると断り、メールは 1 通のまま。「招待する」の節へ戻す', function (): void {
+    it('同じメールに 60 秒の内に続けて送ると断り、メールは 1 通のまま。招待の画面へ戻す', function (): void {
         $this->travelTo('2026-12-22 03:00:00');
         kitchenInvite($this)->assertSessionHasNoErrors();
 
         $this->travel(59)->seconds();
         kitchenInvite($this)
-            ->assertRedirect('/ops/kitchen-accounts#kitchen-invite')
+            ->assertRedirect('/ops/kitchens/invite')
             ->assertSessionHasErrors(['invite_email' => '少し時間をおいてから送り直してください。']);
 
         expect(KitchenSignup::query()->count())->toBe(1);
@@ -158,7 +174,7 @@ describe('招待', function (): void {
 
     it('入力が違えば断り、メールを送らない', function (string $email, ?string $name, string $field): void {
         kitchenInvite($this, $email, $name)
-            ->assertRedirect('/ops/kitchen-accounts#kitchen-invite')
+            ->assertRedirect('/ops/kitchens/invite')
             ->assertSessionHasErrors($field);
 
         expect(KitchenSignup::query()->count())->toBe(0);
@@ -263,7 +279,7 @@ describe('送り直し', function (): void {
             ->and(AuditLog::query()->orderBy('id')->pluck('action')->all())->toBe(['kitchen.invited', 'kitchen.invite_resent']);
 
         // 止めた前の行は「招待中」の表に出さない
-        expect(kitchenInviteRows($this->get('/ops/kitchen-accounts')))->toHaveCount(1);
+        expect(kitchenInviteRows($this->get('/ops/kitchens')))->toHaveCount(1);
     });
 
     it('もう登録されたメールには送らない。自分で登録した行は 404', function (): void {
@@ -273,7 +289,7 @@ describe('送り直し', function (): void {
         $this->travel(2)->minutes();
 
         $this->post(route('ops.kitchen_accounts.invitations.resend', $signup))
-            ->assertRedirect('/ops/kitchen-accounts')
+            ->assertRedirect('/ops/kitchens')
             ->assertSessionHas('notice', fn (array $notice): bool => $notice['text'] === 'このメールは、もう登録されています。' && $notice['tone'] === 'alert');
 
         $signup->forceFill(['invited_by_operator_id' => null])->save();
@@ -292,10 +308,10 @@ it('「招待中」の表に、受け取っていない招待を新しい順に�
     kitchenInvite($this);
     $this->post('/kitchen/signup', ['email' => 'self@shop.example.test', 'consent' => '1']);
 
-    // アカウントが 1 つも無くても、招待の節と表は出る
-    $response = $this->get('/ops/kitchen-accounts')->assertOk()
-        ->assertSee('お店のアカウントはまだありません')
-        ->assertSee('招待を送る')
+    // 店が 1 つも無くても、招待のボタンと表は出る
+    $response = $this->get('/ops/kitchens')->assertOk()
+        ->assertSee('店はまだありません')
+        ->assertSee('お店を招待')
         ->assertSee('招待を送り直す');
     expect(kitchenInviteRows($response))->toBe([
         [KITCHEN_INVITE_TO, 'テスト弁当', '招待中', '2026-12-25'],
@@ -304,5 +320,5 @@ it('「招待中」の表に、受け取っていない招待を新しい順に�
 
     KitchenAccount::factory()->create(['email' => KITCHEN_INVITE_TO]);
     Operator::factory()->create(['email' => 'expired@shop.example.test']);
-    $this->get('/ops/kitchen-accounts')->assertOk()->assertDontSee('招待中')->assertSee('招待を送る');
+    $this->get('/ops/kitchens')->assertOk()->assertDontSee('招待中')->assertSee('お店を招待');
 });
