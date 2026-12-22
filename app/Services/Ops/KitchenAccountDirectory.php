@@ -7,6 +7,7 @@ namespace App\Services\Ops;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\KitchenSignup;
+use App\Models\Operator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -57,7 +58,7 @@ final class KitchenAccountDirectory
     /**
      * まだ受け取っていない招待（新しい順）。期限の切れた物も、片付け（KitchenSignupPruner）で消えるまで出す。
      * 送り直しなどで止めた前の行は出さない（同じメールの、いちばん新しい招待だけ）。
-     * 自分で登録し直してアカウントができたメールも出さない。
+     * 自分で登録し直してアカウントができたメールと、運営者にあるメールも出さない。
      *
      * @return Collection<int, KitchenSignup>
      */
@@ -69,6 +70,7 @@ final class KitchenAccountDirectory
             ->whereIn('id', $latest)
             ->whereNull('used_at')
             ->whereNotIn('email', KitchenAccount::query()->select('email'))
+            ->whereNotIn('email', Operator::query()->select('email'))
             ->orderByDesc('id')
             ->get();
     }

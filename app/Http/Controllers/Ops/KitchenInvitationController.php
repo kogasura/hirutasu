@@ -15,7 +15,7 @@ use Illuminate\Http\RedirectResponse;
 
 /**
  * お店の招待と、招待の送り直し（ユーザー管理の「お店」）。どちらも POST の後に一覧へ戻す（PRG）。
- * 断ったときの文は Service の文をそのまま出す（メールは文に入らない）。
+ * 断ったときの文は Service の文をそのまま出す（メールは文に入らない）。招待を断ったときは、エラーの見える「招待する」の節へ戻す。
  */
 final class KitchenInvitationController extends Controller
 {
@@ -29,6 +29,7 @@ final class KitchenInvitationController extends Controller
             $this->invitation->invite($request->email(), $request->kitchenName(), $me);
         } catch (InvitationRefused $e) {
             return redirect()->route(self::INDEX_ROUTE)
+                ->withFragment(KitchenInviteRequest::SECTION_ID)
                 ->withErrors(['invite_email' => $e->getMessage()])
                 ->withInput($request->only(['invite_email', 'invite_name']));
         }

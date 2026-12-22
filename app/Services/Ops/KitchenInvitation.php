@@ -33,6 +33,9 @@ final class KitchenInvitation
     /** 同じメールに続けて送らない間（秒）。運営者の招待と同じ */
     private const int RESEND_WAIT_SECONDS = 60;
 
+    /** デッドロックに当たったときにやり直す回数（tx の中で全部読み直す） */
+    private const int TX_ATTEMPTS = 3;
+
     public function __construct(
         private readonly Tokens $tokens,
         private readonly AuditLogger $audit,
@@ -51,8 +54,8 @@ final class KitchenInvitation
         $token = Tokens::generate();
 
         DB::transaction(function () use ($email, $kitchenName, $invitedBy, $token): void {
-            $this->issue($email, $kitchenName, self::latest($email), $invitedBy, $token, 'kitchen.invited');
-        });
+            $this->issue($email, $kitchenName, self::lockAndFindLatest($email), $invitedBy, $token, 'kitchen.invited');
+        }, self::TX_ATTEMPTS);
 
         self::send($email, $token);
     }
@@ -68,19 +71,23 @@ final class KitchenInvitation
         $token = Tokens::generate();
 
         DB::transaction(function () use ($signup, $resentBy, $token): void {
-            // 同じ招待の送り直しが同時に走っても、行の鍵で順に確かめる
-            $target = KitchenSignup::query()->lockForUpdate()->findOrFail($signup->id);
-            $latest = self::latest($target->email) ?? $target;
+            // 押した行だけを先に握らない（握る順がずれる）。行のメールは変わらないので、メールで全部握る
+            $latest = self::lockAndFindLatest($signup->email) ?? $signup;
 
-            $this->issue($target->email, $latest->kitchen_name, $latest, $resentBy, $token, 'kitchen.invite_resent');
-        });
+            $this->issue($signup->email, $latest->kitchen_name, $latest, $resentBy, $token, 'kitchen.invite_resent');
+        }, self::TX_ATTEMPTS);
 
         self::send($signup->email, $token);
     }
 
-    /** そのメールの、いちばん新しい招待の行 */
-    private static function latest(string $email): ?KitchenSignup
+    /**
+     * そのメールの行を id の小さい順に全部握ってから、いちばん新しい招待の行を読む。tx の頭で呼ぶ。
+     * 同じメールへの招待と送り直しは、ここで順番になる。行が 1 つも無い初めての招待が同時に来たときは、どちらも通す。
+     */
+    private static function lockAndFindLatest(string $email): ?KitchenSignup
     {
+        KitchenSignup::query()->where('email', $email)->orderBy('id')->lockForUpdate()->get();
+
         return KitchenSignup::query()
             ->where('email', $email)
             ->whereNotNull('invited_by_operator_id')

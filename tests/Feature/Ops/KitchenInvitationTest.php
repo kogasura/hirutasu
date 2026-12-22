@@ -135,7 +135,7 @@ describe('招待', function (): void {
             : Operator::factory()->create(['email' => KITCHEN_INVITE_TO]);
 
         kitchenInvite($this, strtoupper(KITCHEN_INVITE_TO))
-            ->assertRedirect('/ops/kitchen-accounts')
+            ->assertRedirect('/ops/kitchen-accounts#kitchen-invite')
             ->assertSessionHasErrors(['invite_email' => 'このメールは、もう登録されています。']);
 
         expect(KitchenSignup::query()->count())->toBe(0)
@@ -143,9 +143,22 @@ describe('招待', function (): void {
         Mail::assertNothingQueued();
     })->with(['owner', 'operator']);
 
+    it('同じメールに 60 秒の内に続けて送ると断り、メールは 1 通のまま。「招待する」の節へ戻す', function (): void {
+        $this->travelTo('2026-12-22 03:00:00');
+        kitchenInvite($this)->assertSessionHasNoErrors();
+
+        $this->travel(59)->seconds();
+        kitchenInvite($this)
+            ->assertRedirect('/ops/kitchen-accounts#kitchen-invite')
+            ->assertSessionHasErrors(['invite_email' => '少し時間をおいてから送り直してください。']);
+
+        expect(KitchenSignup::query()->count())->toBe(1);
+        Mail::assertQueuedCount(1);
+    });
+
     it('入力が違えば断り、メールを送らない', function (string $email, ?string $name, string $field): void {
         kitchenInvite($this, $email, $name)
-            ->assertRedirect('/ops/kitchen-accounts')
+            ->assertRedirect('/ops/kitchen-accounts#kitchen-invite')
             ->assertSessionHasErrors($field);
 
         expect(KitchenSignup::query()->count())->toBe(0);
@@ -270,7 +283,7 @@ describe('送り直し', function (): void {
     });
 });
 
-it('「招待中」の表に、受け取っていない招待を新しい順に出す（期限切れも）。受け取った物と自分で登録した行は出さず、1 つも無ければ表を出さない', function (): void {
+it('「招待中」の表に、受け取っていない招待を新しい順に出す（期限切れも）。受け取った物・自分で登録した行・アカウントか運営者にあるメールは出さず、1 つも無ければ表を出さない', function (): void {
     $this->travelTo('2026-12-18 16:00:00');
     kitchenInvite($this, 'expired@shop.example.test', null);
     kitchenInvite($this, 'accepted@shop.example.test');
@@ -289,6 +302,7 @@ it('「招待中」の表に、受け取っていない招待を新しい順に�
         ['expired@shop.example.test', 'なし', '期限切れ', '2026-12-22'],
     ]);
 
-    KitchenSignup::query()->whereNotNull('invited_by_operator_id')->delete();
+    KitchenAccount::factory()->create(['email' => KITCHEN_INVITE_TO]);
+    Operator::factory()->create(['email' => 'expired@shop.example.test']);
     $this->get('/ops/kitchen-accounts')->assertOk()->assertDontSee('招待中')->assertSee('招待を送る');
 });

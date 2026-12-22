@@ -15,6 +15,9 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 final class KitchenInviteRequest extends FormRequest
 {
+    /** 「招待する」の節の id（ops/kitchen-accounts/index.blade.php）。form は画面の下にあるので、断ったときはここへ戻す */
+    public const string SECTION_ID = 'kitchen-invite';
+
     /** 店名の長さ */
     private const int NAME_MAX = 50;
 
@@ -61,6 +64,11 @@ final class KitchenInviteRequest extends FormRequest
     public function kitchenName(): ?string
     {
         return $this->filled('invite_name') ? $this->string('invite_name')->toString() : null;
+    }
+
+    protected function getRedirectUrl(): string
+    {
+        return parent::getRedirectUrl().'#'.self::SECTION_ID;
     }
 
     protected function prepareForValidation(): void
