@@ -1,6 +1,6 @@
 {{--
     運営者（ops）のログインした後の画面の骨（PC・admin-design §4-1・§7）。左にサイドメニュー、右に中身。
-    狭い幅では専用の形を作らず、サイドメニューが上に折り返す（横にはみ出さない）。見た目は public/css/ops.css（この骨でだけ読む）。
+    狭い幅では専用の形を作らず、サイドメニューが上に折り返す（横にはみ出さない）。見た目は public/css/ops.css（この骨と、ログインの前の骨 layouts.ops-entry でだけ読む）。
     @section('title')・@section('heading') の見出し（h1）・@section('content') の中身。
     @section('action'): 見出しの右に置く、その画面でいちばん大事な操作 1 つ（L-7・無くてよい）。
     @section('back_url') と @section('back_label'): 詳細・入力の画面で、見出しの上に「（back_label）へ戻る」のリンクを出す（L-6）。
