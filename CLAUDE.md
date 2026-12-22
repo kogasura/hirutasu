@@ -36,7 +36,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 
 ## 先に承認を得る操作（毎回・その 1 回限り）
 
-**本番に影響する操作**。サーバーは本番だけで、ステージングは無い（D-24）。デプロイは CD（main へのマージ）で出す（ユーザーの決定 2026-11-30・D-43）。承認は使わない（migration もその中で当たる）。
+**本番に影響する操作**。サーバーは本番だけで、ステージングは無い（D-24）。デプロイは main へのマージの後に、手元の PC からスキル `/deploy`（`scripts/deploy/local.sh`）で出す（ユーザーの決定 2026-12-22・D-98）。承認は使わない（D-43・migration もその中で当たる）。
 
 - 本番 DB への書き込み・データの削除
 - サーバーでの artisan のコマンド（最初の運営者を作るなど）
@@ -62,7 +62,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 - `git stash` を使わない。未コミットの変更を消す復元（`git checkout -- .`・`git restore .`・`git reset --hard` など）をしない。
 - コミットは Conventional Commits。`type(scope): 説明 (#N)`。説明は日本語。
 - PR は Draft で作る。本文は `## Summary`・`## Changes`・`Closes #N`・`## Test plan` と、Self-Review の 6 項目（横展開の検索と件数・API の形の整合・品質チェックの数値・scope の対応表・「既存のエラー」の証明・挙動の変更）。
-- push とマージはユーザーに聞かずに進めてよい（ユーザーの決定 2026-11-29）。マージは、独立したレビューで新しい CRITICAL / HIGH が 0 になってから。10 ファイル以下かつ 500 行以下は `--squash`、大きければ `--merge`。マージ後はリモートのブランチを消す。main へのマージで本番に出る（CD・D-43）。変わったのが `docs/**`・`*.md`・`.claude/**` だけなら出さない。
+- push とマージはユーザーに聞かずに進めてよい（ユーザーの決定 2026-11-29）。マージは、独立したレビューで新しい CRITICAL / HIGH が 0 になってから。10 ファイル以下かつ 500 行以下は `--squash`、大きければ `--merge`。マージ後はリモートのブランチを消す。main へのマージでは本番に出ない。マージの後に `/deploy` で出す（D-98）。変わったのが `docs/**`・`*.md`・`.claude/**` だけなら出さない。
 - 1 Issue = 1 つの明確なタスク（1〜5 ファイル・100〜300 行が目安）。
 - 変えた行は全部、頼まれた範囲にたどれること。隣のコードを「ついでに」直さない。
 - ファイルは 500 行で分けるか考える。700 行で優先して分ける。1,000 行の物は作らない。
@@ -73,7 +73,7 @@ PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポッ�
 
 - `main-branch-block.sh`: main の上の commit と push を止める。→ ブランチを作ってから commit する。
 - `destructive-restore-gate.sh`: `git stash`・`git add -A` / `--all` / `.`・未コミットの変更を消す復元を止める。→ ファイルを名指しで足す。消す前にユーザーに聞く。
-- `migration-gate.sh`: `database/migrations/` の下の Edit・Write・MultiEdit を止め、確認点を出す。→ 確認点を読んで守り、Bash で書く（このプロジェクトの migration はユーザーの承認が要らない・ユーザーの決定 2026-11-29。本番にはマージの CD で当たる・D-43）。
+- `migration-gate.sh`: `database/migrations/` の下の Edit・Write・MultiEdit を止め、確認点を出す。→ 確認点を読んで守り、Bash で書く（このプロジェクトの migration はユーザーの承認が要らない・ユーザーの決定 2026-11-29。本番にはデプロイで当たる・D-98）。
 - `secret-scan-gate.sh`: commit と push の前に gitleaks（Docker）で秘密を探し、当たれば止める。Docker が動いていなくても止める。→ 秘密を抜く。Docker を起こす。誤検知は `.gitleaks.toml` で外す。
 - 試験: `bash .claude/hooks/test-<名前>.sh`（`test-secret-scan-gate.sh` は Docker が要る）。
 

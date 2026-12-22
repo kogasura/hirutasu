@@ -2,8 +2,9 @@
 # main へのマージ（push）では動かない。Actions（国外のランナー）からの SSH は、本番のフォルダの見えない SSH によく当たり、
 # メンテナンス（503）が長引いたため（docs/ops/deploy.md）。手元から出せないときだけ、手で起こす（「Use workflow from」で main）。
 # 出せるのは main だけ。ほかのブランチやタグから手で起こしたら、理由を出して止まる（戻すときは docs/ops/deploy.md）。
-# 1. CI と同じ検査（ci.yml を呼ぶ）→ 2. 出さない窓（締切の前後 30 分・D-43・窓は店の締切から作る・D-67）を待つ
-# → 成果物を作って送る（scripts/deploy/）→ /health の版を確かめる。
+# 1. CI と同じ検査（ci.yml を呼ぶ）→ 2. 成果物を作る → 3. 出さない窓（締切の前後 30 分・D-43・窓は店の締切から作る・D-67）を待つ
+# → 送って当てる（scripts/deploy/）→ /health の版を確かめる。
+# 手元の scripts/deploy/local.sh と同時に起こさない（こちらからは手元のロックが見えない）。
 # 落ちたら、GitHub が起こした人にメールで知らせる（既定の通知・docs/ops/deploy.md）。
 name: Deploy
 

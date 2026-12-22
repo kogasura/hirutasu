@@ -69,6 +69,10 @@ jobs:
       - name: デプロイの検査済みの判定の試験
         run: bash tests/deploy/test-already-tested.sh
 
+      # 手元から出すスクリプト（local.sh）の守り（止まる所）
+      - name: 手元から出すスクリプトの試験
+        run: bash tests/deploy/test-local.sh
+
       # runner に shellcheck が無ければ、版を固定した入れ物で回す
       - name: デプロイのスクリプトの静的検査（shellcheck）
         run: |
