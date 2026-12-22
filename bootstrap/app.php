@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnsureKitchenSelfSignupOpen;
 use App\Http\Middleware\FailClosedThrottleRequests;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetKitchenContext;
@@ -10,6 +11,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -36,15 +38,21 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // throttle は、回数を数えられないとき 503 で断る形に替える（fail-closed・config/hirutasu.php の rate_limits）。
         // kitchen.context は、オーナーの組の route で店の文脈を張る（設計書 §11-1）。auth:kitchen と組で付ける。
+        // kitchen.self_signup は、お店が自分で登録する入口を、閉じているとき 404 にする（D-101・routes/public/kitchen-signup.php）。
         // alias は呼ぶたびに前の分を上書きするので、1 回にまとめる。
         $middleware->alias([
             'throttle' => FailClosedThrottleRequests::class,
             'kitchen.context' => SetKitchenContext::class,
+            'kitchen.self_signup' => EnsureKitchenSelfSignupOpen::class,
         ]);
 
         // 店の文脈は、ログインの確かめ（auth）の後、route のモデルの解決（SubstituteBindings）の前に張る（設計書 §11-2 の 1）。
         // 先に解決すると、文脈が無いまま店の持ち物を引き、KitchenContextMissing で落ちる（別の店の行の id に 404 を返せない）。
         $middleware->appendToPriorityList(AuthenticatesRequests::class, SetKitchenContext::class);
+
+        // 自分で登録する入口を閉じる middleware は、throttle より前に動かす（閉じている間は数えずに 404 を返す・D-101）。
+        // 並べ替えの決まりに載せないと、Laravel が throttle（優先の並びにある）を先に回してしまう。
+        $middleware->prependToPriorityList(ThrottleRequests::class, EnsureKitchenSelfSignupOpen::class);
 
         // 紹介文（複数行の欄）は、行頭の全角の空白（字下げ）を残すので、前後を落とす middleware から外す。
         // 前後の改行と行末の空白は FormRequest（Kitchen\ShopRequest）で落とす。

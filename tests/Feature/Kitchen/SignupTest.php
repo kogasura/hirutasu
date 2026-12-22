@@ -27,6 +27,11 @@ uses(RefreshDatabase::class);
 
 // 店の登録の入口（設計書 §11-4 の 1〜4・§6-2 K-1・§13-2）。
 // テストのキューは sync なので、Queue::fake しないときは、POST の中で ProcessKitchenSignup まで走る。
+// 入口は既定で閉じている（hirutasu.kitchen_self_signup・D-101）。ここでは開けて見る。閉じたときは最後の describe で見る。
+
+beforeEach(function (): void {
+    config(['hirutasu.kitchen_self_signup' => true]);
+});
 
 /** 同意の文の版（config/hirutasu.php）。文を変えて版を替えても、このテストは直さずに済む */
 function signupTestVersion(): string
@@ -345,5 +350,35 @@ describe('レート制限', function (): void {
 
         Queue::assertNothingPushed();
         Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'テストのための cache の失敗です。');
+    });
+});
+
+describe('入口を閉じたとき（D-101）', function (): void {
+    beforeEach(function (): void {
+        config(['hirutasu.kitchen_self_signup' => false]);
+    });
+
+    it('登録の画面と「メールを送りました」は 404', function (string $path): void {
+        $this->get($path)->assertNotFound();
+    })->with(['/kitchen/signup', '/kitchen/signup/sent']);
+
+    it('正しい入力の POST も 404 で、回数を数えず、行もメールも作らない', function (): void {
+        Mail::fake();
+        config(['hirutasu.rate_limits.signup_ip' => 1]);
+
+        // throttle より先に断るので、上限を超えても 429 にならない
+        signupTestPost($this, ['email' => 'shop@example.jp', 'consent' => '1'])->assertNotFound();
+        signupTestPost($this, ['email' => 'shop@example.jp', 'consent' => '1'])->assertNotFound();
+
+        Mail::assertNothingQueued();
+        Mail::assertNothingSent();
+        expect(KitchenSignup::query()->count())->toBe(0);
+    });
+
+    it('同意の文は開けて、登録の画面への戻るを出さない', function (): void {
+        $this->get('/kitchen/terms')
+            ->assertOk()
+            ->assertSee('利用の取り決めとプライバシー')
+            ->assertDontSee('/kitchen/signup', false);
     });
 });
