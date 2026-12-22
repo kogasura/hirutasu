@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Route;
 | このファイルは guest-legal.php の後に読まれる（名前の順）。/g/legal・/g/privacy はトークンに吸われない。
 | 引数の形はここでは緩く取り、16 字（小文字にそろえる）と、16 字にする前の 32 字の形は GuestAccess で見る（違えば同じ 404）。
 | 同じ URL への POST は注文の作成（G-2・M3 の計画 PR-8）。数えは入口と同じ（QR のトークンごとは menu・create で 1 つ・設計書 §6-5）。
+| POST だけは、IP ごとに 10 分の回数（order_create_ip）も数える。止めた要求で QR の数えを使わないように guest_qr の前に置く。
 | CSRF は web の middleware が見る。
 */
 Route::get('/g/{token}', [MenuController::class, 'show'])
@@ -24,5 +25,5 @@ Route::get('/g/{token}', [MenuController::class, 'show'])
 
 Route::post('/g/{token}', [OrderController::class, 'store'])
     ->where('token', '[A-Za-z0-9_-]+')
-    ->middleware(['throttle:anon_ip', 'throttle:user', 'throttle:guest_qr'])
+    ->middleware(['throttle:anon_ip', 'throttle:user', 'throttle:order_create_ip', 'throttle:guest_qr'])
     ->name('guest.order.create');

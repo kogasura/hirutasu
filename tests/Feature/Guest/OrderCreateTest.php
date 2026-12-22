@@ -454,6 +454,27 @@ describe('断る', function (): void {
         expect(orderCreateCounts($seed['kitchen']))->toBe(['orders' => 0, 'days' => 1]);
         $this->stripe->assertNothingCalled();
     });
+
+    it('同じ IP からの回数が config の値を超えたら 429 で、注文も決済画面も作らない。メニューは開け、10 分たてばまた注文できる', function (): void {
+        config(['hirutasu.rate_limits.order_create_ip' => 3]);
+        $seed = orderCreateSeed();
+        $item = orderCreateItem($seed['kitchen']);
+        $data = orderCreateData([$item->id => '1']);
+
+        for ($i = 0; $i < 3; $i++) {
+            orderCreatePost($seed['token'], $data)->assertStatus(303);
+        }
+
+        orderCreatePost($seed['token'], $data)->assertStatus(429)
+            ->assertSeeText('注文はまだできていません。お金は動いていません。10 分ほど待ってから、もう一度注文してください。');
+
+        expect(orderCreateCounts($seed['kitchen'])['orders'])->toBe(3);
+        $this->stripe->assertCalled('createCheckoutSession', 3);
+        $this->get('/g/'.$seed['token'])->assertOk();
+
+        $this->travel(601)->seconds();
+        orderCreatePost($seed['token'], $data)->assertStatus(303);
+    });
 });
 
 /**
