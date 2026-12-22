@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 手元の PC から、main の先頭を本番へ出す（Actions の Deploy の代わり・ユーザーの決定 2026-12-22）。
+# 手元の PC から、main の先頭を本番へ出す（ユーザーの決定 2026-12-22）。ふだん本番へ出す道はこれだけ（Actions の Deploy は消した）。
 # Actions（国外のランナー）からの SSH は、多い回で 2〜3 割が本番のフォルダの見えない SSH に当たり、
 # メンテナンス（503）が 1〜5 分に延びた。手元からの SSH では出なかった（2026-12-22・数は docs/ops/deploy.md）。
 #
@@ -7,15 +7,13 @@
 #   --dry-run  成果物まで作り、deploy.sh を --dry-run で流す（本番は変えない。読むだけの SSH は打つ。出さない窓は待たない）。
 #   --force    本番の版が main の先頭と同じ・変わったのが docs だけ、でも出す（出し直すとき）。
 #
-# 順番は deploy.yml と同じ:
+# 順番:
 #   main の先頭を取る → 本番の版（/health）と比べて出すかを決める（should-deploy.sh）
 #   → 検査済みかを確かめる（already-tested.sh か、main の先頭での CI の成功。通っていなければ止める）
 #   → 成果物（build.sh）→ 締切の時刻を読む（cutoff-times.sh）→ 出さない窓を待つ（deploy-window.sh）→ 送って当てる（deploy.sh）。
 # 出せるのは origin/main の先頭だけ。このフォルダのスクリプト（scripts/deploy・compose.yaml・docker）が origin/main と違えば流さない
 # （未コミットの変更・足したファイルも見る。始めと、送って当てる直前の 2 回。Actions が「出すコミットのスクリプト」で出していたのと同じにするため）。
 # 2 つを同時に流さない（リポジトリに 1 つのロック。別の作業フォルダ・別のセッションとも重ならない）。
-# Actions の Deploy（予備）が動いている間も流さない（始めと、送って当てる直前に gh で見る。読めなければ止める）。
-# 逆向き（これが動いている間に Actions を起こす）は止められないので、起こす前に人が確かめる（docs/ops/deploy.md）。
 #
 # 宛先は ~/.ssh/config の SSH の別名（既定は lolipop-yuuki）から読む（ホスト・番号・ユーザー。リポジトリに書かない）。
 #   DEPLOY_SSH_ALIAS  SSH の別名（既定 lolipop-yuuki）
@@ -28,7 +26,6 @@ set -euo pipefail
 
 readonly REPO="kogasura/hirutasu"
 readonly CI_WORKFLOW="ci.yml"
-readonly DEPLOY_WORKFLOW="deploy.yml"
 
 usage() {
     echo "使い方: $0 [--dry-run] [--force]" >&2
@@ -96,17 +93,8 @@ same_scripts() {
     extra="$(git status --porcelain --untracked-files=all -- scripts/deploy compose.yaml docker)" || return 1
     [ -z "$extra" ]
 }
-# Actions の Deploy が動いていないか。読めないときも止める
-no_actions_deploy() {
-    local busy
-    busy="$(gh run list -R "$REPO" --workflow "$DEPLOY_WORKFLOW" --limit 20 --json status \
-        -q '[.[] | select(.status != "completed")] | length')" \
-        || stop "Actions の Deploy が動いているかを GitHub から読めません（gh auth status を見てください）。"
-    [ "$busy" = "0" ] || stop "Actions の Deploy が動いています（$busy 本）。終わってから流してください。"
-}
 readonly SCRIPTS_DIFFER="このフォルダの scripts/deploy・compose.yaml・docker が origin/main と違います（未コミットの変更・足したファイルも見ます）。origin/main と同じ中身のフォルダから流してください。"
 same_scripts || stop "$SCRIPTS_DIFFER"
-no_actions_deploy
 
 say "本番の版を読みます（$APP_URL/health）。"
 body="$(curl -sS --max-time 20 "${APP_URL%/}/health")" || body=""
@@ -177,7 +165,7 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-# 成果物は窓を待つ前に作る（窓の前の余白 10 分に、組み立ての時間は入っていない・deploy.yml と同じ順）
+# 成果物は窓を待つ前に作る（窓の前の余白 10 分に、組み立ての時間は入っていない）
 say "成果物を作ります。"
 scripts/deploy/build.sh "$sha" "$work/hirutasu.tar.gz"
 
@@ -195,5 +183,4 @@ DEPLOY_CUTOFF_TIMES="$times" scripts/deploy/deploy-window.sh 9>&-
 
 # 待っている間に変わっていないかを、当てる直前にもう一度見る
 same_scripts || stop "$SCRIPTS_DIFFER"
-no_actions_deploy
 DEPLOY_MAINTENANCE_FILE="$left" scripts/deploy/deploy.sh "$work/hirutasu.tar.gz"

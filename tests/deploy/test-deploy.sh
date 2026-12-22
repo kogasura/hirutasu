@@ -756,7 +756,7 @@ if [ "$RC" -eq 0 ] && [ "$(migrate_runs)" -eq 4 ] && [ "$(rechecks)" -eq 3 ] && 
 # ロックが 10 分離れない: 30 秒 × 20 回待って落ち、up しない
 migrate_case pending 88
 if [ "$RC" -ne 0 ] && [ "$(migrate_runs)" -eq 20 ] && [ "$(rechecks)" -eq 20 ] && ! did_up \
-    && grep -qF "終わってから Deploy を流し直してください" <<<"$OUT" && grep -qF "migrate が落ちました" <<<"$OUT"; then ok; else ng "前の migrate のロックが離れないのに、10 分で止めていない・up した（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
+    && grep -qF "終わってからデプロイを流し直してください" <<<"$OUT" && grep -qF "migrate が落ちました" <<<"$OUT"; then ok; else ng "前の migrate のロックが離れないのに、10 分で止めていない・up した（rc=$RC）" "$OUT"$'\n'"$(cat "$SSH_LOG")"; fi
 # 流し直しても切られ続ける: 2 回流し直してから落ち、up しない
 migrate_case pending 0 "1 2 3"
 if [ "$RC" -ne 0 ] && [ "$(migrate_runs)" -eq 3 ] && [ "$(rechecks)" -eq 3 ] && ! grep -qF "（3 / 2 回目）" <<<"$OUT" && ! did_up \

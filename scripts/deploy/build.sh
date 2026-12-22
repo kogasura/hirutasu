@@ -5,7 +5,7 @@
 #   例:   scripts/deploy/build.sh main /tmp/hirutasu.tar.gz
 #
 # - git archive でコミットの中身だけを取り出す（作業ツリーの変更やゴミを入れない）。
-# - その中で composer install --no-dev を流す。手元でも Actions でも compose.yaml の app の入れ物を使う。
+# - その中で composer install --no-dev を流す。compose.yaml の app の入れ物を使う。
 # - 成果物の頭に REVISION（コミットの短い id）を置く。/health がこれを返す。
 # - .env・storage/・tests/・.github/・docs/・.claude/ は入れない。
 # - 本番で読まない物（手元の入れ物・道具の設定・説明・このスクリプト）も入れない。

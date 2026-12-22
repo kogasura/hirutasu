@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 本番の店の締切の時刻（JST の "HH:MM"）を、今の版の artisan hirutasu:cutoff-times から SSH で読む（D-67・C-9）。
-# local.sh（予備は deploy.yml）が出力を deploy-window.sh の DEPLOY_CUTOFF_TIMES に渡す。
+# local.sh が出力を deploy-window.sh の DEPLOY_CUTOFF_TIMES に渡す。
 #
 # 使い方: [DEPLOY_CUTOFF_FIRST=1] scripts/deploy/cutoff-times.sh
 #   読めたら「times=<空白で区切った HH:MM>」の 1 行を出して 0 で抜ける（無ければ「times=」）。

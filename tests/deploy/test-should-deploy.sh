@@ -90,7 +90,7 @@ step ".claude に似た名前（.claudex/）" true .claudex/a
 step "md で終わらない（.mdx）" true app/x.mdx
 step "点の無い md（app/readmemd）" true app/readmemd
 step "フォルダの途中の docs（app/docs/）" true app/docs/a.php
-step ".github の変更" true .github/workflows/deploy.yml
+step ".github の変更" true .github/workflows/ci.yml
 
 # ── 名前を変えたときは前の名前も数える ──
 base="$(git rev-parse HEAD)"

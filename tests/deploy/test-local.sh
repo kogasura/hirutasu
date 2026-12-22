@@ -27,7 +27,7 @@ in_repo commit -q -m first
 in_repo remote add origin "$tmp/origin.git"
 in_repo push -q origin main
 
-# 偽の道具。ssh・docker は呼ばれたら calls に名前を書く。gh の答えは FAKE_DEPLOY_BUSY・FAKE_CI_OK で決める
+# 偽の道具。ssh・docker は呼ばれたら calls に名前を書く。gh の答えは FAKE_CI_OK で決める
 mkdir -p "$tmp/bin"
 for tool in ssh docker; do
     printf '#!/usr/bin/env bash\necho %s >>"%s/calls"\nexit 1\n' "$tool" "$tmp" >"$tmp/bin/$tool"
@@ -39,7 +39,6 @@ FAKE
 cat >"$tmp/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 case "$*" in
-    *deploy.yml*) echo "${FAKE_DEPLOY_BUSY:-0}" ;;
     *ci.yml*) echo "${FAKE_CI_OK:-0}" ;;
     *) exit 1 ;;
 esac
@@ -61,8 +60,6 @@ run() {
 }
 
 FAKE_CI_OK=0 run "CI が通っていなければ止まる" "CI がまだ通っていません"
-
-FAKE_CI_OK=1 FAKE_DEPLOY_BUSY=1 run "Actions の Deploy が動いていれば止まる" "Actions の Deploy が動いています"
 
 echo "# 書きかけ" >>"$repo/scripts/deploy/deploy.sh"
 FAKE_CI_OK=1 run "スクリプトに未コミットの変更があれば止まる" "origin/main と違います"
