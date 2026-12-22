@@ -10,7 +10,7 @@ use Illuminate\Foundation\Http\FormRequest;
 /**
  * 店のオーナーのログインの入力（設計書 §11-4 の 9）。
  * 形は見ない（違えば入れないだけ）。メールの有無が分かる文を出さない。
- * 「ログインしたまま」は選ばせない（いつも維持する・D-93）。
+ * 「ログインしたまま」は選ばせない（いつも維持する・D-95）。
  */
 final class LoginRequest extends FormRequest
 {

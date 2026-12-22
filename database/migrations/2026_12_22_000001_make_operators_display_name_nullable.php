@@ -8,9 +8,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /*
-| 運営者の表示名（operators.display_name）をやめる（Expand-Contract の 1 本目）。列は消さずに NULL を許すだけ。
-| 新しいコードは表示名を読まず、書かない（招待で NULL の行ができる）。前の版のコードは値を書くので、そのまま動く。
-| 列を消すのは次の PR。
+| operators.display_name に NULL を許す。列は消さない（運営者のユーザー名として使う・D-94）。
+| ユーザー名をまだ決めていない人は NULL。
 | MySQL の DDL はトランザクションに入らないので、やり直しても落ちない形にする（もう NULL を許していれば何もしない）。
 */
 return new class extends Migration

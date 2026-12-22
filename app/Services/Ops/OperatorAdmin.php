@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Ops;
 
 use App\Domain\Audit\ActorType;
-use App\Models\AuditLog;
 use App\Models\Operator;
 use App\Services\Audit\AuditLogger;
 use App\Support\StateWrites;
@@ -18,18 +17,15 @@ use Illuminate\Support\Facades\Password;
 use LogicException;
 
 /**
- * 運営者の一覧と、止める・戻す（設計書 §11-5 の 5・§4-2・Q-10）。招待と送り直しは OperatorInvitation。
+ * 運営者の一覧と、名前の変更・止める・戻す（設計書 §11-5 の 5・§4-2・Q-10）。招待と送り直しは OperatorInvitation。
  * 止めた運営者は、次の要求でログインしていない扱いになる（ActiveEloquentUserProvider が止めた行を返さない）。
  * 招待中の人を止めると、招待のリンク（operator_invites の token）も消す。戻した後は送り直す。
- * 監査の metadata にメールを書かない。
+ * 監査の metadata に名前とメールを書かない。
  */
 final class OperatorAdmin
 {
     /** 招待の broker の名前（config/auth.php） */
     private const string INVITE_BROKER = 'operator_invites';
-
-    /** 監査で招待の日を引く action（最初の招待と送り直し） */
-    private const array INVITE_ACTIONS = ['operator.invited', 'operator.invite_resent'];
 
     public function __construct(private readonly AuditLogger $audit) {}
 
@@ -44,40 +40,6 @@ final class OperatorAdmin
     }
 
     /**
-     * 運営者ごとの、最後に招待を送った時刻。招待の日は監査から引く（招待の token の行は、パスワードを決めると消える）。
-     * 招待を送っていない人は入らない。運営者の数によらず、引くのは 1 本だけ。
-     *
-     * @param  iterable<Operator>  $operators
-     * @return array<int, CarbonImmutable> 運営者の id → 時刻
-     */
-    public function lastInvitedAt(iterable $operators): array
-    {
-        $ids = [];
-        foreach ($operators as $operator) {
-            $ids[] = (string) $operator->id;
-        }
-
-        if ($ids === []) {
-            return [];
-        }
-
-        $times = [];
-        $logs = AuditLog::query()
-            ->selectRaw('target_id, MAX(created_at) AS created_at')
-            ->where('target_type', 'operator')
-            ->whereIn('action', self::INVITE_ACTIONS)
-            ->whereIn('target_id', $ids)
-            ->groupBy('target_id')
-            ->get();
-
-        foreach ($logs as $log) {
-            $times[(int) $log->target_id] = $log->created_at;
-        }
-
-        return $times;
-    }
-
-    /**
      * 運営者の状態。止めた／招待中（パスワードをまだ決めていない）／有効。
      *
      * @return 'active'|'invited'|'disabled'
@@ -89,6 +51,25 @@ final class OperatorAdmin
             $operator->password_set_at === null => 'invited',
             default => 'active',
         };
+    }
+
+    /**
+     * ユーザー名を変える。変わらなければ何もしない（監査も書かない）。
+     */
+    public function rename(Operator $operator, string $displayName, Operator $by): void
+    {
+        DB::transaction(function () use ($operator, $displayName, $by): void {
+            $target = Operator::query()->lockForUpdate()->findOrFail($operator->id);
+
+            if ($target->display_name === $displayName) {
+                return;
+            }
+
+            $target->forceFill(['display_name' => $displayName]);
+            $target->save();
+
+            $this->audit->write(ActorType::Operator, $by->id, 'operator.renamed', 'operator', $target->id);
+        });
     }
 
     /**

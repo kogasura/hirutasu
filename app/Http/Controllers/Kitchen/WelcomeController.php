@@ -61,7 +61,7 @@ final class WelcomeController extends Controller
             return self::refused();
         }
 
-        // login がセッションの id を作り直す。パスワードでのログインと同じく「ログインしたまま」にする（D-93）
+        // login がセッションの id を作り直す。パスワードでのログインと同じく「ログインしたまま」にする（D-95）
         Auth::guard('kitchen')->login($account, true);
 
         return redirect()->route(self::SETUP_ROUTE);

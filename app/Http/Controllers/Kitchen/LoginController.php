@@ -17,7 +17,7 @@ use LogicException;
  * 店のオーナーのログインとログアウト（設計書 §11-4 の 9・§13-2）。
  * 止めたログイン（disabled_at）と消したログインは、provider（active_eloquent）が引かないので入れない。
  * 入れないときの文は 1 つだけ（メールがあるかを出さない）。
- * いつも「ログインしたまま」で入る（切り替えは出さない・cookie の期限は 1 年・D-93）。
+ * いつも「ログインしたまま」で入る（切り替えは出さない・cookie の期限は 1 年・D-95）。
  */
 final class LoginController extends Controller
 {

@@ -5,7 +5,8 @@
     QR と URL は、暗号化したトークンから開くたびに作る（SiteController::show・$qrCodes は QR の id → url と svg）。
     作れない QR（この列を足す前に出した物・解けない暗号文）は、QR の代わりに「出し直すと QR を表示できます」と書く（出し直せない形＝現場が停止・店が停止のときは「QR を表示できません」）。出した日は出さない（S-18）。
     QR は App\Support\Qr\QrSvg が作ったインラインの svg（利用者の入力は入らない）なので、{!! !!} で生のまま出す。
-    操作は有効な QR にだけ: 「印刷する」（札の画面へのリンク・QR を作れるときだけ）・「出し直す」「止める」（確かめのダイアログ・<x-confirm-dialog>）。
+    操作: QR を作れるときは「印刷する」（札の画面へのリンク）だけ。「止める」は置かない。「出し直す」（確かめのダイアログ・<x-confirm-dialog>）は、
+    QR を作れず、出し直せる形のときだけ出す（QR を画面に出す道がほかに無いため・D-93）。route（ops.sites.qrs.reissue・stop）は残してある。
     止めた紐づけ（QR）は普段は出さない。止めたものが 1 つ以上あるときだけ、下に「止めたものも見る」（?stopped=1）を出し、押すと止めた物も出す（S-19）。
     紐づけるのは別の画面（ops/sites/link）。紐づけられないとき（$linkBlocked）は、その理由を下に書く（S-15）。
 --}}
@@ -68,13 +69,13 @@
                                 </div>
                             @endif
                         </dl>
-                        @if ($active)
+                        @if ($code !== null)
                             <div class="ops-actions ops-actions--boxed">
-                                @if ($code !== null)
-                                    <x-button class="ops-qr__print" :href="route('ops.sites.qrs.card', [$site, $qr])" variant="outline">印刷する</x-button>
-                                @endif
+                                <x-button class="ops-qr__print" :href="route('ops.sites.qrs.card', [$site, $qr])" variant="outline">印刷する</x-button>
+                            </div>
+                        @elseif ($active && $order === '可')
+                            <div class="ops-actions ops-actions--boxed">
                                 <x-confirm-dialog :action="route('ops.sites.qrs.reissue', [$site, $qr])" :name="'qr-reissue-' . $qr->id" label="出し直す" title="QR を出し直しますか" :target="$shop" message="出し直すと、今の QR は使えなくなります。新しい QR を現場に貼り替えてください。" />
-                                <x-confirm-dialog :action="route('ops.sites.qrs.stop', [$site, $qr])" :name="'qr-stop-' . $qr->id" label="止める" title="QR を止めますか" :target="$shop" message="止めると、この QR から注文できなくなります。" />
                             </div>
                         @endif
                     </div>

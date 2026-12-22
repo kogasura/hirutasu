@@ -10,7 +10,7 @@ use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 
 /**
- * オーナーが「ログインしたまま」の cookie で入り直したら、同じ中身の cookie を新しい期限で出し直す（D-93）。
+ * オーナーが「ログインしたまま」の cookie で入り直したら、同じ中身の cookie を新しい期限で出し直す（D-95）。
  * Laravel は cookie をパスワードでのログインのときにしか出さないので、このままだとログインから 1 年で切れる。
  * 出し直すと、使っている間は期限が延びていく（入り直すのはセッションが切れた後の最初の要求）。
  * remember_token は作り直さない（ほかの端末の「ログインしたまま」を切らないため）。運営者（guard operator）には効かせない。

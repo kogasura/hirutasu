@@ -1,12 +1,11 @@
 {{--
     ユーザー管理の「運営者」（GET /ops/operators・設計書 §13-2・§11-5・admin-design A-1）。見出しは「ユーザー管理」、その下に切り替え（partials/user-tabs）。
-    表: メール・状態（利用中／招待中／停止中・字だけ）・最後に招待を送った日・操作。id の順に 20 件ずつ（<x-ops-pager>）。絞り込みは置かない。
-    操作は枠のある小さいボタン。招待中の人には「招待を送り直す」。停止・再開は確かめのダイアログ（<x-confirm-dialog>）を出してから送る。
-    自分には「停止する」を出さない。招待の欄はメールだけ。
+    表: メール・ユーザー名（無い人は「なし」）・状態（利用中／招待中／停止中・字だけ）・操作。id の順に 20 件ずつ（<x-ops-pager>）。絞り込みは置かない。
+    操作は枠のある小さいボタン。どの人にも「名前を変更」。招待中の人には「招待を送り直す」。停止中の人には「再開する」。再開は確かめのダイアログ（<x-confirm-dialog>）を出してから送る。
+    「停止する」は今は出さない（ユーザーの決定 2026-12-22・route は残してある）。招待の欄はメールとユーザー名。
 --}}
 @extends('layouts.ops')
 
-@use('App\Domain\Time\JstDate')
 @use('App\Services\Ops\OperatorAdmin')
 
 @php
@@ -28,8 +27,8 @@
             <thead>
                 <tr>
                     <th scope="col">メール</th>
+                    <th class="ops-nowrap" scope="col">ユーザー名</th>
                     <th class="ops-nowrap" scope="col">状態</th>
-                    <th class="ops-nowrap" scope="col">最後に招待した日</th>
                     <th scope="col">操作</th>
                 </tr>
             </thead>
@@ -38,22 +37,21 @@
                     @php
                         $state = OperatorAdmin::state($operator);
                         $notice = 'operator-' . $operator->id;
-                        $invitedAt = $lastInvited[$operator->id] ?? null;
                     @endphp
                     <tr>
                         <th scope="row">{{ $operator->email }}</th>
+                        <td>{{ $operator->display_name ?? 'なし' }}</td>
                         <td class="ops-nowrap">{{ $states[$state] }}</td>
-                        <td class="ops-nowrap num">{{ $invitedAt !== null ? JstDate::dateOf($invitedAt) : 'なし' }}</td>
                         <td>
                             <div class="ops-actions ops-actions--boxed">
+                                <x-button :href="route('ops.operators.edit', $operator)" variant="outline">名前を変更</x-button>
                                 @if ($state === 'invited')
                                     <x-action-form :action="route('ops.operators.resend', $operator)" submit="招待を送り直す" variant="outline" :notice="'operator-resend-' . $operator->id" />
                                 @endif
                                 @if ($state === 'disabled')
-                                    <x-confirm-dialog :action="route('ops.operators.enable', $operator)" :name="$notice" label="再開する" title="このアカウントを再開しますか" :target="$operator->email" message="再開すると、またログインできます。" :notice="$notice" />
-                                @elseif ($operator->id !== $me->id)
-                                    <x-confirm-dialog :action="route('ops.operators.disable', $operator)" :name="$notice" label="停止する" title="このアカウントを停止しますか" :target="$operator->email" message="停止すると、ログインできなくなります。" :notice="$notice" />
+                                    <x-confirm-dialog :action="route('ops.operators.enable', $operator)" :name="$notice" label="再開する" title="このアカウントを再開しますか" :target="$operator->email" message="再開すると、またログインできます。" />
                                 @endif
+                                <x-notice :for="$notice" />
                             </div>
                         </td>
                     </tr>
@@ -67,6 +65,7 @@
         <h2 class="section-label" id="operators-invite">招待する</h2>
         <x-action-form :action="route('ops.operators.store')" submit="招待を送る" notice="operator-invite" class="content">
             <x-field name="email" label="メール" type="email" required maxlength="254" inputmode="email" autocomplete="off" spellcheck="false" />
+            <x-field name="display_name" label="ユーザー名" required maxlength="50" autocomplete="off" />
         </x-action-form>
     </section>
 @endsection

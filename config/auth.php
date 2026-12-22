@@ -22,7 +22,7 @@ return [
     'guards' => [
         'web' => null,
 
-        // オーナーはいつも「ログインしたまま」（切り替えは出さない・D-93）。remember は、その cookie の期限（分）。365 日（60 × 24 × 365）。
+        // オーナーはいつも「ログインしたまま」（切り替えは出さない・D-95）。remember は、その cookie の期限（分）。365 日（60 × 24 × 365）。
         // cookie で入り直すたびに、同じ中身で期限を出し直す（App\Listeners\RefreshKitchenRememberCookie）
         'kitchen' => [
             'driver' => 'session',
