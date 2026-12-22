@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Auth\DeviceCookie;
+use App\Auth\LoginGuard;
 use App\Http\Controllers\Ops\LinkPage;
 use App\Mail\Ops\PasswordResetMail;
 use App\Models\Operator;
@@ -143,7 +145,7 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
         ->and($row->token)->not->toBe($link['token'])
         ->and(Hash::check($link['token'], (string) $row->token))->toBeTrue();
 
-    opsLinkPost('/ops/reset', $link, ['password' => 'new-password-1'])
+    $reset = opsLinkPost('/ops/reset', $link, ['password' => 'new-password-1'])
         ->assertRedirect(route('public.ops.login'))
         ->assertSessionHas('notice.text', 'パスワードを決めました');
 
@@ -159,8 +161,9 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
     // 知らせはログインの画面に出る
     $this->get('/ops/login')->assertOk()->assertSee('パスワードを決めました');
 
-    // 新しいパスワードで入れる
-    $this->post('/ops/login', [
+    // 新しいパスワードで入れる（決め直した端末は信じた端末なので、確認コードを聞かない・D-96）
+    $device = DeviceCookie::name(LoginGuard::Operator);
+    $this->withCookie($device, (string) $reset->getCookie($device)?->getValue())->post('/ops/login', [
         '_token' => session()->token(),
         'email' => 'ops@hirutasu.example.jp',
         'password' => 'new-password-1',

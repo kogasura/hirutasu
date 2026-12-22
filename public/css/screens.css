@@ -1190,3 +1190,8 @@ a.k-cal__day.is-closed {
 .k-login-head img {
     display: block;
 }
+/* 確認コード（kitchen/login-code）の字のボタン（送り直す・戻る）は form の中にある。
+   ログインの画面の字のリンク（パスワードを忘れた）と同じく、幅いっぱいにして字を中央に置く */
+.k-login-code-alt .btn--text {
+    width: 100%;
+}

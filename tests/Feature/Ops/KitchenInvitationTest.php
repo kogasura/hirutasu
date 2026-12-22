@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Auth\DeviceCookie;
+use App\Auth\LoginGuard;
 use App\Domain\Audit\ActorType;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Mail\Kitchen\InvitationMail;
@@ -207,7 +209,7 @@ describe('受け取り', function (): void {
 
         $this->travelTo('2026-12-23 01:02:03');
         KitchenSignup::query()->update(['expires_at' => '2026-12-24 00:00:00', 'created_at' => '2026-12-22 00:00:00']);
-        kitchenInviteAccept($this, $this->token)->assertRedirect('/kitchen/setup');
+        $accepted = kitchenInviteAccept($this, $this->token)->assertRedirect('/kitchen/setup');
 
         $kitchen = Kitchen::query()->sole();
         $account = KitchenAccount::query()->sole();
@@ -221,8 +223,11 @@ describe('受け取り', function (): void {
             ->and(KitchenSignup::query()->sole()->used_at)->not->toBeNull();
         $this->assertAuthenticatedAs($account, 'kitchen');
 
+        // リンクを開いた端末は信じた端末になる（その端末の cookie で、確認コードなしで入れる・D-96）
         Auth::guard('kitchen')->logout();
-        $this->post('/kitchen/login', ['email' => KITCHEN_INVITE_TO, 'password' => KITCHEN_INVITE_PASSWORD])->assertRedirect('/kitchen');
+        $device = DeviceCookie::name(LoginGuard::Kitchen);
+        $this->withCookie($device, (string) $accepted->getCookie($device)?->getValue())
+            ->post('/kitchen/login', ['email' => KITCHEN_INVITE_TO, 'password' => KITCHEN_INVITE_PASSWORD])->assertRedirect('/kitchen');
         $this->assertAuthenticatedAs($account, 'kitchen');
     });
 

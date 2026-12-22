@@ -169,7 +169,8 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
 
         expect(welcomeSignupRow()->used_at)->not->toBeNull();
 
-        $log = AuditLog::query()->sole();
+        // 端末を信じた行（kitchen_account.device_trusted）は TrustedDeviceTest で見る
+        $log = AuditLog::query()->where('action', 'kitchen.signed_up')->sole();
         expect($log->actor_type)->toBe(ActorType::KitchenOwner)
             ->and($log->actor_id)->toBe($account->id)
             ->and($log->action)->toBe('kitchen.signed_up')
@@ -205,7 +206,8 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
         expectWelcomeRefused(postWelcomePassword($this, $token, 'another-password-1'));
         expectWelcomeRefused($this->post('/kitchen/welcome', ['token' => $token]));
 
-        expectRowCounts(1, 1, 1);
+        // 監査は登録と、端末を信じた 2 行
+        expectRowCounts(1, 1, 2);
         $this->assertGuest('kitchen');
     });
 

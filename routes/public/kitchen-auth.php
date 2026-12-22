@@ -2,12 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Kitchen\LoginCodeController;
 use App\Http\Controllers\Kitchen\LoginController;
 use App\Http\Controllers\Kitchen\PasswordResetController;
 use Illuminate\Support\Facades\Route;
 
 /*
-| 店のオーナーの入口（ログイン・パスワードの再設定・設計書 §11-4 の 7・9・§13-2）。
+| 店のオーナーの入口（ログイン・新しい端末の確認コード・パスワードの再設定・設計書 §11-4 の 7・9・12・§13-2）。
 | 公開の組（routes/web.php が name の頭 public. を付ける）。URL は /kitchen/... でも、ログインを見ない。
 | web の middleware は bootstrap/app.php が付ける。ここで決めるのは throttle だけ。
 | ログアウトはログインした人の操作なので、オーナーの組（routes/kitchen/auth.php）に置く。
@@ -16,6 +17,12 @@ Route::middleware('throttle:anon_ip')->prefix('kitchen')->name('kitchen.')->grou
     Route::get('/login', [LoginController::class, 'create'])->name('login');
     // メールと IP の組で数える
     Route::post('/login', [LoginController::class, 'store'])->middleware('throttle:login')->name('login.store');
+
+    // 新しい端末の確認コード（D-96）。入れる・送り直すは、待ちのアカウントごとに数える
+    Route::get('/login/code', [LoginCodeController::class, 'show'])->name('login.code');
+    Route::post('/login/code', [LoginCodeController::class, 'store'])->middleware('throttle:login_code')->name('login.code.store');
+    Route::post('/login/code/resend', [LoginCodeController::class, 'resend'])->middleware('throttle:login_code')->name('login.code.resend');
+    Route::post('/login/code/cancel', [LoginCodeController::class, 'cancel'])->name('login.code.cancel');
 
     Route::get('/forgot', [PasswordResetController::class, 'forgot'])->name('forgot');
     // メールごとと IP ごとの 2 つで数える

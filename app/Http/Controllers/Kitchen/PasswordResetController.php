@@ -4,18 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Kitchen;
 
+use App\Http\Controllers\Auth\LoginFlow;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Kitchen\ForgotRequest;
 use App\Http\Requests\Kitchen\ResetCheckRequest;
 use App\Http\Requests\Kitchen\ResetRequest;
 use App\Models\KitchenAccount;
+use App\Services\Auth\LoginCodes;
+use App\Services\Auth\TrustedDevices;
+use App\Services\Kitchen\OwnerPasswordReset;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Illuminate\Support\Timebox;
 use Illuminate\View\View;
 use LogicException;
@@ -27,6 +30,7 @@ use LogicException;
  * 2. リンク（/kitchen/reset?token=…&email=…）を開いただけでは token を使わない。ボタン（POST）で確かめる。
  * 3. 確かめたら token とメールを暗号にして session に置き、パスワードの画面（GET /kitchen/reset）へ。
  * 4. パスワードを決めたら token を消し、ログインの版を上げて（ほかのセッションを切る）、ログインさせずにログインの画面へ。
+ *    信じた端末は全部消し、確認コードの数えも消し、リンクを開いた端末だけを信じ直す（D-96・App\Services\Kitchen\OwnerPasswordReset）。
  * 止めたログインと消したログインは、provider（active_eloquent）が引かないので、メールも送らず、決めることもできない。
  */
 final class PasswordResetController extends Controller
@@ -106,7 +110,7 @@ final class PasswordResetController extends Controller
         return redirect()->route('public.kitchen.reset');
     }
 
-    public function store(ResetRequest $request): RedirectResponse
+    public function store(ResetRequest $request, OwnerPasswordReset $reset, LoginCodes $codes, LoginFlow $flow): RedirectResponse
     {
         $pending = self::pending($request);
 
@@ -114,26 +118,22 @@ final class PasswordResetController extends Controller
             return self::refuse();
         }
 
-        $status = self::broker()->reset(
-            ['email' => $pending['email'], 'token' => $pending['token'], 'password' => $request->password()],
-            static function (KitchenAccount $account, string $password): void {
-                // password の cast がハッシュにする。「ログインしたまま」の cookie は作り直して使えなくする。
-                // ログインの版を上げ、ほかの端末のセッションも切る（O-7・App\Auth\KitchenLoginVersion）
-                $account->forceFill([
-                    'password' => $password,
-                    'remember_token' => Str::random(60),
-                    'login_version' => $account->login_version + 1,
-                ])->save();
-            },
-        );
+        $account = $reset->reset($pending['email'], $pending['token'], $request->password());
 
         $request->session()->forget(self::PENDING);
 
-        if ($status !== PasswordBroker::PASSWORD_RESET) {
+        if ($account === null) {
             return self::refuse();
         }
 
-        return redirect()->route('public.kitchen.login')->with('kitchen_login_notice', 'パスワードを決めました');
+        // 盗まれて上限まで使われた持ち主も、決め直した後は入れるように（tx の外で消す）
+        $codes->clearCounters($account);
+
+        return $flow->trustDevice(
+            redirect()->route('public.kitchen.login')->with('kitchen_login_notice', 'パスワードを決めました'),
+            $account,
+            TrustedDevices::VIA_RESET,
+        );
     }
 
     /**

@@ -9,6 +9,7 @@ use App\Models\Kitchen;
 use App\Models\KitchenAccount;
 use App\Models\Operator;
 use App\Services\Audit\AuditLogger;
+use App\Services\Auth\TrustedDevices;
 use App\Support\StateWrites;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -19,11 +20,15 @@ use Illuminate\Support\Str;
  * 止めると、オーナーは次の要求でログインしていない扱いになる（ActiveEloquentUserProvider が止めた行を返さない）。
  * 止めるときにログインの版（login_version）を上げ、「ログインしたまま」の cookie も作り直す。
  * 戻した後も、止める前のセッションと cookie では入れない（App\Auth\KitchenLoginVersion）。
+ * 止めると、信じた端末も消す（D-96）。戻した後は、どの端末でも次のログインで確認コードを聞く。
  * 監査の metadata にメールと氏名を書かない。
  */
 final class OwnerLoginControl
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly TrustedDevices $devices,
+    ) {}
 
     /**
      * 店のオーナーのログイン（消したログインは引かない）。無ければ null。画面の出し分けに使う。
@@ -56,6 +61,9 @@ final class OwnerLoginControl
                 ]);
                 $target->save();
             });
+
+            // 行を握った後に消す（アカウントの行 → trusted_devices の順に握る）
+            $this->devices->forgetAll($target);
 
             $this->writeAudit($by, $target, 'kitchen_account.disabled');
 

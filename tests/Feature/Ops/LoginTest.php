@@ -9,11 +9,13 @@ use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Testing\TestResponse;
+use Tests\Support\TrustedDeviceCookie;
 
 uses(RefreshDatabase::class);
 
 // 運営者のログイン・ログアウト（設計書 §11-5・§11-4 の 9）。
 // CSRF の検査（テストの中では本体が外す）は tests/Guard/RouteCoverageTest.php が route の一覧で見る。
+// 入れることを見るテストは、信じた端末の cookie を付けて送る（新しい端末の確認コードは LoginCodeTest・D-96）。
 
 /**
  * ログインの画面を開いてから（CSRF の token をセッションに入れる）、メールとパスワードを送る。
@@ -42,6 +44,7 @@ it('見出しと題は「運営者ログイン」で、お店のログインへ�
 
 it('正しいメールとパスワードで入り、last_login_at を立てて現場の一覧へ行く', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for($operator));
     $this->freezeTime();
 
     opsLogin('ops@hirutasu.example.jp', 'password')->assertRedirect(route('ops.sites.index'));
@@ -53,6 +56,7 @@ it('正しいメールとパスワードで入り、last_login_at を立てて�
 
 it('メールは前後の空白と大小を見ない', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for($operator));
 
     opsLogin('  OPS@Hirutasu.Example.JP　', 'password')->assertRedirect(route('ops.sites.index'));
 
@@ -60,7 +64,7 @@ it('メールは前後の空白と大小を見ない', function (): void {
 });
 
 it('ログインするとセッションの id が変わる。失敗では変わらない', function (): void {
-    Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for(Operator::factory()->create(['email' => 'ops@hirutasu.example.jp'])));
 
     // テストの要求は cookie を持ち越さないので、セッションの cookie を名指しで送る
     $this->get('/ops/login')->assertOk();
@@ -83,6 +87,7 @@ it('ログインするとセッションの id が変わる。失敗では変わ
 
 it('remember を送っても「ログインしたまま」の cookie を出さず、remember_token も変えない', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for($operator));
     $rememberToken = $operator->remember_token;
 
     $response = opsLogin('ops@hirutasu.example.jp', 'password', ['remember' => 'on'])
@@ -125,12 +130,12 @@ it('同じメールと IP で 1 分に上限の回数を超えると 429 で断�
     $this->assertGuest('operator');
 
     // 別のメールは数えが別
-    Operator::factory()->create(['email' => 'other@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for(Operator::factory()->create(['email' => 'other@hirutasu.example.jp'])));
     opsLogin('other@hirutasu.example.jp', 'password')->assertRedirect(route('ops.sites.index'));
 });
 
 it('ログアウトすると運営者の組に入れず、セッションも作り直す', function (): void {
-    Operator::factory()->create(['email' => 'ops@hirutasu.example.jp']);
+    $this->withCookies(TrustedDeviceCookie::for(Operator::factory()->create(['email' => 'ops@hirutasu.example.jp'])));
 
     opsLogin('ops@hirutasu.example.jp', 'password')->assertRedirect(route('ops.sites.index'));
     $this->assertAuthenticated('operator');

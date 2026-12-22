@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Testing\TestResponse;
+use Tests\Support\TrustedDeviceCookie;
 
 uses(RefreshDatabase::class);
 
@@ -149,8 +150,10 @@ describe('停止・再開', function (): void {
         expect($this->account->refresh()->disabled_at)->toBeNull()
             ->and(AuditLog::query()->where('target_type', 'kitchen_account')->pluck('action')->all())->toBe(['kitchen_account.disabled', 'kitchen_account.enabled']);
 
+        // 信じた端末からなら、確認コードなしで入れる（D-96）
         Auth::forgetGuards();
-        $this->post('/kitchen/login', ['email' => 'owner@shop.example.test', 'password' => 'password'])->assertRedirect('/kitchen');
+        $this->withCookies(TrustedDeviceCookie::for($this->account))
+            ->post('/kitchen/login', ['email' => 'owner@shop.example.test', 'password' => 'password'])->assertRedirect('/kitchen');
     });
 
     it('状態で絞った一覧から停止し、その行が一覧から外れても、知らせは表の上に出る', function (): void {

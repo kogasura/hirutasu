@@ -11,6 +11,10 @@ declare(strict_types=1);
 return [
     ['GET|HEAD', 'kitchen/login', 'public.kitchen.login'],
     ['POST', 'kitchen/login', 'public.kitchen.login.store'],
+    ['GET|HEAD', 'kitchen/login/code', 'public.kitchen.login.code'],
+    ['POST', 'kitchen/login/code', 'public.kitchen.login.code.store'],
+    ['POST', 'kitchen/login/code/resend', 'public.kitchen.login.code.resend'],
+    ['POST', 'kitchen/login/code/cancel', 'public.kitchen.login.code.cancel'],
     ['GET|HEAD', 'kitchen/forgot', 'public.kitchen.forgot'],
     ['POST', 'kitchen/forgot', 'public.kitchen.forgot.store'],
     ['GET|HEAD', 'kitchen/reset', 'public.kitchen.reset'],
