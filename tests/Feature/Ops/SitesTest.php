@@ -159,7 +159,7 @@ describe('一覧', function (): void {
         $this->get('/ops/sites?name='.urlencode('札幌').'&kitchen='.$shop->id)->assertOk()
             ->assertSee('value="札幌"', false)
             ->assertSee('<option value="'.$shop->id.'" selected>三村商店</option>', false)
-            ->assertSee('href="'.route('ops.sites.index').'"', false);
+            ->assertSee('条件を消す');
     });
 
     it('20 件ずつ送り、ページのリンクは条件を引き継ぐ。範囲の外の page は最後のページを出す', function (): void {

@@ -167,8 +167,10 @@ body:has(> .ops-shell) {
     white-space: nowrap;
 }
 /* 一覧の行の名前のリンク（現場名・店名）は下線を出さない。hover とフォーカスのときだけ出して、リンクと分かるようにする
-   （フォーカスの枠は共通のまま）。太さは字のリンクの hover と同じ（.ops-main a:not(.btn):hover） */
+   （フォーカスの枠は共通のまま）。下線の太さは字のリンクの hover と同じ（.ops-main a:not(.btn):hover）。
+   下線が無くても押せる名前と分かるよう、字は太字にする */
 .ops-main a.ops-row-link {
+    font-weight: 700;
     text-decoration-line: none;
 }
 .ops-main a.ops-row-link:hover,
@@ -212,7 +214,7 @@ body:has(> .ops-shell) {
     gap: var(--s4) var(--s5);
 }
 .ops-filter > .field {
-    flex: 0 1 240px;
+    flex: 0 1 180px;
     min-width: 0;
 }
 /* ボタンは欄の高さ（48px）の真ん中にそろえる */
@@ -225,6 +227,17 @@ body:has(> .ops-shell) {
 }
 .ops-main .ops-filter__actions > .btn {
     align-self: center;
+}
+/* 「絞り込む」だけは枠のあるボタンにする（欄の横に並ぶ送信のボタンが、下線の字だとリンクに見えるため・admin-design §7 の例外）。
+   下の「副のボタンは下線の字」より後に効くよう、詳細度を上げている */
+.ops-main .ops-filter .ops-filter__actions > .btn--outline {
+    min-height: var(--tap);
+    margin: 0;
+    padding: 0 var(--s5);
+    border: 1px solid var(--text-1);
+    border-radius: var(--r-ctl);
+    font-weight: 700;
+    text-decoration-line: none;
 }
 
 /* ---- 一覧のページ送り（現場・店の一覧・<x-ops-pager>）: 件数と、前へ・番号・次へ。押せる所は 44px 四方から。今のページは太字 ---- */

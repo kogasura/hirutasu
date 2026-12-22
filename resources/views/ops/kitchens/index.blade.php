@@ -1,5 +1,5 @@
 {{--
-    店の一覧（設計書 §13-2・admin-design K-1〜K-6）。表: 店名（詳細へのリンク・下線は hover とフォーカスだけ）・状態（公開／非公開／停止・KitchenDirectory::stateLabel）・現場。
+    店の一覧（設計書 §13-2・admin-design K-1〜K-7）。表: 店名（詳細へのリンク・下線は hover とフォーカスだけ）・状態（公開／非公開／停止・KitchenDirectory::stateLabel）・現場。
     現場は QR が有効な現場の数（KitchenDirectory::activeSiteCounts）。数字だけ。新しい順に 20 件ずつ（<x-ops-pager>）。
     表の上に絞り込み（<x-ops-filter>・店名と住所は部分一致・状態・担当現場・条件は全部を満たす物）。決まりは KitchenDirectory::paginate と ListSearch。
     店が 1 つも無いときは絞り込みを出さず「まだありません」。条件に合う店が無いときは、絞り込みを残して「条件に合う店はありません」。
