@@ -1,7 +1,8 @@
 {{-- 店のオーナーのログイン（GET /kitchen/login・見本 g-entry.html の「ログイン」）。
      上にロゴと見出し「お店のログイン」（運営者のログインと見分けるため・右上の添え字は出さない）。スマホの骨（layouts.app の .screen）のまま。
      運営者のログインへのリンクは置かない（運営の入口を店の人に見せない）。
-     入れないときの文は 1 つだけ（メールがあるかを出さない）。パスワードを決め直した後は、上に知らせを出す。 --}}
+     入れないときの文は 1 つだけ（メールがあるかを出さない）。パスワードを決め直した後は、上に知らせを出す。
+     「ログインしたまま」の切り替えは出さない（いつも維持する・D-95）。 --}}
 @extends('layouts.app')
 
 @section('title', 'お店のログイン')
@@ -24,11 +25,6 @@
         <x-action-form :action="route('public.kitchen.login.store')" submit="ログイン" class="content">
             <x-field name="email" label="メール" type="email" inputmode="email" autocomplete="username" spellcheck="false" required />
             <x-field name="password" label="パスワード" type="password" autocomplete="current-password" required />
-            <label class="toggle">
-                <input type="checkbox" name="remember" value="1" @checked(old('remember') === '1')>
-                <span class="track" aria-hidden="true"></span>
-                <span>ログインしたまま</span>
-            </label>
         </x-action-form>
 
         <x-button variant="text" :href="route('public.kitchen.forgot')">パスワードを忘れた</x-button>

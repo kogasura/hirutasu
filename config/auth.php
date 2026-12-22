@@ -22,11 +22,12 @@ return [
     'guards' => [
         'web' => null,
 
-        // オーナーは「ログインしたまま」を使う。remember は、その cookie の期限（分）。30 日（60 × 24 × 30）
+        // オーナーはいつも「ログインしたまま」（切り替えは出さない・D-95）。remember は、その cookie の期限（分）。365 日（60 × 24 × 365）。
+        // cookie で入り直すたびに、同じ中身で期限を出し直す（App\Listeners\RefreshKitchenRememberCookie）
         'kitchen' => [
             'driver' => 'session',
             'provider' => 'kitchen_accounts',
-            'remember' => 43200,
+            'remember' => 525600,
         ],
 
         // 運営者は「ログインしたまま」を使わない（ログインの画面に出さない）。
