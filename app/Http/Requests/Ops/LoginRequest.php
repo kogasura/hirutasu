@@ -28,7 +28,8 @@ final class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'max:254'],
+            // ASCII の見える字だけ（DB の照合が同じと見る別の字で、回数の数えを避けられないように）
+            'email' => ['required', 'string', 'max:254', 'regex:/\A[\x21-\x7E]+\z/'],
             'password' => ['required', 'string', 'max:255'],
         ];
     }
@@ -43,6 +44,7 @@ final class LoginRequest extends FormRequest
             'password.required' => 'パスワードを入れてください。',
             'email.string' => self::FAILED,
             'email.max' => self::FAILED,
+            'email.regex' => self::FAILED,
             'password.string' => self::FAILED,
             'password.max' => self::FAILED,
         ];

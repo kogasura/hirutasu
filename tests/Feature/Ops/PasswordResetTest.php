@@ -6,8 +6,10 @@ use App\Auth\DeviceCookie;
 use App\Auth\LoginGuard;
 use App\Http\Controllers\Ops\LinkPage;
 use App\Mail\Ops\PasswordResetMail;
+use App\Models\AuditLog;
 use App\Models\Operator;
 use App\Support\StateWrites;
+use Carbon\CarbonInterval;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -158,6 +161,12 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
         ->and($row->disabled_at)->toBeNull()
         ->and(DB::table('operator_password_reset_tokens')->count())->toBe(0);
 
+    // 監査は 1 行。メールは書かない
+    $log = AuditLog::query()->where('action', 'operator.password_reset')->sole();
+    expect($log->actor_id)->toBe($operator->id)
+        ->and($log->target_id)->toBe((string) $operator->id)
+        ->and($log->metadata)->toBeNull();
+
     // 知らせはログインの画面に出る
     $this->get('/ops/login')->assertOk()->assertSee('パスワードを決めました');
 
@@ -201,6 +210,15 @@ it('だめな token・使った token・期限の切れた token・止めた人�
         return $link;
     }],
 ]);
+
+it('無いメールでも、すぐに断らずに最短の時間まで待つ（:dataset）', function (string $url): void {
+    Sleep::fake();
+    $link = ['url' => '/ops/reset', 'token' => str_repeat('0', 64), 'email' => 'nobody@example.test'];
+
+    opsLinkPost($url, $link, ['password' => 'new-password-1']);
+
+    Sleep::assertSlept(fn (CarbonInterval $duration): bool => $duration->totalMilliseconds > 250, 1);
+})->with(['/ops/reset', '/ops/reset/check']);
 
 it('再設定の token があっても、招待しただけの人は再設定で決められない', function (): void {
     $operator = Operator::factory()->create(['email' => 'ops@hirutasu.example.jp', 'password_set_at' => null]);

@@ -72,6 +72,10 @@ final class RateLimits
         RateLimiter::for('login', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('login'))
             ->by(self::emailKey($request, withIp: true)));
 
+        // ログイン（オーナー・運営者で 1 つ）の IP ごと。anon_ip と違い、ログインした要求も数える
+        RateLimiter::for('login_ip', fn (Request $request): Limit => Limit::perMinute(self::rateLimit('login_ip'))
+            ->by((string) $request->ip()));
+
         // 登録の IP ごと（1 時間）
         RateLimiter::for('signup_ip', fn (Request $request): Limit => Limit::perHour(self::rateLimit('signup_ip'))
             ->by((string) $request->ip()));
@@ -126,7 +130,7 @@ final class RateLimits
 
     /**
      * 入力の email から作る数えの鍵。生のメールを cache に置かない。
-     * メールの入力は FormRequest で ASCII に絞る（後の PR）。ここは数えの鍵をそろえるだけ。
+     * メールの入力は FormRequest で ASCII に絞る。ここは数えの鍵をそろえるだけ。
      * 前後の空白を JpText::trim で落とし、NFKC で全角の英字を半角にし、小文字にしてから HMAC にする。
      * NFKC には intl の Normalizer を使う。intl は本番（設計書 C-2）と Docker の入れ物にある。
      * 無いときは、ここでクラスが見つからずに落ちる（黙って、そろえずに数えることはしない）。

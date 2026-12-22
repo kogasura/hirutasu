@@ -9,7 +9,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 /**
  * 店のオーナーのログインの入力（設計書 §11-4 の 9）。
- * 形は見ない（違えば入れないだけ）。メールの有無が分かる文を出さない。
+ * メールは字の種類だけを見る（違えば入れないだけ）。メールの有無が分かる文を出さない。
  * 「ログインしたまま」は選ばせない（いつも維持する・D-95）。
  */
 final class LoginRequest extends FormRequest
@@ -33,7 +33,8 @@ final class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'max:254'],
+            // ASCII の見える字だけ（DB の照合が同じと見る別の字で、回数の数えを避けられないように）
+            'email' => ['required', 'string', 'max:254', 'regex:/\A[\x21-\x7E]+\z/'],
             'password' => ['required', 'string', 'max:255'],
         ];
     }
