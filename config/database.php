@@ -67,6 +67,9 @@ return [
             // 接続ごとに `SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED` を流す。
             // 値はそのまま SQL に入るので、MySQL の書き方（空白区切り）で書く。
             'isolation_level' => 'READ COMMITTED',
+
+            // DB のエラーの文に SQL の値（メールなど）を入れない。ログに残るため。
+            'mask_bindings_in_exception_messages' => true,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],

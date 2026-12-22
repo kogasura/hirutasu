@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Providers\AppServiceProvider;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\ProductionConfig;
 
@@ -45,6 +46,15 @@ it('接続のタイムゾーンは +00:00 で、サーバーの既定が +09:00 
 
 it('接続の分離は READ-COMMITTED', function (): void {
     expect(DB::scalar('SELECT @@session.transaction_isolation'))->toBe('READ-COMMITTED');
+});
+
+it('DB のエラーの文に、SQL に渡した値が入らない', function (): void {
+    expect(fn () => DB::select('SELECT no_such_column FROM users WHERE email = ?', ['owner@example.test']))
+        ->toThrow(function (QueryException $e): void {
+            expect($e->getMessage())
+                ->toContain('email = ?')
+                ->not->toContain('owner@example.test');
+        });
 });
 
 it('アプリのタイムゾーンは UTC', function (): void {
