@@ -64,15 +64,7 @@ final class KitchenSignupService
         $nowUtc = $now->utc();
 
         DB::transaction(function () use ($email, $consentVersion, $consentAt, $nowUtc, $token): void {
-            // 前のリンクを止める。列は UTC で持つので、UTC の字にして比べる。
-            // 期限は作った時刻より後でなければならない（CHECK）ので、今より前に作った行だけを止める
-            $at = $nowUtc->format(self::DATETIME_FORMAT);
-            KitchenSignup::query()
-                ->where('email', $email)
-                ->whereNull('used_at')
-                ->where('expires_at', '>', $at)
-                ->where('created_at', '<', $at)
-                ->update(['expires_at' => $at]);
+            self::stopUnused($email, $nowUtc);
 
             $signup = new KitchenSignup;
             $signup->forceFill([
@@ -88,5 +80,21 @@ final class KitchenSignupService
         $url = route(self::WELCOME_ROUTE, ['token' => $token]);
 
         Mail::to($email)->queue(new SignupLinkMail($url));
+    }
+
+    /**
+     * 同じメールの、使っていない前の行の期限を今にして、前のリンクを止める。招待（KitchenInvitation）からも、tx の中で呼ぶ。
+     */
+    public static function stopUnused(string $email, CarbonImmutable $nowUtc): void
+    {
+        // 列は UTC で持つので、UTC の字にして比べる。
+        // 期限は作った時刻より後でなければならない（CHECK）ので、今より前に作った行だけを止める
+        $at = $nowUtc->format(self::DATETIME_FORMAT);
+        KitchenSignup::query()
+            ->where('email', $email)
+            ->whereNull('used_at')
+            ->where('expires_at', '>', $at)
+            ->where('created_at', '<', $at)
+            ->update(['expires_at' => $at]);
     }
 }

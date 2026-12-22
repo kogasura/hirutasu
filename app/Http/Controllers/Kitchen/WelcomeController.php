@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Kitchen;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Kitchen\WelcomeRequest;
+use App\Models\KitchenSignup;
 use App\Services\Kitchen\KitchenOnboarding;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,13 +41,13 @@ final class WelcomeController extends Controller
     public function check(WelcomeRequest $request, KitchenOnboarding $onboarding): Response
     {
         $token = $request->signupToken();
-        $email = $onboarding->usableEmail($token);
+        $signup = $onboarding->usableSignup($token);
 
-        if ($email === null) {
+        if ($signup === null) {
             return self::refused();
         }
 
-        return response()->view('kitchen.welcome-password', ['token' => $token, 'email' => $email]);
+        return self::passwordForm($token, $signup);
     }
 
     /**
@@ -54,7 +55,7 @@ final class WelcomeController extends Controller
      */
     public function password(WelcomeRequest $request, KitchenOnboarding $onboarding): Response|RedirectResponse
     {
-        $account = $onboarding->complete($request->signupToken(), $request->newPassword());
+        $account = $onboarding->complete($request->signupToken(), $request->newPassword(), $request->boolean('consent'));
 
         if ($account === null) {
             return self::refused();
@@ -64,6 +65,18 @@ final class WelcomeController extends Controller
         Auth::guard('kitchen')->login($account);
 
         return redirect()->route(self::SETUP_ROUTE);
+    }
+
+    /**
+     * パスワードを決める画面。検証に落ちたとき（WelcomeRequest）も、ここで作る。
+     */
+    public static function passwordForm(#[\SensitiveParameter] string $token, KitchenSignup $signup, int $status = 200): Response
+    {
+        return response()->view('kitchen.welcome-password', [
+            'token' => $token,
+            'email' => $signup->email,
+            'needsConsent' => KitchenOnboarding::needsConsent($signup),
+        ], $status);
     }
 
     /**

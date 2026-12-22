@@ -31,21 +31,24 @@ final class KitchenOnboarding
     ) {}
 
     /**
-     * token がまだ使える（使っていない・期限の内）なら、その登録のメールを返す。使えないなら null。
-     * 確かめるだけで、使わない。メールはパスワード管理の道具に覚えさせる隠し欄に出す。
+     * token がまだ使える（使っていない・期限の内）なら、その登録の行を返す。使えないなら null。
+     * 確かめるだけで、使わない。
      */
-    public function usableEmail(#[\SensitiveParameter] string $token): ?string
+    public function usableSignup(#[\SensitiveParameter] string $token): ?KitchenSignup
     {
         $signup = KitchenSignup::query()->where('token_hash', $this->tokens->hash($token))->first();
 
-        return $signup !== null && self::usable($signup, CarbonImmutable::now('UTC')) ? $signup->email : null;
+        return $signup !== null && self::usable($signup, CarbonImmutable::now('UTC')) ? $signup : null;
     }
 
     /**
      * token を使い、店とオーナーのログインを作る。1 つの tx で行う。
      * 使えない token・メールがもう使われているときは null を返す（行は何も増えない）。
+     * 招待の行は同意をまだ取っていないので、ここで取った同意（今の版と今の時刻）を残し、招待の店名を店に入れる。
+     *
+     * @param  bool  $consented  同意のチェックが入っていたか。同意がまだの行だけで見る
      */
-    public function complete(#[\SensitiveParameter] string $token, #[\SensitiveParameter] string $password): ?KitchenAccount
+    public function complete(#[\SensitiveParameter] string $token, #[\SensitiveParameter] string $password, bool $consented): ?KitchenAccount
     {
         $hash = $this->tokens->hash($token);
         $now = CarbonImmutable::now('UTC');
@@ -53,11 +56,16 @@ final class KitchenOnboarding
         $hashedPassword = Hash::make($password);
 
         try {
-            return DB::transaction(function () use ($hash, $now, $hashedPassword): ?KitchenAccount {
+            return DB::transaction(function () use ($hash, $now, $hashedPassword, $consented): ?KitchenAccount {
                 // 同じ token で同時に決めても、行の鍵で順に確かめる
                 $signup = KitchenSignup::query()->where('token_hash', $hash)->lockForUpdate()->first();
 
                 if ($signup === null || ! self::usable($signup, $now)) {
+                    return null;
+                }
+
+                // 同意なしで店を作らない（画面の側は WelcomeRequest が先に断る）
+                if (self::needsConsent($signup) && ! $consented) {
                     return null;
                 }
 
@@ -66,10 +74,10 @@ final class KitchenOnboarding
                     return null;
                 }
 
-                $account = StateWrites::run(function () use ($signup, $hashedPassword): KitchenAccount {
+                $account = StateWrites::run(function () use ($signup, $hashedPassword, $now): KitchenAccount {
                     $kitchen = new Kitchen;
                     $kitchen->forceFill([
-                        'name' => '',
+                        'name' => $signup->kitchen_name ?? '',
                         'status' => KitchenStatus::Draft,
                         'notify_email' => $signup->email,
                     ]);
@@ -80,8 +88,8 @@ final class KitchenOnboarding
                         'kitchen_id' => $kitchen->id,
                         'email' => $signup->email,
                         'password' => $hashedPassword,
-                        'consent_version' => $signup->consent_version,
-                        'consent_at' => $signup->consent_at,
+                        'consent_version' => $signup->consent_version ?? config()->string('hirutasu.consent.kitchen_version'),
+                        'consent_at' => $signup->consent_at ?? $now,
                     ]);
                     $account->save();
 
@@ -107,6 +115,12 @@ final class KitchenOnboarding
             // 元の例外の文には SQL の値（メール）が入るので、外に出さない。
             return null;
         }
+    }
+
+    /** 同意をまだ取っていない行か（運営者の招待） */
+    public static function needsConsent(KitchenSignup $signup): bool
+    {
+        return $signup->consent_at === null;
     }
 
     private static function usable(KitchenSignup $signup, CarbonImmutable $now): bool

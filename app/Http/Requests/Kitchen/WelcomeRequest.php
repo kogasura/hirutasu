@@ -16,6 +16,7 @@ use Illuminate\Validation\Rules\Password;
 /**
  * 登録の続きの 2 つの POST（設計書 §11-4 の 5・6）。
  * リンクを確かめる POST は token だけ。パスワードを決める POST は token とパスワード（確認つき）。
+ * 運営者の招待で同意がまだの token なら、同意のチェックも要る（文は SignupRequest と同じ）。
  * token が送られていないときは、一律の「このリンクは使えません」の画面を返す。
  * パスワードがだめなときは、前の画面に戻さず、同じ token のままパスワードの画面をエラーつきで出す
  * （token を URL やセッションに置かないため、戻る先が無い）。そのとき token が使えなければ、断りの画面を返す。
@@ -55,6 +56,13 @@ final class WelcomeRequest extends FormRequest
                 'not_regex:/[\x00-\x1F\x7F]/',
                 'confirmed',
             ];
+
+            $token = $this->input('token');
+            $signup = is_string($token) ? app(KitchenOnboarding::class)->usableSignup($token) : null;
+
+            if ($signup !== null && KitchenOnboarding::needsConsent($signup)) {
+                $rules['consent'] = ['accepted'];
+            }
         }
 
         return $rules;
@@ -71,6 +79,7 @@ final class WelcomeRequest extends FormRequest
             'password.min' => '短すぎます。'.self::PASSWORD_MIN.' 文字以上にしてください',
             'password.not_regex' => '使えない字が入っています',
             'password.confirmed' => '2 つのパスワードが合いません',
+            'consent.accepted' => '同意のチェックを入れてください',
         ];
     }
 
@@ -91,18 +100,16 @@ final class WelcomeRequest extends FormRequest
         }
 
         // 使えない token には、パスワードのエラーより先に断りの画面を返す
-        $email = app(KitchenOnboarding::class)->usableEmail($this->signupToken());
+        $signup = app(KitchenOnboarding::class)->usableSignup($this->signupToken());
 
-        if ($email === null) {
+        if ($signup === null) {
             throw new HttpResponseException(WelcomeController::refused());
         }
 
         // x-field は共有の $errors から引くので、検証のエラーを共有に置き換える
         view()->share('errors', (new ViewErrorBag)->put('default', $validator->errors()));
 
-        throw new HttpResponseException(
-            response()->view('kitchen.welcome-password', ['token' => $this->signupToken(), 'email' => $email], 422),
-        );
+        throw new HttpResponseException(WelcomeController::passwordForm($this->signupToken(), $signup, 422));
     }
 
     /**

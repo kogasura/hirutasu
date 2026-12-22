@@ -119,6 +119,8 @@ describe('POST /kitchen/welcome（リンクを確かめる）', function (): voi
             ->assertSee('name="token" value="'.$token.'"', false)
             ->assertSee('name="password"', false)
             ->assertSee('name="password_confirmation"', false)
+            // 登録のときに同意しているので、もう一度は聞かない
+            ->assertDontSee('name="consent"', false)
             // パスワード管理の道具がメールと組にして覚えるための隠し欄（名前が無いので送らない）
             ->assertSee('<input class="sr" type="email" autocomplete="username" value="owner@example.jp" readonly tabindex="-1" aria-hidden="true">', false);
 

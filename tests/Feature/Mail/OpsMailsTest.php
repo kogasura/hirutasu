@@ -5,7 +5,7 @@ declare(strict_types=1);
 use App\Mail\Ops\KitchenStartedNoticeMail;
 
 // 運営者へのメール（招待・再設定・店の登録の知らせ）。設計書 §11-5・§12-2・§6-1 O-8。
-// 差出人と text の決まりは KitchenMailsTest で 6 つのメールまとめて、キューと暗号は MailableQueueTest で確かめる。
+// 差出人と text の決まりは KitchenMailsTest で 7 つのメールまとめて、キューと暗号は MailableQueueTest で確かめる。
 
 it('店の登録の知らせは、店の名前・日時・id を載せる', function (): void {
     $mail = new KitchenStartedNoticeMail('ひるたす弁当 & 惣菜', '2026-11-29 12:34', 42);

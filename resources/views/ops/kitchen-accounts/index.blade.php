@@ -5,9 +5,11 @@
     オーナーの氏名と電話は出さない。停止・再開は確かめのダイアログ（<x-confirm-dialog>）を出してから送り、一覧の条件（$listQuery）を付けて同じ一覧へ戻る。
     その行が戻った一覧に無い（条件から外れた・ページが寄った）ときは、知らせを表の上に出す（$strayNotice）。
     アカウントが 1 つも無いときは絞り込みを出さず「まだありません」。条件に合う物が無いときは、絞り込みを残して「条件に合うアカウントはありません」。
+    その下に「招待中」の表（$invitations・まだ受け取っていない招待。無ければ出さない）と「招待する」の form。
 --}}
 @extends('layouts.ops')
 
+@use('App\Domain\Time\JstDate')
 @use('App\Services\Ops\KitchenDirectory')
 
 @section('title', 'ユーザー管理（お店）')
@@ -78,4 +80,47 @@
             <x-ops-pager :paginator="$accounts" />
         @endif
     @endif
+
+    <x-notice for="kitchen-invitations" />
+    @if ($invitations->isNotEmpty())
+        <section class="ops-sec" aria-labelledby="kitchen-invitations">
+            <h2 class="section-label" id="kitchen-invitations">招待中</h2>
+            <div class="ops-table-wrap">
+                <table class="ops-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">メール</th>
+                            <th scope="col">店名</th>
+                            <th class="ops-nowrap" scope="col">状態</th>
+                            <th class="ops-nowrap" scope="col">期限の日</th>
+                            <th scope="col">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($invitations as $invitation)
+                            <tr>
+                                <th scope="row">{{ $invitation->email }}</th>
+                                <td>{{ $invitation->kitchen_name ?? 'なし' }}</td>
+                                <td class="ops-nowrap">{{ $invitation->expires_at->isFuture() ? '招待中' : '期限切れ' }}</td>
+                                <td class="ops-nowrap num">{{ JstDate::dateOf($invitation->expires_at) }}</td>
+                                <td>
+                                    <div class="ops-actions ops-actions--boxed">
+                                        <x-action-form :action="route('ops.kitchen_accounts.invitations.resend', $invitation)" submit="招待を送り直す" variant="outline" />
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    @endif
+
+    <section class="ops-sec" aria-labelledby="kitchen-invite">
+        <h2 class="section-label" id="kitchen-invite">招待する</h2>
+        <x-action-form :action="route('ops.kitchen_accounts.invitations.store')" submit="招待を送る" notice="kitchen-invite" class="content">
+            <x-field name="invite_email" label="メール" type="email" required maxlength="254" inputmode="email" autocomplete="off" spellcheck="false" />
+            <x-field name="invite_name" label="店名" optional maxlength="50" autocomplete="off" />
+        </x-action-form>
+    </section>
 @endsection
