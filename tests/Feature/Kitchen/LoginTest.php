@@ -161,10 +161,11 @@ it('セッションが切れても cookie で入り直せ、同じ中身の cook
     expect($value)->not->toBe('');
     $token = $account->refresh()->remember_token;
 
-    // 200 日後、セッションを捨てて cookie だけで開く
+    // 200 日後、セッションを捨てて cookie だけで開く（テストでは cookie の積み置きが要求をまたいで残るので、先に空ける）
     $this->travelTo(CarbonImmutable::parse('2027-06-19 00:00:00', 'UTC'));
     session()->flush();
     Auth::forgetGuards();
+    Cookie::flushQueuedCookies();
     $refreshed = $this->withCookie($name, $value)->get('/kitchen')->assertOk()->getCookie($name);
 
     $this->assertAuthenticatedAs($account, 'kitchen');
@@ -176,6 +177,33 @@ it('セッションが切れても cookie で入り直せ、同じ中身の cook
     Auth::forgetGuards();
     Cookie::flushQueuedCookies();
     $this->get('/kitchen')->assertOk()->assertCookieMissing($name);
+});
+
+it('別のアカウントの cookie が残るブラウザで、セッションが切れた後に入ると、cookie は入った人の物になる', function (): void {
+    KitchenAccount::factory()->create(['email' => 'a@hirutasu.example.jp']);
+    $b = KitchenAccount::factory()->create(['email' => 'b@hirutasu.example.jp']);
+    $name = Auth::guard('kitchen')->getRecallerName();
+
+    $valueA = (string) kitchenLoginPost($this, ['email' => 'a@hirutasu.example.jp', 'password' => 'password'])
+        ->getCookie($name)?->getValue();
+    expect($valueA)->not->toBe('');
+
+    // A の cookie を付けたまま、セッションの無い状態で B として入る（レート制限が先に A の cookie で入り直す）
+    session()->flush();
+    Auth::forgetGuards();
+    Cookie::flushQueuedCookies();
+    $valueB = (string) $this->withCookie($name, $valueA)
+        ->post('/kitchen/login', ['email' => 'b@hirutasu.example.jp', 'password' => 'password'])
+        ->assertRedirect('/kitchen')
+        ->getCookie($name)?->getValue();
+
+    expect(explode('|', $valueB)[0])->toBe((string) $b->id);
+
+    session()->flush();
+    Auth::forgetGuards();
+    Cookie::flushQueuedCookies();
+    $this->withCookie($name, $valueB)->get('/kitchen')->assertOk();
+    $this->assertAuthenticatedAs($b, 'kitchen');
 });
 
 it('ログアウトすると「ログインしたまま」の cookie を消し、その cookie では入り直せない', function (): void {
