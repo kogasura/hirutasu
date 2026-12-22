@@ -575,8 +575,14 @@ describe('現場の詳細', function (): void {
             '消した弁当' => '不可（店が停止）',
         ]);
 
+        // 「出し直す」は、出し直せる形（注文が「可」）の QR にだけ出す（D-93）
+        $forms = fn (): array => array_column(siteQrDetail($this->get('/ops/sites/'.$this->site->id)->assertOk())['rows'], 'forms', 'shop');
+        $reissue = url('/ops/sites/'.$this->site->id.'/qrs/'.SiteQr::query()->where('kitchen_id', $listed->id)->sole()->id.'/reissue');
+        expect($forms())->toBe(['公開の弁当' => [$reissue], '公開していない弁当' => [], '止めた弁当' => [], '消した弁当' => []]);
+
         $this->site->forceFill(['stopped_at' => now()])->save();
 
-        expect(array_unique($orders()))->toBe(['公開の弁当' => '不可（現場が停止）']);
+        expect(array_unique($orders()))->toBe(['公開の弁当' => '不可（現場が停止）'])
+            ->and(array_filter($forms()))->toBe([]);
     });
 });

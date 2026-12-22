@@ -1,5 +1,5 @@
 {{--
-  確かめてから送る操作（運営者のユーザー管理の停止・再開、現場の詳細の QR の出し直す・止める、現場を止める・再開する）。行のボタン（variant=outline・.ops-actions--boxed の中で枠のある小さいボタンになる）を押すと、確かめのダイアログ（<dialog>・showModal）を開く。
+  確かめてから送る操作（運営者のユーザー管理の停止・再開、現場の詳細の QR の出し直す、現場を止める・再開する）。行のボタン（variant=outline・.ops-actions--boxed の中で枠のある小さいボタンになる）を押すと、確かめのダイアログ（<dialog>・showModal）を開く。
   ダイアログ: 見出し（title）・対象（target・メールなど 1 行）・文（message）・主のボタン（label と同じ字）と「やめる」。
   主のボタンで form を送る。Esc と「やめる」で閉じ、フォーカスは行のボタンへ戻す。開いたときのフォーカスは「やめる」。
   動きは public/js/app.js の confirmDialog。JS が読めない・showModal の無いブラウザでは、行のボタンが 1 回で送る。
