@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnsureOperatorLoginVersion;
 use App\Http\Middleware\FailClosedThrottleRequests;
 use App\Http\Middleware\SetKitchenContext;
 use App\Models\KitchenAccount;
@@ -25,7 +26,7 @@ uses(RefreshDatabase::class);
 /*
 | route の網羅の検査（設計書 §11-1）。Route::getRoutes() の一覧から作る。
 | 1. 全部の route に名前があり、組の頭（public.・kitchen.・ops.）のどれかで始まる。
-| 2. 組ごとのログインの middleware（kitchen.* は auth:kitchen と kitchen.context・ops.* は auth:operator・public.* はログインを見ない）。
+| 2. 組ごとのログインの middleware（kitchen.* は auth:kitchen と kitchen.context・ops.* は auth:operator と ops.login_version・public.* はログインを見ない）。
 | 3. 公開の route の一覧は tests/Guard/PublicRoutes/*.php を合わせた物と同じ（数を固定する）。
 | 4. kitchen.* の入力（route の引数と FormRequest の規則）に店の id が無い。
 |    規則は、本物の要求に近い形（route の引数・ログインのオーナー・店の文脈）で作る。DB はオーナーを作るのに使う。
@@ -175,7 +176,7 @@ it('組ごとにログインの middleware が付く。公開の組はログイ�
 
         $required = match (true) {
             str_starts_with($name, 'kitchen.') => [Authenticate::class.':kitchen', SetKitchenContext::class],
-            str_starts_with($name, 'ops.') => [Authenticate::class.':operator'],
+            str_starts_with($name, 'ops.') => [Authenticate::class.':operator', EnsureOperatorLoginVersion::class],
             default => [],
         };
 

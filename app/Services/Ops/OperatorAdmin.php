@@ -22,6 +22,7 @@ use LogicException;
  * 止めた運営者は、次の要求でログインしていない扱いになる（ActiveEloquentUserProvider が止めた行を返さない）。
  * 招待中の人を止めると、招待のリンク（operator_invites の token）も消す。戻した後は送り直す。
  * 止めると、その人の信じた端末も消す（D-105）。戻しても端末は戻らない（次のログインでコードを聞く）。
+ * 止めるときにログインの版（login_version）も上げる。戻した後も、止める前のセッションでは入れない（App\Auth\OperatorLoginVersion）。
  * 監査の metadata に名前とメールを書かない。
  */
 final class OperatorAdmin
@@ -147,11 +148,14 @@ final class OperatorAdmin
         });
     }
 
-    /** disabled_at を書き、監査を 1 行書く。tx の中で呼ぶ */
+    /** disabled_at を書き（止めるときはログインの版も上げ）、監査を 1 行書く。tx の中で呼ぶ */
     private function setDisabled(Operator $target, Operator $by, bool $disable): void
     {
         StateWrites::run(function () use ($target, $disable): void {
-            $target->forceFill(['disabled_at' => $disable ? CarbonImmutable::now('UTC') : null]);
+            $target->forceFill([
+                'disabled_at' => $disable ? CarbonImmutable::now('UTC') : null,
+                'login_version' => $target->login_version + ($disable ? 1 : 0),
+            ]);
             $target->save();
         });
 

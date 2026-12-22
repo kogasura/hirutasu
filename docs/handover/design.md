@@ -187,6 +187,7 @@
 | D-106 | 2026-12-22 | 「店を停止と、ログイン停止は、押しずらいところに隠しましょう。」「現場に紐づけるは、お店の画面からは撤去しましょう。」「担当現場のセクションは一番下に持ってきてほしい」（ユーザーの決定・原文）。運営者の店の詳細の話。D-86 の「店の詳細からも紐づけられる」を替え、D-92 の「店の詳細の『現場に紐づける』からは 2 店目も紐づけられる」は無くなった。主担当の判断: 停止と再開は、担当現場の下の、初めは閉じている「その他の操作」（`<details>`）に畳むこと、出す操作が無い店では畳みも出さないこと、店の側の紐づける画面と送り先（`/ops/kitchens/{kitchen}/qrs/create`・`/ops/kitchens/{kitchen}/qrs`）も消すこと（URL を直に開いても 404）。ボタンとダイアログの形と字は D-103 のまま。現場の側の紐づける画面は変えていないので、その URL を直に開けば 2 店目も紐づけられる。§13-2・`docs/admin-design.md` K-10・K-12・QR-3 |
 | D-108 | 2026-12-22 | セキュリティの点検の指摘（払わない注文を送り続けると、品目が売り切れに見える）を直す。「２，５の修正を進めましょう。」（ユーザーの決定・原文）。主担当の判断: 注文の作成を IP ごとに 10 分 60 回までにする（同じ回線の現場で 30 人が、押し直しも含めて注文できる数）／払われずに期限切れになった注文が、同じ現場 × 店で直近 60 分に 10 件以上になったら、運営にアラートを出す（60 分に 1 通まで）。残る弱み: 大量の送信は止まるが、個数の多い注文を少ない回数で続けて売り切れに見せることは防げない（1 回の注文の個数の上限を持たないため・D-37）。1 時間に 10 件に届かなければアラートも出ない。§6-4 S-2・§6-5・§12-2 |
 | D-109 | 2026-12-22 | セキュリティの点検の指摘のうち、ログインまわりの 2 つ（ログインの回数制限の抜けと、運営者の再設定の待ち時間でメールの有無が分かること）を直す。「ログインまわりの 3・4 番も出しましょう」（ユーザーの決定・原文）。値と作りは主担当の判断: お店と運営者のログイン・再設定と、運営者のリンクの POST のメールを ASCII の見える字だけに絞ること（DB の照合が同じと見る別の字で、数えを避けられないように）、ログインの POST を IP ごとに 1 分 30 回までにすること（`login_ip`・ログイン済みでも数える）、運営者のリンクの断りを最短 0.5 秒にそろえること、パスワードの再設定を監査に書くこと（お店と運営者）、確認コードの待ちがあるときに検証で断ったら、待ちを捨ててログインの画面に断りを出すこと。§6-5・§11-4 の 7・9・§11-5 の 3・4 |
+| D-110 | 2026-12-22 | セキュリティの点検の指摘（運営者を止めて戻す・パスワードを決め直しても、前からのセッションが使える）を直す。「ログインまわりの 3・4 番も出しましょう」（ユーザーの決定・原文）。主担当の判断: お店と同じ形で `operators.loginVersion` を持ち、止めたとき・決め直したときに上げ、要求のたびにセッションの版と照らして、違えば切る／新しい端末の確認コードの待ちと、端末を信じる時にも版を照らす／版の無いセッションは版 0 とみなし、デプロイだけでは切らない。§10-3・§11-1・§11-5 の 4・5・7・8 |
 | D-111 | 2026-12-22 | 「actions経由のデプロイの仕組みは一旦削除しちゃっていいよ。」（ユーザーの決定・原文）。D-104 で予備に残した Actions の Deploy（`.github/workflows/deploy.yml`）を消した。本番へ出す道は、手元の `scripts/deploy/local.sh`（スキル `/deploy`）だけ。CI（`ci.yml`）は残す。「一旦」なので、後で戻すことはありうる。§9-4・`docs/ops/deploy.md` |
 
 ### 2-2. Atlas で決まっていて引き継ぐユーザーの決定
@@ -868,7 +869,7 @@ erDiagram
 
 | 表 | 主な列 | 決まり | 出典 |
 |---|---|---|---|
-| `operators`（運営者） | `id`・`email`（一意）・`password`（ハッシュ）・`passwordSetAt`・`rememberToken`・`displayName`・`disabledAt`・`lastLoginAt`・`createdAt` | guard `operator`。`displayName` はユーザー名（50 字・null 可・D-94）。null は、コマンドで作った人と、ユーザー名の欄が無い間に招待した人。最初の 1 人は artisan、後は招待（§11-5）。招待は使えないパスワード（乱数のハッシュ）で作り、再設定と別の broker（`operator_invites`・期限 72 時間）でリンクを送る。`passwordSetAt` はパスワードを決めたときに立てる。`disabledAt` は `$fillable` に入れない。人数・権限分けは Q-10 | 新しく作る（v4 の `platform_operators` は使わない・A4） |
+| `operators`（運営者） | `id`・`email`（一意）・`password`（ハッシュ）・`passwordSetAt`・`rememberToken`・`loginVersion`（§11-5 の 7）・`displayName`・`disabledAt`・`lastLoginAt`・`createdAt` | guard `operator`。`displayName` はユーザー名（50 字・null 可・D-94）。null は、コマンドで作った人と、ユーザー名の欄が無い間に招待した人。最初の 1 人は artisan、後は招待（§11-5）。招待は使えないパスワード（乱数のハッシュ）で作り、再設定と別の broker（`operator_invites`・期限 72 時間）でリンクを送る。`passwordSetAt` はパスワードを決めたときに立てる。`disabledAt` は `$fillable` に入れない。人数・権限分けは Q-10 | 新しく作る（v4 の `platform_operators` は使わない・A4） |
 | `kitchens`（店） | `id`・`name`・`status`（5 値）・`approvedVia`（`AUTO`／`OPERATOR`）・`publishedAt`・`suspendedAt`・`notifyEmail`（必須）・`notifyEmailsCc`（JSON）・`prefecture`・`address`・`phone`・`hours`・`closedDaysText`（D-63 で画面から外した・列は残す）・`intro`・営業する曜日（Q-04）・締切の決まり `cutoffDaysBefore`・`cutoffMinute`（§6-5・D-67）・`imageQuota`・`deletedAt`・`createdAt` | オーナーがパスワードを決めたときに `DRAFT` で作る（店名は空。招待に店名があればその店名・`notifyEmail` はログインのメール・§11-4）。CHECK: `status IN (5 値)`・`publishedAt IS NULL OR status IN ('APPROVED','SUSPENDED')`・`cutoffDaysBefore BETWEEN 0 AND 2`・`cutoffMinute BETWEEN 360 AND 1200 AND MOD(cutoffMinute, 30) = 0`。状態と写真の枠の列は `$fillable` に入れず、`KitchenLifecycle` だけが書く（Q-27。写真の枠は運営者の「店の情報を直す」も書く・O-23）。`publishedAt` を立て直せるのは `APPROVED` だけ（アプリで止める）。取り決め・許可・保険の 5 列（`permitNo`・`permitExpiresOn`・`agreementVersion`・`agreementSignedAt`・`insuranceConfirmedAt`）は D-84 で消した | Atlas `Supplier`（SCH:815-861）を作り直す・v4:499-509 |
 | （D-38 で外した）`kitchen_delivery_prefectures` | — | 作らない（K-8 を外した） | 【決定 D-38】 |
 | `kitchen_accounts`（ログイン） | `id`・`kitchenId`・`email`・`password`（ハッシュ）・`ownerNameEnc`・`ownerPhoneEnc`・`rememberToken`・`loginVersion`（O-7）・`consentVersion`・`consentAt`・`disabledAt`・`deletedAt`・`lastLoginAt` | guard `kitchen`。1 店にオーナー 1 人・消していない行でメールが一意を、生成列と一意で守る（`activeKitchenKey = IF(deletedAt IS NULL, kitchenId, NULL)`・`activeEmailKey = IF(deletedAt IS NULL, email, NULL)`）。1 ログインに店は 1 つ。メールは平文（ログインに使う。`notifyEmail` と同じ扱い）【おすすめ（未決）】。`kitchenId`・`disabledAt`・`deletedAt` は `$fillable` に入れない（P-9）。`consentVersion`・`consentAt` は K-1 の同意の記録【方針 D-29】 | 【v4 案】v4:323-345・v4:440 を Laravel の認証に合わせた |
@@ -947,7 +948,7 @@ erDiagram
 |---|---|---|
 | 公開 | 注文者・登録の入口・Webhook・写真の配信・`/health` | トークン（QR・完了画面・登録のリンク）のハッシュで引く。ログインを見ない |
 | オーナー | kitchen のオーナー | guard `kitchen` → `kitchen_accounts` の有効な行（`disabledAt`・`deletedAt` が null）→ `kitchenId`。middleware が文脈に張る |
-| 運営者 | 運営者 | guard `operator` → `operators` の有効な行 |
+| 運営者 | 運営者 | guard `operator` → `operators` の有効な行 → ログインの版の照らし（§11-5 の 7） |
 
 - v4 の「sub だけ」の組は無い（店の行はパスワードを決めたときに作る・§4-2・§11-4）。
 - 店の id を **入力で受けない**。行の id を受ける route は店の文脈で絞って引き、無ければ 404【v4 案・v4:414・v4:572-574・v4:880】。
@@ -1035,11 +1036,11 @@ P-1〜P-4・P-6・P-14 は Atlas で起きた・塞いだこと。P-5・P-7〜P-
 1. **最初の 1 人**: `~/web/hirutasu/` で `/usr/local/php/8.5/bin/php artisan hirutasu:create-operator`（SSH の既定の `php` は 8.2）を、承認を得てから本人が SSH で流す。使えないパスワードで行を作り、招待の broker（`operator_invites`・期限 72 時間）でリンクを送る。監査に 1 行書く。
 2. **2 人目から**: 有効な運営者が画面から招待する。入れるのはメールとユーザー名（どちらも必須・D-94）。1 と同じく行を作り、招待の broker のリンクを Resend で送る。オーナーと同じメールは招待できない（§4-2）。期限切れは招待し直す。
 3. **パスワードを決める**: リンクは `/ops/welcome?token=…&email=…`。§11-4 の 5 と同じ。決めたら、リンクを開いた端末を信じる（via `invite`・§11-4 の 12）。使えないリンクの断りは、メールの有無に関わらず最短 0.5 秒待たせる（待ち時間で有無を出さない。4 も同じ）。
-4. **再設定**: `/ops/forgot`。返事は §11-4 の 7 と同じ。メールは ASCII の見える字だけを受ける（§11-4 の 9 と同じ理由。3 と 4 のリンクを確かめる・パスワードを決める POST も同じで、違えば「使えません」を出す）。パスワードを書く tx で信じた端末を全部消し、監査 `operator.password_reset` を書く（metadata なし）。通ったら確認コードの数えとこのブラウザの待ちを消し、リンクを開いた端末だけを信じ直す（via `reset`）。
-5. **止める**: `operators.disabledAt`。止めた運営者は運営者の組に入れない。最後の 1 人は止められない。数えるのは `passwordSetAt` がある止めていない運営者（招待だけの人を数えると締め出されうる）。招待中の人を止めると招待のリンク（`operator_invites` の token）も消す。戻した後は送り直す。画面の「停止する」は、利用中の人の詳細にだけ出す。自分の詳細には出さない（D-99）。止めると、その人の信じた端末も同じ tx で全部消す（戻しても戻らない・D-105）。
+4. **再設定**: `/ops/forgot`。返事は §11-4 の 7 と同じ。メールは ASCII の見える字だけを受ける（§11-4 の 9 と同じ理由。3 と 4 のリンクを確かめる・パスワードを決める POST も同じで、違えば「使えません」を出す）。パスワードを書く tx で `loginVersion` を上げ（7）、信じた端末を全部消し、監査 `operator.password_reset` を書く（metadata なし）。通ったら確認コードの数えとこのブラウザの待ちを消し、リンクを開いた端末だけを信じ直す（via `reset`）。
+5. **止める**: `operators.disabledAt`。止めた運営者は運営者の組に入れない。最後の 1 人は止められない。数えるのは `passwordSetAt` がある止めていない運営者（招待だけの人を数えると締め出されうる）。招待中の人を止めると招待のリンク（`operator_invites` の token）も消す。戻した後は送り直す。画面の「停止する」は、利用中の人の詳細にだけ出す。自分の詳細には出さない（D-99）。止めると、同じ tx で `loginVersion` を上げ（7）、その人の信じた端末も全部消す（戻しても戻らない・D-105）。
 6. **ユーザー名を変える**【決定 D-94・D-99】: 有効な運営者が、詳細ページで、自分もほかの運営者も変えられる。監査は `operator.renamed`（名前とメールは書かない）。変わりが無ければ書かない。
-7. **ログイン**: 「ログインしたまま」を使わない。セッション（`SESSION_LIFETIME`・既定 120 分）が切れたら入り直す（D-95・D-105 でも変えていない）。新しい端末なら確認コードを聞く（8）。
-8. **新しい端末の確認コード**【決定 D-105】: §11-4 の 12 と同じ。違う所: コードの画面は `/ops/login/code`。入った後は現場の一覧。信じた端末が延びるのはパスワードで入った時だけ（remember を使わないため）。
+7. **ログイン**: 「ログインしたまま」を使わない。セッション（`SESSION_LIFETIME`・既定 120 分）が切れたら入り直す（D-95・D-105 でも変えていない）。新しい端末なら確認コードを聞く（8）。要求のたびに、セッションに写した版を今の `loginVersion` と照らし、違えば切って `/ops/login` へ送る（`App\Auth\OperatorLoginVersion`・middleware `ops.login_version`）。版の無いセッションは版 0 とみなす。
+8. **新しい端末の確認コード**【決定 D-105】: §11-4 の 12 と同じ。違う所: コードの画面は `/ops/login/code`。入った後は現場の一覧。信じた端末が延びるのはパスワードで入った時だけ（remember を使わないため）。コードの待ちと端末を信じる時は、お店と同じく `loginVersion` も見る（待ちの間に止めて戻されたら、そのコードでは入れない・D-110）。版の無い前からの待ちは使えず、1 回だけログインからやり直す。
 
 ---
 

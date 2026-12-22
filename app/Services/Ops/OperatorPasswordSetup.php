@@ -109,6 +109,8 @@ final class OperatorPasswordSetup
 
             // パスワードを書く同じ tx で消す（決め直した端末だけを、後で呼ぶ側が信じ直す）
             $this->devices->forgetAll($operator);
+            // ログインの版を上げ、前からのセッションを切る（App\Auth\OperatorLoginVersion）
+            $operator->forceFill(['login_version' => $operator->login_version + 1]);
 
             return true;
         }, 'operator.password_reset');
