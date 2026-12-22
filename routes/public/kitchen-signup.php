@@ -11,15 +11,20 @@ use Illuminate\Support\Facades\Route;
 | POST は IP ごと（signup_ip）と全体（signup_global）で数え、超えたら 429。
 | メールごと（signup_email）は middleware に付けない。超えても 429 を見せず、同じ返事で黙って送らない
 | （数えるのは SignupController。429 を見せると、そのメールで誰かが登録を試したことが分かる）。
+| 登録の画面・POST・「メールを送りました」は、config の hirutasu.kitchen_self_signup が true でなければ 404（D-101）。
+| 閉じる middleware は throttle より前に動く（bootstrap/app.php の優先の並び・閉じている間は数えない）。
+| 同意の文（terms）は招待でも使うので閉じない。
 */
 Route::middleware('throttle:anon_ip')->group(function (): void {
-    Route::get('/kitchen/signup', [SignupController::class, 'create'])->name('kitchen.signup');
+    Route::middleware('kitchen.self_signup')->group(function (): void {
+        Route::get('/kitchen/signup', [SignupController::class, 'create'])->name('kitchen.signup');
 
-    Route::post('/kitchen/signup', [SignupController::class, 'store'])
-        ->middleware(['throttle:signup_ip', 'throttle:signup_global'])
-        ->name('kitchen.signup.store');
+        Route::post('/kitchen/signup', [SignupController::class, 'store'])
+            ->middleware(['throttle:signup_ip', 'throttle:signup_global'])
+            ->name('kitchen.signup.store');
 
-    Route::get('/kitchen/signup/sent', [SignupController::class, 'sent'])->name('kitchen.signup.sent');
+        Route::get('/kitchen/signup/sent', [SignupController::class, 'sent'])->name('kitchen.signup.sent');
+    });
 
     Route::get('/kitchen/terms', [SignupController::class, 'terms'])->name('kitchen.terms');
 });

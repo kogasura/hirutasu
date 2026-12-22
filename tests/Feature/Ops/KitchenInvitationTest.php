@@ -134,6 +134,7 @@ describe('招待', function (): void {
     });
 
     it('同じメールの、自分で登録した前のリンクは使えなくなる', function (): void {
+        config(['hirutasu.kitchen_self_signup' => true]);
         $this->post('/kitchen/signup', ['email' => KITCHEN_INVITE_TO, 'consent' => '1']);
         $url = Mail::queued(SignupLinkMail::class)->sole()->signupUrl;
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
@@ -307,6 +308,7 @@ it('「招待中」の表に、受け取っていない招待を新しい順に�
     $this->travelTo('2026-12-22 03:00:00');
     KitchenSignup::query()->where('email', 'accepted@shop.example.test')->update(['used_at' => '2026-12-19 00:00:00']);
     kitchenInvite($this);
+    config(['hirutasu.kitchen_self_signup' => true]);
     $this->post('/kitchen/signup', ['email' => 'self@shop.example.test', 'consent' => '1']);
 
     // 店が 1 つも無くても、招待のボタンと表は出る

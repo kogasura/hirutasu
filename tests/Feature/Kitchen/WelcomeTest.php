@@ -144,6 +144,19 @@ describe('POST /kitchen/welcome（リンクを確かめる）', function (): voi
         expect(array_unique($contents))->toHaveCount(1);
         expectRowCounts();
     });
+
+    it('断りの画面は、登録の入口が閉じていれば運営への連絡を、開いていれば登録のやり直しを出す（D-101）', function (): void {
+        $this->post('/kitchen/welcome', ['token' => Tokens::generate()])
+            ->assertSee('運営に連絡して、招待のメールを送り直してもらってください。')
+            ->assertDontSee('/kitchen/signup', false);
+
+        config(['hirutasu.kitchen_self_signup' => true]);
+
+        $this->post('/kitchen/welcome', ['token' => Tokens::generate()])
+            ->assertSee('href="'.route('public.kitchen.signup').'"', false)
+            ->assertSee('登録をやり直す')
+            ->assertDontSee('運営に連絡して');
+    });
 });
 
 describe('POST /kitchen/welcome/password（パスワードを決める）', function (): void {

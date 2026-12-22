@@ -1,13 +1,16 @@
 {{--
   店の登録で同意する文（設計書 §6-2 K-1・§12-2）。版は config/hirutasu.php の consent.kitchen_version。
   文を変えたら版を替える。文の中身は M6 の前に専門家の答えで直す（設計書 §17・D-32）。
+  戻るは、自分で登録する入口が開いているとき（hirutasu.kitchen_self_signup）だけ出す。閉じている間は登録の画面が 404 になる（D-101）。
 --}}
 @extends('layouts.guest')
 
 @section('title', '利用の取り決めとプライバシー')
 @section('heading', '利用の取り決めとプライバシー')
-@section('back_url', route('public.kitchen.signup'))
-@section('back_label', 'お店の登録')
+@if (config('hirutasu.kitchen_self_signup') === true)
+    @section('back_url', route('public.kitchen.signup'))
+    @section('back_label', 'お店の登録')
+@endif
 
 @section('content')
     <ul class="list">

@@ -4,6 +4,7 @@
 - ここには値そのものを書かない。書くのは「値の形」だけ。
 - ★ は起動の確かめ（`app/Support/ProductionEnvCheck.php`）で止まるキー。欠けたり違ったりすると、画面も artisan も止まる（`up`・`down`・`config:cache` などの立て直しのコマンドは動く）。
 - ここに無いキーは決めていない。書かなければ `config/*.php` の既定で動く。`DB_URL` は使わない（`db:show` が URL を出すため）。
+- お店が自分で登録する入口の開け閉め（`hirutasu.kitchen_self_signup`）は env でなく `config/hirutasu.php` の値。開けるのはコードの PR（設計書 §11-4・D-101）。
 
 ## 確かめ方の決まり
 
