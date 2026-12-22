@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# main への push で、出すコミットがもう PR の CI を通っているかを決める（通っていれば deploy.yml の check を飛ばす・
-# ユーザーの決定 2026-12-07）。
+# 出すコミットがもう PR の CI を通っているかを決める（local.sh が、検査済みかを見るのに使う・ユーザーの決定 2026-12-07）。
 #
 # 使い方: scripts/deploy/already-tested.sh <イベント名> <owner/repo> <今のコミット>
 #   今のフォルダの git リポジトリに今のコミットがあること（checkout した物）。gh は GH_TOKEN で GitHub の API を読む。
@@ -8,7 +7,7 @@
 #   理由は標準エラーに出す。決めたら 0、使い方が違えば 2 で抜ける。
 #
 # skip=true にするのは、次の全部がそろうときだけ。ほかは全部 skip=false（検査を回す側に倒す）。
-#   1. イベントが push。
+#   1. イベントが push（local.sh は push を渡す）。
 #   2. 今のコミットを merge_commit_sha に持つ、main へマージ済みの PR が 1 つだけある（--squash も --merge も同じ）。
 #   3. 今のコミットのツリーと、その PR の先頭（head.sha）のツリーが同じ。
 #      先頭のツリーは API で読む（リポジトリが private で、checkout の鍵を残さないため git fetch しない）。

@@ -1,16 +1,17 @@
-# 本番へ出す（設計書 §9-4）。main へのマージ（push）で出す。手でも起こせる（ユーザーの決定 2026-11-30）。
+# 本番へ出す予備の道（設計書 §9-4）。ふだんは手元の PC から出す（scripts/deploy/local.sh・ユーザーの決定 2026-12-22）。
+# main へのマージ（push）では動かない。Actions（国外のランナー）からの SSH は、本番のフォルダの見えない SSH によく当たり、
+# メンテナンス（503）が長引いたため（docs/ops/deploy.md）。手元から出せないときだけ、手で起こす（「Use workflow from」で main）。
 # 出せるのは main だけ。ほかのブランチやタグから手で起こしたら、理由を出して止まる（戻すときは docs/ops/deploy.md）。
-# 1. 出すかを決める（docs だけの変更は飛ばす）→ 2. CI と同じ検査（ci.yml を呼ぶ。PR の CI を通った中身と同じなら飛ばす）
-# → 3. 出さない窓（締切の前後 30 分・D-43・窓は店の締切から作る・D-67）を待つ → 成果物を作って送る（scripts/deploy/）→ /health の版を確かめる。
+# 1. CI と同じ検査（ci.yml を呼ぶ）→ 2. 成果物を作る → 3. 出さない窓（締切の前後 30 分・D-43・窓は店の締切から作る・D-67）を待つ
+# → 送って当てる（scripts/deploy/）→ /health の版を確かめる。
+# 手元の scripts/deploy/local.sh と同時に起こさない（こちらからは手元のロックが見えない）。
 # 落ちたら、GitHub が起こした人にメールで知らせる（既定の通知・docs/ops/deploy.md）。
-# Actions から SSH で入れないときは、手元の PC から同じスクリプトを流す（docs/ops/deploy.md）。
 name: Deploy
 
 # 出すコミットは main の先頭（github.sha）だけで決める。入力は持たない
 on:
-  push:
-    branches: [main]
-  # 最初のデプロイと、手で出し直すため（「Use workflow from」で main を選ぶ）
+  # 手で起こすときだけ（「Use workflow from」で main を選ぶ）。push では動かさない（頭のコメント）。
+  # 下の push のときの分かれ道（changes・tested）は、push を戻すときのために残してある
   workflow_dispatch:
 
 # 読むだけ。書き込みの権限は渡さない

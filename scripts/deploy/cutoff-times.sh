@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 本番の店の締切の時刻（JST の "HH:MM"）を、今の版の artisan hirutasu:cutoff-times から SSH で読む（D-67・C-9）。
-# deploy.yml が出力を $GITHUB_OUTPUT に足し、deploy-window.sh の DEPLOY_CUTOFF_TIMES に渡す。
+# local.sh（予備は deploy.yml）が出力を deploy-window.sh の DEPLOY_CUTOFF_TIMES に渡す。
 #
 # 使い方: [DEPLOY_CUTOFF_FIRST=1] scripts/deploy/cutoff-times.sh
 #   読めたら「times=<空白で区切った HH:MM>」の 1 行を出して 0 で抜ける（無ければ「times=」）。
@@ -9,7 +9,7 @@
 #   それでも読めなければ非 0 で止める（出さない）。
 #   artisan が見えないのは、本番ではもう置いてあるので「読めない」と見る（SSH からだけアプリのフォルダが
 #   一時的に見えないことがある・deploy.sh の頭のコメント。見えないまま既定の窓で進むと、店の締切の近くに出しうる）。
-#   初めて置く回だけ、DEPLOY_CUTOFF_FIRST=1 を渡すと、artisan が無いときに既定の窓だけで進む（deploy.yml では渡さない）。
+#   初めて置く回だけ、DEPLOY_CUTOFF_FIRST=1 を渡すと、artisan が無いときに既定の窓だけで進む（ふだんは渡さない）。
 #   今の版にこのコマンドが無いときも読めない扱い（店は締切を変えられるので、既定の窓だけでは足りない・計画の PR-B で抜け道を外した）。
 #
 # 宛先は deploy.sh と同じ env から取る（既定は持たない）。
