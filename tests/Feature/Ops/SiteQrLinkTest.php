@@ -255,12 +255,13 @@ describe('詳細の見出しの右', function (): void {
 
     it('担当店舗が 1 つあれば、ほかに紐づけられる店があっても「店を紐づける」を出さない（理由も書かない）。QR を止めるとまた出す', function (): void {
         $site = Site::factory()->create();
-        siteQrLinkKitchen('ほかの弁当');
         $qr = SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => siteQrLinkKitchen('あおい弁当')->id]);
 
-        $response = $this->get('/ops/sites/'.$site->id)->assertOk();
-        expect(siteQrLinkHeadAction($response)['text'])->toBeNull();
-        $response->assertDontSee('紐づけられる公開の店がありません');
+        // 公開の店が担当店舗だけのとき（紐づけられる店が無い形）でも、理由は書かない
+        $this->get('/ops/sites/'.$site->id)->assertOk()->assertDontSee('紐づけられる公開の店がありません');
+
+        siteQrLinkKitchen('ほかの弁当');
+        expect(siteQrLinkHeadAction($this->get('/ops/sites/'.$site->id)->assertOk())['text'])->toBeNull();
 
         $qr->forceFill(['token_hash' => null])->save();
         expect(siteQrLinkHeadAction($this->get('/ops/sites/'.$site->id)->assertOk())['text'])->toBe('店を紐づける');
