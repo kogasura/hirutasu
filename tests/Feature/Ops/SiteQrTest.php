@@ -480,7 +480,7 @@ describe('現場の詳細', function (): void {
         $this->site = Site::factory()->create();
     });
 
-    it('担当店舗は有効な QR の店だけ（店名・記号・注文・印刷する・出し直す・止める）。止めたものは「止めたものも見る」で出し、注文は「不可（QR が停止）」', function (): void {
+    it('担当店舗は有効な QR の店だけ（店名・記号・注文・印刷する。出し直すは QR を出せない物にだけ・止めるは無い）。止めたものは「止めたものも見る」で出し、注文は「不可（QR が停止）」', function (): void {
         $kitchen = siteQrPublishedKitchen(['name' => '出している弁当']);
         siteQrIssue($this->site, $kitchen->id);
         $active = SiteQr::query()->sole();
@@ -493,13 +493,10 @@ describe('現場の詳細', function (): void {
             'receipt_code' => 'K',
             'token_hash' => null,
         ]);
-        $forms = fn (SiteQr $qr): array => [
-            url('/ops/sites/'.$this->site->id.'/qrs/'.$qr->id.'/reissue'),
-            url('/ops/sites/'.$this->site->id.'/qrs/'.$qr->id.'/stop'),
-        ];
+        // 「止める」は置かない。「出し直す」は、QR を画面に出せない QR にだけ出す（D-93）
         $activeRows = [
-            ['shop' => '出している弁当', 'code' => 'H', 'order' => '可', 'card' => url(siteQrCardPath($active)), 'forms' => $forms($active)],
-            ['shop' => '前からの弁当', 'code' => 'M', 'order' => '可', 'card' => null, 'forms' => $forms($legacy)],
+            ['shop' => '出している弁当', 'code' => 'H', 'order' => '可', 'card' => url(siteQrCardPath($active)), 'forms' => []],
+            ['shop' => '前からの弁当', 'code' => 'M', 'order' => '可', 'card' => null, 'forms' => [url('/ops/sites/'.$this->site->id.'/qrs/'.$legacy->id.'/reissue')]],
         ];
 
         $response = $this->get('/ops/sites/'.$this->site->id)->assertOk();
