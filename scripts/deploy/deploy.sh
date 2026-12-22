@@ -88,8 +88,8 @@
 #   migrate 1 本: 3 分・11 分。migrate の段（run_migrate）: 255 で 3 本・88 で 20 本（30 秒 × 20 = 10 分）の migrate 23 本 ＋
 #   30 秒 × 23 ＋ migrate:status 24 回（remote_in_app）= 約 3 時間 21 分・約 11 時間 13 分。up: 10 分・61 本 × 80 秒を足して約 91 分
 #   全部が重なった理屈の上の上限（artisan がある回・hirutasu:deploy-idle が 37 回まわる・/health の 6 回も入れる）は、
-#   約 8 時間 3 分・約 29 時間 9 分。Actions では timeout-minutes（150 分）が先に切る（local.sh に全体の時間切れは無い）
-# DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば、local.sh と Actions が最後に出す）。
+#   約 8 時間 3 分・約 29 時間 9 分（local.sh に全体の時間切れは無い）
+# DEPLOY_MAINTENANCE_FILE（任意）には、メンテナンスに入るときに版を書き、up が通ったら消す（残っていれば、local.sh が最後に出す）。
 # 抜けるときに書かないのは、up のやり直しの途中で TERM（キャンセル・時間切れ）が来ても印が残るようにするため。
 
 set -euo pipefail
@@ -418,7 +418,7 @@ run_migrate() {
         if [ "$rc" -eq "$MIGRATE_LOCKED_RC" ]; then
             if [ "$waited" -ge "$MIGRATE_LOCK_WAIT" ]; then
                 echo "!! 前の migrate が ${MIGRATE_LOCK_WAIT} 秒待っても終わらず、まだ当てていない migration があります（ロックを持ったまま）。" >&2
-                echo "   前の migrate がまだ動いています。終わってから Deploy を流し直してください。" >&2
+                echo "   前の migrate がまだ動いています。終わってからデプロイを流し直してください。" >&2
                 return "$rc"
             fi
             echo "?? まだ当てていない migration があります。前の migrate が終わるのを待ちます（${waited} / ${MIGRATE_LOCK_WAIT} 秒）。" >&2
@@ -923,7 +923,7 @@ retry_dropped remote "rm -rf $release" || cleanup_rc=$?
 release_made=0
 if [ "$cleanup_rc" -ne 0 ]; then
     echo "?? 一時フォルダ $release_show を消せませんでした（終了コード $cleanup_rc）。本番は開いて新しい版です。残っていれば手で消してください。" >&2
-    # ジョブは緑になるので、Actions の画面にも出す（ログを開かなくても気づけるように）
+    # Actions の中で流したときは、Actions の画面にも出す（今は Actions から出さない・D-111。戻すときのために残す）
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
         echo "::warning title=一時フォルダが残っているかもしれません::$release_show を消せませんでした（終了コード $cleanup_rc）。本番は開いて新しい版です。docs/ops/deploy.md の「止まったとき」を見てください。"
     fi
