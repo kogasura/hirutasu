@@ -97,7 +97,7 @@ final class OperatorController extends Controller
         return self::backToIndex('operator-'.$operator->id, '再開しました');
     }
 
-    /** 一覧へ戻し、for と同じ名前の form の下に知らせを出す */
+    /** 一覧へ戻し、for と同じ名前の場所に知らせを出す */
     private static function backToIndex(string $for, string $text, string $tone = 'ok'): RedirectResponse
     {
         return redirect()->route('ops.operators.index')->with('notice', [
