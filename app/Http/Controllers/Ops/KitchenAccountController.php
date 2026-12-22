@@ -44,6 +44,7 @@ final class KitchenAccountController extends Controller
 
         return view('ops.kitchen-accounts.index', [
             'accounts' => $accounts,
+            'strayNotice' => self::strayNotice($request, array_map(fn (KitchenAccount $account): int => $account->id, $accounts->items())),
             'hasAccounts' => $accounts->total() > 0 || $this->directory->hasAny(),
             'filters' => $filters,
             'filtered' => implode('', $filters) !== '',
@@ -63,6 +64,23 @@ final class KitchenAccountController extends Controller
         $changed = $this->control->enable(self::kitchenOf($kitchenAccount), $operator);
 
         return self::backToIndex($request, $kitchenAccount, $changed ? '再開しました' : 'もう再開してあります');
+    }
+
+    /**
+     * 停止・再開の知らせのうち、その行が今のページに無い物（条件から外れた・ページが寄った）の名前。表の上に出す。
+     *
+     * @param  array<int, int>  $shownIds
+     */
+    private static function strayNotice(Request $request, array $shownIds): ?string
+    {
+        $notice = $request->session()->get('notice');
+        $for = is_array($notice) ? ($notice['for'] ?? null) : null;
+
+        if (! is_string($for) || preg_match('/^kitchen-account-(\d+)$/', $for, $m) !== 1) {
+            return null;
+        }
+
+        return in_array((int) $m[1], $shownIds, true) ? null : $for;
     }
 
     /**

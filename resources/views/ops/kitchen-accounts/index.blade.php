@@ -3,6 +3,7 @@
     表: メール（ログインのメール）・店名（店の詳細へのリンク・KitchenDirectory::displayName）・状態（利用中／停止中）・操作（停止する／再開する）。
     新しい順に 20 件ずつ（<x-ops-pager>）。表の上に絞り込み（<x-ops-filter>・メールと店名は部分一致・状態）。決まりは KitchenAccountDirectory::paginate と ListSearch。
     オーナーの氏名と電話は出さない。停止・再開は確かめのダイアログ（<x-confirm-dialog>）を出してから送り、一覧の条件（$listQuery）を付けて同じ一覧へ戻る。
+    その行が戻った一覧に無い（条件から外れた・ページが寄った）ときは、知らせを表の上に出す（$strayNotice）。
     アカウントが 1 つも無いときは絞り込みを出さず「まだありません」。条件に合う物が無いときは、絞り込みを残して「条件に合うアカウントはありません」。
 --}}
 @extends('layouts.ops')
@@ -30,6 +31,9 @@
                 </select>
             </div>
         </x-ops-filter>
+        @if ($strayNotice !== null)
+            <x-notice :for="$strayNotice" />
+        @endif
         @if ($accounts->isEmpty())
             <p class="lead">条件に合うアカウントはありません</p>
         @else

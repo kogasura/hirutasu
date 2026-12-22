@@ -153,6 +153,17 @@ describe('停止・再開', function (): void {
         $this->post('/kitchen/login', ['email' => 'owner@shop.example.test', 'password' => 'password'])->assertRedirect('/kitchen');
     });
 
+    it('状態で絞った一覧から停止し、その行が一覧から外れても、知らせは表の上に出る', function (): void {
+        kitchenAccountOf('other@shop.example.test', '木曽弁当');
+
+        $response = $this->actingAs($this->operator, 'operator')->followingRedirects()
+            ->post(route('ops.kitchen_accounts.disable', ['kitchenAccount' => $this->account->id, 'status' => 'active']))
+            ->assertOk()
+            ->assertSee('停止しました');
+
+        expect(array_column(kitchenAccountRows($response), 0))->toBe(['other@shop.example.test']);
+    });
+
     it('戻り先は一覧だけ。外の URL・知らない値・変な page は付けない', function (): void {
         $this->actingAs($this->operator, 'operator')
             ->post(route('ops.kitchen_accounts.disable', [
