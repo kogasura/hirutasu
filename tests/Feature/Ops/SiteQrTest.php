@@ -93,7 +93,7 @@ function siteQrGuestStatus(string $token): int
 }
 
 /**
- * 現場の詳細の「担当店舗」の表の行（店・記号・注文の字と、QR の操作）と、表の下の切り替えのリンクの字。DOM から読む。
+ * 現場の詳細の「担当店舗」の枠（店・注文できない理由の字と、QR の操作）と、表の下の切り替えのリンクの字。DOM から読む。
  *
  * @return array{rows: list<array{shop: string, state: string|null, card: string|null, forms: list<string>}>, toggle: string|null}
  */

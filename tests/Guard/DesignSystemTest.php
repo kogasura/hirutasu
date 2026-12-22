@@ -135,7 +135,7 @@ describe('トークン', function (): void {
 });
 
 describe('フォーカス', function (): void {
-    it('白 2px＋黒 2px を --focus-ring の 1 つで描く（D-94）', function (): void {
+    it('白 2px＋黒 2px を --focus-ring の 1 つで描く（D-97）', function (): void {
         expect(designTokens()['focus-ring'] ?? null)->toBe('0 0 0 2px var(--white), 0 0 0 4px var(--black)');
 
         $rule = designRule(':focus-visible');
