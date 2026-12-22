@@ -9,7 +9,7 @@ use App\Domain\Auth\LoginCode;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * 新しい端末の確認コードの入力（D-96）。店のオーナーと運営者で 1 つ。
+ * 新しい端末の確認コードの入力（D-102）。店のオーナーと運営者で 1 つ。
  * 全角の数字・空白・ハイフンを受け、LoginCode::normalize で 6 桁の半角にそろえてから見る。
  * 形が違うときも「コードが違います」（試した数には入れない。形の違う字はどのコードとも合わない）。
  * 誤りのときは、その guard のコードの画面へ戻す。

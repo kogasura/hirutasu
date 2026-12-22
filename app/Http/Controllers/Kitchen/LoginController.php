@@ -19,7 +19,7 @@ use Illuminate\View\View;
  * 止めたログイン（disabled_at）と消したログインは、provider（active_eloquent）が引かないので入れない。
  * 入れないときの文は 1 つだけ（メールがあるかを出さない）。
  * いつも「ログインしたまま」で入る（切り替えは出さない・cookie の期限は 1 年・D-95）。
- * パスワードが合っても、知らない端末ならメールの確認コードを聞く（D-96・App\Http\Controllers\Auth\LoginFlow）。
+ * パスワードが合っても、知らない端末ならメールの確認コードを聞く（D-102・App\Http\Controllers\Auth\LoginFlow）。
  */
 final class LoginController extends Controller
 {

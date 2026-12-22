@@ -26,7 +26,7 @@ use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
-// 新しい端末で入るときだけ、メールの確認コードを聞く（D-96・設計書 §11-4 の 12・§11-5 の 8）。
+// 新しい端末で入るときだけ、メールの確認コードを聞く（D-102・設計書 §11-4 の 12・§11-5 の 8）。
 // メールのリンクの後に信じる・止める・決め直しで消すは TrustedDeviceTest。
 
 /** 店のオーナーのメール */
@@ -404,4 +404,49 @@ it('切る口を切ると、新しい端末でもコードなしで入る', func
     $this->assertAuthenticatedAs($account, 'kitchen');
     Mail::assertNothingSent();
     expect(TrustedDevice::query()->count())->toBe(0);
+});
+
+it('待ちのあるブラウザでパスワードを決め直すと、待ちを消し、ログインの画面に知らせを出す（:dataset）', function (LoginGuard $guard, Closure $make): void {
+    $account = $make();
+    lcLogin($this, $guard, $account->email)->assertRedirect(route($guard->codeRoute()));
+
+    if ($guard === LoginGuard::Kitchen) {
+        $token = Password::broker('kitchen_accounts')->createToken($account);
+        $this->post('/kitchen/reset/check', ['token' => $token, 'email' => $account->email])->assertRedirect(route('public.kitchen.reset'));
+        $this->post('/kitchen/reset', ['password' => 'new-password-123'])->assertRedirect(route('public.kitchen.login'));
+    } else {
+        $token = Password::broker('operators')->createToken($account);
+        $link = ['url' => route('public.ops.reset', ['token' => $token, 'email' => $account->email]), 'token' => $token, 'email' => $account->email];
+        opsLinkPost('/ops/reset', $link, ['password' => 'new-password-123'])->assertRedirect(route('public.ops.login'));
+    }
+
+    $this->get(lcLoginPath($guard))->assertOk()->assertSee('パスワードを決めました');
+    $this->get(route($guard->codeRoute()))->assertRedirect(route($guard->loginRoute()));
+})->with('login code guards');
+
+it('1 時間に送れる数を超えると、送り直しても送らず、待ちを消してログインの画面に断りを出す', function (): void {
+    config(['hirutasu.login_code.sends_per_hour' => 1]);
+    KitchenAccount::factory()->create(['email' => LC_KITCHEN_EMAIL]);
+    lcLogin($this, LoginGuard::Kitchen, LC_KITCHEN_EMAIL)->assertRedirect(route('public.kitchen.login.code'));
+
+    $this->travel(61)->seconds();
+    $this->post('/kitchen/login/code/resend')
+        ->assertRedirect(route('public.kitchen.login'))
+        ->assertSessionHasErrors(['email' => LC_LIMITED]);
+
+    expect(lcMails(LC_KITCHEN_EMAIL))->toHaveCount(1);
+    $this->get('/kitchen/login')->assertOk();
+});
+
+it('信じた端末でも、最後に使ってから 365 日を過ぎたら、コードを聞く', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-12-01 00:00:00', 'UTC'));
+    $operator = Operator::factory()->create(['email' => LC_OPS_EMAIL]);
+    $this->withCookies(TrustedDeviceCookie::for($operator));
+
+    $this->travel(365)->days();
+    $this->travel(1)->seconds();
+    lcLogin($this, LoginGuard::Operator, LC_OPS_EMAIL)->assertRedirect(route('public.ops.login.code'));
+
+    $this->assertGuest('operator');
+    expect(lcMails(LC_OPS_EMAIL))->toHaveCount(1);
 });

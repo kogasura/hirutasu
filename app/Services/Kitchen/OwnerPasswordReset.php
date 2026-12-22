@@ -15,7 +15,7 @@ use LogicException;
 use SensitiveParameter;
 
 /**
- * 店のオーナーが、メールのリンクからパスワードを決め直す（設計書 §11-4 の 7・D-96）。broker は kitchen_accounts。
+ * 店のオーナーが、メールのリンクからパスワードを決め直す（設計書 §11-4 の 7・D-102）。broker は kitchen_accounts。
  * broker の reset で token を確かめ、パスワードを書き、token を消すまでを 1 つの tx でする（OperatorPasswordSetup と同じ形）。
  * パスワードを書く前に行の鍵を取り、token と止めていないかを見直す。
  * 書くときは「ログインしたまま」の cookie を作り直し、ログインの版を上げてほかの端末のセッションを切り（O-7）、

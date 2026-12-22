@@ -25,7 +25,7 @@ use LogicException;
 use Throwable;
 
 /**
- * 新しい端末の確認コード（D-96・設計書 §11-4 の 12・§11-5 の 8）。店のオーナーと運営者の両方。
+ * 新しい端末の確認コード（D-102・設計書 §11-4 の 12・§11-5 の 8）。店のオーナーと運営者の両方。
  * パスワードが合ったが、まだ入っていない状態を「待ち」と呼び、guard ごとにセッションへ置く（login_code.<guard>）。
  * 待ちに置くのは、アカウントの id・（店は）ログインの版・パスワードのハッシュの印・乱数の id・暗号にしたコード・期限・送った時。
  * メールアドレスとコードの平文は置かない。
@@ -254,7 +254,7 @@ final class LoginCodes
     }
 
     /**
-     * 待ちのコードを、もう一度送る（送りの上限を数えてから）。送れたら送った時を書き直す。
+     * 待ちのコードを、もう一度送る（送りの上限を数えてから・上限なら待ちを消す）。送れたら送った時を書き直す。
      *
      * @param  Pending  $pending
      */
@@ -268,7 +268,10 @@ final class LoginCodes
             return LoginCodeResult::Restart;
         }
 
+        // 上限なら待ちを消す（ログインの画面に断りを出し、案内の「パスワードを忘れた」へ進めるように・start と同じ）
         if (! self::countSend($guard, $account->id)) {
+            $this->cancel($session, $guard);
+
             return LoginCodeResult::Limited;
         }
 

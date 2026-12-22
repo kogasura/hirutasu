@@ -240,7 +240,7 @@ describe('受け取り', function (): void {
             ->and(KitchenSignup::query()->sole()->used_at)->not->toBeNull();
         $this->assertAuthenticatedAs($account, 'kitchen');
 
-        // リンクを開いた端末は信じた端末になる（その端末の cookie で、確認コードなしで入れる・D-96）
+        // リンクを開いた端末は信じた端末になる（その端末の cookie で、確認コードなしで入れる・D-102）
         Auth::guard('kitchen')->logout();
         $device = DeviceCookie::name(LoginGuard::Kitchen);
         $this->withCookie($device, (string) $accepted->getCookie($device)?->getValue())

@@ -161,7 +161,7 @@ it('正しい token でパスワードを決め直し、token を消し、ログ
     // 知らせはログインの画面に出る
     $this->get('/ops/login')->assertOk()->assertSee('パスワードを決めました');
 
-    // 新しいパスワードで入れる（決め直した端末は信じた端末なので、確認コードを聞かない・D-96）
+    // 新しいパスワードで入れる（決め直した端末は信じた端末なので、確認コードを聞かない・D-102）
     $device = DeviceCookie::name(LoginGuard::Operator);
     $this->withCookie($device, (string) $reset->getCookie($device)?->getValue())->post('/ops/login', [
         '_token' => session()->token(),

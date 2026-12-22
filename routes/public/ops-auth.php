@@ -19,7 +19,7 @@ Route::middleware('throttle:anon_ip')->prefix('ops')->name('ops.')->group(functi
     Route::get('/login', [LoginController::class, 'create'])->name('login');
     Route::post('/login', [LoginController::class, 'store'])->middleware('throttle:login')->name('login.store');
 
-    // 新しい端末の確認コード（D-96）。入れる・送り直すは、待ちのアカウントごとに数える（login_code）
+    // 新しい端末の確認コード（D-102）。入れる・送り直すは、待ちのアカウントごとに数える（login_code）
     Route::get('/login/code', [LoginCodeController::class, 'show'])->name('login.code');
     Route::post('/login/code', [LoginCodeController::class, 'store'])->middleware('throttle:login_code')->name('login.code.store');
     Route::post('/login/code/resend', [LoginCodeController::class, 'resend'])->middleware('throttle:login_code')->name('login.code.resend');

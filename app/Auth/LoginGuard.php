@@ -10,7 +10,7 @@ use App\Models\Operator;
 use Illuminate\Http\Request;
 
 /**
- * パスワードで入る 2 つの guard（店のオーナー kitchen・運営者 operator）の違いを 1 か所にまとめる（D-96）。
+ * パスワードで入る 2 つの guard（店のオーナー kitchen・運営者 operator）の違いを 1 か所にまとめる（D-102）。
  * 新しい端末の確認コード・信じた端末・端末の cookie は、この違いだけを見て、同じ流れで動く。
  */
 enum LoginGuard: string

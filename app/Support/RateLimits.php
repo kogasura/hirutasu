@@ -91,7 +91,7 @@ final class RateLimits
         RateLimiter::for('password_ip', fn (Request $request): Limit => Limit::perHour(self::rateLimit('password_ip'))
             ->by((string) $request->ip()));
 
-        // 確認コードの POST（入れる・送り直す）の、待ちのアカウントごと。待ちが無ければ IP ごと（D-96）
+        // 確認コードの POST（入れる・送り直す）の、待ちのアカウントごと。待ちが無ければ IP ごと（D-102）
         RateLimiter::for('login_code', function (Request $request): Limit {
             $guard = LoginGuard::fromRequest($request);
             $id = LoginCodes::pendingAccountId($request->session(), $guard);

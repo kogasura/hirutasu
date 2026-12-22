@@ -18,7 +18,7 @@ Route::middleware('throttle:anon_ip')->prefix('kitchen')->name('kitchen.')->grou
     // メールと IP の組で数える
     Route::post('/login', [LoginController::class, 'store'])->middleware('throttle:login')->name('login.store');
 
-    // 新しい端末の確認コード（D-96）。入れる・送り直すは、待ちのアカウントごとに数える
+    // 新しい端末の確認コード（D-102）。入れる・送り直すは、待ちのアカウントごとに数える
     Route::get('/login/code', [LoginCodeController::class, 'show'])->name('login.code');
     Route::post('/login/code', [LoginCodeController::class, 'store'])->middleware('throttle:login_code')->name('login.code.store');
     Route::post('/login/code/resend', [LoginCodeController::class, 'resend'])->middleware('throttle:login_code')->name('login.code.resend');

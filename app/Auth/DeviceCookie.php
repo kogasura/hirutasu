@@ -8,7 +8,7 @@ use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
- * 信じた端末の cookie（設計書 §10-5・D-96）。名前・作る・読むをここにまとめる。
+ * 信じた端末の cookie（設計書 §10-5・D-102）。名前・作る・読むをここにまとめる。
  * 中身は乱数のトークン（Tokens::generate）。DB はその HMAC だけを持つ（App\Services\Auth\TrustedDevices）。
  * 値は Laravel の EncryptCookies が暗号にする（除外に入れない）。
  * 「ログインしたまま」の cookie（remember）とは別の物。ログアウトしても消さない（ログアウトのたびにコードを聞かないため）。

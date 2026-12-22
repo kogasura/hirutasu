@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Auth\LoginCode;
 
-// 新しい端末の確認コード（D-96）の入力のそろえ方と比べ方。
+// 新しい端末の確認コード（D-102）の入力のそろえ方と比べ方。
 
 it('全角の数字・間の空白とハイフンをそろえて 6 桁の半角にする（:dataset）', function (string $input): void {
     expect(LoginCode::normalize($input))->toBe('012345')

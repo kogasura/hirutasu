@@ -54,7 +54,7 @@ final class WelcomeController extends Controller
 
     /**
      * パスワードを決め、店とログインを作ってログインさせる。セッションの id は作り直す。
-     * メールのリンクで本人と分かったので、この端末を信じる（次のログインでコードを聞かない・D-96）。
+     * メールのリンクで本人と分かったので、この端末を信じる（次のログインでコードを聞かない・D-102）。
      */
     public function password(WelcomeRequest $request, KitchenOnboarding $onboarding, LoginFlow $flow): Response|RedirectResponse
     {

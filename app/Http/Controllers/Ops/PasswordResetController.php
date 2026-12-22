@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Ops;
 
+use App\Auth\LoginGuard;
 use App\Http\Controllers\Auth\LoginFlow;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ops\ForgotPasswordRequest;
@@ -22,7 +23,7 @@ use Illuminate\Support\Facades\Password;
  * 返事はいつも同じ（メールがあるか・パスワードを決めた人かを出さない）。
  * 招待しただけ（password_set_at が null）の人には送らない（招待のリンクで決める）。
  * リンクを開いただけ（GET）では token を使わない。ボタン（POST）で確かめ、同じ画面でパスワードを決める。
- * 決めたら、信じた端末を全部消し（Service の tx の中）、確認コードの数えも消し、リンクを開いた端末だけを信じ直す（D-96）。
+ * 決めたら、信じた端末を全部消し（Service の tx の中）、確認コードの数えとこのブラウザの待ちも消し、リンクを開いた端末だけを信じ直す（D-102）。
  */
 final class PasswordResetController extends Controller
 {
@@ -64,6 +65,8 @@ final class PasswordResetController extends Controller
 
         // 盗まれて上限まで使われた持ち主も、決め直した後は入れるように（tx の外で消す）
         $codes->clearCounters($operator);
+        // このブラウザの古い待ちを消す（残すと、ログインの画面がコードの画面へ送り、知らせが出ない）
+        $codes->cancel($request->session(), LoginGuard::Operator);
 
         return $flow->trustDevice(
             redirect()->route('public.ops.login')->with('notice', LinkPage::doneNotice()),

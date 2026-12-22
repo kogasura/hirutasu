@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
  * 止めると、オーナーは次の要求でログインしていない扱いになる（ActiveEloquentUserProvider が止めた行を返さない）。
  * 止めるときにログインの版（login_version）を上げ、「ログインしたまま」の cookie も作り直す。
  * 戻した後も、止める前のセッションと cookie では入れない（App\Auth\KitchenLoginVersion）。
- * 止めると、信じた端末も消す（D-96）。戻した後は、どの端末でも次のログインで確認コードを聞く。
+ * 止めると、信じた端末も消す（D-102）。戻した後は、どの端末でも次のログインで確認コードを聞く。
  * 監査の metadata にメールと氏名を書かない。
  */
 final class OwnerLoginControl

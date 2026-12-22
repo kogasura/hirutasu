@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Ops\LoginRequest;
 use App\Models\Operator;
 use App\Services\Auth\LoginCodes;
+use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -19,7 +20,7 @@ use Illuminate\Http\Request;
  * 運営者のログインとログアウト（設計書 §11-5・§11-4 の 9）。
  * 「ログインしたまま」は使わない（remember は常に false）。
  * 止めた人は provider が引かない。招待しただけ（password_set_at が null）の人も入れない。
- * パスワードが合っても、知らない端末ならメールの確認コードを聞く（D-96・§11-5 の 8・App\Http\Controllers\Auth\LoginFlow）。
+ * パスワードが合っても、知らない端末ならメールの確認コードを聞く（D-102・§11-5 の 8・App\Http\Controllers\Auth\LoginFlow）。
  */
 final class LoginController extends Controller
 {
@@ -57,11 +58,16 @@ final class LoginController extends Controller
 
     public function destroy(Request $request): RedirectResponse
     {
-        auth('operator')->logout();
+        self::guard()->logout();
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
         return redirect()->route('public.ops.login');
+    }
+
+    private static function guard(): StatefulGuard
+    {
+        return auth('operator');
     }
 }
