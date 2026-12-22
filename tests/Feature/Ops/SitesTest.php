@@ -296,7 +296,7 @@ describe('詳細', function (): void {
         $this->actingAs($this->operator, 'operator');
     });
 
-    it('上から担当店舗・現場の情報・止める操作の順に出し、情報は状態・住所・申し送り・加算額。見出しの横に「直す」', function (): void {
+    it('上から担当店舗・現場の情報・止める操作の順に出し、情報は状態・住所・備考・加算額。見出しの横に「直す」', function (): void {
         $site = Site::factory()->create(['name' => '福岡の現場', 'prefecture' => 40, 'address' => '博多区 1-1', 'markup' => 1200, 'delivery_note' => '詰所に渡す']);
 
         $response = $this->get('/ops/sites/'.$site->id)->assertOk();
@@ -304,7 +304,7 @@ describe('詳細', function (): void {
         expect(sitesInfo($response))->toBe([
             '状態' => '稼働',
             '住所' => '福岡県博多区 1-1',
-            '配達の申し送り' => '詰所に渡す',
+            '備考' => '詰所に渡す',
             '加算額' => '1 食 1,200 円',
         ]);
         $response->assertSeeInOrder(['<h2 class="section-label" id="site-kitchens">担当店舗</h2>', '>現場の情報</h2>', 'action="'.url('/ops/sites/'.$site->id.'/stop').'"'], false)
@@ -312,12 +312,12 @@ describe('詳細', function (): void {
             ->assertDontSee('/resume', false);
     });
 
-    it('止めた現場は状態を「停止」と出し、再開する操作を出す（申し送りが無ければ「なし」）', function (): void {
+    it('止めた現場は状態を「停止」と出し、再開する操作を出す（備考が無ければ「なし」）', function (): void {
         $site = Site::factory()->create(['delivery_note' => null, 'markup' => 0, 'stopped_at' => now()]);
 
         $response = $this->get('/ops/sites/'.$site->id)->assertOk();
 
-        expect(sitesInfo($response))->toMatchArray(['状態' => '停止', '配達の申し送り' => 'なし', '加算額' => '1 食 0 円']);
+        expect(sitesInfo($response))->toMatchArray(['状態' => '停止', '備考' => 'なし', '加算額' => '1 食 0 円']);
         $response->assertSee('action="'.url('/ops/sites/'.$site->id.'/resume').'"', false)
             ->assertDontSee('action="'.url('/ops/sites/'.$site->id.'/stop').'"', false);
     });
