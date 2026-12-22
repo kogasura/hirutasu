@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Auth\DeviceCookie;
 use App\Auth\LoginGuard;
 use App\Mail\Kitchen\PasswordResetMail;
+use App\Models\AuditLog;
 use App\Models\KitchenAccount;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -157,6 +158,12 @@ it('正しい token でパスワードを決め、ログインさせずに /kitc
 
     // token は消える
     expect(DB::table('password_reset_tokens')->count())->toBe(0);
+
+    // 監査は 1 行。メールは書かない
+    $log = AuditLog::query()->where('action', 'kitchen_account.password_reset')->sole();
+    expect($log->actor_id)->toBe($account->id)
+        ->and($log->target_id)->toBe((string) $account->id)
+        ->and($log->metadata)->toBe(['detail' => ['kitchenId' => $account->kitchen_id]]);
 
     // ログインの画面に知らせが出て、新しいパスワードで入れる（決め直した端末は信じた端末なので、確認コードを聞かない・D-105）
     $this->get('/kitchen/login')->assertOk()->assertSee('パスワードを決めました');

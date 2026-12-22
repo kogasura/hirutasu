@@ -78,6 +78,7 @@ it('回数は設計書 §6-5 の値', function (): void {
         'menu_image_key' => 60,
         'menu_image_global' => 300,
         'login' => 5,
+        'login_ip' => 30,
         'signup_ip' => 10,
         'signup_email' => 3,
         'signup_global' => 200,
@@ -179,6 +180,14 @@ it('user は、オーナーと運営者で id が同じでも別に数える', f
     $this->get('/__test/rl/user/token-1')->assertOk();
     $this->get('/__test/rl/user/token-1')->assertStatus(429);
 });
+
+it('ログインの POST（:dataset）は、メールを変えても、ログイン済みでも、IP ごとに数える', function (string $url): void {
+    config(['hirutasu.rate_limits.login_ip' => 1]);
+    $this->actingAs(KitchenAccount::factory()->create(), 'kitchen');
+
+    $this->post($url, ['email' => 'a@example.test', 'password' => 'wrong-password'])->assertRedirect();
+    $this->post($url, ['email' => 'b@example.test', 'password' => 'wrong-password'])->assertStatus(429);
+})->with(['/kitchen/login', '/ops/login']);
 
 it(':dataset は大小・全角と半角・前後の空白の違うメールを同じに数える', function (string $name, string $variant): void {
     config(["hirutasu.rate_limits.{$name}" => 1]);

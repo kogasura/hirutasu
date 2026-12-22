@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Sleep;
 
 uses(RefreshDatabase::class);
 
@@ -26,6 +27,8 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     Mail::fake();
+    // 断りの最短の待ち（0.5 秒）を本当に眠らない
+    Sleep::fake();
 });
 
 /**

@@ -15,8 +15,8 @@ use Illuminate\Support\Facades\Route;
 */
 Route::middleware('throttle:anon_ip')->prefix('kitchen')->name('kitchen.')->group(function (): void {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
-    // メールと IP の組で数える
-    Route::post('/login', [LoginController::class, 'store'])->middleware('throttle:login')->name('login.store');
+    // メールと IP の組と、IP ごとの 2 つで数える
+    Route::post('/login', [LoginController::class, 'store'])->middleware(['throttle:login', 'throttle:login_ip'])->name('login.store');
 
     // 新しい端末の確認コード（D-105）。入れる・送り直すは、待ちのアカウントごとに数える
     Route::get('/login/code', [LoginCodeController::class, 'show'])->name('login.code');

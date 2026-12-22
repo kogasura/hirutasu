@@ -24,7 +24,8 @@ final class ForgotPasswordRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'max:254', 'email'],
+            // ASCII の見える字だけ（DB の照合が同じと見る別の字で、回数の数えを避けられないように）
+            'email' => ['required', 'string', 'max:254', 'regex:/\A[\x21-\x7E]+\z/', 'email'],
         ];
     }
 
@@ -37,6 +38,7 @@ final class ForgotPasswordRequest extends FormRequest
             'email.required' => 'メールを入れてください。',
             'email.string' => 'メールの形が違います。',
             'email.max' => 'メールの形が違います。',
+            'email.regex' => 'メールの形が違います。',
             'email.email' => 'メールの形が違います。',
         ];
     }

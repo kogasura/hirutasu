@@ -171,6 +171,16 @@ it('パスワードが違うときは、コードの画面へ進まず、メー�
     $this->get('/kitchen/login/code')->assertRedirect(route('public.kitchen.login'));
 });
 
+it('コードの待ちがあっても、別の字のメールを送ると、待ちを捨ててログインの画面に断りを出す', function (): void {
+    KitchenAccount::factory()->create(['email' => LC_KITCHEN_EMAIL]);
+    lcLogin($this, LoginGuard::Kitchen, LC_KITCHEN_EMAIL)->assertRedirect(route('public.kitchen.login.code'));
+
+    $this->followingRedirects()
+        ->post('/kitchen/login', ['email' => 'ōwner@hirutasu.example.jp', 'password' => 'password'])
+        ->assertOk()
+        ->assertSee('＊メールかパスワードが違います');
+});
+
 it('待ちが無いと、コードの画面も、コードの POST も、ログインの画面へ戻し、入れない', function (): void {
     KitchenAccount::factory()->create(['email' => LC_KITCHEN_EMAIL]);
 
