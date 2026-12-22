@@ -41,7 +41,7 @@
 | # | 何を | なぜ | 手間 | PR の目安 |
 |---|---|---|---|---|
 | A | セッションの暗号。`config/session.php:52` の既定を true、`.env.example:41` を true、ProductionEnvCheck で false を止める、`docs/ops/env.md` に行を足す。 | StartSession が GET のたびに URL を丸ごと `_previous.url` に書く（`storeCurrentUrl`）。driver は database で暗号なし。QR・完了画面・招待と再設定の token とメールが生で DB に残り、「トークンはハッシュだけ」の守りが抜ける。 | 小。切り替えでログインし直しになる（今なら誰も困らない）。本番の `.env` に `SESSION_ENCRYPT=false` の行があると、ProductionEnvCheck で止まる。先に本番を確かめる（6 の問い 2）。 | fix・3〜4 ファイル＋テスト |
-| B | 全部の返事に `X-Robots-Tag: noindex`（SecurityHeaders で 1 か所）。`<meta>` は残す。 | 今のヘッダは MenuController と OrderStatusController だけ。`layouts/app.blade.php:8` の meta は launched が true でない間だけ。M6 の日にトップ・`/ops/login`・`/kitchen/*`・表記・エラー画面が索引に入りうる。トップは「検索に載せない」と決まった。 | 小。「公開の後は noindex が無い」と見ている今のテスト（LayoutTest など）を直す。 | fix・トップの PR の直前か同じ PR |
+| B | 全部の返事に `X-Robots-Tag: noindex`（SecurityHeaders で 1 か所）。`<meta>` は残す。 | 今のヘッダは MenuController と OrderStatusController だけ。`layouts/app.blade.php:8` の meta は launched が true でない間だけ。M6 の日にトップ・`/ops/login`・`/kitchen/*`・表記・エラー画面が索引に入りうる。トップは「検索に載せない」と決まった（D-102 で、公開の後は載せると替えた）。 | 小。「公開の後は noindex が無い」と見ている今のテスト（LayoutTest など）を直す。 | fix・トップの PR の直前か同じ PR |
 | C | トップの画面（5 節）と、404 の画面からトップへのリンク。 | ユーザーの決定（2026-12-01）。404 は全員に出るのに、戻る先が無い。止めた理由は出さない（一律 404 はそのまま）。 | 小。 | feat・`feat/top-page`（今はコミット 0 件） |
 | D | 設計書を直す（doc-keeper）。§13-2 の `/kitchen/ready`→`/kitchen/start`、`?at=`→パス、M4 の URL（下の F）、トップの役目。§9-11 の転送の範囲を広げる（下の 7 節）。URL の約束の段を書く（段 1 札に刷る物＝永久・段 2 長く生きるリンク＝200 日・段 3 外に登録する物＝Webhook など・段 4 ブックマーク・段 5 それ以外）。 | 設計書は実物より上の扱い。古いと次の作業が違う URL を作る。 | docs だけ。 | トップの PR に入れる |
 
@@ -79,8 +79,10 @@
 
 ## 5. トップの画面
 
+今の中身は設計書 §13-2（D-102 でサービスの紹介のページに替えた）。下は 2026-12-01 の議論の時点の案。
+
 - 議論の時点（2026-12-01）の状態: `feat/top-page` のブランチはあるが、コミットは 0 件。`welcome.blade.php` は見出しだけ。route（`routes/public/home.php`・`throttle:anon_ip`・名前 `public.home`）の形はこのままでよい。
-- 中身（決定どおり）: 短い案内「現場の QR からご注文ください」・お店の方の入口（ログイン `route('public.kitchen.login')`・登録 `route('public.kitchen.signup')`。登録は入口を開けたときだけ・設計書 §11-4・D-101）・表記とプライバシーへのリンク（route 名で書く。I で URL が替わっても直さずに済む）。
+- 中身（決定どおり）: 短い案内「現場の QR からご注文ください」・お店の方の入口（ログイン `route('public.kitchen.login')`・登録 `route('public.kitchen.signup')`）・表記とプライバシーへのリンク（route 名で書く。I で URL が替わっても直さずに済む）。
 - 足す物:
   - 検索に載せない印は、トップだけでなく B（SecurityHeaders の `X-Robots-Tag`）で付ける。B を同じ PR か直前に入れる。トップの Feature テストで、公開の後（launched=true）もヘッダが出ることを確かめる。
   - 404 の画面にトップへのリンクを 1 つ（C）。
@@ -102,7 +104,7 @@
 3. **公開（M6）の後、お店の登録の画面（`/kitchen/signup`）は検索に載せますか。** → (b) に決まった（D-49）。入口を閉じている間は 404 なので載らない（D-101）。
    - (a) 載せない。全部 noindex。**おすすめ。** 1 か所で付けられて単純。店はチラシ・声かけ・トップから来る。
    - (b) 登録の画面だけ載せる（「昼タス」で探した店が入口に着ける）。B に例外を 1 つ足す。
-   - トップは決定どおり載せない。
+   - トップは、公開の後に載せる（D-102）。
 4. **Stripe（TACT のアカウント）に、表記やプライバシーの URL をもう出しましたか。**
    - 出していなければ、I（`/legal`・`/privacy` へ移す）を M5 の前にやる。**おすすめ。**
    - 出していれば、I は 301 で動くので急がない。ただし TACT に書き直しを頼む手間が残る。
