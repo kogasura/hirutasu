@@ -27,7 +27,8 @@ class LinkCheckRequest extends FormRequest
     {
         return [
             'token' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'max:254'],
+            // ASCII の見える字だけ（DB の照合が同じと見る別の字で、回数の数えを避けられないように）
+            'email' => ['required', 'string', 'max:254', 'regex:/\A[\x21-\x7E]+\z/'],
         ];
     }
 

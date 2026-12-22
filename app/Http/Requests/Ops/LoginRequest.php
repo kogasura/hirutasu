@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Ops;
 
+use App\Auth\LoginGuard;
+use App\Services\Auth\LoginCodes;
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -54,5 +57,13 @@ final class LoginRequest extends FormRequest
     public function password(): string
     {
         return $this->string('password')->toString();
+    }
+
+    /** 前の確認コードの待ちを捨ててから戻す（残すと、ログインの画面がコードの画面へ送り、断りが出ない・LoginController::store と同じ） */
+    protected function failedValidation(Validator $validator): void
+    {
+        app(LoginCodes::class)->cancel($this->session(), LoginGuard::Operator);
+
+        parent::failedValidation($validator);
     }
 }
