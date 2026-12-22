@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /*
-| operators.display_name に NULL を許す。列は消さない（運営者のユーザー名として使う・D-93）。
+| operators.display_name に NULL を許す。列は消さない（運営者のユーザー名として使う・D-94）。
 | ユーザー名をまだ決めていない人は NULL。
 | MySQL の DDL はトランザクションに入らないので、やり直しても落ちない形にする（もう NULL を許していれば何もしない）。
 */
