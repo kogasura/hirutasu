@@ -123,12 +123,8 @@ describe('トークン', function (): void {
             ->and(designCss())->not->toMatch('/border-radius\s*:\s*4px/');
     });
 
-    it('注意の色（黄・橙）を持たない。黄はフォーカスの 1 か所だけで使う', function (): void {
-        $css = designCss();
-
-        expect(array_keys(designTokens()))->each->not->toMatch('/orange|amber|warn|caution|attention/')
-            ->and(substr_count($css, 'var(--yellow-300)'))->toBe(1)
-            ->and(designTokens()['focus-ring'] ?? '')->toContain('var(--yellow-300)');
+    it('注意の色（黄・橙）を持たない', function (): void {
+        expect(array_keys(designTokens()))->each->not->toMatch('/yellow|orange|amber|warn|caution|attention/');
     });
 
     it('知らせの形は notice・notice--alert・notice--quiet だけ', function (): void {
@@ -139,14 +135,14 @@ describe('トークン', function (): void {
 });
 
 describe('フォーカス', function (): void {
-    it('黒 4px＋黄 2px を --focus-ring の 1 つで描く', function (): void {
-        expect(designTokens()['focus-ring'] ?? null)->toBe('0 0 0 2px var(--yellow-300), 0 0 0 6px var(--black)');
+    it('白 2px＋黒 2px を --focus-ring の 1 つで描く（D-94）', function (): void {
+        expect(designTokens()['focus-ring'] ?? null)->toBe('0 0 0 2px var(--white), 0 0 0 4px var(--black)');
 
         $rule = designRule(':focus-visible');
         expect($rule)->toContain('box-shadow: var(--focus-ring)')
             ->and($rule)->toContain('outline: 4px solid transparent');
 
-        // 切り替えの丸も同じ規則で描く。ほかの所で黒と黄の枠を書き直さない
+        // 切り替えの丸も同じ規則で描く。ほかの所でフォーカスの枠を書き直さない
         expect(designRule('.toggle:has(input:focus-visible) .track'))->toBe($rule)
             ->and(designCss())->not->toMatch('/outline\s*:\s*\d+px\s+solid\s+var\(--black\)/');
     });

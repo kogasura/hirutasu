@@ -267,6 +267,9 @@ body:has(> .ops-entry) {
     gap: var(--s4);
     min-width: 0;
 }
+.ops-qr__state {
+    margin: 0;
+}
 .ops-qr__shop {
     margin: 0;
     font-size: var(--fs-18);
