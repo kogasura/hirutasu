@@ -37,7 +37,7 @@ beforeEach(function (): void {
     ]);
 
     $this->seller = DB::table('sellers')->insertGetId([
-        'trade_name' => '昼タス',
+        'trade_name' => 'ひるたす',
         'address_mode' => 'ON_REQUEST',
         'email' => 'ops@example.jp',
         'valid_from' => '2026-12-03 00:00:00.000000',

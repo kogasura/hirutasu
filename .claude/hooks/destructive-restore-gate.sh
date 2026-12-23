@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash) hook — 未コミットの変更を消す操作と、このリポジトリで使わない git の操作を止める。
 #
-# 元は Atlas の `.claude/hooks/destructive-restore-gate.sh`。昼タス向けに直した（設計書 §16-2）。
+# 元は Atlas の `.claude/hooks/destructive-restore-gate.sh`。ひるたす向けに直した（設計書 §16-2）。
 # 分類は `destructive-restore-classify.py` にある。
 #
 # ## なぜ要るか

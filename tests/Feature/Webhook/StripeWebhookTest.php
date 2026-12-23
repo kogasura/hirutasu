@@ -229,7 +229,7 @@ describe('注文完了のメール（D-79）', function (): void {
 
         Mail::assertQueuedCount(1);
         Mail::assertQueued(OrderPaidMail::class, function (OrderPaidMail $mail): bool {
-            $mail->assertHasSubject('【試験】【昼タス】受取番号 A-0001・12/10（木）のお弁当');
+            $mail->assertHasSubject('【試験】【ひるたす】受取番号 A-0001・12/10（木）のお弁当');
             $mail->assertSeeInOrderInText([
                 'これは試験の注文です。お金は動いていません。',
                 '受取番号: A-0001',
@@ -251,7 +251,7 @@ describe('注文完了のメール（D-79）', function (): void {
         webhookSend(webhookPayload($id, livemode: true))->assertOk();
 
         Mail::assertQueued(OrderPaidMail::class, function (OrderPaidMail $mail): bool {
-            $mail->assertHasSubject('【昼タス】受取番号 A-0001・12/10（木）のお弁当');
+            $mail->assertHasSubject('【ひるたす】受取番号 A-0001・12/10（木）のお弁当');
             $mail->assertDontSeeInText('試験');
             $mail->assertDontSeeInText('取り消し');
 

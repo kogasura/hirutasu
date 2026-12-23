@@ -21,7 +21,7 @@ final class AlreadyRegisteredMail extends QueuedMailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: '【昼タス】もう登録があります');
+        return new Envelope(subject: '【ひるたす】もう登録があります');
     }
 
     public function content(): Content

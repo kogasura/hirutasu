@@ -9,7 +9,7 @@
 
 @section('body')
     <header class="appbar k-login-head">
-        <img src="{{ \App\Support\Assets::url('images/logo-compact.svg') }}" alt="昼タス" width="98" height="32">
+        <img src="{{ \App\Support\Assets::url('images/logo-compact.svg') }}" alt="ひるたす" width="112" height="32">
         <h1>お店のログイン</h1>
     </header>
     <main class="content">

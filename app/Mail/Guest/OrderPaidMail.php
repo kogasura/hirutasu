@@ -38,7 +38,7 @@ final class OrderPaidMail extends QueuedMailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: ($this->trial ? '【試験】' : '')."【昼タス】受取番号 {$this->receiptNumber}・{$this->serviceDate}のお弁当");
+        return new Envelope(subject: ($this->trial ? '【試験】' : '')."【ひるたす】受取番号 {$this->receiptNumber}・{$this->serviceDate}のお弁当");
     }
 
     public function content(): Content

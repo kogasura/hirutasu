@@ -26,7 +26,7 @@ function opsLegalInput(array $over = []): array
 {
     return [
         'legal_name' => '山田 太郎',
-        'trade_name' => '昼タス',
+        'trade_name' => 'ひるたす',
         'supervisor_name' => '山田 太郎',
         'address_mode' => 'ON_REQUEST',
         'notice_address' => '東京都千代田区丸の内 1-1-1',
@@ -96,7 +96,7 @@ describe('足す画面', function (): void {
     it('今の版の値と、使い始める日の既定（今日・JST）を入れておく', function (): void {
         Seller::factory()->create([
             'legal_name' => '山田 太郎',
-            'trade_name' => '昼タス',
+            'trade_name' => 'ひるたす',
             'address_mode' => AddressMode::Shown,
             'email' => 'support@example.com',
             'valid_from' => CarbonImmutable::parse('2026-11-20 00:00:00', 'Asia/Tokyo'),
@@ -107,7 +107,7 @@ describe('足す画面', function (): void {
         $html = (string) $this->get('/ops/legal/create')->assertOk()->getContent();
 
         expect($html)->toMatch('/<input\b[^>]*\bname="legal_name"[^>]*\bvalue="山田 太郎"/')
-            ->and($html)->toMatch('/<input\b[^>]*\bname="trade_name"[^>]*\bvalue="昼タス"/')
+            ->and($html)->toMatch('/<input\b[^>]*\bname="trade_name"[^>]*\bvalue="ひるたす"/')
             ->and($html)->toMatch('/<input\b[^>]*\bname="email"[^>]*\bvalue="support@example.com"/')
             ->and($html)->toMatch('/<option value="SHOWN"\s+selected/')
             ->and($html)->toMatch('/<input\b[^>]*\bname="valid_from"[^>]*\bvalue="2026-12-01"/')
@@ -123,7 +123,7 @@ describe('版を足す', function (): void {
 
     it('新しい版を足し、前の行は変えず、監査を 1 行書いて一覧へ戻す', function (): void {
         $previous = Seller::factory()->create([
-            'trade_name' => '昼タス',
+            'trade_name' => 'ひるたす',
             'representative_name' => '代表 花子',
             'stripe_account_id' => 'acct_123',
             'valid_from' => CarbonImmutable::parse('2026-11-20 00:00:00', 'Asia/Tokyo'),
@@ -141,7 +141,7 @@ describe('版を足す', function (): void {
 
         $added = Seller::query()->whereKeyNot($previous->id)->sole();
         expect($added->legal_name)->toBe('山田 太郎')
-            ->and($added->trade_name)->toBe('昼タス')
+            ->and($added->trade_name)->toBe('ひるたす')
             ->and($added->supervisor_name)->toBe('山田 太郎')
             ->and($added->address_mode)->toBe(AddressMode::OnRequest)
             ->and($added->notice_address)->toBe('東京都千代田区丸の内 1-1-1')
@@ -238,7 +238,7 @@ describe('版を足す', function (): void {
 
         expect(Seller::query()->count())->toBe(3)
             ->and(opsLegalAudits())->toHaveCount(3)
-            ->and(Seller::current(CarbonImmutable::parse('2026-12-15 00:00:00', 'Asia/Tokyo'))?->trade_name)->toBe('昼タス');
+            ->and(Seller::current(CarbonImmutable::parse('2026-12-15 00:00:00', 'Asia/Tokyo'))?->trade_name)->toBe('ひるたす');
     });
 
     it('画面で変えない列は、今の版でなく、使い始める日の時点で効いている版から写す', function (): void {
@@ -340,7 +340,7 @@ describe('入力の断り', function (): void {
         expect(Seller::query()->count())->toBe(0)
             ->and(opsLegalAudits())->toBe([]);
     })->with([
-        '屋号に向きを変える字（U+202E）' => ['trade_name', "昼\u{202E}タス"],
+        '屋号に向きを変える字（U+202E）' => ['trade_name', "ひる\u{202E}たす"],
         '登録番号が 12 桁' => ['invoice_registration_no', 'T123456789012'],
     ]);
 

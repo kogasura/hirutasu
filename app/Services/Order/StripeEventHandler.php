@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Log;
  * - 返金の 3 つ（refund.created・refund.updated・refund.failed）: 返金の status から注文の refund_status を決める。
  *   Webhook で返金の状態を決めるのはこの 3 つだけ（charge.refunded では決めない・波 5 の後の決め）。ほかに決めるのは
  *   RefundRequester だけ（頼んだ返事と、「返金済み」の返事で SUCCEEDED）。
- * - charge.refunded: 状態を何も書かない。使うのは、昼タスが頼んでいない全額の返金（ダッシュボードの手の返金）の
+ * - charge.refunded: 状態を何も書かない。使うのは、ひるたすが頼んでいない全額の返金（ダッシュボードの手の返金）の
  *   アラートの判定だけ（波 5 の後の決め）。
  * ほかの種類は何もしない。
  *
@@ -38,7 +38,7 @@ use Illuminate\Support\Facades\Log;
  *   payment_intent_id で注文を引く。PaymentIntent は自分の決済画面から生まれた物なので、別の環境の注文の行が同じ ID を持つことは無い。
  *   refund.* でも、metadata の app と env が両方無い返金（ダッシュボードで手で返した物）は同じ理屈で通す。ただし終わりの状態
  *   （FAILED・SUCCEEDED）の取り消した注文にだけ当てる（返し直しと、返金済みの後の失敗のアラート）。状態がまだ決まっていない
- *   注文の状態は、昼タスが頼んだ（印のある）返金でしか決めない。app か env が別の値なら、今までどおり扱わない。
+ *   注文の状態は、ひるたすが頼んだ（印のある）返金でしか決めない。app か env が別の値なら、今までどおり扱わない。
  * - 決済画面・期限切れ: 注文 ID・決済画面の ID が無い。支払い: payment_status が paid でない。
  * - 決済の ID（決済画面・PaymentIntent・返金）が注文の行と違う（行がまだ持っていなければ通し、同じ tx で書く）。
  *
@@ -46,7 +46,7 @@ use Illuminate\Support\Facades\Log;
  * tx の外で注文を引き、tx の中は注文の行の FOR UPDATE から始める。状態の列は StateWrites::run の中で書く。
  *
  * 返金の状態の決め方（refund.*・設計書 §5-3・§12-1）:
- * - 書くのは取り消した（CANCELED）注文だけ。昼タスが返金を頼むのは CANCELED の注文だけ（RefundRequester）なので、
+ * - 書くのは取り消した（CANCELED）注文だけ。ひるたすが返金を頼むのは CANCELED の注文だけ（RefundRequester）なので、
  *   ほかの状態の注文に届いた返金は状態を変えず、warning だけ残す。
  * - 部分返金（返金の額が注文の額に足りない）では状態を変えない。
  * - SUCCEEDED と FAILED は終わりの状態で、ほかへ動かさない（通知は前後しうる。SUCCEEDED を戻さない・
@@ -178,7 +178,7 @@ final class StripeEventHandler
 
     /**
      * charge が返金された。状態は何も書かない（返金の状態は refund のイベントで決める）。
-     * PAID か PENDING の注文が全額返金されていたら、昼タスが頼んでいない返金（ダッシュボードの手の返金）なので、
+     * PAID か PENDING の注文が全額返金されていたら、ひるたすが頼んでいない返金（ダッシュボードの手の返金）なので、
      * 注文 ID と額だけのアラートを出す。charge は metadata を持たないので、PaymentIntent で注文を引く（A-20 の例外）。
      */
     private function chargeRefunded(WebhookEvent $event): void
@@ -218,7 +218,7 @@ final class StripeEventHandler
         $amount = number_format($event->amount);
         Alert::send(
             "頼んでいない返金が届きました（注文 {$order->id}）",
-            "注文 {$order->id} が {$amount} 円返金されました。昼タスは返金を頼んでいません（Stripe のダッシュボードでの返金など）。注文の状態は変えていません。ダッシュボードで返金したのなら、昼タスでもこの注文を取り消してください。",
+            "注文 {$order->id} が {$amount} 円返金されました。ひるたすは返金を頼んでいません（Stripe のダッシュボードでの返金など）。注文の状態は変えていません。ダッシュボードで返金したのなら、ひるたすでもこの注文を取り消してください。",
         );
     }
 
@@ -276,7 +276,7 @@ final class StripeEventHandler
 
         // 印の無い返金（ダッシュボードの手の返金）は、終わりの状態の注文にだけ当てる（A-20 の例外の範囲）
         if ($unmarked && $order->refund_status !== RefundStatus::Failed && $order->refund_status !== RefundStatus::Succeeded) {
-            Log::info('昼タスの印が無い返金の通知は、返金の状態が決まっていない注文には使いません。', ['type' => $event->type]);
+            Log::info('ひるたすの印が無い返金の通知は、返金の状態が決まっていない注文には使いません。', ['type' => $event->type]);
 
             return null;
         }
@@ -352,7 +352,7 @@ final class StripeEventHandler
     }
 
     /**
-     * 昼タスの印（metadata の app と env）を持たない返金のイベントか（ダッシュボードで手で返した物）。
+     * ひるたすの印（metadata の app と env）を持たない返金のイベントか（ダッシュボードで手で返した物）。
      * どちらか 1 つでもあれば印のある物として A-20 で見る。
      */
     private static function isUnmarked(WebhookEvent $event): bool

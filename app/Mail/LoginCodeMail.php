@@ -27,7 +27,7 @@ final class LoginCodeMail extends QueuedMailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: '【昼タス】ログインの確認コード');
+        return new Envelope(subject: '【ひるたす】ログインの確認コード');
     }
 
     public function content(): Content

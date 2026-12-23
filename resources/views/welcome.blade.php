@@ -10,7 +10,7 @@
 @extends('layouts.app')
 
 @php
-    $brand = '昼タス';
+    $brand = 'ひるたす';
     $steps = [['qr', '現場の QR を読む', 'スマホのカメラで読むと、注文のページが開きます。アプリは要りません。'], ['pick', 'お弁当を選ぶ', '食べたいお弁当と数を選びます。'], ['pay', '決済する', '内容と合計を確かめて、前払いで決済します。'], ['receive', '受取番号で受け取る', '画面の受取番号を見せて、現場で受け取ります。']];
 @endphp
 
@@ -28,7 +28,7 @@
             </svg>試験中（お金は動きません）</p>
     @endunless
     <header class="lp-head">
-        <img src="{{ \App\Support\Assets::url('images/logo-compact.svg') }}" alt="{{ $brand }}" width="98" height="32">
+        <img src="{{ \App\Support\Assets::url('images/logo-compact.svg') }}" alt="{{ $brand }}" width="112" height="32">
         <a class="lp-head__login" href="{{ route('public.kitchen.login') }}">お店の方のログイン</a>
     </header>
     <main>

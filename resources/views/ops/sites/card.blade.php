@@ -22,7 +22,7 @@
 
     <div class="qr-card-page">
         <article class="qr-card" aria-labelledby="qr-card-site">
-            <img class="qr-card__logo" src="{{ Assets::url('images/logo-compact.svg') }}" alt="昼タス" width="123" height="40">
+            <img class="qr-card__logo" src="{{ Assets::url('images/logo-compact.svg') }}" alt="ひるたす" width="140" height="40">
             <div>
                 <h2 class="qr-card__site" id="qr-card-site">{{ $site->name }}</h2>
                 <p class="qr-card__shop">{{ KitchenDirectory::displayName($kitchen) }}</p>

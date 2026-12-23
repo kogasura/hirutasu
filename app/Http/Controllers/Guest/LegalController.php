@@ -20,7 +20,7 @@ use Illuminate\Contracts\View\View;
 final class LegalController extends Controller
 {
     /** 売り手の版が無いときの屋号 */
-    private const string TRADE_NAME = '昼タス';
+    private const string TRADE_NAME = 'ひるたす';
 
     public function legal(): View
     {

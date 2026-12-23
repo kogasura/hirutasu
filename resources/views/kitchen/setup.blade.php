@@ -6,7 +6,7 @@
 
 @section('title', 'はじめの情報')
 @section('heading', 'はじめの情報')
-@section('shopname', '昼タス')
+@section('shopname', 'ひるたす')
 
 @section('content')
     <x-action-form :action="route('kitchen.setup.store')" submit="次へ" class="content">

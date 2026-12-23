@@ -12,7 +12,7 @@ uses(RefreshDatabase::class);
 /**
  * 版を 1 つ足す（valid_from は UTC の文字列）。
  */
-function addSellerVersion(string $validFrom, string $tradeName = '昼タス'): Seller
+function addSellerVersion(string $validFrom, string $tradeName = 'ひるたす'): Seller
 {
     return Seller::factory()->create([
         'trade_name' => $tradeName,
@@ -26,7 +26,7 @@ it('モデルの書き換えは LogicException で、行は変わらない', fun
     $seller->forceFill(['trade_name' => '別の屋号']);
 
     expect(fn () => $seller->save())->toThrow(LogicException::class, '書き換えられません');
-    expect(DB::table('sellers')->where('id', $seller->id)->value('trade_name'))->toBe('昼タス');
+    expect(DB::table('sellers')->where('id', $seller->id)->value('trade_name'))->toBe('ひるたす');
 });
 
 it('モデルの消しは LogicException で、行は残る', function (string $method): void {

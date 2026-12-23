@@ -14,6 +14,6 @@
     <footer class="g-foot">
         <a href="{{ route('public.guest.legal') }}">特定商取引法に基づく表記</a>
         <a href="{{ route('public.guest.privacy') }}">プライバシー</a>
-        <p>昼タス</p>
+        <p>ひるたす</p>
     </footer>
 @endsection

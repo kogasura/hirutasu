@@ -263,7 +263,7 @@ final class SampleOrdersSeeder extends Seeder
     {
         $seller = new Seller;
         $seller->forceFill([
-            'trade_name' => '昼タス',
+            'trade_name' => 'ひるたす',
             'address_mode' => AddressMode::OnRequest,
             'email' => 'sample-seller@example.test',
             'valid_from' => $now,

@@ -280,7 +280,7 @@ describe('札', function (): void {
 
         $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
         $card = $dom->querySelector('article.qr-card');
-        expect($card?->querySelector('img.qr-card__logo')?->getAttribute('alt'))->toBe('昼タス')
+        expect($card?->querySelector('img.qr-card__logo')?->getAttribute('alt'))->toBe('ひるたす')
             ->and(trim((string) $card?->querySelector('.qr-card__site')?->textContent))->toBe('木曽福島の現場')
             ->and(trim((string) $card?->querySelector('.qr-card__shop')?->textContent))->toBe('木曽の弁当')
             // 札の字は https:// を外す（QR の中身は https のまま）

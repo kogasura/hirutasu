@@ -50,7 +50,7 @@ function opsReceiptSeed(array $order = []): array
     SiteQr::factory()->create(['site_id' => $site->id, 'kitchen_id' => $kitchen->id]);
     $seller = Seller::factory()->create([
         'legal_name' => '山田 太郎',
-        'trade_name' => '昼タス',
+        'trade_name' => 'ひるたす',
         'notice_address' => '東京都千代田区丸の内 2-2-2',
         'notice_phone' => '050-1234-5678',
         'email' => 'hello@hirutasu.example',
@@ -137,7 +137,7 @@ describe('運営者が開く', function (): void {
                 '<dt>お支払い</dt><dd class="num">2026/12/2（水）</dd>',
                 '<dt>お弁当の日</dt><dd class="num">2026/12/3（木）</dd>',
                 '<dt>調理・お届け</dt><dd>おんたけ弁当</dd>',
-                '<dt>発行</dt><dd>昼タス hello@hirutasu.example</dd>',
+                '<dt>発行</dt><dd>ひるたす hello@hirutasu.example</dd>',
                 '</section>',
             ], false)
             // 領収書だけを出す（承諾の通知と、売り手の氏名・住所・電話は出さない）。宛名・登録番号・消費税額も出さない（D-42 の 6・D-28）

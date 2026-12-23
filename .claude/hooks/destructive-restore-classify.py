@@ -1,6 +1,6 @@
 """`destructive-restore-gate.sh` の分類の部分（Bash のコマンドの文字列 → 種類）。
 
-元は Atlas の `.claude/hooks/destructive-restore-classify.py`。昼タス向けに直した。
+元は Atlas の `.claude/hooks/destructive-restore-classify.py`。ひるたす向けに直した。
 
 ## なぜ別のファイルか
 

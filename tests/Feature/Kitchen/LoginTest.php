@@ -52,7 +52,7 @@ it('見出しと題は「お店のログイン」で、運営者のログイン�
     );
 
     expect(trim((string) $dom->querySelector('h1')?->textContent))->toBe('お店のログイン')
-        ->and(trim((string) $dom->querySelector('title')?->textContent))->toBe('お店のログイン｜昼タス')
+        ->and(trim((string) $dom->querySelector('title')?->textContent))->toBe('お店のログイン｜ひるたす')
         ->and($opsLinks)->toBe([]);
 });
 

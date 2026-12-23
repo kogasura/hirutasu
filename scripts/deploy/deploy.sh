@@ -17,7 +17,7 @@
 #   DEPLOY_KNOWN_HOSTS_FILE  known_hosts のファイル
 #
 # 手順:
-#   上書き先が昼タスかを確かめる（artisan があるとき）
+#   上書き先がひるたすかを確かめる（artisan があるとき）
 #   → 成果物を一時フォルダ（サーバーの $HOME/.hirutasu-release-<版>・公開の根の外）に送り、新しい SSH で確かめる
 #   → down → config:cache（今の .env を読み直す）
 #   → queue:restart と待ち（最大 3 分・今の版の artisan hirutasu:deploy-idle でスケジューラのロックを見る。
@@ -54,7 +54,7 @@
 # 相対パスで行う（フォルダが見えない SSH では test -f は「無い」、rm -f は 0 を返し、mkdir -p は別の空のフォルダを作るため。
 # 2026-12-06 は印を消す rm -f が 0 で通ったのに印が残った）。書いた後は中身を、消した後は無いことを確かめる。
 # ただし artisan が見えない回（初めて置く）は、まだフォルダが無いことがあるので、印は絶対パスで見る。
-# 上書き先が昼タスかの確かめ（composer.json の name）も、アプリのフォルダに入ってから読む。入れないときは artisan と同じく
+# 上書き先がひるたすかの確かめ（composer.json の name）も、アプリのフォルダに入ってから読む。入れないときは artisan と同じく
 # 入り直し・つなぎ直す。入れたのに読めないときも、様子を出して SSH をつなぎ直す（name が違えばすぐ止める）。
 # 上書きの rsync も、一時フォルダとアプリのフォルダに入ってから流し、入れなければ同じく入り直し・つなぎ直す。
 # 同じ SSH で rsync の前に一時フォルダの中身も見て、そろっていなければ入れないときと同じく流さずにつなぎ直す。
@@ -62,7 +62,7 @@
 # メンテナンスを解く artisan up は、落ちたら 10 秒あけて 60 回（10 分）までやり直す。
 # SSH を切られた（終了コード 255・2026-12-06 はロリポップの側から数秒のコマンドの最中に 6 回切られた）ときは、
 # やり直しても害のない呼び出しを 10 秒あけて SSH をつなぎ直して 3 回（30 秒）まで流し直す。
-# 対象は migrate のほかの全部（SSH の確かめ・印と down を見る／書く／消す・昼タスかと成果物の印の確かめ・一時フォルダへの送りとその確かめ・
+# 対象は migrate のほかの全部（SSH の確かめ・印と down を見る／書く／消す・ひるたすかと成果物の印の確かめ・一時フォルダへの送りとその確かめ・
 # キャッシュの rm・初回の守り・rsync・artisan の down／config:cache／queue:restart／list／hirutasu:deploy-idle／migrate:status／
 # route:cache／view:cache・片付けの rm）。
 # migrate は、先に migrate:status で当てていない migration があるかを読み、「無い」と確かに読めたときだけ飛ばす（2026-12-08 は
@@ -764,16 +764,16 @@ case "$rc" in
         ;;
 esac
 
-# 上書き先が昼タスの成果物かを見るコマンド（composer.json の name）。$cd_app でアプリのフォルダに入ってから流す（相対パス）。
+# 上書き先がひるたすの成果物かを見るコマンド（composer.json の name）。$cd_app でアプリのフォルダに入ってから流す（相対パス）。
 # 印がある回は、写しかけで composer.json がまだ無いことがあるので、REVISION があってもよい
 is_hirutasu="grep -Eq '^[[:space:]]*\"name\"[[:space:]]*:[[:space:]]*\"hirutasu/hirutasu\"' 'composer.json'"
 if [ "$interrupted" -eq 1 ]; then
     is_hirutasu="test -f 'REVISION' || $is_hirutasu"
 fi
 
-# artisan があるのに昼タスでなければ（別の Laravel のサイトなら）、down も上書きもせずに止める
+# artisan があるのにひるたすでなければ（別の Laravel のサイトなら）、down も上書きもせずに止める
 if [ "$first" -eq 0 ]; then
-    say "上書き先が昼タスか（composer.json の name が hirutasu/hirutasu か）を確かめます。"
+    say "上書き先がひるたすか（composer.json の name が hirutasu/hirutasu か）を確かめます。"
     # アプリのフォルダに入ってから読む（入れないときの入り直しは $cd_app、つなぎ直しは remote_in_app が受け持つ）。
     # 入れたのに読めない（grep が 2 以上）ときも、一時的な不具合と見て様子を出し、CD_FAILED_RC で返してつなぎ直す
     # （2026-12-03 の出し直しは終了コード 2 で止まった。2026-12-06 は 1 本の SSH の中で 3 分読めず止まった）。

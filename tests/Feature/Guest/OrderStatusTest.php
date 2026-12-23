@@ -117,7 +117,7 @@ describe('確認中（PENDING）', function (): void {
 
         guestOrderGet($seed['token'])
             ->assertOk()
-            ->assertSee('<title>ご注文｜昼タス</title>', false)
+            ->assertSee('<title>ご注文｜ひるたす</title>', false)
             ->assertSee('<meta name="robots" content="noindex">', false)
             ->assertHeader('X-Robots-Tag', 'noindex')
             ->assertSee('x-data="orderStatus"', false)

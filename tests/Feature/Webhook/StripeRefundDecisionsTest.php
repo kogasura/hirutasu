@@ -160,7 +160,7 @@ function retryPayload(int $orderId, string $type = 'refund.updated', string $sta
 }
 
 /**
- * ダッシュボードで手で返した返金の refund.*。昼タスの印（metadata）を持たない。既定は全額の succeeded。
+ * ダッシュボードで手で返した返金の refund.*。ひるたすの印（metadata）を持たない。既定は全額の succeeded。
  */
 function dashboardPayload(string $type = 'refund.created', string $status = 'succeeded'): string
 {
@@ -239,7 +239,7 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
             && str_contains($mail->alertSubject, "注文 {$id}")
             && str_contains($mail->alertSubject, '頼んでいない返金')
             && str_contains($mail->alertBody, '1,300 円')
-            && str_contains($mail->alertBody, '昼タスでもこの注文を取り消してください')
+            && str_contains($mail->alertBody, 'ひるたすでもこの注文を取り消してください')
             && ! str_contains($mail->alertSubject.$mail->alertBody, PI)
             && ! str_contains($mail->alertSubject.$mail->alertBody, 'ch_test_decisions_1')
             && ! str_contains($mail->alertSubject.$mail->alertBody, 'worker@example.jp')
@@ -372,14 +372,14 @@ describe('FAILED の注文の返し直し（O-20）', function (): void {
 
         expect(decisionsState($id))->toBe($before)
             ->and(decisionsAudits($id))->toBe([])
-            ->and($this->logged)->toContain('info 昼タスの印が無い返金の通知は、返金の状態が決まっていない注文には使いません。 {"type":"refund.created"}');
+            ->and($this->logged)->toContain('info ひるたすの印が無い返金の通知は、返金の状態が決まっていない注文には使いません。 {"type":"refund.created"}');
         Mail::assertNothingQueued();
     })->with([
         'PAID' => [[]],
     ]);
 });
 
-describe('ダッシュボードで返金した注文を、後から昼タスで取り消す', function (): void {
+describe('ダッシュボードで返金した注文を、後からひるたすで取り消す', function (): void {
     it('アラートの後に作業員が取り消すと、「返金済み」の返事で SUCCEEDED にし、片付けはもう頼み直さない', function (): void {
         $token = Tokens::generate();
         $id = decisionsOrder(['access_token_hash' => app(Tokens::class)->hash($token)]);
@@ -392,7 +392,7 @@ describe('ダッシュボードで返金した注文を、後から昼タスで�
         expect(decisionsState($id))->toMatchArray(['status' => 'PAID', 'refund_status' => null, 'refund_id' => null]);
         Mail::assertQueuedCount(1);
 
-        // 手順書どおり昼タスでも取り消す → 返金の依頼（ジョブは sync）は「返金済み」の返事 → SUCCEEDED（返金の ID は無いまま）
+        // 手順書どおりひるたすでも取り消す → 返金の依頼（ジョブは sync）は「返金済み」の返事 → SUCCEEDED（返金の ID は無いまま）
         test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.30'])->post('/g/order/'.$token.'/cancel')->assertRedirect();
 
         $this->stripe->assertCalled('createRefund');

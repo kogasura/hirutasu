@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Stripe\Dto;
 
 /**
- * 署名を確かめた Webhook のイベントの、昼タスが使う項目だけ。
+ * 署名を確かめた Webhook のイベントの、ひるたすが使う項目だけ。
  * customer_details から持つのは、注文完了のメールの宛先だけ（payer・D-79・設計書 §12-1）。
  * 項目はイベントの種類で埋まる物が違い、使わない種類では null。
  *

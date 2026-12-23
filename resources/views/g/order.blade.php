@@ -50,7 +50,7 @@
             </svg>試験中（お金は動きません）</p>
     @endunless
     <header class="g-head">
-        <p class="g-brand">昼タス</p>
+        <p class="g-brand">ひるたす</p>
         <h1>ご注文</h1>
         <p class="g-maker">{{ $siteName }}・{{ $kitchenName }}</p>
     </header>
@@ -172,7 +172,7 @@
         <footer class="g-foot g-noprint">
             <a href="{{ route('public.guest.legal') }}">特定商取引法に基づく表記</a>
             <a href="{{ route('public.guest.privacy') }}">プライバシー</a>
-            <p>昼タス</p>
+            <p>ひるたす</p>
         </footer>
     </main>
 @endsection

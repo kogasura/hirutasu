@@ -21,7 +21,7 @@ final class PasswordResetMail extends QueuedMailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: '【昼タス】運営者のパスワードの再設定');
+        return new Envelope(subject: '【ひるたす】運営者のパスワードの再設定');
     }
 
     public function content(): Content

@@ -47,7 +47,7 @@ function guestEntrySeed(string $seller = 'current'): array
     ]);
 
     match ($seller) {
-        'current' => Seller::factory()->create(['trade_name' => '昼タス', 'valid_from' => now()->subDay()]),
+        'current' => Seller::factory()->create(['trade_name' => 'ひるたす', 'valid_from' => now()->subDay()]),
         'none' => null,
     };
 
@@ -66,13 +66,13 @@ describe('開ける QR', function (): void {
 
         guestEntryGet($seed['token'])
             ->assertOk()
-            ->assertSee('<title>福島 庁舎改修現場｜昼タス</title>', false)
+            ->assertSee('<title>福島 庁舎改修現場｜ひるたす</title>', false)
             ->assertSee('<meta name="robots" content="noindex">', false)
             ->assertHeader('X-Robots-Tag', 'noindex')
             ->assertSeeInOrder([
                 '<p class="g-trial">',
                 '試験中（お金は動きません）',
-                '<p class="g-brand"><img src="/images/logo-compact.svg?v='.filemtime(public_path('images/logo-compact.svg')).'" alt="昼タス" width="98" height="32"></p>',
+                '<p class="g-brand"><img src="/images/logo-compact.svg?v='.filemtime(public_path('images/logo-compact.svg')).'" alt="ひるたす" width="112" height="32"></p>',
                 '<h1>福島 庁舎改修現場</h1>',
                 '<p class="g-maker">調理・お届け：おんたけ弁当</p>',
                 'href="'.route('public.guest.legal').'">特定商取引法に基づく表記</a>',

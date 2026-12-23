@@ -1300,7 +1300,7 @@ run_deploy "$ART"
 if [ "$RC" -eq 0 ] && [ ! -e "$TMP/maint" ] && ! grep -qF "メンテナンスのまま" <<<"$OUT"; then ok; else ng "うまくいったのにメンテナンスのままの印を書いた（rc=$RC）" "$OUT"; fi
 rm -rf "$TMP/vanish" "$TMP/maint"
 
-# ── 2 回目以降も、上書き先が昼タスか（composer.json の name）を確かめる ─────
+# ── 2 回目以降も、上書き先がひるたすか（composer.json の name）を確かめる ─────
 # same_app <説明> <composer.json の中身（空ならファイルを置かない）> <0 なら進む・1 なら止める> [1 なら印あり]
 same_app() {
     local what="$1" json="$2" want="$3"
@@ -1311,10 +1311,10 @@ same_app() {
     export FAKE_CURL_BODY="{\"status\":\"ok\",\"revision\":\"$REV\",\"launched\":true}"
     run_deploy "$ART"
     if [ "$want" -eq 0 ]; then
-        if [ "$RC" -eq 0 ] && grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "$what: 昼タスなのに止まった（rc=$RC）" "$OUT"; fi
+        if [ "$RC" -eq 0 ] && grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "$what: ひるたすなのに止まった（rc=$RC）" "$OUT"; fi
     else
         if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG" && ! grep -qF "tar -xzf -" "$SSH_LOG" && ! grep -qF "rsync" "$SSH_LOG" \
-            && grep -qF "hirutasu/hirutasu ではありません" <<<"$OUT"; then ok; else ng "$what: 昼タスでないのに down の前に止まらない（rc=$RC）" "$OUT"; fi
+            && grep -qF "hirutasu/hirutasu ではありません" <<<"$OUT"; then ok; else ng "$what: ひるたすでないのに down の前に止まらない（rc=$RC）" "$OUT"; fi
     fi
 }
 same_app "name が hirutasu/hirutasu" '{
@@ -1373,7 +1373,7 @@ if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "�
 rm -rf "$TMP/same"
 # 確かめる SSH が通らなくても止める
 fail_at "hirutasu/hirutasu" 255
-if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "昼タスかを確かめられないのに down した（rc=$RC）" "$(cat "$SSH_LOG")"; fi
+if [ "$RC" -ne 0 ] && ! grep -qF "artisan down" "$SSH_LOG"; then ok; else ng "ひるたすかを確かめられないのに down した（rc=$RC）" "$(cat "$SSH_LOG")"; fi
 
 # 初めて置く（artisan が無い）: down と待ちをせず上書きし、その後に down する
 fail_at "test -f '/home/u/web/hirutasu/artisan'" 1

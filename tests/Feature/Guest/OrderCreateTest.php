@@ -69,7 +69,7 @@ function orderCreateSeed(int $markup = 0, string $kitchenName = 'おんたけ弁
         'kitchen_id' => $kitchen->id,
         'token_hash' => app(Tokens::class)->hash($token),
     ]);
-    $seller = Seller::query()->first() ?? Seller::factory()->create(['trade_name' => '昼タス', 'valid_from' => now()->subDay()]);
+    $seller = Seller::query()->first() ?? Seller::factory()->create(['trade_name' => 'ひるたす', 'valid_from' => now()->subDay()]);
 
     return ['token' => $token, 'site' => $site, 'kitchen' => $kitchen, 'seller' => $seller];
 }
