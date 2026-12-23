@@ -26,7 +26,7 @@
 }
 .qr-card__logo {
     display: block;
-    width: 123px;
+    width: 140px;
     height: auto;
 }
 .qr-card__site {
@@ -99,7 +99,7 @@
         break-inside: avoid;
     }
     .qr-card__logo {
-        width: 45mm;
+        width: 51.4mm;
     }
     .qr-card__site {
         font-size: 32pt;
