@@ -10,7 +10,7 @@ use App\Mail\Ops\KitchenStartedNoticeMail;
 it('店の登録の知らせは、店の名前・日時・id を載せる', function (): void {
     $mail = new KitchenStartedNoticeMail('ひるたす弁当 & 惣菜', '2026-11-29 12:34', 42);
 
-    $mail->assertHasSubject('【昼タス】店の登録の知らせ');
+    $mail->assertHasSubject('【ひるたす】店の登録の知らせ');
     $mail->assertSeeInText('店の名前: ひるたす弁当 & 惣菜');
     $mail->assertSeeInText('日時: 2026-11-29 12:34');
     $mail->assertSeeInText('店の id: 42');

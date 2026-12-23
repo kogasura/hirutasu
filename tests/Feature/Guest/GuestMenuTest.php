@@ -53,7 +53,7 @@ function guestMenuSeed(int $markup = 0): array
         'kitchen_id' => $kitchen->id,
         'token_hash' => app(Tokens::class)->hash($token),
     ]);
-    $seller = Seller::factory()->create(['trade_name' => '昼タス', 'valid_from' => now()->subDay()]);
+    $seller = Seller::factory()->create(['trade_name' => 'ひるたす', 'valid_from' => now()->subDay()]);
 
     return ['token' => $token, 'site' => $site, 'kitchen' => $kitchen, 'seller' => $seller];
 }

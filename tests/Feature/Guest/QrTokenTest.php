@@ -39,7 +39,7 @@ function qrTokenSeed(): array
         'published_at' => now(),
     ]);
     $site = Site::factory()->create(['name' => '福島 庁舎改修現場']);
-    Seller::factory()->create(['trade_name' => '昼タス', 'valid_from' => now()->subDay()]);
+    Seller::factory()->create(['trade_name' => 'ひるたす', 'valid_from' => now()->subDay()]);
 
     return ['kitchen' => $kitchen, 'site' => $site];
 }

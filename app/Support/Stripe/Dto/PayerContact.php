@@ -14,7 +14,7 @@ final readonly class PayerContact
 {
     /**
      * @param  string  $email  注文者が決済画面で入れたメール
-     * @param  ?string  $orderUrl  注文の完了画面の URL（決済画面の success_url）。昼タスはトークンのハッシュしか持たないので、ここから取る
+     * @param  ?string  $orderUrl  注文の完了画面の URL（決済画面の success_url）。ひるたすはトークンのハッシュしか持たないので、ここから取る
      */
     public function __construct(
         #[SensitiveParameter] public string $email,

@@ -17,7 +17,7 @@
 
 @section('body')
     <main class="ops-main">
-        <img class="ops-entry__logo" src="{{ Assets::url('images/logo-compact.svg') }}" alt="昼タス" width="98" height="32">
+        <img class="ops-entry__logo" src="{{ Assets::url('images/logo-compact.svg') }}" alt="ひるたす" width="112" height="32">
         <header class="ops-head">
             @hasSection('back_url')
                 <a class="ops-back" href="@yield('back_url')">@yield('back_label')へ戻る</a>

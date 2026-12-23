@@ -103,7 +103,7 @@ function receiptLaunchedSeller(array $extra = []): Seller
 {
     return Seller::factory()->create([
         'legal_name' => '山田 太郎',
-        'trade_name' => '昼タス',
+        'trade_name' => 'ひるたす',
         'address_mode' => AddressMode::OnRequest,
         'notice_address' => '東京都千代田区丸の内 2-2-2',
         'notice_phone' => '050-1234-5678',
@@ -148,7 +148,7 @@ describe('支払い済み（livemode=true）', function (): void {
                 '<section class="g-sec" aria-labelledby="g-notice">',
                 '<h2 class="g-h2" id="g-notice">ご注文の承諾のお知らせ</h2>',
                 '<p class="g-text">次のとおり、ご注文をお受けしました。</p>',
-                '<dt>販売業者</dt><dd>山田 太郎（昼タス）</dd>',
+                '<dt>販売業者</dt><dd>山田 太郎（ひるたす）</dd>',
                 // 表記の出し方が「請求で開示」でも、承諾の通知には住所と電話を必ず出す（D-29）
                 '<dt>住所</dt><dd>東京都千代田区丸の内 2-2-2</dd>',
                 '<dt>電話</dt><dd class="num">050-1234-5678</dd>',
@@ -181,7 +181,7 @@ describe('支払い済み（livemode=true）', function (): void {
                 '<dt>お支払い</dt><dd class="num">2026/12/2（水）</dd>',
                 '<dt>お弁当の日</dt><dd class="num">2026/12/3（木）</dd>',
                 '<dt>調理・お届け</dt><dd>おんたけ弁当</dd>',
-                '<dt>発行</dt><dd>昼タス hello@hirutasu.example</dd>',
+                '<dt>発行</dt><dd>ひるたす hello@hirutasu.example</dd>',
                 '</section>',
             ], false)
             // 宛名は置かない（D-42 の 6）
@@ -229,8 +229,8 @@ describe('支払い済み（livemode=true）', function (): void {
 
         receiptOrderGet($seed['token'])
             ->assertOk()
-            ->assertSee('<dt>販売業者</dt><dd>山田 太郎（昼タス）</dd>', false)
-            ->assertSee('<dt>発行</dt><dd>昼タス hello@hirutasu.example</dd>', false)
+            ->assertSee('<dt>販売業者</dt><dd>山田 太郎（ひるたす）</dd>', false)
+            ->assertSee('<dt>発行</dt><dd>ひるたす hello@hirutasu.example</dd>', false)
             ->assertDontSee('佐藤 花子')
             ->assertDontSee('新しい屋号')
             ->assertDontSee('050-9999-0000')
@@ -249,7 +249,7 @@ describe('取消済みと、受取番号の無い注文', function (): void {
                 '<span class="state state--fixed">取消済み</span>',
                 '<dt>返金</dt><dd class="num">2,000 円（全額）</dd>',
                 'ご注文の承諾のお知らせ',
-                '<dt>販売業者</dt><dd>山田 太郎（昼タス）</dd>',
+                '<dt>販売業者</dt><dd>山田 太郎（ひるたす）</dd>',
                 '<dt>受けた代金</dt><dd class="num">2,000 円（税込・送料込み）</dd>',
                 '<dt>受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd>',
                 '<dt>受取番号</dt><dd class="num">No.0012</dd>',

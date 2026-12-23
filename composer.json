@@ -2,7 +2,7 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "hirutasu/hirutasu",
     "type": "project",
-    "description": "昼タス: 工事の現場の QR から弁当を前払いで注文するサービス",
+    "description": "ひるたす: 工事の現場の QR から弁当を前払いで注文するサービス",
     "keywords": ["laravel", "framework"],
     "license": "proprietary",
     "require": {

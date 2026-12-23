@@ -35,7 +35,7 @@ final class DayOrdersMail extends QueuedMailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "【昼タス】ご注文 {$this->serviceDate}分・合計 {$this->total} 食");
+        return new Envelope(subject: "【ひるたす】ご注文 {$this->serviceDate}分・合計 {$this->total} 食");
     }
 
     public function content(): Content

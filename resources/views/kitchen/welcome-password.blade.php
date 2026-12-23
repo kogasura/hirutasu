@@ -10,7 +10,7 @@
 
 @section('title', 'パスワードを決める')
 @section('heading', 'パスワードを決める')
-@section('shopname', '昼タス')
+@section('shopname', 'ひるたす')
 
 @section('content')
     <div>

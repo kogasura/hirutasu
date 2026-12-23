@@ -22,7 +22,7 @@ class SellerFactory extends Factory
     {
         return [
             'legal_name' => null,
-            'trade_name' => '昼タス',
+            'trade_name' => 'ひるたす',
             'supervisor_name' => null,
             'representative_name' => null,
             'address_mode' => AddressMode::OnRequest,

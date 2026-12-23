@@ -140,7 +140,7 @@ it('形の違うメールと ASCII でないメールを断る', function (strin
     expectNothingInvited(0);
 })->with([
     '@ が無い' => ['ops.hirutasu.example.jp'],
-    '日本語のドメイン' => ['ops@昼タス.jp'],
+    '日本語のドメイン' => ['ops@ひるたす.jp'],
 ]);
 
 it('tx の中で落ちたら、行も監査も token も残らず、メールも積まない', function (): void {

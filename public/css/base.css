@@ -1,4 +1,4 @@
-/* 昼タスの画面の CSS の 1 本目: token・下地・字・フォーカス。全部の画面が fonts.css → base.css → components.css → screens.css の順に読む
+/* ひるたすの画面の CSS の 1 本目: token・下地・字・フォーカス。全部の画面が fonts.css → base.css → components.css → screens.css の順に読む
    （layouts/app.blade.php）。この順がカスケードの順なので、入れ替えない。
    見本 docs/handover/ref/kitchen-mockup/shared.css の .hk の中身を :root に移した物。トークンと部品の正（設計書 §13-1）。
    値の出典: @digital-go-jp/design-tokens 2.1.0（MIT）と design-system-example-components-html の button / input-text。

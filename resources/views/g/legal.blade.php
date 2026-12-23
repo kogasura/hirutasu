@@ -73,6 +73,6 @@
     </div>
     <footer class="g-foot">
         <a href="{{ route('public.guest.privacy') }}">プライバシー</a>
-        <p>昼タス</p>
+        <p>ひるたす</p>
     </footer>
 @endsection

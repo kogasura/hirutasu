@@ -38,7 +38,7 @@ it('見出しと題は「運営者ログイン」で、お店のログインへ�
     $dom = HTMLDocument::createFromString((string) $this->get('/ops/login')->assertOk()->getContent(), LIBXML_NOERROR);
 
     expect(trim((string) $dom->querySelector('h1')?->textContent))->toBe('運営者ログイン')
-        ->and(trim((string) $dom->querySelector('title')?->textContent))->toBe('運営者ログイン｜昼タス')
+        ->and(trim((string) $dom->querySelector('title')?->textContent))->toBe('運営者ログイン｜ひるたす')
         ->and(trim((string) $dom->querySelector('a[href="'.route('public.kitchen.login').'"]')?->textContent))->toBe('お店の方のログインはこちら');
 });
 

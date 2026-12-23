@@ -8,7 +8,7 @@
 
 @section('title', $refused ? 'このリンクは使えません' : '登録を続ける')
 @section('heading', $refused ? 'このリンクは使えません' : '登録を続ける')
-@section('shopname', '昼タス')
+@section('shopname', 'ひるたす')
 
 @section('content')
     @if ($refused)

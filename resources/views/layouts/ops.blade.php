@@ -40,7 +40,7 @@
 
 @section('body')
     <nav class="ops-side" aria-label="メニュー">
-        <img class="ops-side__logo" src="{{ Assets::url('images/logo-compact.svg') }}" alt="昼タス" width="98" height="32">
+        <img class="ops-side__logo" src="{{ Assets::url('images/logo-compact.svg') }}" alt="ひるたす" width="112" height="32">
         @foreach ($opsMenu as $group)
             <ul class="ops-side__group">
                 @foreach ($group as $item)

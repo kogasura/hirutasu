@@ -23,7 +23,7 @@ final class KitchenStartedNoticeMail extends QueuedMailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: '【昼タス】店の登録の知らせ');
+        return new Envelope(subject: '【ひるたす】店の登録の知らせ');
     }
 
     public function content(): Content

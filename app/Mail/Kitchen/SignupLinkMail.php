@@ -21,7 +21,7 @@ final class SignupLinkMail extends QueuedMailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: '【昼タス】登録の続き');
+        return new Envelope(subject: '【ひるたす】登録の続き');
     }
 
     public function content(): Content

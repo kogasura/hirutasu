@@ -26,7 +26,7 @@
             </svg>試験中（お金は動きません）</p>
     @endunless
     <header class="g-head">
-        <p class="g-brand"><img src="{{ \App\Support\Assets::url('images/logo-compact.svg') }}" alt="昼タス" width="98" height="32"></p>
+        <p class="g-brand"><img src="{{ \App\Support\Assets::url('images/logo-compact.svg') }}" alt="ひるたす" width="112" height="32"></p>
         <h1>{{ $site->name }}</h1>
         <p class="g-maker">調理・お届け：{{ $kitchen->name }}</p>
     </header>
@@ -152,7 +152,7 @@
         <footer class="g-foot">
             <a href="{{ route('public.guest.legal') }}">特定商取引法に基づく表記</a>
             <a href="{{ route('public.guest.privacy') }}">プライバシー</a>
-            <p>昼タス</p>
+            <p>ひるたす</p>
         </footer>
     </main>
 @endsection

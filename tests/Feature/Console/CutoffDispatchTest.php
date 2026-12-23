@@ -148,7 +148,7 @@ it('締切ちょうどに日を締め、店へ合計・品目・現場ごとの�
 
     Mail::assertSent(DayOrdersMail::class, 1);
     Mail::assertSent(DayOrdersMail::class, function (DayOrdersMail $mail): bool {
-        $mail->assertHasSubject('【昼タス】ご注文 12/23（水）分・合計 5 食');
+        $mail->assertHasSubject('【ひるたす】ご注文 12/23（水）分・合計 5 食');
         $mail->assertSeeInOrderInText([
             '見本弁当 御中',
             '12/23（水）分のご注文が確定しました。',

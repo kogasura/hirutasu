@@ -21,7 +21,7 @@ final class InviteMail extends QueuedMailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: '【昼タス】運営者の招待');
+        return new Envelope(subject: '【ひるたす】運営者の招待');
     }
 
     public function content(): Content

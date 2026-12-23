@@ -39,7 +39,7 @@ describe('トライアル（launched が true でない）', function (): void {
 
         $this->get('/legal')
             ->assertOk()
-            ->assertSee('<title>特定商取引法に基づく表記｜昼タス</title>', false)
+            ->assertSee('<title>特定商取引法に基づく表記｜ひるたす</title>', false)
             ->assertSee('<h1>特定商取引法に基づく表記</h1>', false)
             ->assertSee('試験中のため、販売はしていません。')
             ->assertSee('<meta name="robots" content="noindex">', false)
@@ -52,13 +52,13 @@ describe('トライアル（launched が true でない）', function (): void {
     });
 
     it('プライバシーは屋号と連絡先のメールを出し、氏名と住所は「お求めに応じて遅滞なく回答します」にする', function (): void {
-        legalTestSeller(['address_mode' => AddressMode::Shown, 'trade_name' => '昼タス木曽']);
+        legalTestSeller(['address_mode' => AddressMode::Shown, 'trade_name' => 'ひるたす木曽']);
 
         $this->get('/privacy')
             ->assertOk()
-            ->assertSee('<title>プライバシー｜昼タス</title>', false)
+            ->assertSee('<title>プライバシー｜ひるたす</title>', false)
             ->assertSee('<meta name="robots" content="noindex">', false)
-            ->assertSee('昼タス木曽。事業者の氏名と住所は、お求めに応じて遅滞なく回答します。')
+            ->assertSee('ひるたす木曽。事業者の氏名と住所は、お求めに応じて遅滞なく回答します。')
             ->assertSee('連絡先は support@example.com です。')
             ->assertSee('開示・訂正・利用の停止のお求めと苦情は、上のメールへ。')
             ->assertSee('決済のとき Stripe の画面でメールとカードの情報を入れていただき')
@@ -84,7 +84,7 @@ describe('販売を始めた後（launched が true）', function (): void {
             ->assertOk()
             ->assertDontSee('試験中のため')
             ->assertSee('<meta name="robots" content="noindex">', false)
-            ->assertSeeInOrder(['販売業者', '山田 太郎（屋号 昼タス）', '運営統括責任者', '山田 統括', '住所・電話', '請求があったら遅滞なく開示します', 'メール', 'support@example.com'])
+            ->assertSeeInOrder(['販売業者', '山田 太郎（屋号 ひるたす）', '運営統括責任者', '山田 統括', '住所・電話', '請求があったら遅滞なく開示します', 'メール', 'support@example.com'])
             ->assertSee('商品の価格に含みます（別にいただく費用はありません）')
             ->assertSee('1 品目 1〜99 食・1 回 20 種類まで')
             ->assertSee('取消と返品')
@@ -107,7 +107,7 @@ describe('販売を始めた後（launched が true）', function (): void {
 
         $this->get('/privacy')
             ->assertOk()
-            ->assertSee('昼タス（山田 太郎）。住所はお求めに応じて遅滞なく回答します。')
+            ->assertSee('ひるたす（山田 太郎）。住所はお求めに応じて遅滞なく回答します。')
             ->assertSee('連絡先は support@example.com です。')
             ->assertDontSee('丸の内')
             ->assertDontSee('050-1234-5678');
@@ -122,7 +122,7 @@ describe('売り手の版が無いとき', function (): void {
 
         $this->get('/privacy')
             ->assertOk()
-            ->assertSee('昼タス。事業者の氏名と住所は、お求めに応じて遅滞なく回答します。')
+            ->assertSee('ひるたす。事業者の氏名と住所は、お求めに応じて遅滞なく回答します。')
             ->assertDontSee('連絡先は')
             ->assertDontSee('上のメールへ')
             ->assertDontSee('support@example.com')
