@@ -11,7 +11,7 @@
 | OS | Linux 3.10.0（el7） x86_64 |
 | ホーム | `/home/users/2/main.jp-yuuki-okubo` |
 | 公開の根 | `~/web/`（管理画面の「公開フォルダ」はここからの相対） |
-| 昼タスの公開フォルダ | `~/web/hirutasu/public`（2026-11-29 16:20 にできた・中は空） |
+| ひるたすの公開フォルダ | `~/web/hirutasu/public`（2026-11-29 16:20 にできた・中は空） |
 | Web サーバー | LiteSpeed（`Server:` ヘッダ） |
 | SSH の既定の `php` | 8.2.36（`~/.bash_profile` で 8.2 を PATH の頭に置いている）。**8.5 は絶対パスで呼ぶ** |
 | プロセスを見る道具 | SSH に `ps`・`pgrep`・`/proc` が無い（2026-11-30 に確かめた）。デプロイの待ちはスケジューラのロックで見る（設計書 §9-4 の 5） |
@@ -26,7 +26,7 @@
 | C-3 | 満たす | SSH は通る。`composer` は 8.2 の物がある（使わない）。`git`・`rsync`・`tar`・`unzip` がある。2026-11-30 に GitHub Actions（米国・Microsoft のネットワーク）から `ssh.lolipop.jp:2222` にデプロイ専用の鍵で入れた（`whoami` は `main.jp-yuuki-okubo`・PHP 8.5.13）。サーバーの `~/.ssh/authorized_keys` にデプロイの鍵を 1 行足した（写しは `~/.ssh/authorized_keys.bak-20261130`） |
 | C-4 | 要注意 | 公開フォルダは `~/web/` の下にしか置けない。アプリは `~/web/hirutasu/` に置くことになる（設計書の `~/hirutasu/` とは違う）。`~/web/` そのものを公開しているドメインがあると、`.env` が外から読める。`https://web7.tokyo/hirutasu/` は 404 だった。ユーザーの話では、公開フォルダが空欄（`~/web/` 全体）のドメインは無い（2026-11-29）。2026-11-30 の実測: `/.env`・`/.git/config` は 403（ロリポップが `.` で始まるファイルを断る）。`/vendor/`・`/composer.json`・`/artisan`・`/storage/logs` は 404 |
 | C-5 | 満たす | 2026-11-30・1 分ごとの cron で `/health` が ok になった。`crontab` コマンドは無い（cron は管理画面で登録） |
-| C-6 | 満たす | 昼タスの本番 DB を新しく作った（2026-11-29・名前に `-` が入る形）。MySQL 8.4.13。`log_bin=0`（binlog を取っていない）・`binlog_format=ROW` なので `READ COMMITTED` で書ける。`@@time_zone=SYSTEM`・`system_time_zone=JST` → **接続のタイムゾーンを `+00:00` にするのは必須**。既定の分離は `REPEATABLE-READ` → アプリで `READ COMMITTED` にする。`max_connections=512`・`max_user_connections=200`。DB のユーザーはその DB に ALL の権限を持つ（アプリ用と migration 用を分けられるかは未確認・U-40）。ユーザーが SSH で叩いた結果 |
+| C-6 | 満たす | ひるたすの本番 DB を新しく作った（2026-11-29・名前に `-` が入る形）。MySQL 8.4.13。`log_bin=0`（binlog を取っていない）・`binlog_format=ROW` なので `READ COMMITTED` で書ける。`@@time_zone=SYSTEM`・`system_time_zone=JST` → **接続のタイムゾーンを `+00:00` にするのは必須**。既定の分離は `REPEATABLE-READ` → アプリで `READ COMMITTED` にする。`max_connections=512`・`max_user_connections=200`。DB のユーザーはその DB に ALL の権限を持つ（アプリ用と migration 用を分けられるかは未確認・U-40）。ユーザーが SSH で叩いた結果 |
 | C-7 | 満たす | `api.stripe.com` 404・`api.resend.com` 200・`s3.ap-northeast-1.amazonaws.com` 307。どれも外へ出る 443 が届いた |
 | C-8 | 未確認 | Stripe のテストの Webhook を送って確かめる |
 | C-9 | 満たす | 無料の SSL（Let's Encrypt・期限 2027-02-27）が効いた。証明書の検証も通る。HTTP → HTTPS の転送はまだ無い（`public/.htaccess` で付ける） |

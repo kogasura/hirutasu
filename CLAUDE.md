@@ -1,4 +1,4 @@
-# 昼タス（hirutasu）
+# ひるたす（hirutasu）
 
 工事の現場に貼った QR から、作業員が弁当を前払い（Stripe）で注文するサービス。
 PHP 8.5・Laravel 13・MySQL 8.4・Blade＋Alpine.js。置き場はロリポップ！のハイスピードプラン（本番 1 台だけ）。

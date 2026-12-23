@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash) hook — main（と master）の上での `git commit` と `git push` を止める。
 #
-# 元は Atlas の `.claude/hooks/main-branch-block.sh`。昼タス向けに直した（設計書 §16-2）。
+# 元は Atlas の `.claude/hooks/main-branch-block.sh`。ひるたす向けに直した（設計書 §16-2）。
 #
 # ## なぜ要るか
 #

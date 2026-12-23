@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: 昼タスを手元の PC から本番へ出す（main の先頭）。main へマージした後・「デプロイして」「本番に出して」「リリースして」と言われたときに使う。GitHub Actions では出さない。
+description: ひるたすを手元の PC から本番へ出す（main の先頭）。main へマージした後・「デプロイして」「本番に出して」「リリースして」と言われたときに使う。GitHub Actions では出さない。
 ---
 
 # 本番へ出す（手元から）

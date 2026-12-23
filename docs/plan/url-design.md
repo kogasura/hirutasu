@@ -1,4 +1,4 @@
-# 昼タスの URL の設計（推奨のまとめ）
+# ひるたすの URL の設計（推奨のまとめ）
 
 - 確かめた物: origin/main b320b57（routes/・config/session.php・.env.example・app/Http/Middleware/SecurityHeaders.php・layouts/app.blade.php・GuestAccess・GuestOrderView・SiteQrIssuer・QrSvg・card.blade.php・CrossKitchenTest・設計書 §9-11・§13-2）。
 - 3 つの立場: security（守り）・users（使う人）・evolution（先の変化）。各 2 回ずつ案を出し、互いに批判した。
@@ -103,7 +103,7 @@
    - (b) ユーザーが自分で確かめて直す。
 3. **公開（M6）の後、お店の登録の画面（`/kitchen/signup`）は検索に載せますか。** → (b) に決まった（D-49）。入口を閉じている間は 404 なので載らない（D-101）。
    - (a) 載せない。全部 noindex。**おすすめ。** 1 か所で付けられて単純。店はチラシ・声かけ・トップから来る。
-   - (b) 登録の画面だけ載せる（「昼タス」で探した店が入口に着ける）。B に例外を 1 つ足す。
+   - (b) 登録の画面だけ載せる（「ひるたす」で探した店が入口に着ける）。B に例外を 1 つ足す。
    - トップは、公開の後に載せる（D-102）。
 4. **Stripe（TACT のアカウント）に、表記やプライバシーの URL をもう出しましたか。**
    - 出していなければ、I（`/legal`・`/privacy` へ移す）を M5 の前にやる。**おすすめ。**
