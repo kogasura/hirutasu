@@ -120,6 +120,22 @@
     font-weight: 700;
     line-height: 1.4;
 }
+/* キャンペーンの帯（D-114）: お弁当の日の上。薄い緑の地に太い字（値段の比べは書かない） */
+.g-campaign {
+    margin: 0;
+    padding: var(--s3) var(--s4);
+    border: 1px solid var(--success);
+    border-radius: var(--r-ctl);
+    background: var(--key-50);
+    font-size: var(--fs-17);
+    font-weight: 700;
+    line-height: 1.5;
+    text-align: center;
+}
+/* 字と、終わりの日の添え字は、それぞれ途中で折らない（狭い画面では添え字をまとめて次の行へ） */
+.g-campaign span {
+    display: inline-block;
+}
 /* 上の見出し: サービス名・現場名（h1）・店 */
 .g-head {
     display: flex;

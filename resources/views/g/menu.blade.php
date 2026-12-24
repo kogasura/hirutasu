@@ -2,6 +2,7 @@
   注文者のメニュー（G-01・/g/<QR のトークン>・設計書 §13-2・見本 ref/guest-mockup の m1・m2・m6・m8）。
   上: 試験中の帯（launched が true でない間だけ）・サービス名・現場名・店。
   中: お弁当の日（GET のリンク・受付中の近い 5 件のうち品目のある日だけ・無ければ出さない）→ 日のカード（弁当屋の画面の k-day と同じ形・日付と、小さい字の受付終了と取消の期限）→ 品目と数量 → 申込みの内容（品目×数・合計・お届け・D-76）。
+  品目を出すときは、お弁当の日の上にキャンペーンの帯（D-114・現場で出すと決めた間だけ・値段の比べは書かない）。
   受付中の日が無いとき・品目のある日が無いときは、空の画面（m6）。品目の無い日を ?date= で直に開いたときは、その日の空の画面。下に直近の注文（端末の localStorage・JS があるときだけ）と、表記とプライバシー。
   数量・合計・申込みの内容は public/js/order.js の orderForm・orderItem・orderLine が端末の中で計算する。
   品目ごとの 1 日の上限（D-65）: 残り 5 個以下で「残り N 個」、0 で「売り切れ」の札（GuestMenu・DailyLimit::label）。
@@ -35,6 +36,11 @@
             <div class="notice notice--alert" role="alert"><svg class="ico" aria-hidden="true">
                     <use href="#i-alert" />
                 </svg><span class="grow">{{ session('orderRefused') }}</span></div>
+        @endif
+        @if ($campaign !== null && $menu['items'] !== [])
+            {{-- 字と添え字の間に空白を入れない。整形の道具に折らせない --}}
+            {{-- blade-formatter-disable-next-line --}}
+            <p class="g-campaign"><span>{{ $campaign['text'] }}</span>@if ($campaign['until'] !== null)<span class="num">{{ $campaign['until'] }}</span>@endif</p>
         @endif
         @if ($menu['day'] === null)
             <div class="g-empty">

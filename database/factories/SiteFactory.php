@@ -8,7 +8,7 @@ use App\Models\Site;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * 動いている現場（加算額は 0・止めていない）。
+ * 動いている現場（加算額は 0・キャンペーンの表示なし・止めていない）。
  *
  * @extends Factory<Site>
  */
@@ -26,6 +26,8 @@ class SiteFactory extends Factory
             'address' => '千代田区丸の内 1-1-1',
             'delivery_note' => null,
             'markup' => 0,
+            'campaign_on' => false,
+            'campaign_ends_on' => null,
             'stopped_at' => null,
         ];
     }

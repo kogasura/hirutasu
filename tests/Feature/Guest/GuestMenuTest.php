@@ -355,6 +355,44 @@ describe('品目', function (): void {
     });
 });
 
+describe('キャンペーンの帯（D-114）', function (): void {
+    it('出すと決めた現場だけ、終わりの日（JST）まで帯を出す。値段の比べは書かない（:dataset）', function (bool $on, ?string $endsOn, array $expected): void {
+        $seed = guestMenuSeed(300);
+        $seed['site']->forceFill(['campaign_on' => $on, 'campaign_ends_on' => $endsOn])->save();
+        guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当', 'unit_price' => 650]);
+
+        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-campaign'))->toBe($expected)
+            ->and(guestMenuTexts($dom, '.g-price'))->toBe(['950 円']);
+    })->with([
+        '出さない現場' => [false, null, []],
+        '終わりの日なし' => [true, null, ['ただいまキャンペーン価格です']],
+        '終わりの日が今日' => [true, '2026-12-02', ['ただいまキャンペーン価格です（12月2日まで）']],
+        '終わりの日が昨日' => [true, '2026-12-01', []],
+    ]);
+
+    it('終わりの日は JST の日で比べる（UTC ではまだ前の日の間も、JST で過ぎていれば出さない）', function (): void {
+        // JST の 12/2 0:30。UTC ではまだ 12/1
+        $this->travelTo(CarbonImmutable::parse('2026-12-01 15:30:00', 'UTC'));
+        $seed = guestMenuSeed();
+        $seed['site']->forceFill(['campaign_on' => true, 'campaign_ends_on' => '2026-12-01'])->save();
+        guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当']);
+
+        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-price'))->toHaveCount(1)
+            ->and(guestMenuTexts($dom, '.g-campaign'))->toBe([]);
+    });
+
+    it('品目を出さない画面には帯を出さない', function (): void {
+        $seed = guestMenuSeed();
+        $seed['site']->forceFill(['campaign_on' => true])->save();
+
+        guestMenuGet($seed['token'])->assertOk()->assertDontSee('キャンペーン');
+    });
+});
+
 describe('品目ごとの 1 日の上限（D-65）', function (): void {
     it('選んだ日の残りが 5 個以下なら「残り N 個」の札を出し、数の欄の最大を残りにする。6 個以上と上限なしは札を出さない（:dataset）', function (?int $limit, int $paid, array $stock, string $max): void {
         $seed = guestMenuSeed();

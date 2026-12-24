@@ -539,6 +539,24 @@ body:has(> .ops-entry) {
     max-width: 100%;
 }
 
+/* チェックの 1 行（現場のキャンペーンの表示・D-114）: 24px の箱と字を横に並べ、行の全部を押せるようにする */
+.ops-main .ops-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s3);
+    min-height: var(--tap);
+    font-size: var(--fs-16);
+    font-weight: 700;
+    cursor: pointer;
+}
+.ops-main .ops-check input[type="checkbox"] {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    accent-color: var(--key-900);
+}
+
 /* 一覧（.list）: 箱の枠と地を消し、行の下の灰の線で区切る */
 .ops-main .list {
     border: 0;
