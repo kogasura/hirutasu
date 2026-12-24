@@ -7,6 +7,7 @@ use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\KitchenStatus;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
+use App\Models\MenuItem;
 use App\Models\Operator;
 use App\Models\Seller;
 use App\Models\Site;
@@ -328,6 +329,60 @@ describe('札', function (): void {
     });
 });
 
+describe('チラシ', function (): void {
+    beforeEach(function (): void {
+        $this->actingAs($this->operator, 'operator');
+        $this->site = Site::factory()->create(['name' => '木曽福島の現場']);
+        siteQrIssue($this->site, siteQrPublishedKitchen()->id);
+        $this->qr = SiteQr::query()->sole();
+        $this->flyer = '/ops/sites/'.$this->site->id.'/qrs/'.$this->qr->id.'/flyer';
+    });
+
+    it('チラシに札と同じ QR・現場名と店名を載せ、メニュー例は休んでいない弁当を並び順の上から 3 つ（値段は載せない）', function (): void {
+        // 札に出る QR の svg（同じ URL から作った物）
+        preg_match('#<svg.*?</svg>#s', (string) strstr((string) $this->get(siteQrCardPath($this->qr))->getContent(), 'qr-card__qr'), $cardQr);
+
+        foreach ([['四番目', 40, false], ['休みの弁当', 5, true], ['二番目', 20, false], ['一番目', 10, false], ['三番目', 30, false]] as [$name, $order, $resting]) {
+            MenuItem::factory()->create(['kitchen_id' => $this->qr->kitchen_id, 'name' => $name, 'sort_order' => $order, 'is_resting' => $resting, 'unit_price' => 987]);
+        }
+        MenuItem::factory()->create(['kitchen_id' => siteQrPublishedKitchen()->id, 'name' => '別の店の弁当', 'sort_order' => 1]);
+
+        $response = $this->get($this->flyer)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
+
+        $names = array_map(fn ($node): string => trim((string) $node->textContent), iterator_to_array($dom->querySelectorAll('.flyer-menu__name')));
+
+        expect($dom->querySelectorAll('article.flyer-page'))->toHaveCount(2)
+            ->and((string) $response->getContent())->toContain($cardQr[0])
+            ->and(trim((string) $dom->querySelector('.flyer-scan__site')?->textContent))->toBe('木曽福島の現場・木曽の弁当')
+            ->and($names)->toBe(['一番目', '二番目', '三番目'])
+            ->and((string) $dom->querySelector('.flyer')?->textContent)->not->toContain('987');
+
+        // 現場の詳細と QR の画面から、チラシへ行ける
+        $site = HTMLDocument::createFromString((string) $this->get('/ops/sites/'.$this->site->id)->getContent(), LIBXML_NOERROR);
+        expect($site->querySelector('a.ops-qr__flyer')?->getAttribute('href'))->toBe(url($this->flyer))
+            ->and(trim((string) $site->querySelector('a.ops-qr__flyer')?->textContent))->toBe('チラシ発行')
+            ->and(trim((string) $site->querySelector('a.ops-qr__print')?->textContent))->toBe('QR 発行');
+    });
+
+    it('弁当が無い店のチラシは、メニュー例の段を出さない', function (): void {
+        $dom = HTMLDocument::createFromString((string) $this->get($this->flyer)->assertOk()->getContent(), LIBXML_NOERROR);
+
+        expect($dom->querySelector('.flyer-menu'))->toBeNull();
+    });
+
+    it('止めた QR・別の現場の QR の id は 404。ログインしていなければ入れない', function (): void {
+        $other = Site::factory()->create();
+        $this->get('/ops/sites/'.$other->id.'/qrs/'.$this->qr->id.'/flyer')->assertNotFound();
+
+        $this->post('/ops/sites/'.$this->site->id.'/qrs/'.$this->qr->id.'/stop')->assertRedirect();
+        $this->get($this->flyer)->assertNotFound();
+
+        auth('operator')->logout();
+        $this->get($this->flyer)->assertRedirect('/ops/login');
+    });
+});
+
 describe('出し直す', function (): void {
     beforeEach(function (): void {
         $this->actingAs($this->operator, 'operator');
@@ -478,12 +533,12 @@ describe('現場の詳細', function (): void {
         $this->site = Site::factory()->create();
     });
 
-    it('担当店舗は有効な QR の店だけ（店名・記号・注文・印刷する。出し直すは QR を出せない物にだけ・止めるは無い）。止めたものは「止めたものも見る」で出し、注文は「不可（QR が停止）」', function (): void {
+    it('担当店舗は有効な QR の店だけ（店名・記号・注文・QR 発行。出し直すは QR を出せない物にだけ・止めるは無い）。止めたものは「止めたものも見る」で出し、注文は「不可（QR が停止）」', function (): void {
         $kitchen = siteQrPublishedKitchen(['name' => '出している弁当']);
         siteQrIssue($this->site, $kitchen->id);
         $active = SiteQr::query()->sole();
         $active->forceFill(['receipt_code' => 'H'])->save();
-        // 暗号文を持たない今ある QR には「印刷する」を出さない（QR-7）
+        // 暗号文を持たない今ある QR には「QR 発行」を出さない（QR-7）
         $legacy = SiteQr::factory()->create(['site_id' => $this->site->id, 'kitchen_id' => siteQrPublishedKitchen(['name' => '前からの弁当'])->id, 'receipt_code' => 'M']);
         SiteQr::factory()->create([
             'site_id' => $this->site->id,

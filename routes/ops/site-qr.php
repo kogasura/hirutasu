@@ -17,6 +17,7 @@ Route::controller(SiteQrController::class)->group(function (): void {
         Route::get('/create', 'create')->name('create');
         Route::post('/', 'issue')->name('issue');
         Route::get('/{qr}/card', 'card')->name('card');
+        Route::get('/{qr}/flyer', 'flyer')->name('flyer');
         Route::post('/{qr}/reissue', 'reissue')->name('reissue');
         Route::post('/{qr}/stop', 'stop')->name('stop');
     });
