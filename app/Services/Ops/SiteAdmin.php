@@ -23,7 +23,7 @@ final class SiteAdmin
     /**
      * 現場を作る。止めていない形で作る。
      *
-     * @param  array{name: string, prefecture: int, address: string, delivery_note: string|null, markup: int}  $data
+     * @param  array{name: string, prefecture: int, address: string, delivery_note: string|null, markup: int, campaign_on: bool, campaign_ends_on: string|null}  $data
      */
     public function create(array $data, Operator $by): Site
     {
@@ -49,7 +49,7 @@ final class SiteAdmin
      * 現場を直す。変わった列が無ければ書かず、監査も書かない。
      * 監査には変わった列の名前だけを書く（値は書かない）。加算額は前と後の額を書く。
      *
-     * @param  array{name: string, prefecture: int, address: string, delivery_note: string|null, markup: int}  $data
+     * @param  array{name: string, prefecture: int, address: string, delivery_note: string|null, markup: int, campaign_on: bool, campaign_ends_on: string|null}  $data
      */
     public function update(Site $site, array $data, Operator $by): void
     {

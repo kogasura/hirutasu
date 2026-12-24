@@ -306,6 +306,7 @@ describe('詳細', function (): void {
             '住所' => '福岡県博多区 1-1',
             '備考' => '詰所に渡す',
             '加算額' => '1 食 1,200 円',
+            'キャンペーンの表示' => 'なし',
         ]);
         $response->assertSeeInOrder(['<h2 class="section-label" id="site-kitchens">担当店舗</h2>', '>現場の情報</h2>', 'action="'.url('/ops/sites/'.$site->id.'/stop').'"'], false)
             ->assertSee('href="'.url('/ops/sites/'.$site->id.'/edit').'"', false)
@@ -347,6 +348,34 @@ describe('直す', function (): void {
             ->and($audits[0]->actor_id)->toBe($this->operator->id)
             ->and($audits[0]->target_id)->toBe((string) $site->id)
             ->and($audits[0]->metadata)->toEqual(['detail' => ['changed' => ['name', 'address', 'markup'], 'markupFrom' => 100, 'markupTo' => 200]]);
+    });
+
+    it('キャンペーンの表示と終わりの日を保存して詳細と修正の画面に出し、チェックを外すと表示をやめる（D-114）', function (): void {
+        $site = Site::factory()->create(['markup' => 150]);
+        $input = sitesInput(['name' => $site->name, 'address' => $site->address, 'delivery_note' => '']);
+
+        $this->put('/ops/sites/'.$site->id, [...$input, 'campaign_on' => '1', 'campaign_ends_on' => '2027-01-31'])
+            ->assertRedirect('/ops/sites/'.$site->id)
+            ->assertSessionHasNoErrors();
+
+        $site->refresh();
+        expect($site->campaign_on)->toBeTrue()
+            ->and($site->campaign_ends_on)->toBe('2027-01-31')
+            ->and(sitesInfo($this->get('/ops/sites/'.$site->id)->assertOk())['キャンペーンの表示'])->toBe('あり（2027/01/31 まで）')
+            ->and(sitesAudits()[0]->metadata)->toEqual(['detail' => ['changed' => ['campaign_on', 'campaign_ends_on']]]);
+
+        $this->get('/ops/sites/'.$site->id.'/edit')->assertOk()
+            ->assertSee('name="campaign_on" value="1" checked', false)
+            ->assertSee('value="2027-01-31"', false);
+
+        // チェックの無い送り（外した）は、表示をやめる。終わりの日が日付でなければ断る
+        $this->put('/ops/sites/'.$site->id, [...$input, 'campaign_ends_on' => ''])->assertSessionHasNoErrors();
+        $this->put('/ops/sites/'.$site->id, [...$input, 'campaign_on' => '1', 'campaign_ends_on' => '1/31'])
+            ->assertSessionHasErrors(['campaign_ends_on' => '終わりの日を選び直してください']);
+
+        $site->refresh();
+        expect($site->campaign_on)->toBeFalse()
+            ->and($site->campaign_ends_on)->toBeNull();
     });
 });
 

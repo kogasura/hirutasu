@@ -20,6 +20,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $address
  * @property string|null $delivery_note
  * @property int $markup
+ * @property bool $campaign_on
+ * @property string|null $campaign_ends_on 終わりの日（JST の 'Y-m-d'）
  * @property CarbonImmutable|null $stopped_at
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
@@ -41,6 +43,7 @@ class Site extends Model
     protected function casts(): array
     {
         return [
+            'campaign_on' => 'boolean',
             'stopped_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',

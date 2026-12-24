@@ -13,6 +13,7 @@ use Illuminate\Validation\Rule;
 /**
  * 現場を作る・直すときの入力（設計書 §6-1 O-1・O-5・§10-3）。
  * 長さは sites の列に合わせる。申し送りは Atlas と同じ 1,000 字まで。加算額は 0〜10,000 円の整数。
+ * キャンペーンの表示（D-114）は、チェック（campaign_on）と終わりの日（campaign_ends_on・空でよい）。
  * 現場名は 1 行の名前なので、制御文字・改行・向きを変える字を断る（ZWJ は通す）。
  * 申し送りの正しくない UTF-8 は落とさずにそのまま確かめ、「備考に使えない字が入っています」で断る（黙って空にしない）。
  */
@@ -45,6 +46,8 @@ final class SiteRequest extends FormRequest
             'address' => ['required', 'string', 'max:255'],
             'delivery_note' => ['nullable', 'string', self::utf8Rule(), 'max:1000'],
             'markup' => ['required', 'numeric', 'integer', 'between:0,10000'],
+            'campaign_on' => ['nullable', 'in:1'],
+            'campaign_ends_on' => ['nullable', 'string', 'date_format:Y-m-d'],
         ];
     }
 
@@ -71,6 +74,9 @@ final class SiteRequest extends FormRequest
             'markup.numeric' => '加算額は 0〜10,000 円の整数で入れてください',
             'markup.integer' => '加算額は 0〜10,000 円の整数で入れてください',
             'markup.between' => '加算額は 0〜10,000 円の整数で入れてください',
+            'campaign_on.in' => 'キャンペーンの表示を選び直してください',
+            'campaign_ends_on.string' => '終わりの日を選び直してください',
+            'campaign_ends_on.date_format' => '終わりの日を選び直してください',
         ];
     }
 
@@ -107,7 +113,7 @@ final class SiteRequest extends FormRequest
     /**
      * 検証を通った値を、sites の列の形にして返す。
      *
-     * @return array{name: string, prefecture: int, address: string, delivery_note: string|null, markup: int}
+     * @return array{name: string, prefecture: int, address: string, delivery_note: string|null, markup: int, campaign_on: bool, campaign_ends_on: string|null}
      */
     public function siteData(): array
     {
@@ -117,6 +123,8 @@ final class SiteRequest extends FormRequest
             'address' => $this->string('address')->toString(),
             'delivery_note' => $this->filled('delivery_note') ? $this->string('delivery_note')->toString() : null,
             'markup' => $this->integer('markup'),
+            'campaign_on' => $this->input('campaign_on') === '1',
+            'campaign_ends_on' => $this->filled('campaign_ends_on') ? $this->string('campaign_ends_on')->toString() : null,
         ];
     }
 
