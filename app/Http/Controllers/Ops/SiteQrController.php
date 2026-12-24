@@ -10,6 +10,7 @@ use App\Models\Kitchen;
 use App\Models\Operator;
 use App\Models\Site;
 use App\Models\SiteQr;
+use App\Services\Ops\FlyerMenu;
 use App\Services\Ops\SiteQrIssuer;
 use App\Support\Qr\QrSvg;
 use DomainException;
@@ -19,7 +20,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
 
 /**
- * 現場と店を紐づけて QR を出す・出し直す・止める・QR の札（設計書 §13-2・§6-1 O-2・O-4・D-86・admin-design §5-4・S-13・S-14）。
+ * 現場と店を紐づけて QR を出す・出し直す・止める・QR の札・チラシ（設計書 §13-2・§6-1 O-2・O-4・D-86・admin-design §5-4・S-13・S-14）。
  * 書くのは SiteQrIssuer。紐づけるのは現場の側（sites/{site}/qrs）からだけ（D-106）。
  * 出した・出し直した後は札の画面（GET）へ送る（PRG）。札は暗号化して持つトークンから、開くたびに URL と QR を作る。
  * 断ったときは、紐づける画面（出し直しは現場の詳細）へ戻して理由を出す。止めた後は現場の詳細へ戻す。
@@ -67,10 +68,35 @@ final class SiteQrController extends Controller
         return response()
             ->view('ops.sites.card', [
                 'site' => $site,
+                'qr' => $qr,
                 // 消した店でも、QR が有効なうちは札を開ける（止めるかは運営者が決める）
                 'kitchen' => Kitchen::withTrashed()->findOrFail($qr->kitchen_id),
                 'url' => $url,
                 'qrSvg' => QrSvg::render($url),
+            ])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    /**
+     * チラシ（A4・表と裏の 2 ページ）。札と同じ QR を、注文者向けの案内に入れて出す。開ける条件と no-store は札と同じ。
+     * メニュー例は、その店の弁当を並び順の上から 3 つ（FlyerMenu）。印刷と PDF はブラウザの印刷でする。
+     */
+    public function flyer(Site $site, SiteQr $qr): Response
+    {
+        abort_unless($qr->site_id === $site->id, 404);
+
+        $url = $this->issuer->cardUrl($qr);
+        abort_if($url === null, 404);
+
+        $kitchen = Kitchen::withTrashed()->findOrFail($qr->kitchen_id);
+
+        return response()
+            ->view('ops.sites.flyer', [
+                'site' => $site,
+                'qr' => $qr,
+                'kitchen' => $kitchen,
+                'qrSvg' => QrSvg::render($url),
+                'menus' => FlyerMenu::examples($kitchen),
             ])
             ->header('Cache-Control', 'no-store, private');
     }
