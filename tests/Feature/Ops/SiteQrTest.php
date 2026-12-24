@@ -8,6 +8,7 @@ use App\Domain\Kitchen\KitchenStatus;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\MenuItem;
+use App\Models\MenuItemImage;
 use App\Models\Operator;
 use App\Models\Seller;
 use App\Models\Site;
@@ -342,10 +343,14 @@ describe('チラシ', function (): void {
         // 札に出る QR の svg（同じ URL から作った物）
         preg_match('#<svg.*?</svg>#s', (string) strstr((string) $this->get(siteQrCardPath($this->qr))->getContent(), 'qr-card__qr'), $cardQr);
 
+        $items = [];
         foreach ([['四番目', 40, false], ['休みの弁当', 5, true], ['二番目', 20, false], ['一番目', 10, false], ['三番目', 30, false]] as [$name, $order, $resting]) {
-            MenuItem::factory()->create(['kitchen_id' => $this->qr->kitchen_id, 'name' => $name, 'sort_order' => $order, 'is_resting' => $resting, 'unit_price' => 987]);
+            $items[$name] = MenuItem::factory()->create(['kitchen_id' => $this->qr->kitchen_id, 'name' => $name, 'sort_order' => $order, 'is_resting' => $resting, 'unit_price' => 987]);
         }
         MenuItem::factory()->create(['kitchen_id' => siteQrPublishedKitchen()->id, 'name' => '別の店の弁当', 'sort_order' => 1]);
+        // 写真は、止めていない物だけ載せる（一番目は有効・二番目は止めた写真）
+        $shown = MenuItemImage::factory()->create(['menu_item_id' => $items['一番目']->id, 'kitchen_id' => $this->qr->kitchen_id]);
+        MenuItemImage::factory()->create(['menu_item_id' => $items['二番目']->id, 'kitchen_id' => $this->qr->kitchen_id, 'disabled_at' => now()]);
 
         $response = $this->get($this->flyer)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
         $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
@@ -356,6 +361,7 @@ describe('チラシ', function (): void {
             ->and((string) $response->getContent())->toContain($cardQr[0])
             ->and(trim((string) $dom->querySelector('.flyer-scan__site')?->textContent))->toBe('木曽福島の現場・木曽の弁当')
             ->and($names)->toBe(['一番目', '二番目', '三番目'])
+            ->and(array_map(fn ($node): ?string => $node->getAttribute('src'), iterator_to_array($dom->querySelectorAll('.flyer-menu__photo'))))->toBe([route('public.photo', ['token' => $shown->public_key])])
             ->and((string) $dom->querySelector('.flyer')?->textContent)->not->toContain('987');
 
         // 現場の詳細と QR の画面から、チラシへ行ける

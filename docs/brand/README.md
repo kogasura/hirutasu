@@ -9,7 +9,7 @@
 | `logo-mark.svg` | マークだけ（箱＋箸・透明の地） | 札・資料 |
 | `logo-full.svg` | マーク＋「ひるたす」・466×160 の枠（読みの「ヒルタス」は D-112 で外した） | 札・資料 |
 | `logo-mono.svg` | `logo-full.svg` の白黒（#1a1a1a だけ） | 白黒で刷る札 |
-| `public/images/logo-compact.svg` | 小さい箱（箸なし）＋「ひるたす」・224×64 の枠 | お客さんのメニュー（G-01）の上（`.g-brand`・D-72）・トップ・お店と運営のログイン・運営の左のバー（どれも `width="112" height="32"`）・QR の札（`width="140" height="40"`） |
+| `public/images/logo-compact.svg` | 小さい箱（箸なし）＋「ひるたす」・224×64 の枠 | お客さんのメニュー（G-01）の上（`.g-brand`・D-72）・トップ・お店と運営のログイン・運営の左のバー（どれも `width="112" height="32"`）・QR の札（`width="140" height="40"`）・チラシ（`public/css/flyer.css` で高さ 20mm と 13mm） |
 | `icon.svg` | 512 の正方形・クリーム色の地にマーク | ホーム画面のアイコンの元 |
 | `public/favicon.svg` | 32 の枠の小さい箱（箸なし） | タブのアイコンと `favicon.ico` の元 |
 

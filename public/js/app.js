@@ -246,7 +246,7 @@ document.addEventListener('alpine:init', () => {
     }));
 
     /*
-     * QR の札の「印刷する」（ops/sites/card・admin-design QR-4）。押すとブラウザの印刷を開く。
+     * QR の札の「印刷する」（ops/sites/card・admin-design QR-4）と、チラシの「印刷・PDF 保存」（ops/sites/flyer・QR-9）。押すとブラウザの印刷を開く。
      * ボタンは hidden で置き、JS が動くときだけ出す（JS が無ければ、ブラウザの印刷で刷る）。
      */
     Alpine.data('printCard', () => ({

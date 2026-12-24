@@ -68,8 +68,8 @@ final class SiteQrController extends Controller
         return response()
             ->view('ops.sites.card', [
                 'site' => $site,
-                // 消した店でも、QR が有効なうちは札を開ける（止めるかは運営者が決める）
                 'qr' => $qr,
+                // 消した店でも、QR が有効なうちは札を開ける（止めるかは運営者が決める）
                 'kitchen' => Kitchen::withTrashed()->findOrFail($qr->kitchen_id),
                 'url' => $url,
                 'qrSvg' => QrSvg::render($url),

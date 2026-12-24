@@ -2,7 +2,8 @@
    画面では A4 の 2 枚をそのままの大きさ（210mm × 297mm）で縦に並べて見せ、印刷ではその 2 枚だけを刷る（操作は刷らない。
    サイドメニューと見出しの頭は ops.css が刷らない）。大きさは紙の単位（mm・pt）で書く。画面でも紙でも同じ形にするため。
    色は base.css の token から取る。橙（番号の丸・QR の見出し）は、チラシの中だけの色（画面の token には足さない）。
-   字は全部 --text-1（灰にしない）。地の色を紙にも刷る（print-color-adjust）。ダークの指定を書かない。 */
+   字は灰にしない。紙の飾りなので、見出しは緑（--green-900）・QR の見出しは橙・帯と番号の丸の字は白にする（画面の「字は全部 --text-1」の例外）。
+   地の色を紙にも刷る（print-color-adjust）。ダークの指定を書かない。 */
 .flyer {
     --flyer-accent: #c65b21;
     display: flex;
@@ -146,7 +147,7 @@
     background: var(--green-50);
     border-radius: 4mm;
 }
-/* QR は白い地の上に置く（余白の 4 マスは svg が持つ）。40mm 角 */
+/* QR は白い地の上に置く（余白の 4 マスは svg が持つ）。白い地が 40mm 角で、QR は 38mm 角 */
 .flyer-scan__qr {
     flex: none;
     width: 40mm;
@@ -173,6 +174,20 @@
     font-size: 11pt;
     font-weight: 700;
     overflow-wrap: anywhere;
+}
+/* 長い名前で裏の下が紙から切れないように、行の数を決める（越えた分は … になる）。
+   現場名は 100 字・店名と弁当の名前は 50 字まで入る */
+.flyer-scan__site,
+.flyer-menu__name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.flyer-scan__site {
+    -webkit-line-clamp: 2;
+}
+.flyer-menu__name {
+    -webkit-line-clamp: 4;
 }
 .flyer-flow {
     margin-top: 6mm;
@@ -272,16 +287,8 @@
     body {
         background: var(--white);
     }
-    .screen {
-        max-width: none;
-        min-height: 0;
-    }
-    .appbar,
     .flyer-tools {
         display: none;
-    }
-    .content {
-        padding: 0;
     }
     .flyer {
         display: block;
