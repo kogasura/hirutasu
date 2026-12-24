@@ -15,7 +15,7 @@ final class Campaign
     private const string TEXT = 'ただいまキャンペーン価格です';
 
     /**
-     * 帯の字と、終わりの日の添え字（「（1/31 まで）」・決めていなければ null）。出さないときは null。
+     * 帯の字と、終わりの日の添え字（「（1月31日まで）」・決めていなければ null）。出さないときは null。
      * 2 つに分けて返すのは、狭い画面で添え字を途中で折らずに、まとめて次の行へ送るため。
      *
      * @param  string|null  $endsOn  終わりの日（JST の 'Y-m-d'）。決めていなければ null
@@ -28,16 +28,16 @@ final class Campaign
             return null;
         }
 
-        return ['text' => self::TEXT, 'until' => $endsOn !== null ? '（'.self::day($endsOn).' まで）' : null];
+        return ['text' => self::TEXT, 'until' => $endsOn !== null ? '（'.self::day($endsOn).'まで）' : null];
     }
 
     /**
-     * 'Y-m-d' を「1/31」の形にする。
+     * 'Y-m-d' を「1月31日」の形にする。
      */
     private static function day(string $date): string
     {
         [, $month, $day] = explode('-', $date);
 
-        return (int) $month.'/'.(int) $day;
+        return (int) $month.'月'.(int) $day.'日';
     }
 }

@@ -368,10 +368,22 @@ describe('キャンペーンの帯（D-114）', function (): void {
     })->with([
         '出さない現場' => [false, null, []],
         '終わりの日なし' => [true, null, ['ただいまキャンペーン価格です']],
-        // 今は JST の 12/2。UTC ではまだ 12/2 の 1 時台なので、JST の今日で比べている事も分かる
-        '終わりの日が今日' => [true, '2026-12-02', ['ただいまキャンペーン価格です（12/2 まで）']],
+        '終わりの日が今日' => [true, '2026-12-02', ['ただいまキャンペーン価格です（12月2日まで）']],
         '終わりの日が昨日' => [true, '2026-12-01', []],
     ]);
+
+    it('終わりの日は JST の日で比べる（UTC ではまだ前の日の間も、JST で過ぎていれば出さない）', function (): void {
+        // JST の 12/2 0:30。UTC ではまだ 12/1
+        $this->travelTo(CarbonImmutable::parse('2026-12-01 15:30:00', 'UTC'));
+        $seed = guestMenuSeed();
+        $seed['site']->forceFill(['campaign_on' => true, 'campaign_ends_on' => '2026-12-01'])->save();
+        guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当']);
+
+        $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
+
+        expect(guestMenuTexts($dom, '.g-price'))->toHaveCount(1)
+            ->and(guestMenuTexts($dom, '.g-campaign'))->toBe([]);
+    });
 
     it('品目を出さない画面には帯を出さない', function (): void {
         $seed = guestMenuSeed();
