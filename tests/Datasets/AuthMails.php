@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Mail\Kitchen\AlreadyRegisteredMail;
 use App\Mail\Kitchen\InvitationMail;
 use App\Mail\Kitchen\PasswordResetMail as KitchenPasswordResetMail;
+use App\Mail\Kitchen\RegisteredMail;
 use App\Mail\Kitchen\SignupLinkMail;
 use App\Mail\LoginCodeMail;
 use App\Mail\Ops\InviteMail;
@@ -12,7 +13,7 @@ use App\Mail\Ops\KitchenStartedNoticeMail;
 use App\Mail\Ops\PasswordResetMail as OpsPasswordResetMail;
 use App\Mail\QueuedMailable;
 
-// 店のオーナーと運営者への 9 つのメール。KitchenMailsTest と OpsMailsTest で使う。
+// 店のオーナーと運営者への 10 のメール。KitchenMailsTest と OpsMailsTest で使う。
 
 const KITCHEN_MAIL_TO = 'owner@hirutasu.example.jp';
 const KITCHEN_SIGNUP_URL = 'https://hirutasu.example.jp/kitchen/welcome?token=signup-token-abc';
@@ -41,6 +42,12 @@ dataset('auth mails', [
     ],
     '店: もう登録がある' => [
         fn (): QueuedMailable => new AlreadyRegisteredMail(KITCHEN_LOGIN_URL, KITCHEN_FORGOT_URL),
+        KITCHEN_MAIL_TO,
+        [KITCHEN_LOGIN_URL, KITCHEN_FORGOT_URL],
+        [KITCHEN_LOGIN_URL, KITCHEN_FORGOT_URL],
+    ],
+    '店: 登録が済んだ' => [
+        fn (): QueuedMailable => new RegisteredMail(KITCHEN_LOGIN_URL, KITCHEN_FORGOT_URL),
         KITCHEN_MAIL_TO,
         [KITCHEN_LOGIN_URL, KITCHEN_FORGOT_URL],
         [KITCHEN_LOGIN_URL, KITCHEN_FORGOT_URL],

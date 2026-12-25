@@ -214,12 +214,15 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
         });
     });
 
-    it('断ったときは、メールを積まない', function (): void {
-        Mail::fake();
+    it('メールを積めなくても、登録は済んで /kitchen/setup へ進む', function (): void {
+        // Alert も Mail::to を呼ぶので、回数は決めない
+        Mail::shouldReceive('to')->andThrow(new RuntimeException('owner@example.jp に積めない'));
 
-        expectWelcomeRefused(postWelcomePassword($this, welcomeSignup(expiresAt: CarbonImmutable::now('UTC')->subSecond())));
+        postWelcomePassword($this, welcomeSignup('owner@example.jp'))->assertRedirect('/kitchen/setup');
 
-        Mail::assertNothingQueued();
+        expect(Kitchen::query()->count())->toBe(1)
+            ->and(AuditLog::query()->where('action', 'kitchen.signed_up')->count())->toBe(1);
+        $this->assertAuthenticatedAs(KitchenAccount::query()->sole(), 'kitchen');
     });
 
     it('ログインしたらセッションの id を作り直す', function (): void {
@@ -252,10 +255,13 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
         $this->assertGuest('kitchen');
     });
 
-    it('期限切れの token は断り、行は増えずログインしない', function (): void {
+    it('期限切れの token は断り、行は増えずログインせず、メールも積まない', function (): void {
+        Mail::fake();
         $token = welcomeSignup(expiresAt: CarbonImmutable::now('UTC')->subSecond());
 
         expectWelcomeRefused(postWelcomePassword($this, $token));
+
+        Mail::assertNothingQueued();
 
         expectRowCounts();
         $this->assertGuest('kitchen');

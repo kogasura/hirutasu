@@ -11,6 +11,7 @@ use App\Mail\Kitchen\RegisteredMail;
 use App\Models\KitchenSignup;
 use App\Services\Auth\TrustedDevices;
 use App\Services\Kitchen\KitchenOnboarding;
+use App\Support\Alert;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -75,11 +76,12 @@ final class WelcomeController extends Controller
         }
 
         // 次から入る所を知らせる（招待のリンクはもう使えない）。店とログインはもうできているので、
-        // メールを積めなくても登録は止めない（記録だけ残す）。
+        // メールを積めなくても登録は止めない（運営に知らせるだけ）。
         try {
             Mail::to($account->email)->queue(new RegisteredMail(route(self::LOGIN_ROUTE), route(self::FORGOT_ROUTE)));
         } catch (Throwable $e) {
-            report($e);
+            // 例外の文には SQL や積もうとした中身（宛先）が入ることがあるので、種類だけを書く
+            Alert::send('登録が済んだメールを積めませんでした', '店の id: '.$account->kitchen_id.' / '.$e::class);
         }
 
         // login がセッションの id を作り直す。パスワードでのログインと同じく「ログインしたまま」にする（D-95）
