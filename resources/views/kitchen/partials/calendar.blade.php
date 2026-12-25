@@ -69,6 +69,7 @@
             @endforeach
         </tbody>
     </table>
+    <p class="k-cal__legend">日付を押すと、営業・休みを変えられます</p>
 
     @if ($holidays !== [])
         <ul class="k-cal__holidays">
@@ -90,7 +91,7 @@
         </x-action-form>
     @endif
 
-    <a class="k-card__row" href="{{ route('kitchen.shop.weekdays') }}"><span class="grow">毎週の休み</span><svg class="ico ico--sm" aria-hidden="true">
+    <a class="k-card__row" href="{{ route('kitchen.shop.weekdays') }}"><span class="grow">毎週の休みを設定する</span><svg class="ico ico--sm" aria-hidden="true">
             <use href="#i-chevron" />
         </svg></a>
 </section>

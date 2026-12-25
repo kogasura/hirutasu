@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Audit\ActorType;
 use App\Domain\Kitchen\KitchenStatus;
+use App\Mail\Kitchen\RegisteredMail;
 use App\Models\AuditLog;
 use App\Models\Kitchen;
 use App\Models\KitchenAccount;
@@ -14,6 +15,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -145,14 +147,16 @@ describe('POST /kitchen/welcome（リンクを確かめる）', function (): voi
         expectRowCounts();
     });
 
-    it('断りの画面は、登録の入口が閉じていれば運営への連絡を、開いていれば登録のやり直しを出す（D-101）', function (): void {
+    it('断りの画面は、いつもログインへの口を出す。登録の入口が閉じていれば運営への連絡を、開いていれば登録のやり直しを出す（D-101）', function (): void {
         $this->post('/kitchen/welcome', ['token' => Tokens::generate()])
+            ->assertSee('href="'.route('public.kitchen.login').'"', false)
             ->assertSee('運営に連絡して、招待のメールを送り直してもらってください。')
             ->assertDontSee('/kitchen/signup', false);
 
         config(['hirutasu.kitchen_self_signup' => true]);
 
         $this->post('/kitchen/welcome', ['token' => Tokens::generate()])
+            ->assertSee('href="'.route('public.kitchen.login').'"', false)
             ->assertSee('href="'.route('public.kitchen.signup').'"', false)
             ->assertSee('登録をやり直す')
             ->assertDontSee('運営に連絡して');
@@ -192,6 +196,30 @@ describe('POST /kitchen/welcome/password（パスワードを決める）', func
             ->and($log->metadata)->toBeNull();
 
         $this->assertAuthenticatedAs($account, 'kitchen');
+    });
+
+    it('登録が済んだら、次から入る所のメールを本人に 1 通積む。パスワードは載せない', function (): void {
+        Mail::fake();
+
+        postWelcomePassword($this, welcomeSignup('owner@example.jp'))->assertRedirect('/kitchen/setup');
+
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(RegisteredMail::class, function (RegisteredMail $mail): bool {
+            $body = $mail->render();
+
+            return $mail->hasTo('owner@example.jp')
+                && str_contains($body, route('public.kitchen.login'))
+                && str_contains($body, route('public.kitchen.forgot'))
+                && ! str_contains($body, WELCOME_PASSWORD);
+        });
+    });
+
+    it('断ったときは、メールを積まない', function (): void {
+        Mail::fake();
+
+        expectWelcomeRefused(postWelcomePassword($this, welcomeSignup(expiresAt: CarbonImmutable::now('UTC')->subSecond())));
+
+        Mail::assertNothingQueued();
     });
 
     it('ログインしたらセッションの id を作り直す', function (): void {
