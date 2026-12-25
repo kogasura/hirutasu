@@ -2,7 +2,7 @@
     登録を続ける（設計書 §11-4 の 5・見本 hirutasu-vendor.html の entry-continue）。
     $token: メールのリンクの token（確かめていない）。ボタンの POST に hidden で渡す。$refused が false のときだけ。
     $refused: 使えないリンクのとき true。期限切れか使用済みかを分けずに、同じ画面を出す。
-    使えないリンクの画面: 自分で登録する入口が開いていれば（hirutasu.kitchen_self_signup）登録へ。閉じていれば運営への連絡を 1 文で出す（D-101）。
+    使えないリンクの画面: 使用済みかを分けないので、いつもログインへの口を出す（登録が済んだ人が迷わない）。その下に、自分で登録する入口が開いていれば（hirutasu.kitchen_self_signup）登録へ。閉じていれば運営への連絡を 1 文で出す（D-101）。
 --}}
 @extends('layouts.kitchen')
 
@@ -12,10 +12,12 @@
 
 @section('content')
     @if ($refused)
+        <p class="lead">パスワードを決めた後なら、登録は済んでいます。ログインの画面から入ってください。</p>
+        <x-button :href="route('public.kitchen.login')">ログインの画面へ</x-button>
         @if (config('hirutasu.kitchen_self_signup') === true)
-            <x-button :href="route('public.kitchen.signup')">登録をやり直す</x-button>
+            <x-button variant="outline" :href="route('public.kitchen.signup')">登録をやり直す</x-button>
         @else
-            <p class="lead">運営に連絡して、招待のメールを送り直してもらってください。</p>
+            <p class="lead">まだ決めていないときは、運営に連絡して、招待のメールを送り直してもらってください。</p>
         @endif
     @else
         <div>

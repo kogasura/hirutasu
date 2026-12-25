@@ -75,7 +75,7 @@ describe('画面', function (): void {
             ->and(preg_replace('/\s+/u', '', (string) $dom->querySelector('.list')?->textContent))->toBe('勤労感謝の日毎週の決まり営業')
             ->and($toggle?->hasAttribute('checked'))->toBeTrue()
             ->and($toggle?->getAttribute('aria-label'))->toBe('11月23日（月）に営業する')
-            ->and($dom->querySelector('a[href="'.route('kitchen.shop', ['month' => '2026-11']).'"]'))->not->toBeNull();
+            ->and(trim((string) $dom->querySelector('a.back[href="'.route('kitchen.shop', ['month' => '2026-11']).'"]')?->textContent))->toBe('お店へ戻る');
     });
 
     it('ほかの店の臨時休業の行は見ず、自分の店の営業の日は切り替えが入ったまま', function (): void {
