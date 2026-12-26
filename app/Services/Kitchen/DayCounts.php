@@ -57,8 +57,8 @@ final class DayCounts
         }
 
         return match ($kitchen->status) {
-            KitchenStatus::Suspended => 'お店は止められていますが、払い済みの注文があります',
-            KitchenStatus::Approved => 'お店は掲載されていませんが、払い済みの注文があります',
+            KitchenStatus::Suspended => 'お店は止められていますが、受けた注文があります',
+            KitchenStatus::Approved => 'お店は掲載されていませんが、受けた注文があります',
             default => null,
         };
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Domain\Menu\TaxCategory;
+use App\Domain\Order\CaptureStatus;
 use App\Domain\Order\CheckoutWindow;
 use App\Domain\Order\OrderStatus;
 use App\Domain\Order\SalePrice;
@@ -316,6 +317,9 @@ final class KitchenShowcaseOrdersSeeder extends Seeder
                 'seller_id' => $seller->id,
                 'stripe_account_id' => self::STRIPE_ACCOUNT,
                 'paid_at' => $placedAt,
+                // 即時決済と同じく、受けた時刻に確定済み（hirutasu:capture は拾わない・D-116）
+                'capture_status' => CaptureStatus::Captured,
+                'captured_at' => $placedAt,
                 'notice_consent_version' => config()->string('hirutasu.consent.guest_notice_version'),
                 'created_at' => $placedAt,
                 'updated_at' => $placedAt,

@@ -34,7 +34,8 @@ uses(RefreshDatabase::class);
 /*
 | 注文者の取消（G-03・POST /g/order/{token}/cancel・設計書 §6-3 G-6・§12-1・§13-2・M3 の計画 PR-12・A-5・A-14・A-16）を HTTP で確かめる。
 | 取り消せるのは PAID・お弁当の日が OPEN・締切（行の cutoff_at）より前だけ。締切ちょうどは断る。
-| 返金の依頼は tx の後に RequestRefund のジョブで積む（Queue::fake で積んだことと中身を assert する）。
+| 仮押さえ中の注文は解除、切り替え前の即時決済の注文（既定の置き方）は返金に回す（D-116）。
+| 依頼は tx の後に RequestRefund のジョブで積む（Queue::fake で積んだことと中身を assert する）。
 | 二度押しでもジョブは 1 回。依頼が通らなくても（Stripe の失敗・ジョブを積めない）取消は確定する。
 | ロックの順（tx の最初がお弁当の日の行の FOR UPDATE、次が注文の行の FOR UPDATE）・PRG・404・完了画面の取消の欄（c1・c5）を見る。
 | Stripe は FakeStripeGateway にする。注文の行は DB に直に足す（OrderStatusTest と同じ置き方）。
@@ -74,6 +75,7 @@ function seed(array $order = [], string $dayStatus = 'OPEN', ?Seller $seller = n
     $token = Tokens::generate();
 
     $orderId = DB::table('orders')->insertGetId([
+        'capture_status' => ($order['status'] ?? 'PAID') === 'PAID' ? 'CAPTURED' : null,
         'service_day_id' => $dayId,
         'site_id' => $site->id,
         'kitchen_id' => $kitchen->id,
@@ -181,6 +183,30 @@ describe('取り消す', function (): void {
             ->and($audits[0]->action)->toBe('order.canceled')
             // PII（呼び名・現場の住所）・IP・決済の ID を書かない
             ->and($audits[0]->metadata)->toBe(['detail' => ['from' => 'PAID', 'reason' => 'guest']]);
+    });
+
+    it('仮押さえ中（AUTHORIZED）の注文は、二度押しでも解除を 1 回だけ頼み、返金は頼まない（D-116）', function (): void {
+        $seed = seed(['capture_status' => 'AUTHORIZED', 'capture_before' => '2026-12-09 01:30:00.000000']);
+
+        post($seed['token'])->assertStatus(303)->assertSessionHas('notice.text', '取り消しました');
+        post($seed['token'])->assertStatus(303);
+
+        expect($this->stripe->calls('releaseAuthorization'))->toHaveCount(1)
+            ->and($this->stripe->calls('releaseAuthorization')[0])->toMatchArray(['orderId' => $seed['orderId'], 'paymentIntentId' => 'pi_test_'.$seed['token']])
+            ->and(state($seed['orderId']))->toBe(['status' => 'CANCELED', 'refund_status' => null, 'refund_id' => null, 'receipt_no' => 12])
+            ->and(DB::table('orders')->where('id', $seed['orderId'])->value('capture_status'))->toBe('RELEASED')
+            ->and(array_map(static fn (AuditLog $log): string => $log->action, audits($seed['orderId'])))->toBe(['order.canceled', 'order.released']);
+        $this->stripe->assertNotCalled('createRefund');
+    });
+
+    it('仮押さえの解除が通らなくても、取消は確定し、RELEASING（拾い直しの的）で残す', function (): void {
+        $this->stripe->willThrow('releaseAuthorization', new StripeTimedOut('返事がありません。'));
+        $seed = seed(['capture_status' => 'AUTHORIZED']);
+
+        post($seed['token'])->assertStatus(303)->assertSessionHas('notice.text', '取り消しました');
+
+        expect(state($seed['orderId']))->toBe(['status' => 'CANCELED', 'refund_status' => null, 'refund_id' => null, 'receipt_no' => 12])
+            ->and(DB::table('orders')->where('id', $seed['orderId'])->value('capture_status'))->toBe('RELEASING');
     });
 
     it('PRG: 戻った完了画面は「取り消しました」・取消済み・取消と返金の欄を出し、受取番号の見せ場・領収書・取消のボタンを出さない（c4）', function (): void {
@@ -420,6 +446,15 @@ describe('完了画面の取消の欄', function (): void {
             ->getContent();
 
         expect(cancelForms($html, $seed['token']))->toBe(1);
+    });
+
+    it('仮押さえ中の注文は、返金でなく「代金はいただきません」を出す（D-116）', function (): void {
+        $seed = seed(['capture_status' => 'AUTHORIZED']);
+
+        show($seed['token'])
+            ->assertOk()
+            ->assertSee('<b class="num">12/2（水）12:00</b> まで。取り消すと、代金はいただきません', false)
+            ->assertDontSee('返金');
     });
 
     it('受けた後に取り消した注文で返金が FAILED なら、注文の売り手の版の連絡先と受取番号を出す（c5）', function (): void {

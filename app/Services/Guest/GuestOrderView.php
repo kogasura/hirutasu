@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Guest;
 
 use App\Domain\Menu\TaxCategory;
+use App\Domain\Order\CaptureStatus;
 use App\Domain\Order\OrderStatus;
 use App\Domain\Order\RefundStatus;
 use App\Domain\Order\TaxRates;
@@ -44,6 +45,7 @@ use Illuminate\Database\Eloquent\Collection;
  *     siteName: string,
  *     receiptNumber: string,
  *     cancelUntil: string,
+ *     refundsOnCancel: bool,
  * }
  * @phpstan-type Receipt array{
  *     orderId: int,
@@ -91,7 +93,8 @@ final class GuestOrderView
      * 承諾の通知（notice）と領収書（receipt）は、出さない注文では null（M3 の計画 PR-10b・A-7・設計書 §6-3 G-4）:
      * - 試験の注文（livemode=false）には、どちらも出さない（代わりに「試験の注文です」・§9-10）。
      * - 承諾の通知は、受取番号を振った注文（PAID と、受けた後に取り消した CANCELED）に出す。取り消しても書き換えない。
-     * - 領収書は PAID だけ。取り消した注文では消す（D-42 の 5）。
+     * - 領収書は PAID で代金を確定した注文だけ（D-116）。取り消した注文では消す（D-42 の 5）。
+     * 取り消したときに返金になる注文か（refundsOnCancel）で、取消の文を「返金します」と「代金はいただきません」に分ける。
      * 売り手は注文の seller_id の版（注文を作ったときの版）から出す。版は書き換えないので、後で版を足しても変わらない。
      * 取消（G-03・M3 の計画 PR-12）: 取消の期限（お弁当の日の行の締切）と、今取り消せるか（OrderCancellation::allows と同じ判定）。
      * 受けた後に取り消した注文の返金が FAILED なら、知らせてもらう先（注文の売り手の版の連絡先のメール）を出す（見本 c5）。
@@ -107,6 +110,7 @@ final class GuestOrderView
      *     receipt: Receipt|null,
      *     cancelUntil: string,
      *     cancelable: bool,
+     *     refundsOnCancel: bool,
      *     refundContact: string|null,
      * }
      */
@@ -163,12 +167,13 @@ final class GuestOrderView
             'receipt' => $receipt,
             'cancelUntil' => self::shortDateTime(JstDate::dateTimeOf($day->cutoff_at)),
             'cancelable' => OrderCancellation::allows($order->status, $day->status, $day->cutoff_at, CarbonImmutable::now('UTC')),
+            'refundsOnCancel' => self::refundsOnCancel($order),
             'refundContact' => is_string($refundContact) ? $refundContact : null,
         ];
     }
 
     /**
-     * 運営者の領収書（O-22・M3 の計画 A-7）に出す値。中身は完了画面の領収書と同じで、PAID だけに組む（取り消した注文では消す・D-42 の 5）。
+     * 運営者の領収書（O-22・M3 の計画 A-7）に出す値。中身は完了画面の領収書と同じで、PAID で代金を確定した注文だけに組む（取り消した注文では消す・D-42 の 5）。
      * 完了画面（present）と違い、試験の注文（livemode=false）でも組む。「試験の注文です」の印は呼ぶ側が出す。
      *
      * @return Receipt|null
@@ -190,14 +195,27 @@ final class GuestOrderView
     }
 
     /**
-     * 領収書のある注文か。PAID で支払いの時刻があるものだけ（取り消した注文では消す・D-42 の 5）。
+     * 領収書のある注文か。PAID で代金を確定した（CAPTURED・D-116）ものだけ（取り消した注文では消す・D-42 の 5）。
      * 完了画面（present）と運営者の領収書（receiptOf）の両方がこれで決める。
      *
      * @phpstan-assert-if-true CarbonImmutable $order->paid_at
      */
     private static function hasReceipt(Order $order): bool
     {
-        return $order->status === OrderStatus::Paid && $order->paid_at !== null;
+        return $order->status === OrderStatus::Paid && $order->capture_status === CaptureStatus::Captured && $order->paid_at !== null;
+    }
+
+    /**
+     * 取り消したら返金になる注文か（仮押さえに切り替える前の即時決済・D-116）。仮押さえで受けた注文は、解除なので false。
+     * 即時決済は、受けた時刻に確定している。仮押さえの後で確定した注文は false のままなので、承諾の通知の文は後から変わらない。
+     */
+    private static function refundsOnCancel(Order $order): bool
+    {
+        return match ($order->capture_status) {
+            null => true,
+            CaptureStatus::Captured => $order->captured_at === null || $order->paid_at === null || $order->captured_at <= $order->paid_at,
+            default => false,
+        };
     }
 
     /**
@@ -242,11 +260,13 @@ final class GuestOrderView
             'receiptNumber' => $receiptNumber,
             // 取消の期限は締切（お弁当の日の行に焼き込んだ値・CutoffPolicy）
             'cancelUntil' => self::longDateTime(JstDate::dateTimeOf($cutoffAt)),
+            'refundsOnCancel' => self::refundsOnCancel($order),
         ];
     }
 
     /**
      * 領収書（設計書 §6-3 G-4 の (2)・D-28）に出す値。発行者は売り手の屋号と連絡先のメール。宛名は置かない（D-42 の 6）。
+     * お支払いの日は、代金を確定した日（captured_at・無ければ paid_at・D-116）。
      * 税は率ごとの税込みの合計（「8% 対象 ○円」）だけを出す。登録番号と消費税額は、登録してから足す（Q-16）。
      *
      * @param  Collection<int, OrderLine>  $lines
@@ -281,7 +301,7 @@ final class GuestOrderView
                 ])
                 ->all())),
             'reducedRates' => $reducedRates,
-            'paidDate' => self::longDate(JstDate::dateOf($paidAt)),
+            'paidDate' => self::longDate(JstDate::dateOf($order->captured_at ?? $paidAt)),
             'serviceDate' => self::longDate($serviceDate),
             'kitchenName' => $kitchen->name,
             'issuerName' => $seller->trade_name,

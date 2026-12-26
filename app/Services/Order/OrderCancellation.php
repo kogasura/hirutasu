@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Order;
 
 use App\Domain\Audit\ActorType;
+use App\Domain\Order\CaptureStatus;
 use App\Domain\Order\OrderStatus;
 use App\Domain\Order\RefundStatus;
 use App\Domain\ServiceDay\ServiceDayStatus;
@@ -28,10 +29,11 @@ use Throwable;
  * 1. 注文の行は、呼ぶ側が tx の外で引いて渡す（GuestOrderView::find）。その service_day_id と kitchen_id から日を知る。
  * 2. tx: 最初の読みでお弁当の日の行を FOR UPDATE → 注文の行を FOR UPDATE（A-5）。時刻はロックを取った後に取る
  *    （ロックを待った分だけ遅れても、締切を過ぎた取消を通さない）。
- *    取り消せるなら CANCELED・refund_status=PENDING にし、監査を 1 行（GUEST・A-16）。
- * 3. tx を閉じてから、返金の依頼を RequestRefund のジョブに積む（要求の中で Stripe を待たない・A-14）。
- *    もう CANCELED の注文（二度押し）は書かず、ジョブも積まないので、返金の依頼は 1 回だけ。
- *    ジョブを積めなくても、返金の依頼が通らなくても、取消は確定のまま（依頼し損ねは片付けの拾い直し S-2 が受ける）。
+ *    取り消せるなら CANCELED にし、監査を 1 行（GUEST・A-16）。仮押さえ中（AUTHORIZED）なら capture_status=RELEASING（解除を頼む・D-116）、
+ *    そうでなければ（仮押さえに切り替える前の即時決済の注文）refund_status=PENDING（返金を頼む）。
+ * 3. tx を閉じてから、解除か返金の依頼を RequestRefund のジョブに積む（要求の中で Stripe を待たない・A-14）。
+ *    もう CANCELED の注文（二度押し）は書かず、ジョブも積まないので、依頼は 1 回だけ。
+ *    ジョブを積めなくても、依頼が通らなくても、取消は確定のまま（依頼し損ねは片付けの拾い直し S-2 が受ける）。
  *
  * 監査の metadata とログに PII と決済の ID を書かない。
  */
@@ -74,7 +76,7 @@ final class OrderCancellation
             try {
                 RequestRefund::dispatch($found->id, ActorType::Guest);
             } catch (Throwable $e) {
-                // 取消は確定している。依頼し損ねた返金（CANCELED・PENDING・refund_id なし）は片付けが拾い直す
+                // 取消は確定している。依頼し損ねた解除と返金は片付けが拾い直す
                 report($e);
             }
         }
@@ -122,7 +124,9 @@ final class OrderCancellation
 
         StateWrites::run(fn (): bool => $order->forceFill([
             'status' => OrderStatus::Canceled,
-            'refund_status' => RefundStatus::Pending,
+            ...$order->capture_status === CaptureStatus::Authorized
+                ? ['capture_status' => CaptureStatus::Releasing]
+                : ['refund_status' => RefundStatus::Pending],
         ])->save());
 
         $this->audit->write(ActorType::Guest, null, 'order.canceled', 'order', $order->id, [

@@ -9,7 +9,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 
 /**
- * 期限切れの片付けと、返金の拾い直し（設計書 §6-4 S-2・§9-6・D-40）。1 分ごとに回る。50 秒で打ち切る。
+ * 期限切れの片付けと、返金と仮押さえの解除の拾い直し（設計書 §6-4 S-2・§9-6・D-40）。1 分ごとに回る。50 秒で打ち切る。
  */
 final class OrderSweep extends Command
 {
@@ -18,7 +18,7 @@ final class OrderSweep extends Command
 
     protected $signature = 'hirutasu:order-sweep';
 
-    protected $description = '期限を過ぎた注文を片付け、依頼し損ねた返金を頼み直す';
+    protected $description = '期限を過ぎた注文を片付け、依頼し損ねた返金と解除を頼み直す';
 
     public function handle(OrderSweeper $sweeper): int
     {
@@ -26,7 +26,7 @@ final class OrderSweep extends Command
         $result = $sweeper->sweep($now, $now->addSeconds(self::DEADLINE_SECONDS));
 
         $this->info(sprintf(
-            '期限切れ %d 件・支払い済み %d 件・取り消して返金 %d 件・残した %d 件・先に変わっていた %d 件・失敗 %d 件・返金の頼み直し %d 件%s',
+            '期限切れ %d 件・支払い済み %d 件・取り消し %d 件・残した %d 件・先に変わっていた %d 件・失敗 %d 件・返金と解除の頼み直し %d 件%s',
             $result['expired'],
             $result['paid'],
             $result['canceled'],

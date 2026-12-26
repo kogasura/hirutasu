@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Order\CaptureStatus;
 use App\Domain\Order\OrderStatus;
 use App\Domain\Order\RefundStatus;
 use App\Models\Kitchen;
@@ -22,7 +23,7 @@ uses(RefreshDatabase::class);
 
 /*
 | 注文のモデル（設計書 §10-3・§11-2 の 1・§11-2 の 7）。
-| 店の持ち物なので店の文脈で絞って引く。状態の列（status・refund_status・receipt_no・paid_at・refund_id）は StateWrites::run の中でしか書けない。
+| 店の持ち物なので店の文脈で絞って引く。状態の列（status・refund_status・receipt_no・paid_at・refund_id・capture_status など）は StateWrites::run の中でしか書けない。
 | 行は DB に直に足す（factory はまだ無い）。
 */
 
@@ -125,6 +126,7 @@ describe('店 A の文脈で', function (): void {
         'refund_status' => ['refund_status', RefundStatus::Pending],
         'receipt_no' => ['receipt_no', 1],
         'refund_id' => ['refund_id', 're_test_1'],
+        'capture_status' => ['capture_status', CaptureStatus::Captured],
     ]);
 
     it('run の外で、一括の書き換えで状態の列を書くと断る', function (Closure $write, string $method): void {

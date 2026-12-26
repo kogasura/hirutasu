@@ -39,7 +39,8 @@ use Illuminate\Support\Facades\Log;
  *   refund.* でも、metadata の app と env が両方無い返金（ダッシュボードで手で返した物）は同じ理屈で通す。ただし終わりの状態
  *   （FAILED・SUCCEEDED）の取り消した注文にだけ当てる（返し直しと、返金済みの後の失敗のアラート）。状態がまだ決まっていない
  *   注文の状態は、ひるたすが頼んだ（印のある）返金でしか決めない。app か env が別の値なら、今までどおり扱わない。
- * - 決済画面・期限切れ: 注文 ID・決済画面の ID が無い。支払い: payment_status が paid でない。
+ * - 決済画面・期限切れ: 注文 ID・決済画面の ID が無い。支払い: PaymentIntent が無いか、引き直すと仮押さえでも確定済みでもない
+ *   （payment_status は見ない・PaymentRecorder・D-116）。
  * - 決済の ID（決済画面・PaymentIntent・返金）が注文の行と違う（行がまだ持っていなければ通し、同じ tx で書く）。
  *
  * 期限切れと返金は注文の行だけを書き、お弁当の日の行を取りにいかない（握ると順が逆になる・§12-1）。
@@ -104,16 +105,15 @@ final class StripeEventHandler
 
     private function paymentArrived(WebhookEvent $event): void
     {
-        $reason = $this->foreignReason($event)
-            ?? ($event->paymentStatus !== 'paid' ? '支払いが済んでいない' : null);
+        $reason = $this->foreignReason($event);
 
-        if ($reason !== null || $event->orderId === null || $event->sessionId === null) {
-            self::skipped($event, $reason ?? '注文 ID か決済画面の ID が無い');
+        if ($reason !== null || $event->orderId === null || $event->sessionId === null || $event->paymentIntentId === null) {
+            self::skipped($event, $reason ?? '注文 ID か決済画面の ID か PaymentIntent が無い');
 
             return;
         }
 
-        $this->recorder->record(
+        $settled = $this->recorder->record(
             orderId: $event->orderId,
             sessionId: $event->sessionId,
             paymentIntentId: $event->paymentIntentId,
@@ -122,6 +122,10 @@ final class StripeEventHandler
             actor: ActorType::Webhook,
             payer: $event->payer,
         );
+
+        if (! $settled) {
+            self::skipped($event, "支払いが済んでいない（payment_status: {$event->paymentStatus}）");
+        }
     }
 
     /**

@@ -18,12 +18,12 @@
         @if ($notice['phone'] !== null)
             <div><dt>電話</dt><dd class="num">{{ $notice['phone'] }}</dd></div>
         @endif
-        <div><dt>受けた代金</dt><dd class="num">{{ number_format($notice['amount']) }} 円（税込・送料込み）</dd></div>
-        <div><dt>受けた日時</dt><dd class="num">{{ $notice['paidAt'] }}</dd></div>
+        <div><dt>代金</dt><dd class="num">{{ number_format($notice['amount']) }} 円（税込・送料込み）</dd></div>
+        <div><dt>ご注文を受けた日時</dt><dd class="num">{{ $notice['paidAt'] }}</dd></div>
         <div><dt>品目と数</dt><dd>@foreach ($notice['items'] as $item){{ $loop->first ? '' : '・' }}{{ $item['name'] }} {{ $item['quantity'] }} 食@endforeach</dd></div>
         <div><dt>お届け</dt><dd>{{ $notice['serviceDate'] }}の午前中・{{ $notice['siteName'] }}</dd></div>
         <div><dt>受取番号</dt><dd class="num">{{ $notice['receiptNumber'] }}</dd></div>
-        <div><dt>取消の方法</dt><dd>この画面の「注文を取り消す」で。{{ $notice['cancelUntil'] }} まで。代金の全額をカードに返金します</dd></div>
+        <div><dt>取消の方法</dt><dd>この画面の「注文を取り消す」で。{{ $notice['cancelUntil'] }} まで。{{ $notice['refundsOnCancel'] ? '代金の全額をカードに返金します' : '取り消すと、代金はいただきません' }}</dd></div>
     </dl>
     {{-- blade-formatter-enable --}}
 </section>

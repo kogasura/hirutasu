@@ -94,10 +94,10 @@ function guestOrderSeed(array $order = [], string $kitchenName = 'おんたけ�
     return ['token' => $token, 'orderId' => $orderId, 'kitchen' => $kitchen, 'site' => $site];
 }
 
-/** 支払い済み（受取番号 12・JST 2026-12-02 10:31 に支払い） */
+/** 支払い済み（受取番号 12・JST 2026-12-02 10:31 に支払い・即時決済で代金も確定済み） */
 function guestOrderPaid(array $extra = []): array
 {
-    return ['status' => 'PAID', 'receipt_no' => 12, 'paid_at' => '2026-12-02 01:31:00.000000', ...$extra];
+    return ['status' => 'PAID', 'receipt_no' => 12, 'paid_at' => '2026-12-02 01:31:00.000000', 'capture_status' => 'CAPTURED', 'captured_at' => '2026-12-02 01:31:00.000000', ...$extra];
 }
 
 function guestOrderGet(string $token, string $ip = '203.0.113.10'): TestResponse
@@ -167,6 +167,50 @@ describe('支払い済み（PAID）', function (): void {
             ->assertDontSee('確認中')
             ->assertDontSee('試験の注文です');
     });
+});
+
+describe('仮押さえで受けた注文（D-116）', function (): void {
+    it('代金の確定の前は「ご注文済み」と、代金を確定する時を出す', function (): void {
+        $seed = guestOrderSeed(guestOrderPaid(['capture_status' => 'AUTHORIZED', 'captured_at' => null]));
+
+        guestOrderGet($seed['token'])
+            ->assertOk()
+            ->assertSeeInOrder([
+                '<span class="state state--done">ご注文済み</span>',
+                '<p class="g-text">代金は、受付の締切の後に確定します</p>',
+                '<b>No.0012</b>',
+            ], false)
+            ->assertDontSee('支払い済み');
+    });
+
+    it('代金を確定できなかった注文は「ご注文済み」のまま、代金を確定する時を出さない', function (): void {
+        $seed = guestOrderSeed(guestOrderPaid(['capture_status' => 'CAPTURE_FAILED', 'captured_at' => null]));
+
+        guestOrderGet($seed['token'])
+            ->assertOk()
+            ->assertSee('<span class="state state--done">ご注文済み</span>', false)
+            ->assertDontSee('の後に確定します')
+            ->assertDontSee('支払い済み');
+    });
+
+    it('解除する注文は「代金はいただきません」を出し、返金の字を出さない', function (array $order, string $text): void {
+        $seed = guestOrderSeed(['status' => 'CANCELED', ...$order]);
+
+        guestOrderGet($seed['token'])
+            ->assertOk()
+            ->assertSeeInOrder([
+                '<p class="g-big">'.$text.'</p>',
+                'カードの利用枠に戻るまで、数日かかることがあります。',
+            ], false)
+            // 字の形（g-text）は print.css が持つ
+            ->assertSee('css/print.css', false)
+            ->assertDontSee('返金')
+            ->assertDontSee('領収書');
+    })->with([
+        '取り消した（解除の手続き中）' => [['receipt_no' => 12, 'paid_at' => '2026-12-02 01:31:00.000000', 'capture_status' => 'RELEASING'], '取り消しました。代金はいただきません。'],
+        '取り消した（解除済み）' => [['receipt_no' => 12, 'paid_at' => '2026-12-02 01:31:00.000000', 'capture_status' => 'RELEASED'], '取り消しました。代金はいただきません。'],
+        '受けられなかった支払い' => [['capture_status' => 'RELEASING'], 'お申込みはお受けできませんでした。代金はいただきません。'],
+    ]);
 });
 
 describe('時間切れ（EXPIRED）', function (): void {

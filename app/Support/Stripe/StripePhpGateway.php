@@ -7,6 +7,7 @@ namespace App\Support\Stripe;
 use App\Support\Stripe\Dto\CheckoutSessionCreated;
 use App\Support\Stripe\Dto\CheckoutSessionState;
 use App\Support\Stripe\Dto\PayerContact;
+use App\Support\Stripe\Dto\PaymentIntentState;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\Exceptions\AlreadyRefunded;
@@ -15,6 +16,7 @@ use App\Support\Stripe\Exceptions\InvalidWebhookEvent;
 use App\Support\Stripe\Exceptions\StripeIdempotencyConflict;
 use App\Support\Stripe\Exceptions\StripeRequestFailed;
 use App\Support\Stripe\Exceptions\StripeTimedOut;
+use Carbon\CarbonImmutable;
 use Closure;
 use DateTimeInterface;
 use Illuminate\Container\Attributes\Config;
@@ -132,6 +134,11 @@ final class StripePhpGateway implements StripeGateway
             'success_url' => $successUrl,
             'cancel_url' => $cancelUrl,
             'metadata' => [...$metadata, ...$this->appMetadata($orderId)],
+            // 仮押さえだけ。代金は締めた後に確定する（D-116）。
+            'payment_intent_data' => [
+                'capture_method' => 'manual',
+                'metadata' => $this->appMetadata($orderId),
+            ],
         ];
 
         $session = $this->call(fn (StripeClient $client): array => $client->checkout->sessions->create(
@@ -177,6 +184,38 @@ final class StripePhpGateway implements StripeGateway
         );
 
         return new RefundResult(self::requiredString($refund, 'id'), self::requiredString($refund, 'status'));
+    }
+
+    public function capturePayment(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState
+    {
+        return self::paymentIntentState($this->call(
+            fn (StripeClient $client): array => $client->paymentIntents->capture(
+                $paymentIntentId,
+                [],
+                ['idempotency_key' => $this->idempotencyKey('capture', $orderId, $attempt)],
+            )->toArray(),
+        ));
+    }
+
+    public function releaseAuthorization(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState
+    {
+        return self::paymentIntentState($this->call(
+            fn (StripeClient $client): array => $client->paymentIntents->cancel(
+                $paymentIntentId,
+                [],
+                ['idempotency_key' => $this->idempotencyKey('release', $orderId, $attempt)],
+            )->toArray(),
+        ));
+    }
+
+    public function retrievePaymentIntent(string $paymentIntentId): PaymentIntentState
+    {
+        return self::paymentIntentState($this->call(
+            fn (StripeClient $client): array => $client->paymentIntents->retrieve(
+                $paymentIntentId,
+                ['expand' => ['latest_charge']],
+            )->toArray(),
+        ));
     }
 
     public function constructWebhookEvent(string $payload, string $signatureHeader): WebhookEvent
@@ -357,13 +396,13 @@ final class StripePhpGateway implements StripeGateway
     }
 
     /**
-     * hirutasu:<APP_ENV>:<checkout|refund>:<注文 ID>。
+     * hirutasu:<APP_ENV>:<checkout|refund|capture|release>:<注文 ID>。確定と解除は、後ろに試行の印（:<$attempt>）が付く。
      *
-     * @param  'checkout'|'refund'  $operation
+     * @param  'checkout'|'refund'|'capture'|'release'  $operation
      */
-    private function idempotencyKey(string $operation, int $orderId): string
+    private function idempotencyKey(string $operation, int $orderId, ?string $attempt = null): string
     {
-        return self::APP.':'.$this->environment().':'.$operation.':'.$orderId;
+        return self::APP.':'.$this->environment().':'.$operation.':'.$orderId.($attempt === null ? '' : ':'.$attempt);
     }
 
     private function environment(): string
@@ -384,6 +423,24 @@ final class StripePhpGateway implements StripeGateway
             amountTotal: self::optionalInt($session, 'amount_total'),
             currency: self::optionalString($session, 'currency'),
             payer: self::payerOf($session),
+        );
+    }
+
+    /**
+     * 仮押さえの期限は、広げた latest_charge の payment_method_details.card.capture_before（秒）から取る。
+     *
+     * @param  array<mixed>  $intent
+     */
+    private static function paymentIntentState(array $intent): PaymentIntentState
+    {
+        $captureBefore = data_get($intent, 'latest_charge.payment_method_details.card.capture_before');
+
+        return new PaymentIntentState(
+            id: self::requiredString($intent, 'id'),
+            status: self::requiredString($intent, 'status'),
+            amount: self::optionalInt($intent, 'amount'),
+            currency: self::optionalString($intent, 'currency'),
+            captureBefore: is_int($captureBefore) ? CarbonImmutable::createFromTimestampUTC($captureBefore) : null,
         );
     }
 

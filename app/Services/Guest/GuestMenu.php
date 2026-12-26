@@ -25,7 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * 注文者のメニュー（G-01 の中身・設計書 §13-2・§6-5・M3 の計画 PR-7b）。
  * 入口（GuestAccess）で開けると決まった QR の店と現場について、受付中のお弁当の日・選んだ日の品目・売値・写真の URL を組む。
  *
- * - 受付中の日は AcceptingDays（ServiceCalendar・注文の作成と同じ判定）で決める（営業する曜日・休業日・作り済みの日の締切と status・PAID か PENDING の注文の有無）。近い順に 5 件。
+ * - 受付中の日は AcceptingDays（ServiceCalendar・注文の作成と同じ判定）で決める（営業する曜日・休業日・作り済みの日の締切と status・PAID か PENDING の注文の有無）。6 日先までの近い順に 5 件まで。
  * - 品目は、その店の休みでない品目（消した品目は SoftDeletes の既定の scope で外れる）。並びは並び順 → id。どの日も同じ品目。
  *   日替わりの枠の印（is_daily）は見ず、ふつうの品目として品目の名前で出す（日替わりは一旦なくした・D-53）。
  * - 日の選択肢は、出す品目が 1 つ以上あるときだけ出す。

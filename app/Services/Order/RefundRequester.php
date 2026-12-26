@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Order;
 
 use App\Domain\Audit\ActorType;
+use App\Domain\Order\CaptureStatus;
 use App\Domain\Order\OrderStatus;
 use App\Domain\Order\RefundStatus;
 use App\Models\Order;
@@ -16,27 +17,37 @@ use App\Support\StateWrites;
 use App\Support\Stripe\Exceptions\AlreadyRefunded;
 use App\Support\Stripe\Exceptions\StripeIdempotencyConflict;
 use App\Support\Stripe\Exceptions\StripeRequestFailed;
+use App\Support\Stripe\Exceptions\StripeTimedOut;
 use App\Support\Stripe\StripeGateway;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * 注文の返金を Stripe に頼む、ただ 1 つの口（設計書 §12-1・M3 の計画 A-6・PR-9）。
+ * 取り消した注文の返金か、仮押さえの解除を Stripe に頼む、ただ 1 つの口（設計書 §12-1・M3 の計画 A-6・PR-9・D-116）。
+ * どちらかは注文の capture_status で選ぶ。RELEASING なら解除（下の「解除」）、そうでなければ返金。
  * 取消（RequestRefund のジョブ）・支払いが届いたときの自動の返金・片付けの拾い直し・一括返金が、みな同じこれを呼ぶ。
- * 冪等キーは hirutasu:<APP_ENV>:refund:<注文 ID>、metadata は app・env・order_id（StripeGateway が付ける・A-19）。
+ * 返金の冪等キーは hirutasu:<APP_ENV>:refund:<注文 ID>、metadata は app・env・order_id（StripeGateway が付ける・A-19）。
  *
  * 呼ぶのはトランザクションの外（Stripe を呼んでいる間に tx を持たない）。渡された注文は古いかもしれないので、
  * 注文の行を引き直してから、次の順に決める:
- * 1. 返金が済んでいる（refund_status=SUCCEEDED）か、もう頼んである（refund_id あり）なら何もしない。
+ * 1. 返金が済んでいる（refund_status=SUCCEEDED）か、もう頼んである（refund_id あり）か、仮押さえを解除済み（RELEASED）なら何もしない。
  *    Webhook の再送で同じ注文に 2 回来ても、頼むのは 1 回だけ（PaymentArrival の CancelAndRefund の注）。
  * 2. CANCELED でなければ何もしない（返金するのは取り消した注文だけ）。
  * 3. payment_intent_id が無ければ頼まず、アラートを出す。
  * 4. Stripe の鍵がそろっていなければ頼まない（依頼し損ねとして、片付けの拾い直しに任せる）。
  * 5. 注文の stripe_account_id が今のアカウントと違えば頼まず、アラートを出す（D-27）。
- * 6. 頼む。結果は、返金の状態がまだ決まっていない（NULL か PENDING）行にだけ、StateWrites::run の中で書く
+ * 6. RELEASING なら解除へ回る。そうでなければ返金を頼む。結果は、返金の状態がまだ決まっていない（NULL か PENDING）行にだけ、StateWrites::run の中で書く
  *    （先に届いた Webhook の SUCCEEDED・FAILED を戻さない）。同じ refund_id と状態がもう書いてあれば書かない
  *    （依頼が 2 本重なっても、監査とアラートは 1 回）。failed・canceled なら FAILED にしてアラートを出す（自動ではやり直さない・O-20）。
+ *
+ * 解除（D-116）: PaymentIntent を取り消す。断られたら PaymentIntent を引き直し、今の状態で決める（断りのコードでは決めない）。
+ * - canceled: RELEASED にする（期限が切れて自然に解けた物も同じ）。
+ * - succeeded: 実は確定済みだった。CAPTURED・refund_status=PENDING に直し、続けて返金を頼む。
+ * - ほか（requires_capture など）・打ち切り・409・引き直しの失敗: RELEASING のまま残し、片付けの拾い直しに任せる。
+ * 冪等キーの試行の印は注文の updated_at。解除できなかったら updated_at を進め、頼み直しが前の失敗の返事を受け取らないようにする。
+ * どれも RELEASING の行だけを書く（依頼が 2 本重なっても、監査は 1 回）。
  *
  * 頼み損ねても例外を外へ出さない（取消は確定させ、拾い直しに任せる・§12-1）:
  * - 「返金済み」の返事（Stripe の charge_already_refunded＝charge が全額返金済み）は失敗にしない。返金の状態がまだ決まって
@@ -57,7 +68,7 @@ final class RefundRequester
     ) {}
 
     /**
-     * 注文の返金を頼む。
+     * 注文の返金か解除を頼む。
      *
      * @param  ActorType  $actor  呼んだ側（取消は GUEST・自動の返金は WEBHOOK・拾い直しは CRON・一括返金は OPERATOR）。監査の行に書く（A-16）
      */
@@ -67,13 +78,14 @@ final class RefundRequester
     }
 
     /**
-     * 注文 ID で返金を頼む（ジョブは店の文脈を持たないので、モデルでなく ID を運ぶ）。中身は request と同じ。
+     * 注文 ID で返金か解除を頼む（ジョブは店の文脈を持たないので、モデルでなく ID を運ぶ）。中身は request と同じ。
      */
     public function requestById(int $orderId, ActorType $actor): void
     {
         $order = self::orders()->whereKey($orderId)->first();
 
-        if ($order === null || $order->refund_status === RefundStatus::Succeeded || $order->refund_id !== null) {
+        if ($order === null || $order->refund_status === RefundStatus::Succeeded || $order->refund_id !== null
+            || $order->capture_status === CaptureStatus::Released) {
             return;
         }
 
@@ -83,26 +95,35 @@ final class RefundRequester
             return;
         }
 
+        $releasing = $order->capture_status === CaptureStatus::Releasing;
+        $what = $releasing ? '仮押さえの解除' : '返金';
+
         if ($order->payment_intent_id === null) {
             Alert::send(
-                "返金を頼めません（注文 {$order->id}）",
-                "注文 {$order->id} は支払いの ID（payment_intent_id）が無いので、返金を頼めませんでした。Stripe のダッシュボードで支払いを確かめ、人の手で返金してください。",
+                "{$what}を頼めません（注文 {$order->id}）",
+                "注文 {$order->id} は支払いの ID（payment_intent_id）が無いので、{$what}を頼めませんでした。Stripe のダッシュボードで支払いを確かめ、人の手で{$what}をしてください。",
             );
 
             return;
         }
 
         if (! $this->stripe->isConfigured()) {
-            Log::warning('Stripe の鍵がそろっていないので、返金を頼みませんでした（拾い直しに任せます）。', ['order_id' => $order->id]);
+            Log::warning("Stripe の鍵がそろっていないので、{$what}を頼みませんでした（拾い直しに任せます）。", ['order_id' => $order->id]);
 
             return;
         }
 
         if ($this->stripe->accountId() !== $order->stripe_account_id) {
             Alert::send(
-                "返金を頼めません（注文 {$order->id}）",
-                "注文 {$order->id} は今と違う Stripe のアカウントで払われたので、返金を頼みませんでした。払われたアカウントのダッシュボードで返金してください。",
+                "{$what}を頼めません（注文 {$order->id}）",
+                "注文 {$order->id} は今と違う Stripe のアカウントで払われたので、{$what}を頼みませんでした。払われたアカウントのダッシュボードで{$what}をしてください。",
             );
+
+            return;
+        }
+
+        if ($releasing) {
+            $this->release($order, $order->payment_intent_id, $actor);
 
             return;
         }
@@ -137,6 +158,96 @@ final class RefundRequester
                 "注文 {$order->id} の返金を Stripe が {$refund->status} にしました。自動ではやり直しません。運営者の注文の一覧で確かめ、人の手で返金してください。",
             );
         }
+    }
+
+    /**
+     * 仮押さえの解除を頼む。確定済みだったと分かったら、返金へ回す。
+     */
+    private function release(Order $order, string $paymentIntentId, ActorType $actor): void
+    {
+        $orderId = $order->id;
+
+        try {
+            $status = $this->releasedStatus($orderId, $paymentIntentId, $order->updated_at->format('Uu'));
+        } catch (StripeRequestFailed $e) {
+            Log::warning('仮押さえの解除を頼めませんでした（依頼し損ねとして拾い直しに任せます）。', [
+                'order_id' => $orderId,
+                'exception' => $e::class,
+                ...$e->context(),
+            ]);
+            $this->renewAttempt($orderId);
+
+            return;
+        }
+
+        if ($status === 'canceled') {
+            $this->leaveReleasing($orderId, ['capture_status' => CaptureStatus::Released->value], 'order.released', $actor);
+        } elseif ($status === 'succeeded') {
+            Log::warning('解除を頼んだ支払いは確定済みだったので、返金に回します。', ['order_id' => $orderId]);
+
+            $written = $this->leaveReleasing($orderId, [
+                'capture_status' => CaptureStatus::Captured->value,
+                'captured_at' => CarbonImmutable::now('UTC')->format('Y-m-d H:i:s.u'),
+                'refund_status' => RefundStatus::Pending->value,
+            ], 'order.release_rejected', $actor);
+
+            // 書けなかったなら、重なったもう 1 本が先に書いて返金を頼んでいる
+            if ($written) {
+                $this->requestById($orderId, $actor);
+            }
+        } else {
+            Log::warning('仮押さえがまだ解けていません（拾い直しに任せます）。', ['order_id' => $orderId, 'intent_status' => $status]);
+            $this->renewAttempt($orderId);
+        }
+    }
+
+    /**
+     * 解除できなかった注文の updated_at を進め、次の頼み直しの冪等キー（試行の印）を変える。
+     */
+    private function renewAttempt(int $orderId): void
+    {
+        self::releasing($orderId)->update(['updated_at' => CarbonImmutable::now('UTC')->format('Y-m-d H:i:s.u')]);
+    }
+
+    /**
+     * 解除を頼んだ後の PaymentIntent の状態。断られたら引き直した状態を返す。
+     *
+     * @throws StripeRequestFailed 打ち切り・409・引き直しの失敗（今の状態が分からない）
+     */
+    private function releasedStatus(int $orderId, string $paymentIntentId, string $attempt): string
+    {
+        try {
+            return $this->stripe->releaseAuthorization($orderId, $paymentIntentId, $attempt)->status;
+        } catch (StripeTimedOut|StripeIdempotencyConflict $e) {
+            throw $e;
+        } catch (StripeRequestFailed $e) {
+            Log::info('仮押さえの解除を断られたので、今の状態を引き直します。', ['order_id' => $orderId, ...$e->context()]);
+
+            return $this->stripe->retrievePaymentIntent($paymentIntentId)->status;
+        }
+    }
+
+    /**
+     * 取り消した RELEASING の行だけを書き、書いたら監査を 1 行書く。
+     *
+     * @param  array<string, string>  $columns
+     * @return bool 書いたら true
+     */
+    private function leaveReleasing(int $orderId, array $columns, string $action, ActorType $actor): bool
+    {
+        return DB::transaction(function () use ($orderId, $columns, $action, $actor): bool {
+            $affected = StateWrites::run(fn (): int => self::releasing($orderId)->update($columns));
+
+            if ($affected !== 1) {
+                return false;
+            }
+
+            $this->audit->write($actor, null, $action, 'order', $orderId, [
+                'detail' => ['captureStatus' => $columns['capture_status']],
+            ]);
+
+            return true;
+        });
     }
 
     /**
@@ -204,6 +315,19 @@ final class RefundRequester
             'failed', 'canceled' => RefundStatus::Failed,
             default => RefundStatus::Pending,
         };
+    }
+
+    /**
+     * 取り消した RELEASING の行。
+     *
+     * @return Builder<Order>
+     */
+    private static function releasing(int $orderId): Builder
+    {
+        return self::orders()
+            ->whereKey($orderId)
+            ->where('status', OrderStatus::Canceled->value)
+            ->where('capture_status', CaptureStatus::Releasing->value);
     }
 
     /**

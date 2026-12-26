@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Order;
 
 use App\Domain\Audit\ActorType;
+use App\Domain\Order\CaptureStatus;
 use App\Domain\Order\OrderStatus;
 use App\Domain\Order\RefundStatus;
 use App\Domain\Time\JstLabel;
@@ -29,7 +30,7 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * 期限切れの片付けと、返金の拾い直し（設計書 §6-4 S-2・§12-1・D-40・M3 の計画 PR-14）。hirutasu:order-sweep が 1 分ごとに呼ぶ。
+ * 期限切れの片付けと、返金と仮押さえの解除の拾い直し（設計書 §6-4 S-2・§12-1・D-40・M3 の計画 PR-14）。hirutasu:order-sweep が 1 分ごとに呼ぶ。
  *
  * 期限切れ（status=PENDING・期限〔hold_expires_at〕を過ぎた）:
  * - 決済画面の ID が無い（作成の tx2 の前に落ちた）なら、Stripe を呼ばず EXPIRED にする。
@@ -41,18 +42,18 @@ use Throwable;
  *     ほかのアカウントや mode（livemode）で払われていても、こちらからは見えないので、EXPIRED にしたら運営にアラートを出して人が見る。
  *     アラートは EXPIRED にした回だけ（影響行数 1 のとき）出す。次の回からは PENDING でないので引かず、同じ注文で繰り返さない。
  *   - 閉じている（expired）: EXPIRED にする。
- *   - 払い済み（complete・paid）: PaymentRecorder の経路（日の行 → 注文の行）に渡す。片付けは tx を持たないまま渡す（§12-1）。
+ *   - 完了（complete）で PaymentIntent がある: PaymentRecorder の経路（日の行 → 注文の行）に渡す。片付けは tx を持たないまま渡す（§12-1）。
  *     金額か通貨が合わずに受けなかった（監査 order.payment_amount_mismatch がある）注文は、次の回から拾わない。
  *     PaymentRecorder がそのとき監査とアラートを 1 回出しており、拾い直すと同じ知らせが出続ける（後は人が決める）。
- *     日が締めてある・店が止められていて取り消して返金を頼んだ注文は、支払い済みと分けて canceled に数える。
- *   - まだ開いている・完了なのに未払い: 触らずに残す（次の回がまた見る。最後の受けは Stripe の期限 31 分と expired の Webhook）。
+ *     日が締めてある・店が止められていて取り消して解除か返金を頼んだ注文は、支払い済みと分けて canceled に数える。
+ *   - まだ開いている・完了なのに仮押さえも確定もしていない（PaymentRecorder が引き直して決める）: 触らずに残す（次の回がまた見る。最後の受けは Stripe の期限 31 分と expired の Webhook）。
  * - EXPIRED は status=PENDING を条件に書く。日の行をロックしない（§12-1）。PAID に負けた側は影響行数 0 で何もしない。
  *
  * 払われない注文が続いたときの知らせ: 片付けか Webhook が EXPIRED にした注文が、同じ現場 × 店で直近 1 時間に 10 件以上
  * （config の unpaid_alert）になったら、運営にアラートを 1 通出す（1 時間に 1 通まで）。期限切れを片付け終えた後に見る。
  *
- * 返金の拾い直し（CANCELED・refund_status=PENDING・refund_id なし・最後の更新から 5 分）:
- * - RefundRequester で頼み直す（取消・自動の返金と同じ 1 つの口・A-6）。FAILED は拾わない（O-20）。
+ * 返金と解除の拾い直し（CANCELED・refund_id なし・refund_status=PENDING か capture_status=RELEASING・最後の更新から 5 分）:
+ * - RefundRequester で頼み直す（取消・自動の返金と同じ 1 つの口・A-6。解除か返金かもそこで選ぶ・D-116）。FAILED は拾わない（O-20）。
  * - 頼めなかった注文（payment_intent_id が無い・今と違う Stripe のアカウントで払われた）は拾い直さない。
  *   RefundRequester がそのときアラートを出しており、拾い直すと同じ知らせが出続ける（ユーザーの決定 2026-11-30）。
  *
@@ -70,7 +71,7 @@ final class OrderSweeper
     /** 1 回に引く件数（期限切れと拾い直しのそれぞれ） */
     private const int BATCH = 50;
 
-    /** 返金の拾い直しは、最後の更新（取消か前の回の後ろ回し）からこれだけ待つ（分）。同じ冪等キーの依頼に重ねない */
+    /** 返金と解除の拾い直しは、最後の更新（取消か前の回の後ろ回し）からこれだけ待つ（分）。同じ冪等キーの依頼に重ねない */
     private const int REFUND_RETRY_MINUTES = 5;
 
     /** DATETIME(6) に書く形 */
@@ -167,7 +168,7 @@ final class OrderSweeper
      * 期限を過ぎた注文 1 件を片付ける。
      *
      * @return 'expired'|'paid'|'canceled'|'left'|'skipped'|'failed' skipped は、引いた後に別の経路（Webhook など）が先に状態を変えていた。
-     *                                                               canceled は、払い済みを支払いの経路が取り消して返金を頼んだ
+     *                                                               canceled は、届いた支払いを支払いの経路が取り消して解除か返金を頼んだ
      */
     private function settle(Order $order): string
     {
@@ -192,7 +193,7 @@ final class OrderSweeper
                     "決済画面が見えない注文を期限切れにしました（注文 {$order->id}）",
                     "注文 {$order->id} は期限を過ぎましたが、決済画面が今の Stripe の鍵から見えないので、期限切れ（EXPIRED）にしました。"
                     .'鍵か Stripe のアカウント・mode（テストと本番）を替えた後の残りなら、注文を作ったときのアカウントと mode のダッシュボードで支払いが無いかを確かめてください。'
-                    .'払われていれば、人の手で返金などを決めてください。',
+                    .'払われていれば、人の手で、仮押さえのキャンセルか返金を決めてください。',
                 );
 
                 return 'expired';
@@ -202,19 +203,17 @@ final class OrderSweeper
                 return $this->expire($order->id, 'expired') ? 'expired' : 'skipped';
             }
 
-            if ($state->status === 'complete' && $state->paymentStatus === 'paid') {
-                $this->payments->record(
-                    orderId: $order->id,
-                    sessionId: $sessionId,
-                    paymentIntentId: $state->paymentIntentId,
-                    amountTotal: $state->amountTotal,
-                    currency: $state->currency,
-                    actor: ActorType::Cron,
-                    payer: $state->payer,
-                );
-
+            if ($state->status === 'complete' && $state->paymentIntentId !== null && $this->payments->record(
+                orderId: $order->id,
+                sessionId: $sessionId,
+                paymentIntentId: $state->paymentIntentId,
+                amountTotal: $state->amountTotal,
+                currency: $state->currency,
+                actor: ActorType::Cron,
+                payer: $state->payer,
+            )) {
                 // 支払いの経路が受けなかった（金額の食い違い）なら、PENDING のまま残る。次の回からは lapsed() が引かない。
-                // 日が締めてある・店が止められていれば、取り消して返金を頼んでいる（支払い済みと分けて数える）
+                // 日が締めてある・店が止められていれば、取り消して解除か返金を頼んでいる（支払い済みと分けて数える）
                 return match (self::orders()->whereKey($order->id)->value('status')) {
                     OrderStatus::Paid => 'paid',
                     OrderStatus::Canceled => 'canceled',
@@ -223,7 +222,7 @@ final class OrderSweeper
                 };
             }
 
-            Log::info('期限を過ぎた決済画面がまだ閉じていないので、次の回にまた見ます。', [
+            Log::info('期限を過ぎた決済画面がまだ閉じていないか、支払いが済んでいないので、次の回にまた見ます。', [
                 'order_id' => $order->id,
                 'session_status' => $state->status,
                 'payment_status' => $state->paymentStatus,
@@ -344,7 +343,7 @@ final class OrderSweeper
     }
 
     /**
-     * 返金を頼み直す注文の ID を、最後の更新の古い順に引く。
+     * 返金か解除を頼み直す注文の ID を、最後の更新の古い順に引く。
      * payment_intent_id が無い・今と違うアカウントの注文は引かない（頼めず、アラートが出続けるだけ）。
      *
      * @return array<int, int>
@@ -364,7 +363,7 @@ final class OrderSweeper
     }
 
     /**
-     * 返金を頼み直す。頼めなかった（まだ refund_id が無い）なら、列の後ろへ回す。
+     * 返金か解除を頼み直す。頼めなかった（引いたときの状態のまま）なら、列の後ろへ回す。
      */
     private function retryRefund(int $orderId): void
     {
@@ -405,7 +404,7 @@ final class OrderSweeper
     }
 
     /**
-     * 返金を頼み直す注文の状態（引くときと、後ろへ回すときで同じ物）。
+     * 返金か解除を頼み直す注文の状態（引くときと、後ろへ回すときで同じ物）。
      *
      * @param  Builder<Order>  $query
      * @return Builder<Order>
@@ -414,8 +413,10 @@ final class OrderSweeper
     {
         return $query
             ->where('status', OrderStatus::Canceled->value)
-            ->where('refund_status', RefundStatus::Pending->value)
-            ->whereNull('refund_id');
+            ->whereNull('refund_id')
+            ->where(fn (Builder $due): Builder => $due
+                ->where('refund_status', RefundStatus::Pending->value)
+                ->orWhere('capture_status', CaptureStatus::Releasing->value));
     }
 
     private static function past(CarbonImmutable $deadline): bool

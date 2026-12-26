@@ -27,7 +27,7 @@ uses(RefreshDatabase::class);
 | 注文者の注文の作成（POST /g/{token}・M3 の計画 PR-8）のうち、受付中の日の判定がメニューと同じか（D-45）・店の締切の決まり（D-67）・
 | 合計の金額の範囲（50〜99,999,999 円・設計書 §6-3 G-2）を HTTP で確かめる。
 | 作る・断るの基本は OrderCreateTest.php、入力の誤りは OrderCreateInputTest.php で見る。
-| 時刻は同じく 2026-12-02（水）10:28（JST）に止める。店は月〜金に営業する。受付中の日は 12/3・12/4・12/7・12/8・12/9。
+| 時刻は同じく 2026-12-02（水）10:28（JST）に止める。店は月〜金に営業する。受付中の日は 12/3・12/4・12/7・12/8。
 */
 
 /** 見本の場面の今（JST の 2026-12-02 10:28） */
@@ -203,7 +203,7 @@ describe('店の締切（D-67）', function (): void {
             $terms[] = trim((string) preg_replace('/\s+/u', ' ', (string) $term->textContent));
         }
 
-        expect($terms)->toBe(['受付終了12/3（木）08:45', '取消の期限（全額を返金）12/3（木）09:00']);
+        expect($terms)->toBe(['受付終了12/3（木）08:45', '取消の期限（代金はいただきません）12/3（木）09:00']);
 
         orderRulesPost($seed['token'], [$item->id => '1'])->assertStatus(303);
 

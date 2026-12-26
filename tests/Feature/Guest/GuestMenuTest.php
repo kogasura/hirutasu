@@ -25,7 +25,7 @@ uses(RefreshDatabase::class);
 
 /*
 | 注文者のメニュー（G-01 の中身・設計書 §13-2・§6-5・M3 の計画 PR-7b）を HTTP で確かめる。ログインしない。
-| 受付中のお弁当の日（近い順に 5 件・選ぶ日・受付終了の境目・休業日・作り済みの日・別の店の日・曜日を外した後の注文のある日・日が無いとき）・
+| 受付中のお弁当の日（近い順に 6 日先まで・選ぶ日・受付終了の境目・休業日・作り済みの日・別の店の日・曜日を外した後の注文のある日・日が無いとき）・
 | 品目（別の店・休み・消した品目・日替わりの枠の印を見ない）・売値（店の価格＋加算額）・写真・申込みの内容を見る。
 | 時刻は 2026-12-02（水）10:28（JST）に止める（見本の場面）。営業する曜日は既定の月〜金。
 */
@@ -183,20 +183,20 @@ beforeEach(function (): void {
 });
 
 describe('お弁当の日', function (): void {
-    it('受付中の日を近い順に 5 件、リンク（同じパスの ?date=）で出し、近い日を選ぶ', function (): void {
+    it('受付中の日を近い順に 6 日先まで、リンク（同じパスの ?date=）で出し、近い日を選ぶ', function (): void {
         $seed = guestMenuSeed();
         guestMenuItem($seed['kitchen'], ['name' => '唐揚げ弁当']);
 
         $response = guestMenuGet($seed['token'])->assertOk();
         $dom = guestMenuDom($response);
 
-        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）'])
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）'])
             ->and(guestMenuAttributes($dom, '.g-days a', 'href'))->toBe([
-                '?date=2026-12-03', '?date=2026-12-04', '?date=2026-12-07', '?date=2026-12-08', '?date=2026-12-09',
+                '?date=2026-12-03', '?date=2026-12-04', '?date=2026-12-07', '?date=2026-12-08',
             ])
-            ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe(['date', null, null, null, null])
+            ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe(['date', null, null, null])
             ->and(implode('', guestMenuTexts($dom, '.k-day__when, .k-day__date')))->toBe('明日のお弁当12/3（木）')
-            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限（全額を返金）12/2（水）12:00']);
+            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限（代金はいただきません）12/2（水）12:00']);
 
         // トークンを画面に出さない
         $response->assertDontSee($seed['token'], false);
@@ -239,8 +239,8 @@ describe('お弁当の日', function (): void {
 
         $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-08')->assertOk());
 
-        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/8（火）', '12/9（水）', '12/10（木）', '12/11（金）'])
-            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/7（月）10:45', '取消の期限（全額を返金）12/7（月）11:00']);
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/8（火）'])
+            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/7（月）10:45', '取消の期限（代金はいただきません）12/7（月）11:00']);
     });
 
     it('別の店の休業日と作り済みの日は効かない', function (): void {
@@ -252,7 +252,7 @@ describe('お弁当の日', function (): void {
 
         $dom = guestMenuDom(guestMenuGet($seed['token'])->assertOk());
 
-        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）']);
+        expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）']);
     });
 
     it('営業する曜日を外した後も、PAID の注文がある日は受付を続け、CANCELED だけなら続けない（:dataset）', function (string $status, bool $shown): void {
@@ -267,7 +267,7 @@ describe('お弁当の日', function (): void {
 
         expect(guestMenuTexts($dom, '.g-days a'))->toBe($shown
             ? ['12/3（木）', '12/4（金）', '12/5（土）', '12/7（月）', '12/8（火）']
-            : ['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）'])
+            : ['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）'])
             ->and(implode('', guestMenuTexts($dom, '.k-day__when, .k-day__date')))->toBe($shown ? 'お弁当の日12/5（土）' : '明日のお弁当12/3（木）');
     })->with([
         'PAID' => ['PAID', true],
@@ -445,7 +445,7 @@ describe('品目ごとの 1 日の上限（D-65）', function (): void {
             ->and(guestMenuAttributes($dom, '.g-qty-in', 'max'))->toBe(['0'])
             ->and(guestMenuAttributes($dom, '.g-qty-in', 'value'))->toBe(['0'])
             ->and(guestMenuAttributes($dom, '.g-qty-btn', 'aria-disabled'))->toBe(['true', 'true'])
-            ->and(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）', '12/9（水）']);
+            ->and(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/4（金）', '12/7（月）', '12/8（火）']);
     });
 });
 

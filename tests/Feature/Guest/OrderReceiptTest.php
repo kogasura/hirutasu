@@ -92,10 +92,10 @@ function receiptOrderSeed(array $order = [], ?Seller $seller = null, array $line
     return ['token' => $token, 'orderId' => $orderId];
 }
 
-/** 支払い済み（受取番号 12・JST 2026-12-02 10:31 に支払い） */
+/** 支払い済み（受取番号 12・JST 2026-12-02 10:31 に支払い・即時決済で代金も確定済み） */
 function receiptOrderPaid(array $extra = []): array
 {
-    return ['status' => 'PAID', 'receipt_no' => 12, 'paid_at' => '2026-12-02 01:31:00.000000', ...$extra];
+    return ['status' => 'PAID', 'receipt_no' => 12, 'paid_at' => '2026-12-02 01:31:00.000000', 'capture_status' => 'CAPTURED', 'captured_at' => '2026-12-02 01:31:00.000000', ...$extra];
 }
 
 /** 販売を始めた後の売り手の版（氏名・通知用の住所と電話あり）。表記の出し方は「請求で開示」にしておく */
@@ -152,8 +152,8 @@ describe('支払い済み（livemode=true）', function (): void {
                 // 表記の出し方が「請求で開示」でも、承諾の通知には住所と電話を必ず出す（D-29）
                 '<dt>住所</dt><dd>東京都千代田区丸の内 2-2-2</dd>',
                 '<dt>電話</dt><dd class="num">050-1234-5678</dd>',
-                '<dt>受けた代金</dt><dd class="num">2,000 円（税込・送料込み）</dd>',
-                '<dt>受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd>',
+                '<dt>代金</dt><dd class="num">2,000 円（税込・送料込み）</dd>',
+                '<dt>ご注文を受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd>',
                 '<dt>品目と数</dt><dd>唐揚げ弁当 2 食・焼き鮭弁当 1 食</dd>',
                 '<dt>お届け</dt><dd>2026/12/3（木）の午前中・福島 庁舎改修現場</dd>',
                 '<dt>受取番号</dt><dd class="num">No.0012</dd>',
@@ -238,6 +238,33 @@ describe('支払い済み（livemode=true）', function (): void {
     });
 });
 
+describe('仮押さえで受けた注文（D-116）', function (): void {
+    it('代金の確定の前は、承諾の通知だけを出し、領収書を出さない', function (string $capture): void {
+        $seed = receiptOrderSeed(receiptOrderPaid(['capture_status' => $capture, 'captured_at' => null]), receiptLaunchedSeller());
+
+        receiptOrderGet($seed['token'])
+            ->assertOk()
+            ->assertSee('<dt>取消の方法</dt><dd>この画面の「注文を取り消す」で。2026/12/2（水）12:00 まで。取り消すと、代金はいただきません</dd>', false)
+            ->assertDontSee('領収書')
+            ->assertDontSee('返金');
+    })->with(['AUTHORIZED', 'CAPTURE_FAILED']);
+
+    it('確定した後は領収書を出し、お支払いの日は確定した日（JST）。承諾の通知の文は変わらない', function (): void {
+        // JST では 2026-12-03 00:05
+        $seed = receiptOrderSeed(receiptOrderPaid(['captured_at' => '2026-12-02 15:05:00.000000']), receiptLaunchedSeller());
+
+        receiptOrderGet($seed['token'])
+            ->assertOk()
+            ->assertSeeInOrder([
+                '<dt>ご注文を受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd>',
+                'まで。取り消すと、代金はいただきません</dd>',
+                '<h2 class="g-h2" id="g-receipt">領収書</h2>',
+                '<dt>お支払い</dt><dd class="num">2026/12/3（木）</dd>',
+            ], false)
+            ->assertDontSee('返金');
+    });
+});
+
 describe('取消済みと、受取番号の無い注文', function (): void {
     // 通知と領収書を出すかは返金の状態で分かれない。返金の状態ごとの字は OrderStatusTest で確かめる
     it('受けた後に取り消した注文は、領収書を消し、承諾の通知は書き換えずに残す（D-42 の 5・見本 c4）', function (): void {
@@ -250,8 +277,8 @@ describe('取消済みと、受取番号の無い注文', function (): void {
                 '<dt>返金</dt><dd class="num">2,000 円（全額）</dd>',
                 'ご注文の承諾のお知らせ',
                 '<dt>販売業者</dt><dd>山田 太郎（ひるたす）</dd>',
-                '<dt>受けた代金</dt><dd class="num">2,000 円（税込・送料込み）</dd>',
-                '<dt>受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd>',
+                '<dt>代金</dt><dd class="num">2,000 円（税込・送料込み）</dd>',
+                '<dt>ご注文を受けた日時</dt><dd class="num">2026/12/2（水）10:31</dd>',
                 '<dt>受取番号</dt><dd class="num">No.0012</dd>',
             ], false)
             ->assertDontSee('g-receipt', false)

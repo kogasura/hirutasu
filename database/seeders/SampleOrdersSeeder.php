@@ -7,6 +7,7 @@ namespace Database\Seeders;
 use App\Domain\Kitchen\ApprovedVia;
 use App\Domain\Kitchen\BusinessWeekdays;
 use App\Domain\Kitchen\KitchenStatus;
+use App\Domain\Order\CaptureStatus;
 use App\Domain\Order\CheckoutWindow;
 use App\Domain\Order\OrderStatus;
 use App\Domain\Order\RefundStatus;
@@ -333,6 +334,9 @@ final class SampleOrdersSeeder extends Seeder
                 'seller_id' => $seller->id,
                 'stripe_account_id' => self::STRIPE_ACCOUNT,
                 'paid_at' => $receipted ? $placedAt : null,
+                // 即時決済と同じく、受けた時刻に確定済み（hirutasu:capture は拾わない・D-116）
+                'capture_status' => $receipted ? CaptureStatus::Captured : null,
+                'captured_at' => $receipted ? $placedAt : null,
                 'notice_consent_version' => config()->string('hirutasu.consent.guest_notice_version'),
                 'created_at' => $createdAt,
                 'updated_at' => $createdAt,

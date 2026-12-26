@@ -6,6 +6,7 @@ namespace Tests\Support;
 
 use App\Support\Stripe\Dto\CheckoutSessionCreated;
 use App\Support\Stripe\Dto\CheckoutSessionState;
+use App\Support\Stripe\Dto\PaymentIntentState;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\StripeGateway;
@@ -21,7 +22,7 @@ use Throwable;
  *
  * - FakeStripeGateway::install() でコンテナに置く。
  * - 返す物・投げる物は willReturn / willThrow でメソッドごとに積む（積んだ順に 1 回ずつ使う）。
- *   積んでいなければ、決まった物（作った決済画面は open・返金は pending）を返す。
+ *   積んでいなければ、決まった物（作った決済画面は open・返金は pending・確定は succeeded・解除は canceled・引いた支払いは requires_capture）を返す。
  * - Webhook は本物と同じ署名の検証を、WEBHOOK_SECRET で通す（signatureFor で見出しを作る）。
  * - 副作用は「呼んだこと」と引数で assert する（assertCalled・calls）。積んだ物を使い切ったかは assertQueueEmpty。
  * - 本物と同じく、configured=false のとき accountId は止める（isConfigured を見ずに読む誤りを通さない）。
@@ -168,6 +169,30 @@ final class FakeStripeGateway implements StripeGateway
 
         return $this->next(__FUNCTION__, RefundResult::class)
             ?? new RefundResult('re_fake_'.(++$this->sequence), 'pending');
+    }
+
+    public function capturePayment(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState
+    {
+        $this->record(__FUNCTION__, compact('orderId', 'paymentIntentId', 'attempt'));
+
+        return $this->next(__FUNCTION__, PaymentIntentState::class)
+            ?? new PaymentIntentState($paymentIntentId, 'succeeded', null, 'jpy');
+    }
+
+    public function releaseAuthorization(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState
+    {
+        $this->record(__FUNCTION__, compact('orderId', 'paymentIntentId', 'attempt'));
+
+        return $this->next(__FUNCTION__, PaymentIntentState::class)
+            ?? new PaymentIntentState($paymentIntentId, 'canceled', null, 'jpy');
+    }
+
+    public function retrievePaymentIntent(string $paymentIntentId): PaymentIntentState
+    {
+        $this->record(__FUNCTION__, compact('paymentIntentId'));
+
+        return $this->next(__FUNCTION__, PaymentIntentState::class)
+            ?? new PaymentIntentState($paymentIntentId, 'requires_capture', null, 'jpy');
     }
 
     public function constructWebhookEvent(string $payload, string $signatureHeader): WebhookEvent

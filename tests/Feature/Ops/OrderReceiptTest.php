@@ -72,6 +72,8 @@ function opsReceiptSeed(array $order = []): array
         'status' => 'PAID',
         'receipt_no' => 12,
         'paid_at' => '2026-12-02 01:31:00.000000',
+        'capture_status' => 'CAPTURED',
+        'captured_at' => '2026-12-02 01:31:00.000000',
         'hold_expires_at' => '2026-12-02 01:40:00.000000',
         'livemode' => true,
         'amount' => 1600,
@@ -248,7 +250,9 @@ describe('開けない注文（一律 404・監査を書かない）', function 
 
         expect(AuditLog::query()->count())->toBe(0);
     })->with([
-        '確認中' => [['status' => 'PENDING', 'receipt_no' => null, 'paid_at' => null]],
+        '確認中' => [['status' => 'PENDING', 'receipt_no' => null, 'paid_at' => null, 'capture_status' => null, 'captured_at' => null]],
+        // 仮押さえ中は、まだ代金をいただいていない（D-116）
+        '代金の確定の前' => [['capture_status' => 'AUTHORIZED', 'captured_at' => null]],
         // 取り消した注文では領収書を消す（D-42 の 5）
         '受けた後に取り消した' => [['status' => 'CANCELED', 'refund_status' => 'SUCCEEDED']],
     ]);

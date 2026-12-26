@@ -17,11 +17,13 @@ use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
 use App\Services\Order\RefundRequester;
+use App\Support\Stripe\Dto\PaymentIntentState;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Exceptions\AlreadyRefunded;
 use App\Support\Stripe\Exceptions\StripeIdempotencyConflict;
 use App\Support\Stripe\Exceptions\StripeRequestFailed;
 use App\Support\Stripe\Exceptions\StripeTimedOut;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -102,6 +104,16 @@ function refundState(int $id): array
     assert($row !== null);
 
     return ['status' => $row->status, 'refund_status' => $row->refund_status, 'refund_id' => $row->refund_id];
+}
+
+/**
+ * 確定と返金の状態の列を、cast を通さずに読む。
+ *
+ * @return array<string, mixed>
+ */
+function captureState(int $id): array
+{
+    return (array) DB::table('orders')->where('id', $id)->first(['capture_status', 'captured_at', 'refund_status', 'refund_id']);
 }
 
 /**
@@ -370,6 +382,89 @@ it('依頼が 2 本重なって同じ返事（:dataset）が戻っても、監�
 })->with([
     'failed' => ['failed', 1],
 ]);
+
+describe('仮押さえの解除（D-116）', function (): void {
+    beforeEach(function (): void {
+        $this->id = refundOrder(['payment_intent_id' => 'pi_test_release', 'refund_status' => null, 'capture_status' => 'RELEASING']);
+    });
+
+    it('RELEASING なら返金でなく解除を頼み、RELEASED にする。もう 1 回来ても、解除も返金も頼まない', function (): void {
+        requester()->requestById($this->id, ActorType::Guest);
+        requester()->requestById($this->id, ActorType::Cron);
+
+        expect($this->stripe->calls('releaseAuthorization'))->toBe([['orderId' => $this->id, 'paymentIntentId' => 'pi_test_release', 'attempt' => CarbonImmutable::parse('2026-12-08 01:00:00', 'UTC')->format('Uu')]])
+            ->and(captureState($this->id))->toBe(['capture_status' => 'RELEASED', 'captured_at' => null, 'refund_status' => null, 'refund_id' => null]);
+        $this->stripe->assertNotCalled('createRefund');
+
+        $audits = refundAudits($this->id);
+        expect($audits)->toHaveCount(1)
+            ->and($audits[0]->action)->toBe('order.released')
+            ->and($audits[0]->actor_type)->toBe(ActorType::Guest)
+            ->and($audits[0]->metadata)->toBe(['detail' => ['captureStatus' => 'RELEASED']]);
+        Mail::assertNothingQueued();
+    });
+
+    it('断られても、引き直して canceled（期限切れなど）なら RELEASED にする', function (): void {
+        $this->stripe->willThrow('releaseAuthorization', new StripeRequestFailed('断られました。', 400));
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_release', 'canceled', 1300, 'jpy'));
+
+        requester()->requestById($this->id, ActorType::Cron);
+
+        expect(captureState($this->id)['capture_status'])->toBe('RELEASED');
+        $this->stripe->assertNotCalled('createRefund');
+    });
+
+    it('断られて、引き直すと確定済み（succeeded）だったら、CAPTURED に直して返金を頼む', function (): void {
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 01:05:00', 'UTC'));
+        $this->stripe->willThrow('releaseAuthorization', new StripeRequestFailed('断られました。', 400));
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_release', 'succeeded', 1300, 'jpy'));
+        $this->stripe->willReturn('createRefund', new RefundResult('re_test_1', 'pending'));
+
+        requester()->requestById($this->id, ActorType::Cron);
+
+        $this->stripe->assertCalled('releaseAuthorization');
+        expect($this->stripe->calls('createRefund'))->toBe([['orderId' => $this->id, 'paymentIntentId' => 'pi_test_release']])
+            ->and(captureState($this->id))->toBe([
+                'capture_status' => 'CAPTURED',
+                'captured_at' => '2026-12-08 01:05:00.000000',
+                'refund_status' => 'PENDING',
+                'refund_id' => 're_test_1',
+            ])
+            ->and(array_map(static fn (AuditLog $log): string => $log->action, refundAudits($this->id)))->toBe(['order.release_rejected', 'order.refund_requested']);
+    });
+
+    it(':dataset なら例外を外へ出さず RELEASING のまま残し、返金を頼まない。頼み直しは別の試行の印で頼む', function (StripeRequestFailed $error, int $retrieved): void {
+        // 引き直しの既定の返事は requires_capture（まだ仮押さえ中）
+        $this->stripe->willThrow('releaseAuthorization', $error);
+
+        requester()->requestById($this->id, ActorType::Cron);
+
+        $this->stripe->assertCalled('retrievePaymentIntent', $retrieved);
+        $this->stripe->assertNotCalled('createRefund');
+        expect(captureState($this->id))->toBe(['capture_status' => 'RELEASING', 'captured_at' => null, 'refund_status' => null, 'refund_id' => null])
+            ->and(refundAudits($this->id))->toBe([]);
+        Mail::assertNothingQueued();
+
+        requester()->requestById($this->id, ActorType::Cron);
+
+        expect(array_unique(array_column($this->stripe->calls('releaseAuthorization'), 'attempt')))->toHaveCount(2)
+            ->and(captureState($this->id)['capture_status'])->toBe('RELEASED');
+    })->with([
+        '断られて、まだ仮押さえ中' => [new StripeRequestFailed('断られました。', 400), 1],
+        '同じ冪等キーの 409' => [new StripeIdempotencyConflict('処理中です。', 409, 'idempotency_key_in_use'), 0],
+        '打ち切り' => [new StripeTimedOut('返事がありません。'), 0],
+    ]);
+
+    it('今と違う Stripe のアカウントの注文は、解除を頼まず、アラートを出す', function (): void {
+        DB::table('orders')->where('id', $this->id)->update(['stripe_account_id' => 'acct_old_account']);
+
+        requester()->requestById($this->id, ActorType::Guest);
+
+        $this->stripe->assertNothingCalled();
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => str_contains($mail->alertSubject, '仮押さえの解除を頼めません'));
+    });
+});
 
 it('RequestRefund のジョブは、店の文脈なしで注文 ID から返金を頼み、積んだ側を監査に書く', function (): void {
     $id = refundOrder(['payment_intent_id' => 'pi_test_job']);

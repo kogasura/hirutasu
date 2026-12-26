@@ -111,3 +111,22 @@ it('hirutasu:cutoff を毎分・外に出して・重ねずに（ロック 2 分
     $event->finish(app(), 0);
     expect(DB::table('cron_heartbeats')->where('name', 'cutoff')->value('last_success_at'))->toBe('2026-12-23 00:00:00.000000');
 });
+
+it('hirutasu:capture を毎分・外に出して・重ねずに（ロック 2 分）、締めの後に動かし、成功したら capture の心拍を打つ', function (): void {
+    $event = scheduledEvent('hirutasu:capture');
+
+    expect($event->command)->toEndWith('hirutasu:capture')
+        ->and($event->expression)->toBe('* * * * *')
+        ->and($event->runInBackground)->toBeTrue()
+        ->and($event->withoutOverlapping)->toBeTrue()
+        ->and($event->expiresAt)->toBe(2)
+        ->and($event->evenInMaintenanceMode)->toBeFalse();
+
+    $events = array_values(app(Schedule::class)->events());
+    expect(array_search($event, $events, true))->toBeGreaterThan(array_search(scheduledEvent('hirutasu:cutoff'), $events, true))
+        ->and(config('hirutasu.heartbeats'))->toHaveKey('capture', 10);
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-23 00:00:00', 'UTC'));
+    $event->finish(app(), 0);
+    expect(DB::table('cron_heartbeats')->where('name', 'capture')->value('last_success_at'))->toBe('2026-12-23 00:00:00.000000');
+});

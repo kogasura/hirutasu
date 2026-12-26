@@ -41,7 +41,7 @@ use Throwable;
  * - TooLate: dispatches に TOO_LATE を書き、日は OPEN のまま残す。tx の後でアラートを 1 回だけ出す（次の回からは候補に入らない）。
  * - Close: OPEN→CLOSED にし、PAID の注文を読み、dispatches に UNKNOWN（数える注文が無ければ SKIPPED）を書き、監査を書く。
  *   締めと試した印を同じ tx にするので、「締めただけで送っていない」状態は残らない。締めた後に届いた支払いは、
- *   PaymentRecorder が day_not_open で取り消して返金する。
+ *   PaymentRecorder が day_not_open で取り消して仮押さえを解く（確定済みなら返金する・D-116）。
  * UNKNOWN の日は、tx の外で発注の知らせを 1 通だけ同期で送る（sendNow・キューに任せない・§9-7）。宛先は店の notify_email の 1 つ。
  * 運営の宛先（OPERATOR_NOTIFY_EMAIL）があれば BCC で同じ物を送る。
  * - 送れた: UNKNOWN を条件に SENT と dispatched_at を書き、日を CLOSED→DISPATCHED にする（同じ tx・監査）。

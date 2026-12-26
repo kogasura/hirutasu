@@ -61,7 +61,7 @@
             <section class="k-block" aria-labelledby="today-paid-label">
                 <div class="k-block__head">
                     <h2 class="section-label k-block__title" id="today-paid-label">{{ $today['confirmed'] ? '今日の注文の数（確定）' : '今日の注文予定の数' }}</h2>
-                    <x-tip label="数のこと">{{ $today['confirmed'] ? '締切を過ぎたので、この数から変わりません' : '支払い済みの注文の数です。締切までは変わることがあります' }}</x-tip>
+                    <x-tip label="数のこと">{{ $today['confirmed'] ? '締切を過ぎたので、この数から変わりません' : '受けた注文の数です。締切までは変わることがあります' }}</x-tip>
                 </div>
                 <div class="k-panel">
                     <div class="hero-num" data-today-paid><b>{{ $today['total'] }}</b><span>食</span></div>

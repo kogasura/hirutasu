@@ -87,7 +87,8 @@ describe('販売を始めた後（launched が true）', function (): void {
             ->assertSeeInOrder(['販売業者', '山田 太郎（屋号 ひるたす）', '運営統括責任者', '山田 統括', '住所・電話', '請求があったら遅滞なく開示します', 'メール', 'support@example.com'])
             ->assertSee('商品の価格に含みます（別にいただく費用はありません）')
             ->assertSee('1 品目 1〜99 食・1 回 20 種類まで')
-            ->assertSee('取消と返品')
+            ->assertSee('ご注文のときにカードの利用枠を確保し、受付の締切の後に代金を確定します')
+            ->assertSeeInOrder(['取消と返品', '代金はいただきません。期限の後は取り消せません。', 'その注文の代金の全額を返金します'])
             ->assertSee('受取番号を添えて上のメールへご連絡をお願いします。')
             ->assertDontSee('丸の内')
             ->assertDontSee('050-1234-5678');

@@ -12,6 +12,7 @@ use App\Models\SiteQr;
 use App\Support\Crypto\Tokens;
 use App\Support\Stripe\Dto\CheckoutSessionCreated;
 use App\Support\Stripe\Dto\CheckoutSessionState;
+use App\Support\Stripe\Dto\PaymentIntentState;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\StripeGateway;
@@ -216,6 +217,21 @@ function orderPlacementLockRecord(array &$log, FakeStripeGateway $fake): void
         public function createRefund(int $orderId, string $paymentIntentId): RefundResult
         {
             return $this->fake->createRefund($orderId, $paymentIntentId);
+        }
+
+        public function capturePayment(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState
+        {
+            return $this->fake->capturePayment($orderId, $paymentIntentId, $attempt);
+        }
+
+        public function releaseAuthorization(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState
+        {
+            return $this->fake->releaseAuthorization($orderId, $paymentIntentId, $attempt);
+        }
+
+        public function retrievePaymentIntent(string $paymentIntentId): PaymentIntentState
+        {
+            return $this->fake->retrievePaymentIntent($paymentIntentId);
         }
 
         public function constructWebhookEvent(string $payload, string $signatureHeader): WebhookEvent

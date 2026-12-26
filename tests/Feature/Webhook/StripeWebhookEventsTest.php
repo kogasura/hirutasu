@@ -13,6 +13,7 @@ use App\Models\Kitchen;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
+use App\Support\Stripe\Dto\PaymentIntentState;
 use App\Support\Stripe\Exceptions\AlreadyRefunded;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
@@ -491,6 +492,7 @@ describe('返金のイベントで refund_status を決める', function (): voi
         // 締めた日に支払いが届く → 取り消して返金を頼む → Stripe の返事は「返金済み」
         $id = eventsOrder(['checkout_session_id' => SESSION]);
         DB::table('service_days')->where('id', DB::table('orders')->where('id', $id)->value('service_day_id'))->update(['status' => 'CLOSED']);
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, 'succeeded', 1300, 'jpy'));
         $this->stripe->willThrow('createRefund', new AlreadyRefunded('もう返金済みです。', 400, 'charge_already_refunded'));
 
         eventsSend(eventsPayload('checkout.session.completed', [
