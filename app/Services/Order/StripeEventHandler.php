@@ -113,7 +113,7 @@ final class StripeEventHandler
             return;
         }
 
-        $settled = $this->recorder->record(
+        $result = $this->recorder->record(
             orderId: $event->orderId,
             sessionId: $event->sessionId,
             paymentIntentId: $event->paymentIntentId,
@@ -123,7 +123,8 @@ final class StripeEventHandler
             payer: $event->payer,
         );
 
-        if (! $settled) {
+        // 仮押さえが解けていた注文も、ここでは書かない（片付けが EXPIRED にする）
+        if ($result !== PaymentRecordResult::Handled) {
             self::skipped($event, "支払いが済んでいない（payment_status: {$event->paymentStatus}）");
         }
     }

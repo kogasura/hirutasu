@@ -176,7 +176,7 @@ final class FakeStripeGateway implements StripeGateway
         $this->record(__FUNCTION__, compact('orderId', 'paymentIntentId', 'attempt'));
 
         return $this->next(__FUNCTION__, PaymentIntentState::class)
-            ?? new PaymentIntentState($paymentIntentId, 'succeeded', null, 'jpy');
+            ?? new PaymentIntentState($paymentIntentId, 'succeeded');
     }
 
     public function releaseAuthorization(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState
@@ -184,7 +184,7 @@ final class FakeStripeGateway implements StripeGateway
         $this->record(__FUNCTION__, compact('orderId', 'paymentIntentId', 'attempt'));
 
         return $this->next(__FUNCTION__, PaymentIntentState::class)
-            ?? new PaymentIntentState($paymentIntentId, 'canceled', null, 'jpy');
+            ?? new PaymentIntentState($paymentIntentId, 'canceled');
     }
 
     public function retrievePaymentIntent(string $paymentIntentId): PaymentIntentState
@@ -192,7 +192,7 @@ final class FakeStripeGateway implements StripeGateway
         $this->record(__FUNCTION__, compact('paymentIntentId'));
 
         return $this->next(__FUNCTION__, PaymentIntentState::class)
-            ?? new PaymentIntentState($paymentIntentId, 'requires_capture', null, 'jpy');
+            ?? new PaymentIntentState($paymentIntentId, 'requires_capture');
     }
 
     public function constructWebhookEvent(string $payload, string $signatureHeader): WebhookEvent

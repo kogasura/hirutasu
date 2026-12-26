@@ -314,7 +314,7 @@ describe('PAID にする', function (): void {
 
     it(':dataset の支払いは、payment_status によらず PAID にし、確定の状態を書く（D-116）', function (string $paymentStatus, string $intentStatus, ?string $before, array $expected): void {
         $id = webhookOrder(['checkout_session_id' => SESSION]);
-        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, $intentStatus, 1300, 'jpy', $before === null ? null : CarbonImmutable::parse($before, 'UTC')));
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, $intentStatus, $before === null ? null : CarbonImmutable::parse($before, 'UTC')));
 
         webhookSend(webhookPayload($id, ['payment_status' => $paymentStatus]))->assertOk();
 
@@ -475,8 +475,8 @@ describe('取り消して仮押さえを解除する（D-116）', function (): v
 describe('取り消して返金する（切り替え前の即時決済の決済画面）', function (): void {
     beforeEach(function (): void {
         // 再送の分も積む
-        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, 'succeeded', 1300, 'jpy'));
-        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, 'succeeded', 1300, 'jpy'));
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, 'succeeded'));
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, 'succeeded'));
     });
 
     it(':dataset に届いた支払いは CANCELED にし、PaymentIntent を書いて、返金を 1 回頼む', function (array $day, bool $suspended, string $reason): void {
@@ -592,7 +592,7 @@ describe('扱わない通知（A-20・200 で何もしない）', function (): v
 
     it('引き直した PaymentIntent が :dataset なら、payment_status が paid でも 200 で何もしない', function (string $status): void {
         $id = webhookOrder(['checkout_session_id' => SESSION]);
-        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, $status, 1300, 'jpy'));
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, $status));
 
         webhookSend(webhookPayload($id))->assertOk();
 

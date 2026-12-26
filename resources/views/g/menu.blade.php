@@ -71,7 +71,7 @@
                 </div>
                 <dl class="g-terms">
                     <div><dt>受付終了</dt><dd class="num">{{ $day['orderingEnds'] }}</dd></div>
-                    <div><dt>取消の期限（代金はいただきません）</dt><dd class="num">{{ $day['cancelableUntil'] }}</dd></div>
+                    <div><dt>取消の期限（取り消すと、代金はいただきません）</dt><dd class="num">{{ $day['cancelableUntil'] }}</dd></div>
                 </dl>
             </section>
             {{-- blade-formatter-enable --}}

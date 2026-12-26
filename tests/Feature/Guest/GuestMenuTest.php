@@ -196,7 +196,7 @@ describe('お弁当の日', function (): void {
             ])
             ->and(guestMenuAttributes($dom, '.g-days a', 'aria-current'))->toBe(['date', null, null, null])
             ->and(implode('', guestMenuTexts($dom, '.k-day__when, .k-day__date')))->toBe('明日のお弁当12/3（木）')
-            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限（代金はいただきません）12/2（水）12:00']);
+            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/2（水）11:45', '取消の期限（取り消すと、代金はいただきません）12/2（水）12:00']);
 
         // トークンを画面に出さない
         $response->assertDontSee($seed['token'], false);
@@ -240,7 +240,7 @@ describe('お弁当の日', function (): void {
         $dom = guestMenuDom(guestMenuGet($seed['token'], '?date=2026-12-08')->assertOk());
 
         expect(guestMenuTexts($dom, '.g-days a'))->toBe(['12/3（木）', '12/8（火）'])
-            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/7（月）10:45', '取消の期限（代金はいただきません）12/7（月）11:00']);
+            ->and(guestMenuTexts($dom, '.g-terms > div'))->toBe(['受付終了12/7（月）10:45', '取消の期限（取り消すと、代金はいただきません）12/7（月）11:00']);
     });
 
     it('別の店の休業日と作り済みの日は効かない', function (): void {

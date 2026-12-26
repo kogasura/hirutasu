@@ -406,7 +406,7 @@ describe('仮押さえの解除（D-116）', function (): void {
 
     it('断られても、引き直して canceled（期限切れなど）なら RELEASED にする', function (): void {
         $this->stripe->willThrow('releaseAuthorization', new StripeRequestFailed('断られました。', 400));
-        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_release', 'canceled', 1300, 'jpy'));
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_release', 'canceled'));
 
         requester()->requestById($this->id, ActorType::Cron);
 
@@ -417,7 +417,7 @@ describe('仮押さえの解除（D-116）', function (): void {
     it('断られて、引き直すと確定済み（succeeded）だったら、CAPTURED に直して返金を頼む', function (): void {
         $this->travelTo(CarbonImmutable::parse('2026-12-08 01:05:00', 'UTC'));
         $this->stripe->willThrow('releaseAuthorization', new StripeRequestFailed('断られました。', 400));
-        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_release', 'succeeded', 1300, 'jpy'));
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_release', 'succeeded'));
         $this->stripe->willReturn('createRefund', new RefundResult('re_test_1', 'pending'));
 
         requester()->requestById($this->id, ActorType::Cron);

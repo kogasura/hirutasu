@@ -210,12 +210,20 @@ final class StripePhpGateway implements StripeGateway
 
     public function retrievePaymentIntent(string $paymentIntentId): PaymentIntentState
     {
-        return self::paymentIntentState($this->call(
-            fn (StripeClient $client): array => $client->paymentIntents->retrieve(
-                $paymentIntentId,
-                ['expand' => ['latest_charge']],
-            )->toArray(),
-        ));
+        $retrieve = fn (array $params): array => $this->call(
+            static fn (StripeClient $client): array => $client->paymentIntents->retrieve($paymentIntentId, $params)->toArray(),
+        );
+
+        try {
+            $intent = $retrieve(['expand' => ['latest_charge']]);
+        } catch (StripeTimedOut|StripeIdempotencyConflict $e) {
+            throw $e;
+        } catch (StripeRequestFailed) {
+            // 鍵の権限で広げるのを断られても、支払いの受けを止めない（期限は控えの値なので null にする）
+            $intent = $retrieve([]);
+        }
+
+        return self::paymentIntentState($intent);
     }
 
     public function constructWebhookEvent(string $payload, string $signatureHeader): WebhookEvent
@@ -438,8 +446,6 @@ final class StripePhpGateway implements StripeGateway
         return new PaymentIntentState(
             id: self::requiredString($intent, 'id'),
             status: self::requiredString($intent, 'status'),
-            amount: self::optionalInt($intent, 'amount'),
-            currency: self::optionalString($intent, 'currency'),
             captureBefore: is_int($captureBefore) ? CarbonImmutable::createFromTimestampUTC($captureBefore) : null,
         );
     }

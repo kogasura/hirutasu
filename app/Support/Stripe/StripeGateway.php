@@ -115,7 +115,7 @@ interface StripeGateway
     public function releaseAuthorization(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState;
 
     /**
-     * 支払い（PaymentIntent）を、仮押さえの期限つきで引く。
+     * 支払い（PaymentIntent）を、仮押さえの期限つきで引く。期限を広げて引くのを断られたら、期限なし（null）で引き直す。
      *
      * @throws StripeTimedOut
      * @throws StripeRequestFailed

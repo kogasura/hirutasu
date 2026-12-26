@@ -448,7 +448,7 @@ describe('仮押さえの確定と解除', function (): void {
 
         $state = stripeGateway($http)->{$method}(42, 'pi_test_1', '1796691600000000');
 
-        expect($state)->toEqual(new PaymentIntentState('pi_test_1', $status, 1950, 'jpy'));
+        expect($state)->toEqual(new PaymentIntentState('pi_test_1', $status));
         expect($http->requests)->toHaveCount(1)
             ->and($http->requests[0]['method'])->toBe('post')
             ->and($http->requests[0]['url'])->toBe('https://api.stripe.com/v1/payment_intents/pi_test_1/'.$path)
@@ -473,8 +473,6 @@ describe('仮押さえの確定と解除', function (): void {
         expect($state)->toEqual(new PaymentIntentState(
             'pi_test_1',
             'requires_capture',
-            1950,
-            'jpy',
             $expected === null ? null : CarbonImmutable::parse($expected, 'UTC'),
         ));
         expect($http->requests[0]['method'])->toBe('get')
@@ -488,6 +486,17 @@ describe('仮押さえの確定と解除', function (): void {
         '期限が無い' => [['id' => 'ch_test_1', 'object' => 'charge', 'payment_method_details' => ['type' => 'card', 'card' => []]], null],
         'charge が無い' => [null, null],
     ]);
+
+    it('広げて引くのを断られたら、広げずに引き直し、期限なしで返す', function (): void {
+        $http = stripeRecorder()
+            ->respond(403, stripeError('invalid_request_error'))
+            ->respond(200, stripeIntentBody(['latest_charge' => 'ch_test_1']));
+
+        $state = stripeGateway($http)->retrievePaymentIntent('pi_test_1');
+
+        expect($state)->toEqual(new PaymentIntentState('pi_test_1', 'requires_capture'))
+            ->and(array_column($http->requests, 'params'))->toBe([['expand' => ['latest_charge']], []]);
+    });
 });
 
 describe('打ち切りと 409', function (): void {

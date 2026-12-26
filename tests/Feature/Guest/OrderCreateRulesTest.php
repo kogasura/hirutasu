@@ -203,7 +203,7 @@ describe('店の締切（D-67）', function (): void {
             $terms[] = trim((string) preg_replace('/\s+/u', ' ', (string) $term->textContent));
         }
 
-        expect($terms)->toBe(['受付終了12/3（木）08:45', '取消の期限（代金はいただきません）12/3（木）09:00']);
+        expect($terms)->toBe(['受付終了12/3（木）08:45', '取消の期限（取り消すと、代金はいただきません）12/3（木）09:00']);
 
         orderRulesPost($seed['token'], [$item->id => '1'])->assertStatus(303);
 

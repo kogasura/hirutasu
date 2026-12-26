@@ -165,5 +165,11 @@ scripts/deploy/deploy.sh /tmp/hirutasu.tar.gz
 
 例外: `kitchens` の取り決め・許可・保険の 5 列を消した後（#173）は、戻せるのは 5 列を使うコードを外した版（#171）以降まで。それより前の版に戻すと、取り決めの保存が 500 になり、`HIRUTASU_LAUNCHED=true` なら QR を出せない（注文する側は影響なし）。
 
+例外（D-116）: 仮押さえの注文（`capture_status` が `AUTHORIZED` か `RELEASING`）が 1 件でもあれば、D-116 より前の版へ戻さない。前の版には確定の処理が無く、代金が確定されない。取り消しも、解除でなく返金に回る。直しは前へ進める。どうしても戻すなら、先に注文の受付を止め、該当の注文をダッシュボードで確定かキャンセルする。件数は次で見る（読むだけ）。
+
+```sql
+SELECT capture_status, COUNT(*) FROM orders WHERE capture_status IN ('AUTHORIZED', 'RELEASING') GROUP BY capture_status;
+```
+
 - ふだんは、`main` で戻したいコミットを `git revert` して（PR を通す）、`local.sh` で出す。
 - revert を待てないときは、手元から `scripts/deploy/build.sh <前のコミット> <出力>` で作って `deploy.sh` で当てる（上の「前のコミットを出す」・今の作業ツリーの `build.sh` はどのコミットでも作れる）。`scripts/deploy/` が入る前のコミットも、この形で出す。

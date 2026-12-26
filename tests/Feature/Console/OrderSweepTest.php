@@ -274,7 +274,7 @@ describe('期限切れの片付け', function (): void {
         $id = SweepOrders::create(['checkout_session_id' => 'cs_test_sweep_late'], ['status' => 'CLOSED']);
         $this->stripe
             ->willReturn('retrieveCheckoutSession', sweepState('cs_test_sweep_late', 'complete', 'paid', 'pi_test_sweep_late'))
-            ->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_sweep_late', 'succeeded', 1300, 'jpy'))
+            ->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_sweep_late', 'succeeded'))
             ->willReturn('createRefund', new RefundResult('re_test_sweep_late', 'pending'));
 
         // 取り消して返金を頼んだ注文は、支払い済みと分けて数える
@@ -358,7 +358,7 @@ describe('期限切れの片付け', function (): void {
     it('完了でも PaymentIntent が仮押さえでも確定済みでもなければ、PENDING のまま列の後ろへ回す', function (): void {
         $id = SweepOrders::create(['checkout_session_id' => 'cs_test_sweep_unpaid']);
         $this->stripe->willReturn('retrieveCheckoutSession', sweepState('cs_test_sweep_unpaid', 'complete', 'unpaid', 'pi_test_sweep_unpaid'))
-            ->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_sweep_unpaid', 'processing', 1300, 'jpy'));
+            ->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_sweep_unpaid', 'processing'));
 
         $this->artisan('hirutasu:order-sweep')
             ->expectsOutputToContain('残した 1 件')
@@ -372,6 +372,27 @@ describe('期限切れの片付け', function (): void {
             'receipt_no' => null,
             'updated_at' => '2026-12-08 01:20:00.000000',
         ])->and(SweepOrders::audits($id))->toBe([]);
+        Mail::assertNothingQueued();
+    });
+
+    it('完了でも仮押さえが解けていれば（PaymentIntent が canceled）、EXPIRED にし、次の回から Stripe を呼ばない', function (): void {
+        $id = SweepOrders::create(['checkout_session_id' => 'cs_test_sweep_released']);
+        $this->stripe->willReturn('retrieveCheckoutSession', sweepState('cs_test_sweep_released', 'complete', 'unpaid', 'pi_test_sweep_released'))
+            ->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_sweep_released', 'canceled'));
+
+        $this->artisan('hirutasu:order-sweep')
+            ->expectsOutputToContain('期限切れ 1 件')
+            ->assertSuccessful();
+        $this->travel(1)->minutes();
+        $this->artisan('hirutasu:order-sweep')->assertSuccessful();
+
+        $this->stripe->assertCalled('expireCheckoutSession', 1);
+        $this->stripe->assertCalled('retrieveCheckoutSession', 1);
+        $this->stripe->assertCalled('retrievePaymentIntent', 1);
+        expect(SweepOrders::row($id))->toMatchArray(['status' => 'EXPIRED', 'receipt_no' => null, 'capture_status' => null])
+            ->and(SweepOrders::audits($id))->toBe([
+                ['order.expired', ActorType::Cron, ['detail' => ['status' => 'EXPIRED', 'session' => 'released']]],
+            ]);
         Mail::assertNothingQueued();
     });
 

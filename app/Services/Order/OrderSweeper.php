@@ -46,6 +46,8 @@ use Throwable;
  *     金額か通貨が合わずに受けなかった（監査 order.payment_amount_mismatch がある）注文は、次の回から拾わない。
  *     PaymentRecorder がそのとき監査とアラートを 1 回出しており、拾い直すと同じ知らせが出続ける（後は人が決める）。
  *     日が締めてある・店が止められていて取り消して解除か返金を頼んだ注文は、支払い済みと分けて canceled に数える。
+ *   - 完了なのに仮押さえが解けている（PaymentIntent が canceled。期限切れ・ダッシュボードでのキャンセル）: EXPIRED にする。
+ *     仮押さえには戻らないので、残すと毎分 Stripe を呼び続ける。
  *   - まだ開いている・完了なのに仮押さえも確定もしていない（PaymentRecorder が引き直して決める）: 触らずに残す（次の回がまた見る。最後の受けは Stripe の期限 31 分と expired の Webhook）。
  * - EXPIRED は status=PENDING を条件に書く。日の行をロックしない（§12-1）。PAID に負けた側は影響行数 0 で何もしない。
  *
@@ -203,15 +205,23 @@ final class OrderSweeper
                 return $this->expire($order->id, 'expired') ? 'expired' : 'skipped';
             }
 
-            if ($state->status === 'complete' && $state->paymentIntentId !== null && $this->payments->record(
-                orderId: $order->id,
-                sessionId: $sessionId,
-                paymentIntentId: $state->paymentIntentId,
-                amountTotal: $state->amountTotal,
-                currency: $state->currency,
-                actor: ActorType::Cron,
-                payer: $state->payer,
-            )) {
+            $recorded = $state->status === 'complete' && $state->paymentIntentId !== null
+                ? $this->payments->record(
+                    orderId: $order->id,
+                    sessionId: $sessionId,
+                    paymentIntentId: $state->paymentIntentId,
+                    amountTotal: $state->amountTotal,
+                    currency: $state->currency,
+                    actor: ActorType::Cron,
+                    payer: $state->payer,
+                )
+                : PaymentRecordResult::NotYet;
+
+            if ($recorded === PaymentRecordResult::Released) {
+                return $this->expire($order->id, 'released') ? 'expired' : 'skipped';
+            }
+
+            if ($recorded === PaymentRecordResult::Handled) {
                 // 支払いの経路が受けなかった（金額の食い違い）なら、PENDING のまま残る。次の回からは lapsed() が引かない。
                 // 日が締めてある・店が止められていれば、取り消して解除か返金を頼んでいる（支払い済みと分けて数える）
                 return match (self::orders()->whereKey($order->id)->value('status')) {
@@ -273,7 +283,7 @@ final class OrderSweeper
     /**
      * PENDING を条件に EXPIRED にし、監査を 1 行書く（CRON）。日の行をロックしない（§12-1）。
      *
-     * @param  'none'|'expired'|'missing'  $session  決済画面の状態（none は ID が無い・missing は今の鍵から見えない）
+     * @param  'none'|'expired'|'missing'|'released'  $session  決済画面の状態（none は ID が無い・missing は今の鍵から見えない・released は完了したが仮押さえが解けている）
      * @return bool EXPIRED にしたら true。先に PAID などに変わっていれば false（影響行数 0）
      */
     private function expire(int $orderId, string $session): bool

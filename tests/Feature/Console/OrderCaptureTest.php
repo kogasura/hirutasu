@@ -155,7 +155,7 @@ it('別の Stripe のアカウントの注文は頼まず、アラートを 1 �
 it('断られて仮押さえが解けていれば CAPTURE_FAILED にし、アラートを 1 通出す。注文は PAID のまま', function (): void {
     $id = authorizedOrder(['payment_intent_id' => 'pi_test_gone']);
     $this->stripe->willThrow('capturePayment', new StripeRequestFailed('断られました。', 400))
-        ->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_gone', 'canceled', 1300, 'jpy'));
+        ->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_gone', 'canceled'));
 
     $this->artisan('hirutasu:capture')->expectsOutputToContain('確定できず 1 件')->assertSuccessful();
     $this->artisan('hirutasu:capture')->assertSuccessful();
@@ -171,7 +171,7 @@ it('断られて仮押さえが解けていれば CAPTURE_FAILED にし、アラ
 it('断られても確定済みなら CAPTURED にする', function (): void {
     $id = authorizedOrder(['payment_intent_id' => 'pi_test_done']);
     $this->stripe->willThrow('capturePayment', new StripeRequestFailed('断られました。', 400))
-        ->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_done', 'succeeded', 1300, 'jpy'));
+        ->willReturn('retrievePaymentIntent', new PaymentIntentState('pi_test_done', 'succeeded'));
 
     $this->artisan('hirutasu:capture')->expectsOutputToContain('確定 1 件')->assertSuccessful();
 
@@ -200,7 +200,19 @@ it('確定できたか分からなければ AUTHORIZED のまま列の後ろへ�
     '断られたが、まだ仮押さえ中' => [fn (): Throwable => new StripeRequestFailed('断られました。', 400), 1],
 ]);
 
-it('締切から 30 分を過ぎても確定を待つ注文があれば、アラートを 1 日 1 通だけ出す。日が OPEN の注文は入れない', function (): void {
+it('1 件目の返事が来なくても、2 件目は確定する。1 件目は AUTHORIZED のまま', function (): void {
+    $first = authorizedOrder();
+    $second = authorizedOrder();
+    $this->stripe->willThrow('capturePayment', new StripeTimedOut('返事がありません。'));
+
+    $this->artisan('hirutasu:capture')->assertSuccessful();
+
+    expect(array_column($this->stripe->calls('capturePayment'), 'orderId'))->toBe([$first, $second])
+        ->and(captureRow($first)['capture_status'])->toBe('AUTHORIZED')
+        ->and(captureRow($second)['capture_status'])->toBe('CAPTURED');
+});
+
+it('Stripe の鍵がそろっていない間は確定を頼まない。締切から 30 分を過ぎても確定を待つ注文があれば、アラートを 1 日 1 通だけ出す。日が OPEN の注文は入れない', function (): void {
     $stripe = FakeStripeGateway::install(configured: false);
     $stuck = [authorizedOrder(), authorizedOrder(dayStatus: 'DISPATCHED')];
     authorizedOrder(dayStatus: 'OPEN');
@@ -215,6 +227,7 @@ it('締切から 30 分を過ぎても確定を待つ注文があれば、アラ
     $this->artisan('hirutasu:capture')->assertSuccessful();
 
     $stripe->assertNothingCalled();
+    expect(captureRow($stuck[0])['capture_status'])->toBe('AUTHORIZED');
     Mail::assertQueued(AlertMail::class, 1);
     Mail::assertQueued(AlertMail::class, fn (AlertMail $mail): bool => $mail->alertSubject === '代金の確定が終わっていない注文があります'
         && str_contains($mail->alertBody, '注文 '.implode('・', $stuck)."\n"));
@@ -228,14 +241,4 @@ it('締切から 30 分を過ぎていても、その回で確定できた注文
 
     expect(captureRow($id)['capture_status'])->toBe('CAPTURED');
     Mail::assertNothingQueued();
-});
-
-it('Stripe の鍵がそろっていない間は何もしない', function (): void {
-    $stripe = FakeStripeGateway::install(configured: false);
-    $id = authorizedOrder();
-
-    $this->artisan('hirutasu:capture')->assertSuccessful();
-
-    $stripe->assertNothingCalled();
-    expect(captureRow($id)['capture_status'])->toBe('AUTHORIZED');
 });

@@ -36,7 +36,7 @@ use Illuminate\Support\Facades\Log;
  *
  * 順（§12-1）:
  * 0. tx の外で PaymentIntent を引き直す。決済画面の payment_status は、仮押さえの完了で何になるかが決まらないので見ない（D-116）。
- *    requires_capture（仮押さえ）か succeeded（確定済み）だけを受け、ほかは「支払いが済んでいない」として何もしない。
+ *    requires_capture（仮押さえ）か succeeded（確定済み）だけを受け、ほかは何も書かず、まだか（NotYet）、仮押さえが解けているか（canceled・Released）を返す。
  * 1. tx の外で、注文 ID から注文のお弁当の日と店を引く（tx の中で、日の行より先に注文の行を読まない）。
  *    注文が見つからなければ、払われたのに注文が無い支払いなので、tx を開かずにアラート（注文 ID だけ）。
  * 2. tx の最初の読みで、お弁当の日の行を FOR UPDATE → 注文の行を FOR UPDATE。
@@ -81,7 +81,7 @@ final class PaymentRecorder
      * @param  ?int  $amountTotal  決済画面の合計（円）
      * @param  ActorType  $actor  呼んだ側（Webhook は WEBHOOK・片付けは CRON）。監査の行と、解除か返金の依頼に渡す
      * @param  ?PayerContact  $payer  注文完了のメールの宛先。無ければメールを送らない。DB・監査・ログに書かない
-     * @return bool 仮押さえか確定済みの支払いとして扱ったら true。支払いが済んでいなければ false（何も書かない）
+     * @return PaymentRecordResult Handled のほか（NotYet・Released）は、何も書いていない
      *
      * @throws StripeRequestFailed PaymentIntent を引けない（何も書いていない。Webhook は再送、片付けは次の回に任せる）
      */
@@ -93,11 +93,15 @@ final class PaymentRecorder
         ?string $currency,
         ActorType $actor,
         ?PayerContact $payer,
-    ): bool {
+    ): PaymentRecordResult {
         $intent = $this->stripe->retrievePaymentIntent($paymentIntentId);
 
+        if ($intent->status === 'canceled') {
+            return PaymentRecordResult::Released;
+        }
+
         if ($intent->status !== 'requires_capture' && $intent->status !== 'succeeded') {
-            return false;
+            return PaymentRecordResult::NotYet;
         }
 
         // tx の外で、注文からお弁当の日を知る
@@ -111,7 +115,7 @@ final class PaymentRecorder
                 .'Stripe のダッシュボードで支払いを確かめ、人の手で、仮押さえのキャンセルか返金を決めてください。',
             );
 
-            return true;
+            return PaymentRecordResult::Handled;
         }
 
         $outcome = DB::transaction(fn (): Order|string|null => $this->apply(
@@ -141,7 +145,7 @@ final class PaymentRecorder
             );
         }
 
-        return true;
+        return PaymentRecordResult::Handled;
     }
 
     /**
