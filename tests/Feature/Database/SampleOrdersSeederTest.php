@@ -83,7 +83,10 @@ it('手元で流すと、見本の店の今日と明日に PAID の数が品目�
 
     expect(sampleSeederCounts())->toBe($first)
         ->and($first['kitchens'])->toBe(1)
-        ->and($first['orders'])->toBe(18);
+        ->and($first['orders'])->toBe(18)
+        // 支払い済みの見本（取り消した物も）は確定済み。ほかは確定の状態を持たない
+        ->and(DB::table('orders')->whereNotNull('paid_at')->where('status', 'CANCELED')->where('capture_status', 'CAPTURED')->exists())->toBeTrue()
+        ->and(DB::table('orders')->whereRaw("NOT (captured_at <=> paid_at AND capture_status <=> IF(paid_at IS NULL, NULL, 'CAPTURED'))")->count())->toBe(0);
 
     $this->actingAs(KitchenAccount::query()->where('email', 'sample-shop@example.test')->firstOrFail(), 'kitchen');
 

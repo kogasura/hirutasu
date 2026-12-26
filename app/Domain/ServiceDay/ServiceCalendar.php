@@ -28,14 +28,17 @@ final class ServiceCalendar
     /** 出す日の数（近い順・§6-5） */
     public const int MAX_DAYS = 5;
 
-    /** 今日から探す日の数。営業する曜日が 0 の店でも、ここで止まる */
+    /** 受け付けるのは今日（JST）から何日先までか。カードの仮押さえが切れる前（American Express は 7 日）に締めて確定するため（D-116） */
+    public const int MAX_DAYS_AHEAD = 6;
+
+    /** 今日から探す日の数（nextServiceDate と、行と例外を引く範囲）。営業する曜日が 0 の店でも、ここで止まる */
     public const int SEARCH_DAYS = 60;
 
     /** 受け付ける行の status（service_days.status の字） */
     private const string OPEN = 'OPEN';
 
     /**
-     * 受付中の日を近い順に最大 5 件返す。今日（JST）より前の日と、受付終了を過ぎた日は出さない。
+     * 受付中の日を、今日（JST）から 6 日先までの中で近い順に最大 5 件返す。今日より前の日と、受付終了を過ぎた日は出さない。
      *
      * @param  DateTimeInterface  $now  今の時刻
      * @param  int  $businessWeekdayBits  kitchens.business_weekdays（0〜127）
@@ -63,7 +66,7 @@ final class ServiceCalendar
         $todayStart = JstDate::startOfDay(JstDate::dateOf($now));
         $accepting = [];
 
-        for ($offset = 0; $offset < self::SEARCH_DAYS && count($accepting) < self::MAX_DAYS; $offset++) {
+        for ($offset = 0; $offset <= self::MAX_DAYS_AHEAD && count($accepting) < self::MAX_DAYS; $offset++) {
             // UTC にも JST にも夏時間は無いので、今日の 0:00（JST）に n 日足すと n 日後の 0:00 になる。
             $date = JstDate::dateOf($todayStart->add(new DateInterval("P{$offset}D")));
 

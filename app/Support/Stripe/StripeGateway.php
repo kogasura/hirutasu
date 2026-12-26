@@ -6,6 +6,7 @@ namespace App\Support\Stripe;
 
 use App\Support\Stripe\Dto\CheckoutSessionCreated;
 use App\Support\Stripe\Dto\CheckoutSessionState;
+use App\Support\Stripe\Dto\PaymentIntentState;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\Exceptions\AlreadyRefunded;
@@ -43,7 +44,8 @@ interface StripeGateway
 
     /**
      * 決済画面を作る。冪等キーは hirutasu:<APP_ENV>:checkout:<注文 ID>。支払い方法はカードだけ・通貨は円。
-     * client_reference_id は注文 ID。metadata には app・env（APP_ENV）・order_id を足す（$metadata の同じキーより優先）。
+     * カードは仮押さえだけ（capture_method=manual・D-116）。確定は capturePayment、解除は releaseAuthorization。
+     * client_reference_id は注文 ID。metadata には app・env（APP_ENV）・order_id を足す（$metadata の同じキーより優先）。支払い（PaymentIntent）の metadata にも同じ 3 つを入れる。
      *
      * @param  list<array{name: string, unit_amount: int, quantity: int}>  $lineItems  unit_amount は売値（円）
      * @param  array<string, string>  $metadata  kitchen_id・site_id・service_date など
@@ -87,6 +89,38 @@ interface StripeGateway
      * @throws StripeRequestFailed
      */
     public function createRefund(int $orderId, string $paymentIntentId): RefundResult;
+
+    /**
+     * 仮押さえの全額を確定する。冪等キーは hirutasu:<APP_ENV>:capture:<注文 ID>:<$attempt>。
+     * 断られたとき（StripeRequestFailed）は、呼ぶ側が retrievePaymentIntent で今の状態を引いて決める。
+     *
+     * @param  string  $attempt  試行の印。頼み直すたびに変える（同じキーには、Stripe が失敗の返事も 24 時間返しうる）。2 回目は Stripe が状態で断るので、二重にはならない
+     *
+     * @throws StripeIdempotencyConflict
+     * @throws StripeTimedOut
+     * @throws StripeRequestFailed
+     */
+    public function capturePayment(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState;
+
+    /**
+     * 仮押さえを解除する（代金はいただかない）。冪等キーは hirutasu:<APP_ENV>:release:<注文 ID>:<$attempt>。
+     * 断られたとき（StripeRequestFailed）は、呼ぶ側が retrievePaymentIntent で今の状態を引いて決める。
+     *
+     * @param  string  $attempt  試行の印。頼み直すたびに変える（同じキーには、Stripe が失敗の返事も 24 時間返しうる）。2 回目は Stripe が状態で断るので、二重にはならない
+     *
+     * @throws StripeIdempotencyConflict
+     * @throws StripeTimedOut
+     * @throws StripeRequestFailed
+     */
+    public function releaseAuthorization(int $orderId, string $paymentIntentId, string $attempt): PaymentIntentState;
+
+    /**
+     * 支払い（PaymentIntent）を、仮押さえの期限つきで引く。期限を広げて引くのを断られたら、期限なし（null）で引き直す。
+     *
+     * @throws StripeTimedOut
+     * @throws StripeRequestFailed
+     */
+    public function retrievePaymentIntent(string $paymentIntentId): PaymentIntentState;
 
     /**
      * Webhook の生の本文と Stripe-Signature の見出しから、署名を確かめてイベントにする。

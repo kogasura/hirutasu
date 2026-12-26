@@ -9,6 +9,7 @@ namespace Tests\Feature\Support\StripePhpGatewayTest;
 use App\Support\Stripe\Dto\CheckoutSessionCreated;
 use App\Support\Stripe\Dto\CheckoutSessionState;
 use App\Support\Stripe\Dto\PayerContact;
+use App\Support\Stripe\Dto\PaymentIntentState;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Dto\WebhookEvent;
 use App\Support\Stripe\Exceptions\AlreadyRefunded;
@@ -139,6 +140,23 @@ function stripeSessionBody(array $overrides = []): array
         'currency' => 'jpy',
         'customer_details' => ['email' => 'worker@example.jp', 'name' => '現場 太郎'],
         'success_url' => 'https://hirutasu.example/g/order/token',
+        ...$overrides,
+    ];
+}
+
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function stripeIntentBody(array $overrides = []): array
+{
+    return [
+        'id' => 'pi_test_1',
+        'object' => 'payment_intent',
+        'status' => 'requires_capture',
+        'amount' => 1950,
+        'currency' => 'jpy',
+        'latest_charge' => 'ch_test_1',
         ...$overrides,
     ];
 }
@@ -310,6 +328,10 @@ describe('決済画面', function (): void {
                 'env' => 'staging',
                 'order_id' => '42',
             ],
+            'payment_intent_data' => [
+                'capture_method' => 'manual',
+                'metadata' => ['app' => 'hirutasu', 'env' => 'staging', 'order_id' => '42'],
+            ],
         ]);
     });
 
@@ -417,6 +439,63 @@ describe('返金', function (): void {
         $http = stripeRecorder()->respond(400, stripeError('invalid_request_error', 'charge_already_refunded'));
 
         expect(fn () => stripeGateway($http)->createRefund(42, 'pi_test_1'))->toThrow(AlreadyRefunded::class);
+    });
+});
+
+describe('仮押さえの確定と解除', function (): void {
+    it(':dataset は、注文と試行の印ごとの冪等キーで全額を頼み、支払いの状態を返す', function (string $method, string $path, string $key, string $status): void {
+        $http = stripeRecorder()->respond(200, stripeIntentBody(['status' => $status]));
+
+        $state = stripeGateway($http)->{$method}(42, 'pi_test_1', '1796691600000000');
+
+        expect($state)->toEqual(new PaymentIntentState('pi_test_1', $status));
+        expect($http->requests)->toHaveCount(1)
+            ->and($http->requests[0]['method'])->toBe('post')
+            ->and($http->requests[0]['url'])->toBe('https://api.stripe.com/v1/payment_intents/pi_test_1/'.$path)
+            ->and($http->requests[0]['params'])->toBe([]);
+        expect($http->header(0, 'Idempotency-Key'))->toBe($key);
+    })->with([
+        '確定' => ['capturePayment', 'capture', 'hirutasu:staging:capture:42:1796691600000000', 'succeeded'],
+        '解除' => ['releaseAuthorization', 'cancel', 'hirutasu:staging:release:42:1796691600000000', 'canceled'],
+    ]);
+
+    it('断られたら StripeRequestFailed になる（呼ぶ側が状態を引いて決める）', function (string $method): void {
+        $http = stripeRecorder()->respond(400, stripeError('invalid_request_error', 'payment_intent_unexpected_state'));
+
+        expect(fn () => stripeGateway($http)->{$method}(42, 'pi_test_1', '1796691600000000'))->toThrow(StripeRequestFailed::class, 'HTTP 400');
+    })->with(['capturePayment', 'releaseAuthorization']);
+
+    it('引くと、latest_charge を広げて頼み、仮押さえの期限を UTC で返す（:dataset）', function (mixed $charge, ?string $expected): void {
+        $http = stripeRecorder()->respond(200, stripeIntentBody(['latest_charge' => $charge]));
+
+        $state = stripeGateway($http)->retrievePaymentIntent('pi_test_1');
+
+        expect($state)->toEqual(new PaymentIntentState(
+            'pi_test_1',
+            'requires_capture',
+            $expected === null ? null : CarbonImmutable::parse($expected, 'UTC'),
+        ));
+        expect($http->requests[0]['method'])->toBe('get')
+            ->and($http->requests[0]['url'])->toBe('https://api.stripe.com/v1/payment_intents/pi_test_1')
+            ->and($http->requests[0]['params'])->toBe(['expand' => ['latest_charge']]);
+    })->with([
+        '期限がある' => [
+            ['id' => 'ch_test_1', 'object' => 'charge', 'payment_method_details' => ['type' => 'card', 'card' => ['capture_before' => 1797811200]]],
+            '2026-12-21 00:00:00',
+        ],
+        '期限が無い' => [['id' => 'ch_test_1', 'object' => 'charge', 'payment_method_details' => ['type' => 'card', 'card' => []]], null],
+        'charge が無い' => [null, null],
+    ]);
+
+    it('広げて引くのを断られたら、広げずに引き直し、期限なしで返す', function (): void {
+        $http = stripeRecorder()
+            ->respond(403, stripeError('invalid_request_error'))
+            ->respond(200, stripeIntentBody(['latest_charge' => 'ch_test_1']));
+
+        $state = stripeGateway($http)->retrievePaymentIntent('pi_test_1');
+
+        expect($state)->toEqual(new PaymentIntentState('pi_test_1', 'requires_capture'))
+            ->and(array_column($http->requests, 'params'))->toBe([['expand' => ['latest_charge']], []]);
     });
 });
 

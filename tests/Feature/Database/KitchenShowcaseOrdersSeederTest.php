@@ -99,7 +99,8 @@ it('流すと 3 日分の PAID の見本が入り、同じ日に流し直して�
     expect(DB::table('sites')->whereNull('stopped_at')->count())->toBe(0)
         ->and(DB::table('site_qrs')->whereNotNull('token_hash')->count())->toBe(0)
         ->and(DB::table('orders')->where('status', 'PAID')->where('livemode', false)->where('stripe_account_id', 'acct_hirutasu_sample')
-            ->whereNull('payment_intent_id')->whereNull('checkout_session_id')->whereNull('access_token_hash')->count())->toBe(21)
+            ->whereNull('payment_intent_id')->whereNull('checkout_session_id')->whereNull('access_token_hash')
+            ->where('capture_status', 'CAPTURED')->whereColumn('captured_at', 'paid_at')->count())->toBe(21)
         ->and(DB::table('orders')->distinct()->count('site_id'))->toBe(3)
         ->and(DB::table('orders')->join('service_days', 'service_days.id', '=', 'orders.service_day_id')->whereColumn('orders.paid_at', '>=', 'service_days.cutoff_at')->count())->toBe(0)
         ->and(DB::table('orders')->where('service_day_id', DB::table('service_days')->where('service_date', '2026-12-09')->value('id'))->orderBy('receipt_no')->pluck('receipt_no')->all())->toBe([1, 2, 3, 4, 5, 6, 7]);

@@ -51,6 +51,16 @@ Schedule::command('hirutasu:cutoff')
         $heartbeat->beat('cutoff');
     });
 
+// 締めた日の注文の代金の確定（D-116）。締めの後に定義する。
+// 外に出して、ほかのタスクを待たせない。50 秒で打ち切る（ロックの 2 分より短く）。1 件ごとの失敗では心拍を止めない
+Schedule::command('hirutasu:capture')
+    ->everyMinute()
+    ->runInBackground()
+    ->withoutOverlapping(2)
+    ->onSuccess(function (Heartbeat $heartbeat): void {
+        $heartbeat->beat('capture');
+    });
+
 // 失敗したジョブを 30 日で片付ける（設計書 §10-5）
 Schedule::command('queue:prune-failed --hours=720')
     ->dailyAt('04:30')

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Domain\Order\CaptureStatus;
 use App\Domain\Order\OrderStatus;
 use App\Domain\Order\ReceiptNumber;
 use App\Domain\Order\RefundStatus;
@@ -42,6 +43,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $amount
  * @property RefundStatus|null $refund_status
  * @property string|null $refund_id
+ * @property CaptureStatus|null $capture_status
+ * @property CarbonImmutable|null $captured_at 代金を確定した時刻
+ * @property CarbonImmutable|null $capture_before 仮押さえの期限
  * @property string $site_name_snapshot
  * @property int $site_prefecture_snapshot
  * @property string $site_address_snapshot
@@ -67,7 +71,7 @@ class Order extends Model implements HasStateColumns
 
     public function stateColumns(): array
     {
-        return ['status', 'refund_status', 'receipt_no', 'receipt_code', 'receipt_seq', 'paid_at', 'refund_id'];
+        return ['status', 'refund_status', 'receipt_no', 'receipt_code', 'receipt_seq', 'paid_at', 'refund_id', 'capture_status', 'captured_at', 'capture_before'];
     }
 
     /**
@@ -102,6 +106,9 @@ class Order extends Model implements HasStateColumns
             'receipt_seq' => 'integer',
             'amount' => 'integer',
             'refund_status' => RefundStatus::class,
+            'capture_status' => CaptureStatus::class,
+            'captured_at' => 'immutable_datetime',
+            'capture_before' => 'immutable_datetime',
             'site_prefecture_snapshot' => 'integer',
             'seller_id' => 'integer',
             'paid_at' => 'immutable_datetime',

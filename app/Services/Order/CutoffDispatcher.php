@@ -41,7 +41,7 @@ use Throwable;
  * - TooLate: dispatches に TOO_LATE を書き、日は OPEN のまま残す。tx の後でアラートを 1 回だけ出す（次の回からは候補に入らない）。
  * - Close: OPEN→CLOSED にし、PAID の注文を読み、dispatches に UNKNOWN（数える注文が無ければ SKIPPED）を書き、監査を書く。
  *   締めと試した印を同じ tx にするので、「締めただけで送っていない」状態は残らない。締めた後に届いた支払いは、
- *   PaymentRecorder が day_not_open で取り消して返金する。
+ *   PaymentRecorder が day_not_open で取り消して仮押さえを解く（確定済みなら返金する・D-116）。
  * UNKNOWN の日は、tx の外で発注の知らせを 1 通だけ同期で送る（sendNow・キューに任せない・§9-7）。宛先は店の notify_email の 1 つ。
  * 運営の宛先（OPERATOR_NOTIFY_EMAIL）があれば BCC で同じ物を送る。
  * - 送れた: UNKNOWN を条件に SENT と dispatched_at を書き、日を CLOSED→DISPATCHED にする（同じ tx・監査）。
@@ -150,7 +150,8 @@ final class CutoffDispatcher
             Alert::send(
                 "発注の知らせを自動で送れる時を過ぎました（店 {$kitchenId}・{$closed['date']}）",
                 "店 {$kitchenId} の {$closed['date']} 分は、締切の後に自動で締められないまま、自動で送ってよい時（締切から 12 時間・お弁当の日の正午）を過ぎました。"
-                .'お弁当の日は締めずに（OPEN のまま）残し、発注の知らせは送っていません。店の画面の数を確かめ、店へ伝えてください。',
+                .'お弁当の日は締めずに（OPEN のまま）残し、発注の知らせは送っていません。店の画面の数を確かめ、店へ伝えてください。'
+                .'この日の注文の代金は自動では確定されません（仮押さえは期限で解けます）。届けるなら、Stripe のダッシュボードで期限までに確定してください。',
             );
 
             return 'tooLate';

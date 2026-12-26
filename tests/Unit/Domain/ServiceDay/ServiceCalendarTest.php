@@ -48,27 +48,36 @@ function serviceCalendarClosed(array $dates): array
     return array_fill_keys($dates, false);
 }
 
-it('月曜の朝は、今日を除いて土日を挟んだ近い順の 5 件を出す', function (): void {
+it('月曜の朝は、今日を除いた 6 日先までの営業する日を出し、7 日先の月曜は出さない（D-116）', function (): void {
     expect(serviceCalendarDates('2026-11-30 10:00:00'))
-        ->toBe(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07']);
+        ->toBe(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04']);
+});
+
+it('6 日先は JST の日付で数え、日付が変わると次の日が入る。7 日先は作り済みで注文がある日でも出さない（D-116）', function (): void {
+    $created = [new CreatedServiceDay('2026-12-07', serviceCalendarJst('2026-12-06 12:00:00'), 'OPEN', true)];
+
+    // 12-07 は 11-30 から 7 日先・12-01 から 6 日先
+    expect(serviceCalendarDates('2026-11-30 23:59:59', 31, [], $created))->toBe(['2026-12-02', '2026-12-03', '2026-12-04'])
+        ->and(serviceCalendarDates('2026-12-01 00:00:00', 31, [], $created))->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07']);
 });
 
 it('それぞれの日に締切・受付終了（15 分前）・取消の期限（締切まで）を UTC で付ける', function (): void {
-    $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, [], [], CutoffRule::default());
+    // 12-06（日）は臨時営業
+    $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-11-30 10:00:00'), 31, ['2026-12-06' => true], [], CutoffRule::default());
     $first = $days[0];
-    $monday = $days[4];
+    $sunday = $days[4];
 
     expect($first->serviceDate)->toBe('2026-12-01')
         ->and($first->cutoffAt->format('Y-m-d H:i:s.u e'))->toBe('2026-11-30 03:00:00.000000 UTC')
         ->and($first->orderingEndsAt->format('Y-m-d H:i:s.u e'))->toBe('2026-11-30 02:45:00.000000 UTC')
         ->and($first->cancelableUntil->format('Y-m-d H:i:s.u e'))->toBe('2026-11-30 03:00:00.000000 UTC')
-        ->and($monday->serviceDate)->toBe('2026-12-07')
-        ->and($monday->cutoffAt->format('Y-m-d H:i:s e'))->toBe('2026-12-06 03:00:00 UTC');
+        ->and($sunday->serviceDate)->toBe('2026-12-06')
+        ->and($sunday->cutoffAt->format('Y-m-d H:i:s e'))->toBe('2026-12-05 03:00:00 UTC');
 });
 
 it('金曜は土日を飛ばし、月曜の日は日曜の 12:00 まで受け付ける', function (): void {
     expect(serviceCalendarDates('2026-12-04 12:00:00'))
-        ->toBe(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'])
+        ->toBe(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10'])
         ->and(serviceCalendarDates('2026-12-06 11:44:59'))->toContain('2026-12-07')
         ->and(serviceCalendarDates('2026-12-06 11:45:00'))->not->toContain('2026-12-07');
 });
@@ -77,7 +86,7 @@ it('受付終了の前は明日を出し、受付終了ちょうどと締切ち�
     $dates = serviceCalendarDates($now);
 
     expect(in_array('2026-12-01', $dates, true))->toBe($tomorrowShown)
-        ->and($dates)->toHaveCount(5);
+        ->and($dates)->toContain('2026-12-02', '2026-12-03', '2026-12-04');
 })->with([
     '受付終了の 1 マイクロ秒前' => ['2026-11-30 11:44:59.999999', true],
     '受付終了ちょうど' => ['2026-11-30 11:45:00.000000', false],
@@ -104,10 +113,10 @@ it('今日より前の日は、作り済みの行の締切がまだ先で注文�
 
 it('臨時休業の日を除く。祝日は休業日に登録しない限り除かない', function (): void {
     expect(serviceCalendarDates('2026-11-30 10:00:00', 31, serviceCalendarClosed(['2026-12-02', '2026-12-04'])))
-        ->toBe(['2026-12-01', '2026-12-03', '2026-12-07', '2026-12-08', '2026-12-09'])
+        ->toBe(['2026-12-01', '2026-12-03'])
         // 2027-01-11 は成人の日（月曜）
         ->and(serviceCalendarDates('2027-01-08 10:00:00'))
-        ->toBe(['2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15']);
+        ->toBe(['2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14']);
 });
 
 it('臨時営業の日は、営業しない曜日でも出す（D-63）', function (): void {
@@ -115,7 +124,7 @@ it('臨時営業の日は、営業しない曜日でも出す（D-63）', functi
     expect(serviceCalendarDates('2026-11-30 10:00:00', 31, ['2026-12-05' => true]))
         ->toBe(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'])
         // 営業する曜日が 0 の店も、臨時営業の日だけは出す
-        ->and(serviceCalendarDates('2026-11-30 10:00:00', 0, ['2026-12-03' => true, '2026-12-09' => true]))->toBe(['2026-12-03', '2026-12-09']);
+        ->and(serviceCalendarDates('2026-11-30 10:00:00', 0, ['2026-12-03' => true, '2026-12-06' => true]))->toBe(['2026-12-03', '2026-12-06']);
 });
 
 it('臨時営業の日でも、受付終了を過ぎた日と status が OPEN でない行の日は出さない', function (): void {
@@ -137,7 +146,7 @@ it('作り済みの日は行の締切を使う（計算の締切より前でも�
     $days = ServiceCalendar::acceptingDays(serviceCalendarJst('2026-12-01 11:50:00'), 31, [], $created, CutoffRule::default());
 
     expect(array_map(static fn (AcceptingServiceDay $day): string => $day->serviceDate, $days))
-        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08'])
+        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07'])
         ->and($days[0]->cutoffAt->format('Y-m-d H:i:s e'))->toBe('2026-12-01 23:00:00 UTC')
         ->and($days[0]->orderingEndsAt->format('Y-m-d H:i:s e'))->toBe('2026-12-01 22:45:00 UTC')
         ->and($days[0]->cancelableUntil->format('Y-m-d H:i:s e'))->toBe('2026-12-01 23:00:00 UTC')
@@ -149,7 +158,7 @@ it('作り済みの日は status が :dataset なら、注文があっても出�
     $created = [new CreatedServiceDay('2026-12-01', serviceCalendarUtc('2026-11-30 03:00:00'), $status, true)];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 31, [], $created))
-        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08']);
+        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04']);
 })->with([
     'CLOSED' => ['CLOSED'],
 ]);
@@ -164,7 +173,7 @@ it('PAID か PENDING の注文がある日は営業しない曜日でも出し�
     ];
 
     expect(serviceCalendarDates('2026-11-30 10:00:00', 31, ['2026-12-01' => false], $created))
-        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-07']);
+        ->toBe(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
 });
 
 it('営業する曜日のビットが 0〜127 の外なら断る', function (): void {

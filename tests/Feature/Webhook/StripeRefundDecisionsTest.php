@@ -271,6 +271,9 @@ describe('charge.refunded（状態を決めない・頼んでいない返金の�
         Mail::assertNothingQueued();
     })->with([
         'CANCELED（返金は PENDING・返金の ID なし）' => [['status' => 'CANCELED', 'receipt_no' => null, 'refund_status' => 'PENDING']],
+        // 仮押さえを解除すると、Stripe が charge.refunded を送るかもしれない（資料で未確認）
+        '仮押さえの解除中（RELEASING）' => [['status' => 'CANCELED', 'capture_status' => 'RELEASING']],
+        '仮押さえを解除済み（RELEASED）' => [['status' => 'CANCELED', 'capture_status' => 'RELEASED']],
     ]);
 
     it(':dataset なら 200 で、何も書かず、アラートを出さず、ログに ID を出さない', function (\Closure $payload): void {
@@ -376,6 +379,7 @@ describe('FAILED の注文の返し直し（O-20）', function (): void {
         Mail::assertNothingQueued();
     })->with([
         'PAID' => [[]],
+        '仮押さえを解除済み（RELEASED）' => [['status' => 'CANCELED', 'capture_status' => 'RELEASED']],
     ]);
 });
 

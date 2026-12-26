@@ -353,7 +353,7 @@ describe('掲載中でない店', function (): void {
 
         expect(dayCountsText(dayCountsDom('/kitchen/tomorrow'), '[data-next-state]'))->toBe('確定');
     })->with([
-        '止められている' => [['status' => KitchenStatus::Suspended, 'suspended_at' => CarbonImmutable::parse('2026-12-02 00:00:00', 'UTC')], 'お店は止められていますが、払い済みの注文があります'],
+        '止められている' => [['status' => KitchenStatus::Suspended, 'suspended_at' => CarbonImmutable::parse('2026-12-02 00:00:00', 'UTC')], 'お店は止められていますが、受けた注文があります'],
     ]);
 
     it('止められている店の明日は、営業する曜日でも払い済みの注文が無い日を飛ばし、PAID の注文がある最初の日（営業しない曜日も）を出す', function (): void {
@@ -368,7 +368,7 @@ describe('掲載中でない店', function (): void {
 
         $dom = dayCountsDom('/kitchen/tomorrow');
 
-        expect(dayCountsText($dom, '[data-paid-notice]'))->toBe('お店は止められていますが、払い済みの注文があります')
+        expect(dayCountsText($dom, '[data-paid-notice]'))->toBe('お店は止められていますが、受けた注文があります')
             ->and(dayCountsText($dom, '[data-next] .k-day__date'))->toBe('12/5（土）')
             ->and(dayCountsText($dom, '[data-next-total]'))->toBe('3食');
     });

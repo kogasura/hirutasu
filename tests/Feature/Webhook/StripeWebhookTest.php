@@ -16,8 +16,10 @@ use App\Models\Order;
 use App\Models\Seller;
 use App\Models\Site;
 use App\Models\SiteQr;
+use App\Support\Stripe\Dto\PaymentIntentState;
 use App\Support\Stripe\Dto\RefundResult;
 use App\Support\Stripe\Exceptions\StripeRequestFailed;
+use App\Support\Stripe\Exceptions\StripeTimedOut;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -34,7 +36,8 @@ uses(RefreshDatabase::class);
 /*
 | Stripe の Webhook の受け（設計書 §12-1・M3 の計画 PR-11a・A-13・A-16・A-20）。HTTP で POST /stripe/webhook を送る。
 | Stripe は FakeStripeGateway にする。署名の検証は本物と同じ物（StripePhpGateway::parseWebhookEvent）を fake の秘密で通す。
-| 返金は RefundRequester が fake の createRefund を呼ぶので、その呼び出しを assert する。
+| 支払いが済んだかは、引き直した PaymentIntent で決める（D-116）。fake の既定は仮押さえ（requires_capture）。
+| 返金と解除は RefundRequester が fake の createRefund・releaseAuthorization を呼ぶので、その呼び出しを assert する。
 | 注文の行は DB に直に足す（factory はまだ無い）。今の時刻は 2026-12-08 01:05（UTC）。
 */
 
@@ -149,7 +152,7 @@ function webhookSend(string $payload): TestResponse
 function webhookState(int $id): array
 {
     $row = DB::table('orders')->where('id', $id)
-        ->first(['status', 'receipt_no', 'paid_at', 'payment_intent_id', 'checkout_session_id', 'refund_status', 'refund_id']);
+        ->first(['status', 'receipt_no', 'paid_at', 'payment_intent_id', 'checkout_session_id', 'refund_status', 'refund_id', 'capture_status', 'captured_at', 'capture_before']);
     assert($row !== null);
 
     return (array) $row;
@@ -309,6 +312,34 @@ describe('PAID にする', function (): void {
         '期限切れの EXPIRED' => ['EXPIRED', 'checkout.session.completed'],
     ]);
 
+    it(':dataset の支払いは、payment_status によらず PAID にし、確定の状態を書く（D-116）', function (string $paymentStatus, string $intentStatus, ?string $before, array $expected): void {
+        $id = webhookOrder(['checkout_session_id' => SESSION]);
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, $intentStatus, $before === null ? null : CarbonImmutable::parse($before, 'UTC')));
+
+        webhookSend(webhookPayload($id, ['payment_status' => $paymentStatus]))->assertOk();
+
+        expect($this->stripe->calls('retrievePaymentIntent'))->toBe([['paymentIntentId' => PI]])
+            ->and(webhookState($id))->toMatchArray(['status' => 'PAID', 'receipt_no' => 1, 'refund_status' => null, ...$expected]);
+        $this->stripe->assertNotCalled('capturePayment');
+        Mail::assertQueued(OrderPaidMail::class, 1);
+    })->with([
+        '仮押さえ（unpaid）' => ['unpaid', 'requires_capture', '2026-12-15 01:04:00', ['capture_status' => 'AUTHORIZED', 'captured_at' => null, 'capture_before' => '2026-12-15 01:04:00.000000']],
+        '仮押さえ（paid・期限が無い）' => ['paid', 'requires_capture', null, ['capture_status' => 'AUTHORIZED', 'captured_at' => null, 'capture_before' => null]],
+        '切り替え前の即時決済' => ['paid', 'succeeded', null, ['capture_status' => 'CAPTURED', 'captured_at' => '2026-12-08 01:05:00.000000', 'capture_before' => null]],
+    ]);
+
+    it('PaymentIntent を引けなければ 500 を返して何も書かず（Stripe が送り直す）、再送で PAID になる', function (): void {
+        $id = webhookOrder(['checkout_session_id' => SESSION]);
+        $this->stripe->willThrow('retrievePaymentIntent', new StripeTimedOut('返事がありません（テスト）。'));
+
+        webhookSend(webhookPayload($id))->assertStatus(500);
+        expect(webhookState($id)['status'])->toBe('PENDING')
+            ->and(webhookAudits($id))->toBe([]);
+
+        webhookSend(webhookPayload($id))->assertOk();
+        expect(webhookState($id)['status'])->toBe('PAID');
+    });
+
     it('決済画面の ID をまだ持っていない注文（作成の tx2 の前に届いた）は、PAID にするときに届いた ID も書く', function (): void {
         $id = webhookOrder();
 
@@ -403,7 +434,51 @@ describe('PAID にする', function (): void {
     });
 });
 
-describe('取り消して返金する', function (): void {
+describe('取り消して仮押さえを解除する（D-116）', function (): void {
+    it(':dataset に届いた仮押さえは CANCELED にし、返金でなく解除を 1 回頼む。再送では頼まない', function (array $day, bool $suspended, string $reason): void {
+        $kitchen = Kitchen::factory()->create();
+
+        if ($suspended) {
+            DB::table('kitchens')->where('id', $kitchen->id)->update(['status' => 'SUSPENDED', 'approved_via' => 'AUTO', 'suspended_at' => '2026-12-08 01:00:00.000000']);
+        }
+
+        $id = webhookOrder([], $day, $kitchen);
+
+        webhookSend(webhookPayload($id))->assertOk();
+        // 引き直しの返事が解除より前の物（requires_capture）でも、RELEASED から戻さない
+        webhookSend(webhookPayload($id))->assertOk();
+
+        expect($this->stripe->calls('releaseAuthorization'))->toHaveCount(1)
+            ->and($this->stripe->calls('releaseAuthorization')[0])->toMatchArray(['orderId' => $id, 'paymentIntentId' => PI])
+            ->and(webhookState($id))->toMatchArray([
+                'status' => 'CANCELED',
+                'receipt_no' => null,
+                'paid_at' => null,
+                'payment_intent_id' => PI,
+                'capture_status' => 'RELEASED',
+                'captured_at' => null,
+                'refund_status' => null,
+                'refund_id' => null,
+            ])
+            ->and(webhookAudits($id))->toEqual([
+                ['order.canceled', ActorType::Webhook, ['detail' => ['from' => 'PENDING', 'reason' => $reason]]],
+                ['order.released', ActorType::Webhook, ['detail' => ['captureStatus' => 'RELEASED']]],
+            ]);
+        $this->stripe->assertNotCalled('createRefund');
+        Mail::assertNothingQueued();
+    })->with([
+        '締めた日（CLOSED）の PENDING' => [['status' => 'CLOSED'], false, 'day_not_open'],
+        '止めた店（SUSPENDED）の PENDING' => [[], true, 'kitchen_suspended'],
+    ]);
+});
+
+describe('取り消して返金する（切り替え前の即時決済の決済画面）', function (): void {
+    beforeEach(function (): void {
+        // 再送の分も積む
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, 'succeeded'));
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, 'succeeded'));
+    });
+
     it(':dataset に届いた支払いは CANCELED にし、PaymentIntent を書いて、返金を 1 回頼む', function (array $day, bool $suspended, string $reason): void {
         $kitchen = Kitchen::factory()->create();
 
@@ -427,6 +502,8 @@ describe('取り消して返金する', function (): void {
                 'payment_intent_id' => PI,
                 'refund_status' => 'PENDING',
                 'refund_id' => 're_test_webhook',
+                'capture_status' => 'CAPTURED',
+                'captured_at' => '2026-12-08 01:05:00.000000',
             ])
             ->and(webhookAudits($id))->toEqual([
                 ['order.canceled', ActorType::Webhook, ['detail' => ['from' => 'PENDING', 'reason' => $reason]]],
@@ -510,8 +587,20 @@ describe('扱わない通知（A-20・200 で何もしない）', function (): v
         '別の環境（env）' => [fn (int $id): string => webhookPayload($id, ['metadata' => ['app' => 'hirutasu', 'env' => 'production', 'order_id' => (string) $id]]), []],
         '決済画面の ID が注文と違う' => [fn (int $id): string => webhookPayload($id), ['checkout_session_id' => 'cs_test_other']],
         'PaymentIntent が注文と違う' => [fn (int $id): string => webhookPayload($id), ['payment_intent_id' => 'pi_test_other']],
-        '支払いが済んでいない（unpaid）' => [fn (int $id): string => webhookPayload($id, ['payment_status' => 'unpaid']), []],
+        'PaymentIntent が無い' => [fn (int $id): string => webhookPayload($id, ['payment_intent' => null]), []],
     ]);
+
+    it('引き直した PaymentIntent が :dataset なら、payment_status が paid でも 200 で何もしない', function (string $status): void {
+        $id = webhookOrder(['checkout_session_id' => SESSION]);
+        $this->stripe->willReturn('retrievePaymentIntent', new PaymentIntentState(PI, $status));
+
+        webhookSend(webhookPayload($id))->assertOk();
+
+        expect(webhookState($id))->toMatchArray(['status' => 'PENDING', 'payment_intent_id' => null, 'capture_status' => null])
+            ->and(webhookAudits($id))->toBe([])
+            ->and(implode("\n", $this->logged))->toContain('支払いが済んでいない')->not->toContain(PI);
+        Mail::assertNothingQueued();
+    })->with(['processing', 'canceled']);
 
     it('知らない注文 ID なら 200 で、何も書かず、注文 ID だけのアラートを出す（払われたのに注文が無い）', function (): void {
         $id = webhookOrder(['checkout_session_id' => SESSION]);

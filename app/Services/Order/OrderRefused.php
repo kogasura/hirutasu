@@ -20,7 +20,7 @@ final class OrderRefused extends DomainException
     /** その日の受付が終わった（受付終了＝締切の 15 分前を過ぎた・締めた） */
     public const string ENDED = 'ended';
 
-    /** 受付中の日でない（営業しない日・休業日・今日より前・5 件より先） */
+    /** 受付中の日でない（営業しない日・休業日・今日より前・6 日先か 5 件より先） */
     public const string NOT_ACCEPTING = 'not_accepting';
 
     /** 選んだ品目に、その店のその日に頼めない物がある（休みにした・消した・別の店） */
