@@ -5,7 +5,7 @@
     渡す物: $state・$token・$email・$checkAction・$storeAction・$checkLabel・$passwordLabel
 --}}
 @if ($state === \App\Http\Controllers\Ops\LinkPage::STATE_FORM)
-    <x-action-form :action="$storeAction" submit="決める" class="content">
+    <x-action-form :action="$storeAction" submit="パスワードを確定する" class="content">
         <input type="hidden" name="token" value="{{ $token }}">
         <input type="hidden" name="email" value="{{ $email }}">
         <x-field name="password" :label="$passwordLabel" type="password" autocomplete="new-password" minlength="12" maxlength="72" />

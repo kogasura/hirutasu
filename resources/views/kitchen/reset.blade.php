@@ -13,7 +13,7 @@
             <input type="hidden" name="email" value="{{ $email }}">
         </x-action-form>
     @else
-        <x-action-form :action="route('public.kitchen.reset.store')" submit="決める" class="content">
+        <x-action-form :action="route('public.kitchen.reset.store')" submit="パスワードを確定する" class="content">
             {{-- パスワードの管理の道具に、どのメールのパスワードかを教える --}}
             <input class="sr" type="email" autocomplete="username" value="{{ $email }}" readonly tabindex="-1" aria-hidden="true">
             <x-field name="password" label="パスワード（12 文字以上）" type="password" autocomplete="new-password" minlength="12" maxlength="72" required />
