@@ -1,5 +1,5 @@
 {{--
-    締切を編集する（D-67・計画 docs/plan/shop-cutoff.md の C-5・C-6・C-8）。お店の画面の「注文の締切」のカードの「編集する」から開く。戻るはお店。
+    締切を編集する（D-67・計画 docs/plan/shop-cutoff.md の C-5・C-6・C-8）。お店の画面の「注文の締切」のカードの「編集する」から開く。頭の道は「お店 › 締切を編集」（D-117）。
     「当日」「前日」「2 日前」の radio（name="cutoff_days_before"）と、6:00〜20:00 の 30 分ごとの radio（name="cutoff_minute"）を縦のスクロールに並べ、
     まん中の緑の帯に止まった時刻を選ぶ（1 日の上限と同じ部品・.limit__*・public/js/app.js の cutoffPicker）。JS が無くても押せば選べる。
     上に選んでいる決まり（「前日 12:00」）を大きく出し、下に次のお弁当の日の締切（「あした 12/9（水）のお弁当は 12/8（火）12:00 まで」）を出す。
@@ -24,8 +24,9 @@
 
 @section('title', '締切を編集')
 @section('heading', '締切を編集')
-@section('back_url', route('kitchen.shop'))
-@section('back_label', 'お店')
+@section('crumbs')
+    <x-crumbs :items="[['お店', route('kitchen.shop')]]" current="締切を編集" />
+@endsection
 @if ($shopName !== null)
     @section('shopname', $shopName)
 @endif

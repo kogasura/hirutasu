@@ -1,8 +1,8 @@
 {{-- 弁当を足す・弁当を編集する（設計書 §6-2 K-5・K-7・§13-2・見本 hirutasu-vendor.html の「弁当を直す」）。
-     $item が null なら足す（POST）。戻るは一覧。いちばん上に写真の枠（無ければ「写真を入れる」）。
+     $item が null なら足す（POST）。頭の道は「メニュー › 弁当を足す」（D-117）。いちばん上に写真の枠（無ければ「写真を入れる」）。
        枠は隠した file の入力の label で、押すとすぐ写真を選べる。選ぶとブラウザで縮めて枠に見せるだけ（photoPreview）。
        品名と値段と上限と一緒に「保存する」で送る（写真は無くてよい）。保存すると一覧へ戻る。
-     $item があれば編集する（PUT）。品目を見る画面（kitchen.menu.show）の「編集する」から開く。戻るのリンクと「やめる」は見る画面へ。
+     $item があれば編集する（PUT）。品目を見る画面（kitchen.menu.show）の「編集する」から開く。頭の道は「メニュー › 品名 › 編集」（品名と「やめる」は見る画面へ・D-117）。
        品名と値段と上限だけを置く。写真・出す／休み・消す口は見る画面に置く。保存すると見る画面へ戻る。誤りのときはこの画面へ戻す（MenuItemRequest）。
      1 日の上限（D-65・E-4・E-7）は 0〜DailyLimit::MAX の radio（name="daily_limit"）を縦のスクロールに並べ、まん中の緑の帯に止まった数を選ぶ
        （CSS の scroll-snap と public/js/app.js の limitPicker）。下に「上限なし」（値が空の radio）と「売り切れ（0）」（0 の radio の 2 つ目の label）。
@@ -26,13 +26,13 @@
 
 @section('title', $heading)
 @section('heading', $heading)
-@if ($item === null)
-    @section('back_url', route('kitchen.menu'))
-    @section('back_label', 'メニュー')
-@else
-    @section('back_url', route('kitchen.menu.show', ['menuItem' => $item->id]))
-    @section('back_label', $item->name)
-@endif
+@section('crumbs')
+    @if ($item === null)
+        <x-crumbs :items="[['メニュー', route('kitchen.menu')]]" current="弁当を足す" />
+    @else
+        <x-crumbs :items="[['メニュー', route('kitchen.menu')], [$item->name, route('kitchen.menu.show', ['menuItem' => $item->id])]]" current="編集" />
+    @endif
+@endsection
 
 @section('content')
     <x-action-form :action="$item === null ? route('kitchen.menu.store') : route('kitchen.menu.update', ['menuItem' => $item->id])" submit="保存する" :enctype="$item === null ? 'multipart/form-data' : null" class="content">

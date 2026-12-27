@@ -65,7 +65,7 @@ beforeEach(function (): void {
 });
 
 describe('画面', function (): void {
-    it('見出しにその日、祝日の名前、毎週の決まり、営業するの切り替えを出し、戻るはその月のお店', function (): void {
+    it('見出しにその日、祝日の名前、毎週の決まり、営業するの切り替えを出し、道の「お店」はその月のお店へ戻る', function (): void {
         $response = $this->get('/kitchen/shop/days/2026-11-23')->assertStatus(200);
         $dom = HTMLDocument::createFromString((string) $response->getContent(), LIBXML_NOERROR);
         $toggle = $dom->querySelector('form[action="'.route('kitchen.shop.day.update', ['date' => '2026-11-23']).'"] input[type="checkbox"][name="open"]');
@@ -75,7 +75,9 @@ describe('画面', function (): void {
             ->and(preg_replace('/\s+/u', '', (string) $dom->querySelector('.list')?->textContent))->toBe('勤労感謝の日毎週の決まり営業')
             ->and($toggle?->hasAttribute('checked'))->toBeTrue()
             ->and($toggle?->getAttribute('aria-label'))->toBe('11月23日（月）に営業する')
-            ->and(trim((string) $dom->querySelector('a.back[href="'.route('kitchen.shop', ['month' => '2026-11']).'"]')?->textContent))->toBe('お店へ戻る');
+            ->and(trim((string) $dom->querySelector('.crumbs a[href="'.route('kitchen.shop', ['month' => '2026-11']).'"]')?->textContent))->toBe('お店')
+            ->and(trim((string) $dom->querySelector('.crumbs [aria-current="page"]')?->textContent))->toBe('11月23日（月）')
+            ->and($dom->querySelector('a.back'))->toBeNull();
     });
 
     it('ほかの店の臨時休業の行は見ず、自分の店の営業の日は切り替えが入ったまま', function (): void {

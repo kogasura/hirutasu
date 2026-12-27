@@ -3,13 +3,14 @@
      切り替えるとすぐ送り、この画面に戻って知らせと「取り消す」を出す（PRG）。
      PAID か PENDING の注文があるお弁当の日は休めないので、切り替えの代わりに「注文があるので休めません」を出す（D-45）。
      画面を開いた後に注文が入ってから送ったときは、断る知らせを出す。
-     戻るはお店（その日の月のカレンダー）。 --}}
+     頭の道は「お店 › その日」（D-117）。「お店」はその日の月のカレンダーへ戻る。 --}}
 @extends('layouts.kitchen')
 
 @section('title', $day['label'])
 @section('heading', $day['label'])
-@section('back_url', route('kitchen.shop', ['month' => $month]))
-@section('back_label', 'お店')
+@section('crumbs')
+    <x-crumbs :items="[['お店', route('kitchen.shop', ['month' => $month])]]" :current="$day['label']" />
+@endsection
 @if ($shopName !== null)
     @section('shopname', $shopName)
 @endif

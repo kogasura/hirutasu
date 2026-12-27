@@ -1,5 +1,5 @@
 {{--
-    appbar の右上の添え字（@section('shopname')）。layouts.guest の 2 つの appbar から読む。
+    appbar の右上の添え字（@section('shopname')）。layouts.guest の 3 つの appbar から読む。
     弁当屋がログインしている画面（auth('kitchen') と route の kitchen.*）では、店の名前を押すと小さな面が開き、中に「ログアウト」（POST・CSRF）を出す。
     開き方は details と summary（JS が無くても開ける）。外を押したら閉じる・Esc で閉じて summary へフォーカスを戻すのは app.js の accountMenu。
     ほか（ログインの前・現場の注文者・エラー）は今までどおり字だけ。運営の入口とお店のログインは、この部品を通らない（添え字を出さない・D-89）。

@@ -1,7 +1,7 @@
 {{-- 毎週の休み（設計書 §6-2 K-9・§13-2・D-63）。お店の画面のカレンダーの下から開く。
      休む曜日（月〜日の 7 行）にチェックを入れて保存する（PUT・PRG）。チェックが無い曜日は毎週営業する。
      曜日を休みにしても、その曜日の PAID か PENDING の注文がある日は受付を続ける（D-45）。日ごとの例外（臨時営業・臨時休業）は残る。
-     戻るはお店。 --}}
+     頭の道は「お店 › 毎週の休み」（D-117）。 --}}
 @extends('layouts.kitchen')
 
 {{-- 長い行を折らない設定で 1 行に詰まるので外す --}}
@@ -17,8 +17,9 @@
 
 @section('title', '毎週の休み')
 @section('heading', '毎週の休み')
-@section('back_url', route('kitchen.shop'))
-@section('back_label', 'お店')
+@section('crumbs')
+    <x-crumbs :items="[['お店', route('kitchen.shop')]]" current="毎週の休み" />
+@endsection
 @if ($shopName !== null)
     @section('shopname', $shopName)
 @endif

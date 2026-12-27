@@ -219,7 +219,7 @@ describe('直す', function (): void {
             ->and($dom->querySelector('details.menu-more input[name="_method"][value="DELETE"]')?->closest('form')?->getAttribute('action'))->toBe(route('kitchen.menu.destroy', ['menuItem' => $item->id]));
     });
 
-    it('編集する画面はいまの品名と値段と上限だけを出して PUT で送り、「やめる」と戻るは見る画面へ向く', function (): void {
+    it('編集する画面はいまの品名と値段と上限だけを出して PUT で送り、「やめる」と道の品名は見る画面へ向く', function (): void {
         $item = menuTestItem($this->kitchen, ['name' => '焼き鮭弁当', 'unit_price' => 700, 'tax_category' => TaxCategory::Standard, 'sort_order' => 3]);
         $item->forceFill(['daily_limit' => 0])->save();
 
@@ -244,7 +244,10 @@ describe('直す', function (): void {
             ->and($dom->querySelector('[name="photo"]'))->toBeNull()
             ->and($dom->querySelector('[name="serve"]'))->toBeNull()
             ->and($dom->querySelector('details.menu-more'))->toBeNull()
-            ->and($dom->querySelector('a.back')?->getAttribute('href'))->toBe($show)
+            // 道はメニュー › 品名 › 編集（上の 2 つは押すと戻る・今の画面は押せない・D-117）
+            ->and(array_map(fn ($node): array => [trim((string) $node->textContent), (string) $node->getAttribute('href')], iterator_to_array($dom->querySelectorAll('.crumbs a'))))
+            ->toBe([['メニュー', route('kitchen.menu')], ['焼き鮭弁当', $show]])
+            ->and(trim((string) $dom->querySelector('.crumbs [aria-current="page"]')?->textContent))->toBe('編集')
             ->and(trim((string) $dom->querySelector('a.btn[href="'.$show.'"]')?->textContent))->toBe('やめる');
     });
 
