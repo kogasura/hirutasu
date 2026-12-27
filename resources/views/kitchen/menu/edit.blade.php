@@ -26,13 +26,13 @@
 
 @section('title', $heading)
 @section('heading', $heading)
-@if ($item === null)
-    @section('back_url', route('kitchen.menu'))
-    @section('back_label', 'メニュー')
-@else
-    @section('back_url', route('kitchen.menu.show', ['menuItem' => $item->id]))
-    @section('back_label', $item->name)
-@endif
+@section('crumbs')
+    @if ($item === null)
+        <x-crumbs :items="[['メニュー', route('kitchen.menu')]]" current="弁当を足す" />
+    @else
+        <x-crumbs :items="[['メニュー', route('kitchen.menu')], [$item->name, route('kitchen.menu.show', ['menuItem' => $item->id])]]" current="編集" />
+    @endif
+@endsection
 
 @section('content')
     <x-action-form :action="$item === null ? route('kitchen.menu.store') : route('kitchen.menu.update', ['menuItem' => $item->id])" submit="保存する" :enctype="$item === null ? 'multipart/form-data' : null" class="content">

@@ -21,8 +21,9 @@
 
 @section('title', 'お店の情報を編集')
 @section('heading', 'お店の情報')
-@section('back_url', route('kitchen.shop'))
-@section('back_label', 'お店')
+@section('crumbs')
+    <x-crumbs :items="[['お店', route('kitchen.shop')]]" current="お店の情報" />
+@endsection
 @if ($shopName !== null)
     @section('shopname', $shopName)
 @endif

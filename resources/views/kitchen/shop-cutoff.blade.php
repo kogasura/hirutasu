@@ -24,8 +24,9 @@
 
 @section('title', '締切を編集')
 @section('heading', '締切を編集')
-@section('back_url', route('kitchen.shop'))
-@section('back_label', 'お店')
+@section('crumbs')
+    <x-crumbs :items="[['お店', route('kitchen.shop')]]" current="締切を編集" />
+@endsection
 @if ($shopName !== null)
     @section('shopname', $shopName)
 @endif

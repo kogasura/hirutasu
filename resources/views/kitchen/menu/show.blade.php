@@ -12,8 +12,9 @@
 
 @section('title', '弁当を直す')
 @section('heading', '弁当を直す')
-@section('back_url', route('kitchen.menu'))
-@section('back_label', 'メニュー')
+@section('crumbs')
+    <x-crumbs :items="[['メニュー', route('kitchen.menu')]]" :current="$item->name" />
+@endsection
 
 @section('content')
     <x-action-form :action="route('kitchen.menu.photo.store', ['menuItem' => $item->id])" enctype="multipart/form-data">

@@ -1,7 +1,8 @@
 {{--
     弁当屋（kitchen）の画面の骨。見本 g-*.html の appbar の形。骨は layouts.guest と同じなので、それを使う。
     @section('title')・@section('heading') の見出し・@section('shopname') の店の名前・@section('content') の中身。
-    戻るのある画面は @section('back_url') と @section('back_label') を足す（「（back_label）へ戻る」の下に見出し）。
+    下のナビより奥の画面は @section('crumbs') に <x-crumbs> を入れる（今いる場所までの道。上の階層を押すと戻る・D-117）。
+    ログインの前の画面（登録・パスワードの再設定）は @section('back_url') と @section('back_label')（「（back_label）へ戻る」）のまま。
 
     下のナビ（4 列の tabbar・D-52）は、オーナーの組の route（kitchen.*）でだけ出す。今日・明日・メニュー・お店の順で、1 番目の今日がログインの後に開く画面。
     はじめの情報（kitchen.setup*）は登録の流れの途中なので出さない（見本 g-entry.html の entry-profile に合わせる）。

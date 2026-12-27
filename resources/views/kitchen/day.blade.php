@@ -8,8 +8,9 @@
 
 @section('title', $day['label'])
 @section('heading', $day['label'])
-@section('back_url', route('kitchen.shop', ['month' => $month]))
-@section('back_label', 'お店')
+@section('crumbs')
+    <x-crumbs :items="[['お店', route('kitchen.shop', ['month' => $month])]]" :current="$day['label']" />
+@endsection
 @if ($shopName !== null)
     @section('shopname', $shopName)
 @endif

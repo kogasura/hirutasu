@@ -17,8 +17,9 @@
 
 @section('title', '毎週の休み')
 @section('heading', '毎週の休み')
-@section('back_url', route('kitchen.shop'))
-@section('back_label', 'お店')
+@section('crumbs')
+    <x-crumbs :items="[['お店', route('kitchen.shop')]]" current="毎週の休み" />
+@endsection
 @if ($shopName !== null)
     @section('shopname', $shopName)
 @endif
